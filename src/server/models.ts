@@ -84,6 +84,8 @@ export const modelSelectionInput = z
     effort: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
   })
   .strict();
+const changedWhileLoading = 'This model connection changed. Refresh its models again.';
+
 class ConnectionError extends ModelRequestError {
   constructor(message: string, options?: ErrorOptions & { failure?: ModelFailure }) {
     super(message, options);
@@ -456,6 +458,7 @@ export function createModelService(options: {
   const pendingControllers = new Set<AbortController>();
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   const effortReloads = new Set<string>();
+  const effortReloading = new Set<string>();
   let closed = false;
   const secrets = new Set<string>();
   const observers = new Set<(values: string[]) => void>();
@@ -722,8 +725,7 @@ export function createModelService(options: {
                 saved.status = 'reconnect';
             });
             await reload();
-            if (status === 400 && offEffort(row.id, modelId) === 'none')
-              void reloadEfforts(row.id, modelId);
+            if (status === 400 && offEffort(row.id, modelId) === 'none') void reloadEfforts(row.id);
           } catch (error) {
             logFailure('model_failure_save_failed', error);
           }
@@ -1182,8 +1184,7 @@ export function createModelService(options: {
     }
     await store.change((state) => {
       const row = state.connections.find((item) => item.id === id);
-      if (!row || JSON.stringify(row) !== previous)
-        throw new ConnectionError('This model connection changed. Refresh its models again.');
+      if (!row || JSON.stringify(row) !== previous) throw new ConnectionError(changedWhileLoading);
       signal?.throwIfAborted();
       row.models = keepPricing(row, definitions);
       row.status = 'connected';
@@ -1206,24 +1207,43 @@ export function createModelService(options: {
     const spec = row.models.find((model) => model.choice.id === modelId)?.spec;
     return (spec?.thinkingLevelMap as Record<string, unknown> | undefined)?.off;
   }
-  async function reloadEfforts(id: string, modelId: string) {
+  async function reloadEfforts(id: string) {
     const row = rows.find((item) => item.id === id);
-    if (!row || effortReloads.has(id) || closed) return;
-    effortReloads.add(id);
+    if (!row || effortReloads.has(id) || effortReloading.has(id) || closed) return;
+    effortReloading.add(id);
+    const stale = row.models
+      .map((model) => model.choice.id)
+      .filter((modelId) => offEffort(id, modelId) === 'none');
     const controller = new AbortController();
     pendingControllers.add(controller);
     try {
       if (!row.managed) await read(id);
-      await updateCatalog(id, controller.signal, true);
-      if (offEffort(id, modelId) === 'none') return;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await updateCatalog(id, controller.signal, true);
+          break;
+        } catch (error) {
+          if (
+            attempt >= 3 ||
+            !(error instanceof ConnectionError) ||
+            error.message !== changedWhileLoading
+          )
+            throw error;
+        }
+      }
+      effortReloads.add(id);
+      const fixed = stale.filter((modelId) => offEffort(id, modelId) !== 'none');
+      if (!fixed.length) return;
       await store.change((state) => {
         const saved = state.connections.find((item) => item.id === id);
-        if (saved?.requestFailures) delete saved.requestFailures[modelId];
+        if (saved?.requestFailures)
+          for (const modelId of fixed) delete saved.requestFailures[modelId];
       }, controller.signal);
       await reload();
     } catch (error) {
       if (!closed) logFailure('model_catalog_refresh_failed', error, { provider: row.provider });
     } finally {
+      effortReloading.delete(id);
       pendingControllers.delete(controller);
     }
   }

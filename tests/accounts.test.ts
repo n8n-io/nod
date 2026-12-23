@@ -6363,36 +6363,69 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
   test('a server added by address that refuses a saved effort off reloads its effort words once', async (t) => {
     const f = await fixture(t);
     const [base] = await f.backend.catalog('openai', 'api_key');
-    let off = 'none';
-    let loads = 0;
-    const owner = await f.create('fixture-stale-effort-off', {
-      ...f.backend,
-      connectKey: undefined,
-      catalog: async () => {
-        loads += 1;
-        const model = structuredClone(base!);
-        model.spec.thinkingLevelMap = { off, low: 'low', high: 'high' };
-        return [model];
-      },
-    });
-    const connectionId = await owner.addEndpoint('http://127.0.0.1:1234/v1');
     const modelId = base!.choice.id;
-    await owner.select({ connectionId, modelId, effort: 'off' });
-    const saved = async () =>
-      ((await owner.resolve()).definition.spec.thinkingLevelMap as Record<string, unknown>).off;
-    assert.equal(await saved(), 'none');
-    off = 'off';
-    loads = 0;
-    const failed = await (await owner.resolve()).prepareRequest!(modelId, true);
-    await failed('HTTP 400: Synthetic invalid reasoning_effort.', 400);
-    for (let wait = 0; wait < 200 && (await saved()) === 'none'; wait++)
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(await saved(), 'off');
-    assert.equal(loads, 1);
-    const resumed = await (await owner.resolve()).prepareRequest!(modelId, true);
-    await resumed('HTTP 400: Synthetic invalid reasoning_effort.', 400);
+    const refused = 'HTTP 400: Synthetic invalid reasoning_effort.';
+    const settle = async (done: () => Promise<boolean>) => {
+      for (let wait = 0; wait < 200 && !(await done()); wait++)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+    const server = async (name: string, address: string) => {
+      const state = { off: 'none', loads: 0, gate: Promise.resolve() };
+      const owner = await f.create(name, {
+        ...f.backend,
+        connectKey: undefined,
+        catalog: async () => {
+          state.loads += 1;
+          await state.gate;
+          const model = structuredClone(base!);
+          model.spec.thinkingLevelMap = { off: state.off, low: 'low', high: 'high' };
+          return [model];
+        },
+      });
+      const connectionId = await owner.addEndpoint(address);
+      await owner.select({ connectionId, modelId, effort: 'off' });
+      state.loads = 0;
+      const saved = async () =>
+        ((await owner.resolve()).definition.spec.thinkingLevelMap as Record<string, unknown>).off;
+      const request = async () => (await owner.resolve()).prepareRequest!(modelId, true);
+      const paused = async () =>
+        request().then(
+          () => false,
+          () => true,
+        );
+      assert.equal(await saved(), 'none');
+      return { state, saved, request, paused };
+    };
+
+    const unchanged = await server('fixture-stale-effort-none', 'http://127.0.0.1:1234/v1');
+    const first = await unchanged.request();
+    const second = await unchanged.request();
+    await first(refused, 400);
+    await settle(async () => unchanged.state.loads === 1);
     await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal(loads, 1);
+    assert.equal(await unchanged.paused(), true);
+    await second(refused, 400);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(unchanged.state.loads, 1);
+    assert.equal(await unchanged.saved(), 'none');
+    assert.equal(await unchanged.paused(), true);
+
+    const stale = await server('fixture-stale-effort-off', 'http://127.0.0.1:1235/v1');
+    stale.state.off = 'off';
+    const unavailable = await stale.request();
+    const batch = [await stale.request(), await stale.request()];
+    await unavailable('HTTP 503: Synthetic unavailable.', 503);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(stale.state.loads, 0);
+    let release!: () => void;
+    stale.state.gate = new Promise((resolve) => (release = resolve));
+    await batch[0]!(refused, 400);
+    await settle(async () => stale.state.loads === 1);
+    await batch[1]!(refused, 400);
+    release();
+    await settle(async () => !(await stale.paused()));
+    assert.equal(await stale.paused(), false);
+    assert.equal(await stale.saved(), 'off');
   });
 
   test('Claude sign-in is refused outside the desktop app', async (t) => {
