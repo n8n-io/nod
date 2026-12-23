@@ -11212,7 +11212,10 @@ test('OpenAI-compatible servers get tool models, a system message and one attemp
     url: `http://127.0.0.1:${address.port}/v1`,
     key: 'fixture-endpoint-key',
   };
-  const definitions = await createPiModelBackend().catalog('compatible', 'api_key', credential);
+  const definitions = await createPiModelBackend({
+    compatibleMaxTokens: 4096,
+  }).catalog('compatible', 'api_key', credential);
+  assert.equal(definitions[0].spec.maxTokens, 4096);
   assert.deepEqual(
     definitions.map(({ choice }) => choice),
     [
@@ -11272,7 +11275,12 @@ test('OpenAI-compatible servers get tool models, a system message and one attemp
   assert.ok(!JSON.stringify(failed).includes('fixture-endpoint-key'));
   assert.equal(bodies.length, 1);
   assert.equal(headers[0], 'Bearer fixture-endpoint-key');
-  const [body] = bodies as { messages: { role: string }[]; reasoning_effort?: string }[];
+  const [body] = bodies as {
+    messages: { role: string }[];
+    reasoning_effort?: string;
+    max_tokens?: number;
+  }[];
+  assert.equal(body.max_tokens, 4096);
   assert.deepEqual(
     body.messages.map(({ role }) => role),
     ['system', 'user'],
