@@ -551,7 +551,9 @@ export async function checkClaudeCli(
   const home = (env.HOME ?? env.USERPROFILE)?.replace(/[\\/]+$/, '');
   const separator = platform === 'win32' ? '\\' : '/';
   const short = (text: string) =>
-    home ? text.replaceAll(`${home}${separator}`, `~${separator}`) : text;
+    home && !/^[A-Za-z]:$/.test(home)
+      ? text.replaceAll(`${home}${separator}`, `~${separator}`)
+      : text;
   const old = outdated.map((copy) => `${copy.version!.join('.')} at ${short(copy.path)}`);
   const message = [
     `Claude Code ${old.join(', ')} ${old.length > 1 ? 'are' : 'is'} too old; Nod needs ${minimumVersion.join('.')} or newer.`,
