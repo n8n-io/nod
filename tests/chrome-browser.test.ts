@@ -116,6 +116,7 @@ test('chrome browser enforces site allowlist, owner-only turns, resume-turn bind
             activeTab: connected
               ? { tabId: 7, url: currentUrl, host: 'vercel.com', title: 'Billing' }
               : null,
+            extensionError: 'copy failed at /Users/owner/private',
           };
         }
         if (req.op === 'connect') return { opened: true };
@@ -181,6 +182,12 @@ test('chrome browser enforces site allowlist, owner-only turns, resume-turn bind
 
   const turn = { threadId: 'thread-1', turnId: 'turn-1' };
   const resumeTurn = { threadId: 'thread-1', turnId: 'turn-resume' };
+
+  assert.equal(enabledRes.extensionError, 'copy failed at /Users/owner/private');
+  assert.doesNotMatch(
+    JSON.stringify(await chrome.execute(turn, 'CHROME_STATUS', {})),
+    /owner\/private/,
+  );
 
   await assert.rejects(
     chrome.prepare(turn, 'CHROME_OPEN', { url: 'http://127.0.0.1:9222' }),

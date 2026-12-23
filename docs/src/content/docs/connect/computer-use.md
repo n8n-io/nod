@@ -117,7 +117,9 @@ In the Nod desktop app, you can connect your existing Google Chrome browser thro
 2. In Chrome, go to `chrome://extensions` and turn on **Developer mode**.
 3. Drag the **Nod for Chrome** folder onto that page, or select **Load unpacked** and choose the folder. Nod connects by itself.
 
-Keep **Developer mode** on, because Chrome can turn off extensions added this way without it, and leave the folder where it is. Nod updates the files in that folder along with the app, and Chrome uses the new version after you restart it.
+Keep **Developer mode** on, because Chrome can turn off extensions added this way without it, and leave the folder where it is. Nod updates the files in that folder along with the app, and Chrome uses the new version after you restart it. If an update fails, Nod keeps the previous version and shows the reason in **Settings > Computer use**.
+
+If you disconnect from the Nod extension in Chrome, open the extension there and select **Reconnect** to connect again.
 
 - Personal Chrome access runs only in requests you start, never in scheduled or background runs.
 - Nod opens new tabs in its **Nod** tab group and can read and act in any open public tab (within your allowed sites when you turn off **Allow all public websites**), blocks local and private network addresses, and never reads password fields or cookies.

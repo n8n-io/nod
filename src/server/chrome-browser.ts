@@ -267,6 +267,7 @@ export function createChromeBrowser(
         profileName: null,
         activeTab: null,
         bridgeError: null,
+        extensionError: null,
         allowedHosts: [],
         onceHosts: [],
       };
@@ -290,6 +291,7 @@ export function createChromeBrowser(
       profileName: typeof bridge.profileName === 'string' ? bridge.profileName : null,
       activeTab: bridge.activeTab && typeof bridge.activeTab === 'object' ? bridge.activeTab : null,
       bridgeError,
+      extensionError: typeof bridge.extensionError === 'string' ? bridge.extensionError : null,
       allowedHosts: prefs.allowedHosts,
       onceHosts: [...onceHosts].sort(),
     };
@@ -418,7 +420,7 @@ export function createChromeBrowser(
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
     if (!chrome) throw notRun(unavailable().message, 503);
-    if (action === 'CHROME_STATUS') return status();
+    if (action === 'CHROME_STATUS') return { ...(await status()), extensionError: undefined };
     let root: string;
     let prefs: { enabled: boolean; allowAllSites: boolean; allowedHosts: string[] };
     let sig: AbortSignal;

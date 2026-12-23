@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -261,3 +269,61 @@ test('desktop chrome bridge pairs with real native messaging host process end to
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test(
+  'a failed extension update keeps the installed version whole and says why',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'nod-chrome-test-'));
+    const extensionSource = join(root, 'source');
+    const extensionDir = join(root, 'chrome-extension', 'Nod for Chrome');
+    const stateDir = join(root, 'state');
+    const files = ['background.js', 'manifest.json', 'popup.js'];
+    const release = (version) =>
+      files.forEach((file) => writeFileSync(join(extensionSource, file), version));
+    const installed = () => files.map((file) => readFileSync(join(extensionDir, file), 'utf8'));
+    const shownFolders = [];
+    let bridge;
+    const start = async () => {
+      await bridge?.close();
+      bridge = createChromeExtensionBridge({
+        stateDir,
+        registerManifest: false,
+        extensionSource,
+        extensionDir,
+        showExtension: (path) => shownFolders.push(path),
+      });
+      await bridge.ready;
+    };
+
+    try {
+      mkdirSync(extensionSource);
+      release('1');
+      await start();
+      await bridge.request({ op: 'connect' });
+      assert.deepEqual(installed(), ['1', '1', '1']);
+
+      release('2');
+      execFileSync('mkfifo', [join(extensionSource, 'uncopyable')]);
+      await start();
+      assert.deepEqual(installed(), ['1', '1', '1']);
+      assert.match(bridge.status().extensionError, /Could not update .*FIFO/);
+      await assert.rejects(bridge.request({ op: 'connect' }), /Could not prepare .*FIFO/);
+      assert.deepEqual(installed(), ['1', '1', '1']);
+      assert.equal(shownFolders.length, 1);
+
+      rmSync(join(extensionSource, 'uncopyable'));
+      await bridge.request({ op: 'connect' });
+      assert.deepEqual(installed(), ['2', '2', '2']);
+      assert.equal(bridge.status().extensionError, null);
+
+      renameSync(extensionDir, join(stateDir, 'extension-previous'));
+      release('3');
+      await start();
+      assert.deepEqual(installed(), ['3', '3', '3']);
+    } finally {
+      await bridge?.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { cp } from 'node:fs/promises';
+import { cp, mkdir, rename, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 export const CHROME_NATIVE_HOST_NAME = 'com.nod.chrome';
@@ -284,8 +284,53 @@ export function createChromeExtensionBridge(options = {}) {
     socket.on('error', cleanup);
   });
 
-  const copyExtension = () => cp(extensionSource, extensionDir, { recursive: true });
-  const refreshed = existsSync(extensionDir) ? copyExtension().catch(() => {}) : undefined;
+  const nextExtension = join(stateDir, 'extension-next');
+  const previousExtension = join(stateDir, 'extension-previous');
+  const discard = (path) => rm(path, { recursive: true, force: true });
+  let extensionError = null;
+  let installing;
+
+  async function replaceExtension() {
+    try {
+      await discard(nextExtension);
+      await cp(extensionSource, nextExtension, { recursive: true });
+      await mkdir(dirname(extensionDir), { recursive: true });
+      const replacing = existsSync(extensionDir);
+      if (replacing) {
+        await discard(previousExtension);
+        await rename(extensionDir, previousExtension);
+      }
+      try {
+        await rename(nextExtension, extensionDir);
+      } catch (error) {
+        if (replacing) await rename(previousExtension, extensionDir);
+        throw error;
+      }
+      extensionError = null;
+      await discard(previousExtension).catch(() => {});
+    } finally {
+      await discard(nextExtension).catch(() => {});
+    }
+  }
+
+  function installExtension() {
+    installing ??= replaceExtension().finally(() => {
+      installing = undefined;
+    });
+    return installing;
+  }
+
+  async function refreshExtension() {
+    try {
+      if (!existsSync(extensionDir)) {
+        if (!existsSync(previousExtension)) return;
+        await rename(previousExtension, extensionDir);
+      }
+      await installExtension();
+    } catch (error) {
+      extensionError = `Could not update the Nod Chrome extension. Restart Nod to try again. ${error.message}`;
+    }
+  }
 
   const listening = new Promise((resolveReady, rejectReady) => {
     server.once('error', rejectReady);
@@ -299,7 +344,7 @@ export function createChromeExtensionBridge(options = {}) {
       resolveReady();
     });
   });
-  const ready = Promise.all([listening, refreshed]);
+  const ready = Promise.all([listening, refreshExtension()]);
 
   function status() {
     return {
@@ -309,6 +354,7 @@ export function createChromeExtensionBridge(options = {}) {
       extensionVersion: extensionInfo.extensionVersion,
       profileName: extensionInfo.profileName,
       activeTab: extensionInfo.activeTab,
+      extensionError,
     };
   }
 
@@ -353,7 +399,7 @@ export function createChromeExtensionBridge(options = {}) {
       } catch {}
       if (!wasDisconnected) {
         try {
-          await copyExtension();
+          if (extensionError || !existsSync(extensionDir)) await installExtension();
         } catch (error) {
           throw new Error(`Could not prepare the Nod Chrome extension folder. ${error.message}`);
         }

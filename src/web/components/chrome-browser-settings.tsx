@@ -17,6 +17,7 @@ export type ChromeBrowserStatus = {
   profileName: string | null;
   activeTab: { tabId: number; url: string; host: string; title: string } | null;
   bridgeError?: string | null;
+  extensionError?: string | null;
   allowedHosts: string[];
   onceHosts: string[];
 };
@@ -134,14 +135,20 @@ export function ChromeBrowserSettings() {
             description={
               data.connected ? (
                 'Nod Desktop pairs with the Chrome extension automatically.'
-              ) : connecting === 'install' ? (
-                <>
-                  In Chrome, go to <code>chrome://extensions</code> and turn on{' '}
-                  <strong>Developer mode</strong>. Then drag the <strong>Nod for Chrome</strong>{' '}
-                  folder that Nod just opened onto that page, and keep Developer mode on.
-                </>
               ) : (
-                'Add the Nod extension to Chrome once; it then connects automatically. If you disconnected in Chrome, open the Nod extension there and select Reconnect.'
+                <>
+                  {connecting === 'install' ? (
+                    <>
+                      In Chrome, go to <code>chrome://extensions</code> and turn on{' '}
+                      <strong>Developer mode</strong>. Then drag the <strong>Nod for Chrome</strong>{' '}
+                      folder that Nod just opened onto that page, and keep Developer mode on.
+                    </>
+                  ) : (
+                    'Add the Nod extension to Chrome once; it then connects automatically.'
+                  )}{' '}
+                  If you already added it and disconnected in Chrome, open the Nod extension there
+                  and select <strong>Reconnect</strong>.
+                </>
               )
             }
           >
@@ -169,6 +176,7 @@ export function ChromeBrowserSettings() {
               </Button>
             )}
           </SettingRow>
+          {data.extensionError && <Notice>{data.extensionError}</Notice>}
         </section>
       )}
 
