@@ -40,6 +40,7 @@ export const botInstructionsLimit = 2000;
 export const botGreetingLimit = 600;
 export const uploadedAvatarPattern =
   /^\/api\/artifacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+export const nodBuddyAvatar = 'nod-buddy' as const;
 
 export const avatarUpload = (avatar: string) => uploadedAvatarPattern.exec(avatar)?.[1];
 

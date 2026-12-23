@@ -86,6 +86,34 @@
   border-radius: 9px;
   background: var(--color-bg-strong);
 }
+.avatar-mascot-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 10px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.avatar-mascot-option:hover,
+.avatar-mascot-option:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.avatar-mascot-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.avatar-mascot-option small {
+  color: var(--color-text-tertiary);
+  font-size: 11px;
+}
 .avatar-tabs button {
   flex: 1;
   height: 26px;

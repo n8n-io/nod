@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isClayAvatar } from './clay-avatar.ts';
 import { isMessageReaction } from './emoji.ts';
 import type { ModelSelection } from './models';
-import { uploadedAvatarPattern } from './bot-profile.ts';
+import { nodBuddyAvatar, uploadedAvatarPattern } from './bot-profile.ts';
 
 export {
   avatarUpload,
@@ -14,12 +14,14 @@ export {
   botNameLimit,
   botNames,
   botOpenSources,
+  nodBuddyAvatar,
   type BotOpenSource,
   pickBotName,
 } from './bot-profile.ts';
 
 export const botAvatarSchema = z.union([
   z.literal(''),
+  z.literal(nodBuddyAvatar),
   z.string().refine(isClayAvatar, 'Choose a valid avatar.'),
   z.string().refine(isMessageReaction, 'Choose one emoji.'),
   z.string().regex(uploadedAvatarPattern),

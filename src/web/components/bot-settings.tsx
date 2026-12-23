@@ -1,6 +1,11 @@
 import { lazy, Suspense, useState, useEffect, useRef, type ReactNode } from 'react';
 import type { Task } from '../../shared/contracts';
-import { botInstructionsLimit, botNameLimit, type BotOpenSource } from '../../shared/bot-profile';
+import {
+  botInstructionsLimit,
+  botNameLimit,
+  nodBuddyAvatar,
+  type BotOpenSource,
+} from '../../shared/bot-profile';
 import { defaultBotClayAvatar, parseClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
 import { botsChanged, toast, type Bot } from '../lib/bots';
@@ -8,7 +13,7 @@ import { useClayAvailable } from '../lib/clay-avatar';
 import { useModels } from '../hooks/use-models';
 import { modelOf } from './model-targets';
 import { Pencil, ChevronRight } from '../ui/icons';
-import { NodAvatar, BotAvatar } from './bot-avatar';
+import { NodAvatar, NodBuddy, BotAvatar } from './bot-avatar';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
 import {
   Button,
@@ -184,10 +189,12 @@ function resizedImage(file: File) {
 }
 
 function AvatarMenu({
+  avatar,
   onPick,
   onCustomize,
   onClose,
 }: {
+  avatar: string;
   onPick(next: string): Promise<unknown> | void;
   onCustomize?(): void;
   onClose(): void;
@@ -221,6 +228,19 @@ function AvatarMenu({
           Customize 3D avatar…
         </Button>
       )}
+      <button
+        type="button"
+        className="avatar-mascot-option"
+        aria-pressed={avatar === nodBuddyAvatar}
+        disabled={busy}
+        onClick={() => !busy && save(nodBuddyAvatar, 'Nod Buddy selected')}
+      >
+        <NodBuddy size="sm" />
+        <span>
+          <b>Nod Buddy</b>
+          <small>Animated mascot</small>
+        </span>
+      </button>
       <div className="avatar-tabs" role="tablist">
         {(
           [
@@ -336,12 +356,7 @@ function AvatarField({
         aria-expanded={menuOpen || clayOpen}
         aria-label="Change avatar"
         onClick={() => {
-          if (available) {
-            setError('');
-            setClayOpen(true);
-          } else {
-            setMenuOpen((value) => !value);
-          }
+          setMenuOpen((value) => !value);
         }}
         onContextMenu={(event) => {
           if (!available) return;
@@ -362,11 +377,16 @@ function AvatarField({
       </button>
       {menuOpen && (
         <AvatarMenu
+          avatar={avatar}
           onPick={onPick}
-          onCustomize={() => {
-            setError('');
-            setClayOpen(true);
-          }}
+          onCustomize={
+            available
+              ? () => {
+                  setError('');
+                  setClayOpen(true);
+                }
+              : undefined
+          }
           onClose={closeMenu}
         />
       )}

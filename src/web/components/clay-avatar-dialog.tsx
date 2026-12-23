@@ -6,7 +6,7 @@ import {
   type ClayCharacter,
   type ClayColor,
 } from '../../shared/clay-avatar';
-import { botNameLimit } from '../../shared/bot-profile';
+import { botNameLimit, nodBuddyAvatar } from '../../shared/bot-profile';
 import {
   clayCharacterOptions,
   clayColors,
@@ -15,6 +15,7 @@ import {
   useClayFinish,
 } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
+import { NodBuddy } from './bot-avatar';
 import { Pencil } from '../ui/icons';
 import { Button, Dialog, DialogContent, DialogTitle, Notice } from '../ui/ui';
 import './clay-avatar-dialog.css';
@@ -60,6 +61,7 @@ export function ClayAvatarDialog({
 }) {
   const [draft, setDraft] = useState<ClayAvatarConfig>(() => toClayDraft(avatar, fallbackAvatar));
   const [name, setName] = useState(initialName);
+  const [mascot, setMascot] = useState(avatar === nodBuddyAvatar);
   const finish = useClayFinish();
   const wasOpen = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -67,6 +69,7 @@ export function ClayAvatarDialog({
   useEffect(() => {
     if (open && !wasOpen.current) {
       setDraft(toClayDraft(avatar, fallbackAvatar));
+      setMascot(avatar === nodBuddyAvatar);
       setName(initialName);
     }
     wasOpen.current = open;
@@ -79,6 +82,7 @@ export function ClayAvatarDialog({
   }, [open, mode, initialName]);
 
   const shuffle = () => {
+    setMascot(false);
     setDraft({
       color: pickRandom(clayColors).id,
       character: pickRandom(clayCharacterOptions).id as ClayCharacter,
@@ -112,7 +116,7 @@ export function ClayAvatarDialog({
             if (!canSubmit) return;
             void onSubmit({
               name: canEditName ? trimmedName : initialName,
-              avatar: formatClayAvatar(draft),
+              avatar: mascot ? nodBuddyAvatar : formatClayAvatar(draft),
             });
           }}
         >
@@ -122,15 +126,19 @@ export function ClayAvatarDialog({
 
           <div className="clay-dialog-body">
             <div className="clay-dialog-preview">
-              <ClayAvatar
-                config={draft}
-                state="idle"
-                size={212}
-                ground
-                arrive
-                pokeable
-                title="Click to poke"
-              />
+              {mascot ? (
+                <NodBuddy size="xl" />
+              ) : (
+                <ClayAvatar
+                  config={draft}
+                  state="idle"
+                  size={212}
+                  ground
+                  arrive
+                  pokeable
+                  title="Click to poke"
+                />
+              )}
               {canEditName ? (
                 <div className="clay-dialog-name-field">
                   <label className="clay-dialog-name-box">
@@ -160,6 +168,22 @@ export function ClayAvatarDialog({
             </div>
 
             <div className="clay-dialog-options">
+              <div className="clay-dialog-mascot-option">
+                <button
+                  type="button"
+                  className="avatar-mascot-option"
+                  aria-pressed={mascot}
+                  disabled={busy}
+                  onClick={() => setMascot((current) => !current)}
+                >
+                  <NodBuddy size="sm" />
+                  <span>
+                    <b>Nod Buddy</b>
+                    <small>Animated mascot</small>
+                  </span>
+                </button>
+              </div>
+
               <fieldset className="clay-group">
                 <legend className="sr-only">Color</legend>
                 <div className="clay-swatches">
@@ -169,10 +193,11 @@ export function ClayAvatarDialog({
                         type="radio"
                         name="clay-color"
                         value={entry.id}
-                        checked={draft.color === entry.id}
-                        onChange={() =>
-                          setDraft((current) => ({ ...current, color: entry.id as ClayColor }))
-                        }
+                        checked={!mascot && draft.color === entry.id}
+                        onChange={() => {
+                          setMascot(false);
+                          setDraft((current) => ({ ...current, color: entry.id as ClayColor }));
+                        }}
                       />
                       <i style={{ background: entry.base }} />
                     </label>
@@ -189,13 +214,14 @@ export function ClayAvatarDialog({
                         type="radio"
                         name="clay-character"
                         value={item.id}
-                        checked={draft.character === item.id}
-                        onChange={() =>
+                        checked={!mascot && draft.character === item.id}
+                        onChange={() => {
+                          setMascot(false);
                           setDraft((current) => ({
                             ...current,
                             character: item.id as ClayCharacter,
-                          }))
-                        }
+                          }));
+                        }}
                       />
                       <span className="clay-tile-canvas">
                         <ClayAvatar

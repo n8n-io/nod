@@ -1,9 +1,9 @@
 import { useRef } from 'react';
 import type { BotStatus } from '../../shared/bots';
-import { avatarUpload } from '../../shared/bot-profile';
+import { avatarUpload, nodBuddyAvatar } from '../../shared/bot-profile';
 import { defaultNodClayAvatar, parseClayAvatar } from '../../shared/clay-avatar';
-import { clayStateOf, useClayAvailable, type ClayAvatarState } from '../lib/clay-avatar';
 import { BrandMark } from './brand';
+import { clayStateOf, useClayAvailable, type ClayAvatarState } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
 import './bot-avatar.css';
 
@@ -16,6 +16,36 @@ const clayPixelSize: Record<Size, number> = {
   hero: 84,
   xl: 136,
 };
+
+export function NodBuddy({
+  size = 'md',
+  state = 'idle',
+  pokeable = false,
+  paused = false,
+}: {
+  size?: Size;
+  state?: ClayAvatarState;
+  pokeable?: boolean;
+  paused?: boolean;
+}) {
+  return (
+    <span
+      className={`nod-buddy nod-buddy-${size} nod-buddy-${state}${pokeable ? ' nod-buddy-pokeable' : ''}${paused ? ' nod-buddy-paused' : ''}`}
+      aria-hidden="true"
+    >
+      <span className="nod-buddy-aura" />
+      <span className="nod-buddy-shadow" />
+      <span className="nod-buddy-art-wrap">
+        <img className="nod-buddy-art" src="/nod-buddy.png" alt="" draggable={false} />
+        <span className="nod-buddy-blink nod-buddy-blink-left" />
+        <span className="nod-buddy-blink nod-buddy-blink-right" />
+        <span className="nod-buddy-spark nod-buddy-spark-one" />
+        <span className="nod-buddy-spark nod-buddy-spark-two" />
+        <span className="nod-buddy-spark nod-buddy-spark-three" />
+      </span>
+    </span>
+  );
+}
 
 export function NodAvatar({
   size = 'md',
@@ -93,6 +123,15 @@ export function BotAvatar({
   const glyph = (!clay && rawGlyph) || [...name.trim()][0]?.toUpperCase() || '?';
   const changeKey = useChangeKey(clay ? 'clay' : image || glyph);
   const changed = changeKey && !clay ? ' av-changed' : '';
+  if (avatar === nodBuddyAvatar)
+    return (
+      <NodBuddy
+        size={size}
+        state={state ?? clayStateOf(status)}
+        pokeable={pokeable}
+        paused={paused}
+      />
+    );
 
   if (clay && available) {
     return (
