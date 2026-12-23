@@ -6360,6 +6360,41 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
     assert.deepEqual(models('mistral'), ['gpt-6-luna']);
   });
 
+  test('a server added by address that refuses a saved effort off reloads its effort words once', async (t) => {
+    const f = await fixture(t);
+    const [base] = await f.backend.catalog('openai', 'api_key');
+    let off = 'none';
+    let loads = 0;
+    const owner = await f.create('fixture-stale-effort-off', {
+      ...f.backend,
+      connectKey: undefined,
+      catalog: async () => {
+        loads += 1;
+        const model = structuredClone(base!);
+        model.spec.thinkingLevelMap = { off, low: 'low', high: 'high' };
+        return [model];
+      },
+    });
+    const connectionId = await owner.addEndpoint('http://127.0.0.1:1234/v1');
+    const modelId = base!.choice.id;
+    await owner.select({ connectionId, modelId, effort: 'off' });
+    const saved = async () =>
+      ((await owner.resolve()).definition.spec.thinkingLevelMap as Record<string, unknown>).off;
+    assert.equal(await saved(), 'none');
+    off = 'off';
+    loads = 0;
+    const failed = await (await owner.resolve()).prepareRequest!(modelId, true);
+    await failed('HTTP 400: Synthetic invalid reasoning_effort.', 400);
+    for (let wait = 0; wait < 200 && (await saved()) === 'none'; wait++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(await saved(), 'off');
+    assert.equal(loads, 1);
+    const resumed = await (await owner.resolve()).prepareRequest!(modelId, true);
+    await resumed('HTTP 400: Synthetic invalid reasoning_effort.', 400);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(loads, 1);
+  });
+
   test('Claude sign-in is refused outside the desktop app', async (t) => {
     const f = await fixture(t);
     const owner = await f.create('fixture-claude-desktop-gate');

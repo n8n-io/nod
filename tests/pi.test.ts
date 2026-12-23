@@ -11867,6 +11867,7 @@ test('native account catalogs never send a provider key to a different service o
   ] as const;
   for (const [provider, destination] of cases) {
     let status = 200;
+    let published = ['none', 'low'];
     const key = `fixture-${provider}-key`;
     const backend = createPiModelBackend({
       fetch: async (input, init) => {
@@ -11886,7 +11887,7 @@ test('native account catalogs never send a provider key to a different service o
           );
         const [allowed, unavailable] = await backend.catalog(provider, 'api_key');
         const data = [
-          { id: allowed.choice.id, reasoning: { supported_efforts: ['none', 'low'] } },
+          { id: allowed.choice.id, reasoning: { supported_efforts: published } },
           { id: unavailable.choice.id, active: false },
           { id: 'models/../../private' },
         ];
@@ -11896,8 +11897,14 @@ test('native account catalogs never send a provider key to a different service o
     const models = await backend.catalog(provider, 'api_key', { type: 'api_key', key });
     assert.equal(models.length, 1);
     assert.equal(models[0].spec.provider, provider);
-    if (models[0].spec.api === 'openai-completions')
+    if (models[0].spec.api === 'openai-completions') {
       assert.deepEqual(models[0].choice.efforts, ['off', 'low'], provider);
+      for (const word of ['none', 'off']) {
+        published = [word, 'low'];
+        const [model] = await backend.catalog(provider, 'api_key', { type: 'api_key', key });
+        assert.equal((model.spec.thinkingLevelMap as Record<string, unknown>).off, word, provider);
+      }
+    }
     for (status of [401, 403, 429, 503, 307]) {
       await assert.rejects(
         backend.catalog(provider, 'api_key', { type: 'api_key', key }),

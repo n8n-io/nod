@@ -455,6 +455,7 @@ export function createModelService(options: {
   let starting: Promise<unknown> = Promise.resolve();
   const pendingControllers = new Set<AbortController>();
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
+  const effortReloads = new Set<string>();
   let closed = false;
   const secrets = new Set<string>();
   const observers = new Set<(values: string[]) => void>();
@@ -721,6 +722,8 @@ export function createModelService(options: {
                 saved.status = 'reconnect';
             });
             await reload();
+            if (status === 400 && offEffort(row.id, modelId) === 'none')
+              void reloadEfforts(row.id, modelId);
           } catch (error) {
             logFailure('model_failure_save_failed', error);
           }
@@ -1196,6 +1199,33 @@ export function createModelService(options: {
     if (!row) throw new ConnectionError('This model connection is unavailable.');
     if (!row.managed) await read(id);
     return updateCatalog(id);
+  }
+  function offEffort(id: string, modelId: string) {
+    const row = rows.find((item) => item.id === id);
+    if (row?.provider !== 'compatible' && row?.provider !== 'bifrost') return;
+    const spec = row.models.find((model) => model.choice.id === modelId)?.spec;
+    return (spec?.thinkingLevelMap as Record<string, unknown> | undefined)?.off;
+  }
+  async function reloadEfforts(id: string, modelId: string) {
+    const row = rows.find((item) => item.id === id);
+    if (!row || effortReloads.has(id) || closed) return;
+    effortReloads.add(id);
+    const controller = new AbortController();
+    pendingControllers.add(controller);
+    try {
+      if (!row.managed) await read(id);
+      await updateCatalog(id, controller.signal, true);
+      if (offEffort(id, modelId) === 'none') return;
+      await store.change((state) => {
+        const saved = state.connections.find((item) => item.id === id);
+        if (saved?.requestFailures) delete saved.requestFailures[modelId];
+      }, controller.signal);
+      await reload();
+    } catch (error) {
+      if (!closed) logFailure('model_catalog_refresh_failed', error, { provider: row.provider });
+    } finally {
+      pendingControllers.delete(controller);
+    }
   }
   async function refreshCatalogs(targets = rows) {
     const controller = new AbortController();
