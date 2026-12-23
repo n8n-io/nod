@@ -1986,7 +1986,7 @@ export function createAgentBrowserComputer(options: {
           const secret = input.kind === 'otp' ? input.code! : step.value;
           const identifier = input.kind === 'identifier' || step.value === input.username;
           if (!identifier) state.secrets.add(secret);
-          const field = await focusField(state, devtools, step.selector);
+          const field = await readyField(state, devtools, document, step.selector, signal);
           if (field.origin !== input.origin)
             throw new Error('The login field is on a different origin.');
           signal?.throwIfAborted();
@@ -2075,6 +2075,27 @@ export function createAgentBrowserComputer(options: {
     const field = await devtools.focused();
     if (!field) throw new BrowserActionError('browser_card_field');
     return field;
+  }
+
+  async function readyField(
+    state: BrowserState,
+    devtools: Awaited<ReturnType<typeof openDevtools>>,
+    document: string,
+    selector: string,
+    signal?: AbortSignal,
+  ) {
+    const readyBy = performance.now() + (options.submitReadyMs ?? 30_000);
+    for (;;) {
+      signal?.throwIfAborted();
+      try {
+        return await focusField(state, devtools, selector);
+      } catch (error) {
+        if (state.closed || state.closing || performance.now() >= readyBy) throw error;
+      }
+      if ((await devtools.document()) !== document)
+        throw new BrowserActionError('browser_card_changed');
+      await delay(100, undefined, { signal });
+    }
   }
 
   async function checkout(state: BrowserState, devtools: Awaited<ReturnType<typeof openDevtools>>) {
@@ -2262,10 +2283,12 @@ export function createAgentBrowserComputer(options: {
           const privateValue = step.field === 'number' || step.field === 'securityCode';
           if (privateValue) for (const value of step.values) state.secrets.add(value);
           const selection = fields[step.field]!;
-          const field = await focusField(
+          const field = await readyField(
             state,
             devtools,
+            document,
             typeof selection === 'string' ? selection : selection.selector,
+            signal,
           );
           if (field.origin !== input.destinations[step.field])
             throw new BrowserActionError('browser_card_site');
