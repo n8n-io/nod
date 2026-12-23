@@ -12292,6 +12292,16 @@ test('new models from pi.dev keep each provider’s own address, headers and acc
   const azure = await backend.catalog('azure', 'api_key', azureKey);
   assert.equal(azure[0]?.spec.baseUrl, azureKey.url);
 
+  const reload = async () => specs(await backend.catalog('fireworks', 'api_key', key, fireworks));
+  catalogs.fireworks = [
+    entry('fixture/completions', 'openai-completions', { compat: { thinkingFormat: 'new' } }),
+  ];
+  const refused = await reload();
+  assert.deepEqual(refused.get('fixture/completions'), specs(fireworks).get('fixture/completions'));
+  assert.equal(refused.has('fixture/messages'), false);
+  catalogs.fireworks = [];
+  assert.deepEqual(await reload(), specs(fireworks));
+
   available = false;
   assert.deepEqual(await backend.catalog('azure', 'api_key', azureKey, azure), azure);
   assert.deepEqual(

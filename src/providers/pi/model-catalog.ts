@@ -192,7 +192,7 @@ export async function selectModels(
   )
     return matched;
   const added: Model<Api>[] = [];
-  let loaded = false;
+  let current = new Set<unknown>();
   try {
     const response = await request(`https://pi.dev/api/models/providers/${provider}?types=chat`, {
       redirect: 'error',
@@ -203,7 +203,7 @@ export async function selectModels(
       .array(z.unknown())
       .max(10000)
       .parse(await response.json());
-    loaded = true;
+    current = new Set(listed.map((entry) => Object(entry).id).filter(Boolean));
     for (const entry of listed) {
       const { id, api, baseUrl } = Object(entry);
       if (known.has(id) || (wanted && !wanted.has(id))) continue;
@@ -238,7 +238,7 @@ export async function selectModels(
   for (const model of saved)
     if (
       !known.has(model.id) &&
-      (wanted ? wanted.has(model.id) : !loaded) &&
+      (wanted ? wanted.has(model.id) : !current.size || current.has(model.id)) &&
       local.some(({ api, baseUrl }) => api === model.api && baseUrl === model.baseUrl)
     ) {
       known.add(model.id);

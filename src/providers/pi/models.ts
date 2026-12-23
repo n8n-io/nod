@@ -1053,9 +1053,9 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
             .filter((id) => id?.startsWith('claude-')),
           ...previous.map((model) => model.id),
         ]);
-        return (
-          offered.length && matched.length ? matched : [...new Set([...local, ...matched])]
-        ).map(definition);
+        return (matched.length && (offered.length || previous.length) ? matched : local).map(
+          definition,
+        );
       }
       if (provider === 'amazon-bedrock') return bedrockCatalog(select, credential);
       if (provider === 'google-vertex') return vertexCatalog(local, select, credential);

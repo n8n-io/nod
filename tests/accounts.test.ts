@@ -6213,6 +6213,11 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
       await list('claude-fable-5-2');
       await owner.refreshCatalog(selected.connectionId);
       assert.deepEqual(models(), ['claude-fable-5-2', 'claude-opus-5-5']);
+      await list();
+      await owner.refreshCatalogs();
+      await owner.refreshCatalog(selected.connectionId);
+      assert.deepEqual(models(), ['claude-fable-5-2', 'claude-opus-5-5']);
+      await list('claude-fable-5-2');
       const access = await owner.resolve();
       assert.equal(access.definition.choice.id, 'claude-opus-5-5');
       await access.needsReconnect!();
