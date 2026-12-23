@@ -23,4 +23,4 @@ Use this skill for a new animated mascot in Nod. Keep generated art, source refe
 
 ## Codex tool order
 
-Use `image_gen` for new visual jobs, `exec_command` for the bundled scripts and checks, `view_image` for visual inspection, and Pets MCP tools for final validation and upload lifecycle. Use `html_preview` or `html_render` for an app mockup only. Do not replace the bundled pet scripts with a hand-built compositor or size-only validator. Do not upload or select a pet until the exact final bytes pass every required gate.
+Use `image_gen` for new visual jobs, `exec_command` for the referenced scripts and checks, `view_image` for visual inspection, and Pets MCP tools for final validation and upload lifecycle. Use `html_preview` or `html_render` for an app mockup only. Do not replace the bundled pet scripts with a hand-built compositor or size-only validator. Do not upload or select a pet until the exact final bytes pass every required gate.

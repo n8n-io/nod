@@ -11,7 +11,7 @@ Use this workflow when adding a new animated mascot or replacing an existing one
 
 ## 1. Write the brief
 
-Record the canonical reference, fixed identity cues, forbidden parts, animation states, and final atlas layout. ChatGPT v2 uses an `8 Ã— 11` atlas with `192 Ã— 208` cells and a `1536 Ã— 2288` output.
+Record the canonical reference, fixed identity cues, forbidden parts, animation states, and final atlas layout. ChatGPT v2 uses an `8 ? 11` atlas with `192 ? 208` cells and a `1536 ? 2288` output.
 
 ## 2. Prepare the run
 
@@ -43,4 +43,4 @@ Run focused typecheck and UI stylesheet checks. Inspect the avatar picker, selec
 
 ## Codex tool order
 
-Use native `image_gen` for new visual jobs, `exec_command` for bundled scripts and checks, `view_image` for visual inspection, and Pets MCP tools for final validation and upload lifecycle. Use `html_preview` or `html_render` only for an app mockup or browser preview. Never replace the bundled pet scripts with a hand-built compositor or size-only validator.
+Use native `image_gen` for new visual jobs, `exec_command` for bundled scripts and checks, `view_image` for visual inspection, and Pets MCP tools for final validation and upload lifecycle. Use `html_preview` or `html_render` only for an app mockup or browser preview. Never replace the referenced pet scripts with a hand-built compositor or size-only validator.
