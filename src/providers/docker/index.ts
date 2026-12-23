@@ -5,6 +5,7 @@ import type { ConnectedCli, Workspace } from '../../ports/computer.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
 import {
   botAccount,
+  pruneWorkspaceToolOutputs,
   retireWorkspaceBot,
   runWorkspaceCommand,
   WorkspaceCommandError,
@@ -131,7 +132,7 @@ finally:
 `;
 
 const daemonUnavailable =
-  /cannot connect to the docker daemon|is the docker daemon running|error during connect|write eof|connection refused|container .* is not running|no such container|container .* is restarting/i;
+  /cannot connect to the docker daemon|failed to connect to the docker api|is the docker daemon running|error during connect|runtime unavailable\b|(?:write|unexpected) eof|\b(?:EPIPE|ECONNRESET)\b|connection (?:refused|reset by peer)|container .* is not running|no such container|container .* is restarting/i;
 const daemonRecoveryTimeoutMs = 15_000;
 const daemonRecoveryIntervalMs = 250;
 
@@ -164,6 +165,7 @@ export function createDockerWorkspace(options: {
           let waitMs = recoveryIntervalMs;
           while (true) {
             signal?.throwIfAborted();
+            if (ready) await ready(signal);
             try {
               await stop(signal);
               return;
@@ -172,10 +174,10 @@ export function createDockerWorkspace(options: {
               if (
                 signal?.aborted ||
                 remaining <= 0 ||
-                !daemonUnavailable.test(cause instanceof Error ? cause.message : String(cause))
+                !(cause instanceof WorkspaceCommandError) ||
+                (cause.uncertain && !daemonUnavailable.test(cause.message))
               )
                 throw cause;
-              if (ready) await ready(signal);
               const wait = Math.min(waitMs, deadline - Date.now());
               waitMs = Math.min(waitMs * 2, Math.max(recoveryIntervalMs, 1000));
               if (wait > 0) await delay(wait, undefined, { signal });
@@ -205,6 +207,20 @@ export function createDockerWorkspace(options: {
         bot,
         spawn: options.spawn,
       }),
+    pruneToolOutputs: async (maxAgeMs, pruneOptions) => {
+      if (ready) await ready(pruneOptions?.signal);
+      pruneOptions?.signal?.throwIfAborted();
+      const resolvedMaxAgeMs = typeof maxAgeMs === 'function' ? await maxAgeMs() : maxAgeMs;
+      if (resolvedMaxAgeMs <= 0) return 0;
+      pruneOptions?.signal?.throwIfAborted();
+      return pruneWorkspaceToolOutputs({
+        container: options.container,
+        maxAgeMs: resolvedMaxAgeMs,
+        signal: pruneOptions?.signal,
+        keep: pruneOptions?.keep,
+        spawn: options.spawn,
+      });
+    },
     available: options.available,
   });
 }
@@ -231,28 +247,24 @@ export function createCommandWorkspace(options: {
     input: CommandInput & { environment: Record<string, string>; cli: ConnectedCli },
   ): Promise<CommandResult>;
   retireBot?(id: string, bot: BotAccount): Promise<void>;
+  pruneToolOutputs?(
+    maxAgeMs: number | (() => Promise<number> | number),
+    options?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
+  ): Promise<number>;
   available?(): boolean;
 }): Workspace {
-  let unavailable: string | undefined;
+  type Stop = (signal?: AbortSignal) => Promise<void>;
+  let fence: { message: string; reason: string; stops: Stop[] } | undefined;
   let disposed = false;
   let lifecycle = new AbortController();
   const shutdown = new AbortController();
-  let recovery: Promise<string | undefined> | undefined;
+  let recovery: Promise<void> | undefined;
   const pending = new Set<Promise<unknown>>();
-  function recover(error: WorkspaceCommandError) {
-    if (unavailable) return Promise.resolve(unavailable);
+  function guarded(task: () => Promise<void>) {
     const current = (async (previous) => {
       lifecycle.abort();
       await Promise.allSettled([previous, ...pending]);
-      if (unavailable) return unavailable;
-      try {
-        if (!error.stop) throw new Error('Its processes cannot be checked.');
-        await error.stop(shutdown.signal);
-        lifecycle = new AbortController();
-      } catch (cause) {
-        unavailable ??= `${error.message} Nod could not confirm that its processes stopped: ${cause instanceof Error ? cause.message : String(cause)} Restart Nod before continuing.`;
-        return unavailable;
-      }
+      await task();
     })(recovery);
     recovery = current;
     void current.finally(() => {
@@ -260,13 +272,58 @@ export function createCommandWorkspace(options: {
     });
     return current;
   }
+  async function confirm(message: string, stops: Stop[], signal: AbortSignal) {
+    try {
+      for (const stop of stops) await stop(signal);
+      fence = undefined;
+      lifecycle = new AbortController();
+    } catch (cause) {
+      if (fence && signal.aborted && !shutdown.signal.aborted) return;
+      fence = {
+        message,
+        stops,
+        reason: `${message} Nod could not confirm that its processes stopped: ${cause instanceof Error ? cause.message : String(cause)} Nod checks again before the next command and runs nothing until the check passes.`,
+      };
+    }
+  }
+  async function recover(error: WorkspaceCommandError) {
+    const stop: Stop =
+      error.stop ??
+      (async () => {
+        throw new Error('Its processes cannot be checked.');
+      });
+    const join = () => {
+      fence?.stops.push(stop);
+      return !!fence;
+    };
+    if (!join())
+      await guarded(async () => {
+        if (!join()) await confirm(error.message, [stop], shutdown.signal);
+      });
+    return fence?.reason;
+  }
   async function supervise(
     run: (signal: AbortSignal) => Promise<CommandResult>,
     signal?: AbortSignal,
   ) {
-    while (recovery) await recovery;
+    let waited = false;
+    while (recovery) {
+      waited = true;
+      await recovery;
+    }
     if (disposed) throw new Error('The workspace is unavailable. Restart Nod before continuing.');
-    if (unavailable) throw new Error(unavailable);
+    if (fence && !waited) {
+      const { message, stops } = fence;
+      await guarded(() =>
+        confirm(
+          message,
+          stops,
+          signal ? AbortSignal.any([signal, shutdown.signal]) : shutdown.signal,
+        ),
+      );
+    }
+    signal?.throwIfAborted();
+    if (fence) throw new Error(fence.reason);
     const operation = run(signal ? AbortSignal.any([signal, lifecycle.signal]) : lifecycle.signal);
     pending.add(operation);
     try {
@@ -296,7 +353,7 @@ export function createCommandWorkspace(options: {
       );
     return result;
   }
-  const available = () => !disposed && !unavailable && options.available?.() !== false;
+  const available = () => !disposed && !fence && options.available?.() !== false;
   return {
     connectedCliAvailable: Boolean(options.runConnectedCommand),
     ...(options.retireBot
@@ -308,6 +365,29 @@ export function createCommandWorkspace(options: {
             pending.add(operation);
             try {
               await operation;
+            } finally {
+              pending.delete(operation);
+            }
+          },
+        }
+      : {}),
+    ...(options.pruneToolOutputs
+      ? {
+          pruneToolOutputs: async (
+            maxAgeMs: number | (() => Promise<number> | number),
+            pruneOptions?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
+          ) => {
+            if (disposed) return 0;
+            const combined = pruneOptions?.signal
+              ? AbortSignal.any([lifecycle.signal, pruneOptions.signal])
+              : lifecycle.signal;
+            const operation = options.pruneToolOutputs!(maxAgeMs, {
+              signal: combined,
+              keep: pruneOptions?.keep,
+            });
+            pending.add(operation);
+            try {
+              return await operation;
             } finally {
               pending.delete(operation);
             }
@@ -359,18 +439,26 @@ export function createCommandWorkspace(options: {
       if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
         throw new Error('The artifact size limit is invalid.');
       const base = `/workspace/${id}`;
-      const target = posix.relative(base, workspaceFile(id, path));
+      const full = workspaceFile(id, path);
+      const target = posix.relative(base, full);
       const chunks: Buffer[] = [];
       let identity: string | undefined;
       let offset = 0;
       let size = 0;
       do {
-        const { stdout } = await helper(
-          id,
-          artifactReadProgram,
-          { base, path: target, maxBytes, offset, identity },
-          { maxBytes: artifactChunk + 1024 },
-        );
+        let stdout: Buffer;
+        try {
+          ({ stdout } = await helper(
+            id,
+            artifactReadProgram,
+            { base, path: target, maxBytes, offset, identity },
+            { maxBytes: artifactChunk + 1024 },
+          ));
+        } catch (error) {
+          if (error instanceof Error && error.message === artifactReadFailures.get('missing'))
+            throw new Error(`No file exists at ${full}.`);
+          throw error;
+        }
         const line = stdout.indexOf(10);
         const header = stdout.subarray(0, Math.max(line, 0)).toString();
         if (line < 0 || line > 1024 || (identity !== undefined && header !== identity))
@@ -409,17 +497,31 @@ export function createCommandWorkspace(options: {
           throw new Error(
             `The bot folders could not be prepared: ${result.stderr.toString().trim() || `exit code ${result.exitCode}`}.`,
           );
+        return result.stdout.toString();
       };
       let ready: Promise<void> | undefined;
       const prepare = () =>
         (ready ??= (async () => {
+          const own = [`bots/${bot!.id}`, `team/${bot!.id}.md`];
+          const settle = async () =>
+            (
+              await step(
+                `cd ${root} && taken=$(for p in ${own.join(' ')}; do if [ -e "$p" ] || [ -L "$p" ]; then [ "$(stat -c %u "$p")" = "$(id -u)" ] || echo "$p"; fi; done) && if [ -n "$taken" ]; then echo "$taken"; else mkdir -p ${path}/.home && [ "$(stat -c %u ${path})" = "$(id -u)" ] && ln -sfn ../../team ${path}/team; fi`,
+                bot,
+              )
+            )
+              .split('\n')
+              .filter((name) => own.includes(name));
           await step(
-            `chmod 755 ${root} && mkdir -p ${root}/team ${root}/bots && chmod 1777 ${root}/team ${root}/bots && cd ${root} && for p in bots/${bot!.id} team/${bot!.id}.md; do if [ -e "$p" ] || [ -L "$p" ]; then [ "$(stat -c %u "$p")" = ${bot!.uid} ] || mv -- "$p" "$(dirname "$p")/.taken-$(date +%s%N)-$(basename "$p")"; fi; done`,
+            `chmod 755 ${root} && mkdir -p ${root}/team ${root}/bots && chmod 1777 ${root}/team ${root}/bots`,
           );
+          const taken = await settle();
+          if (!taken.length) return;
           await step(
-            `mkdir -p ${path}/.home && [ "$(stat -c %u ${path})" = "$(id -u)" ] && ln -sfn ../../team ${path}/team`,
-            bot,
+            `cd ${root} && for p in ${taken.join(' ')}; do mv -- "$p" "$(dirname "$p")/.taken-$(date +%s%N)-$(basename "$p")"; done`,
           );
+          if ((await settle()).length)
+            throw new Error('The bot folders could not be prepared: another user holds them.');
         })().catch((error) => {
           ready = undefined;
           throw error;

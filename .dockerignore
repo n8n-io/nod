@@ -8,6 +8,7 @@
 !patches/**
 !tsconfig.json
 !vite.config.ts
+!scripts/css-imports.mjs
 !index.html
 !public/
 !public/**
@@ -22,3 +23,9 @@
 !deployment/self-host/
 !deployment/self-host/Dockerfile
 !deployment/self-host/healthcheck.mjs
+!desktop/licenses/speech.md
+!desktop/scripts/engine-dependencies.mjs
+!desktop/scripts/release-tools.mjs
+!desktop/scripts/runtime-build-lock.json
+!desktop/scripts/runtime-inputs.mjs
+!desktop/scripts/speech-sources.mjs

@@ -107,6 +107,23 @@ Nod uses apps only in work you started: a message you sent, a task that started 
 - Window text and pictures go to your model provider like any other tool result, and are part of [conversation traces](/trust/conversation-traces/) when you share them. Pictures are replaced with `[image]` there. Window pictures aren't redacted: whatever is visible in the window, private content included, reaches the model. Only Vault entry in Nod's own browser keeps secrets out.
 - The check can see only what the accessibility service provides. Apps can hide content from that service. A window can also change between the last check and the operating system receiving input.
 - Apps that draw their own controls, such as some games, show little to accessibility. Nod can't use them.
+- Before each window picture, the system lists every open window. A busy or low-memory computer can take too long to list them, and agent-desktop gives a picture only 5 seconds. Nod then tries the picture once more. If that also times out, the error says so and gives a next step.
+
+## Your Chrome browser
+
+In the Nod desktop app, you can connect your existing Google Chrome browser through the Nod Chrome extension. The extension comes with the app and isn't in the Chrome Web Store, so you add it to Chrome yourself once:
+
+1. In Nod, go to **Settings > Computer use**, turn on **Use your Chrome browser**, then select **Connect Chrome**. Nod opens a folder that contains **Nod for Chrome**.
+2. In Chrome, go to `chrome://extensions` and turn on **Developer mode**.
+3. Drag the **Nod for Chrome** folder onto that page, or select **Load unpacked** and choose the folder. Nod connects by itself.
+
+Keep **Developer mode** on, because Chrome can turn off extensions added this way without it, and leave the folder where it is. Nod updates the files in that folder along with the app, and Chrome uses the new version after you restart it. If an update fails, Nod keeps the previous version and shows the reason in **Settings > Computer use**.
+
+To connect again after you disconnect in Nod, select **Connect Chrome**, then open the Nod extension in Chrome and select **Reconnect**. If you disconnected in the extension, you only need **Reconnect**.
+
+- Personal Chrome access runs only in requests you start, never in scheduled or background runs.
+- Nod opens new tabs in its **Nod** tab group and can read and act in any open public tab (within your allowed sites when you turn off **Allow all public websites**), blocks local and private network addresses, and never reads password fields or cookies.
+- Any step that sends, submits, changes, or deletes something goes through the same [trust check and approval flow](/trust/approvals/).
 
 ## Related resources
 

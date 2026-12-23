@@ -56,7 +56,14 @@ export interface DiscoveredOAuthTokens {
 export interface DiscoveredOAuthServerMetadata {
   issuer: string;
   authorization_response_iss_parameter_supported?: boolean;
+  revocation_endpoint?: string;
+  revocation_endpoint_auth_methods_supported?: string[];
 }
+
+export type DiscoveredRevocationStatus = 'revoked' | 'unsupported' | 'failed';
+
+export type DiscoveredRevocationResult =
+  { status: 'revoked' } | { status: 'unsupported' } | { status: 'failed'; reason: string };
 
 export interface DiscoveredOAuthDiscovery {
   authorizationServerUrl: string;
@@ -75,6 +82,16 @@ export type DiscoveredOAuthState = {
   discovery?: DiscoveredOAuthDiscovery;
 };
 
+export function publicClientMetadata(redirectUri: string) {
+  return {
+    client_name: 'Nod',
+    redirect_uris: [redirectUri],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+  };
+}
+
 export interface DiscoveredOAuth {
   begin(
     endpoint: string,
@@ -82,7 +99,8 @@ export interface DiscoveredOAuth {
     state: string,
     scope?: string,
     clientId?: string,
-    metadata?: AppOAuthMetadata,
+    source?:
+      { kind: 'http'; metadata?: AppOAuthMetadata } | { kind: 'mcp'; clientMetadataUrl?: string },
   ): Promise<{ url: string; saved: DiscoveredOAuthState }>;
   finish(
     endpoint: string,
@@ -94,4 +112,9 @@ export interface DiscoveredOAuth {
     saved: DiscoveredOAuthState,
     signal?: AbortSignal,
   ): Promise<DiscoveredOAuthState>;
+  revoke?(
+    endpoint: string,
+    saved: DiscoveredOAuthState,
+    signal?: AbortSignal,
+  ): Promise<DiscoveredRevocationResult>;
 }

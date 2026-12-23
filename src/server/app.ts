@@ -11,9 +11,9 @@ import Fastify, { type FastifyReply } from 'fastify';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
-import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
+import { registerCompression } from './compression.ts';
 import type { PoolClient } from 'pg';
+import type { createAccountSession } from './account.ts';
 import type { SpeechService } from './speech.ts';
 import { messageInput, registerAudioMessages } from './audio-messages.ts';
 import { messageTooLongError } from '../shared/message-limits.ts';
@@ -26,8 +26,10 @@ import {
   configuration,
   dataRoot,
   desktopAccess,
+  desktopMode,
   ownerId,
   port,
+  webRoot,
 } from './config.ts';
 import { events, refresh, type ServerEvent } from './events.ts';
 import { afterCommit, transaction } from './transaction.ts';
@@ -57,8 +59,16 @@ import { VaultError } from './vault.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { isMessageReaction } from '../shared/emoji.ts';
 import { accessKey, registerLocalAccess } from './access.ts';
+import { registerAuditLog, type AuditLogSink } from './audit-log.ts';
 import { logFailure, withFailureLog, type FailureLogSink } from './failure-log.ts';
 import { fileBytes } from '../shared/files.ts';
+import {
+  askReasons,
+  trustErrorClasses,
+  trustFailureCodes,
+  trustRejections,
+} from '../shared/trust.ts';
+import { askReasonVersion } from './trust.ts';
 import { BrowserActionError, type BrowserViewFrame, type Computer } from '../ports/computer.ts';
 import { browserErrorMessage } from '../shared/browser-errors.ts';
 import { browserHandoffInputs } from '../shared/browser-handoff.ts';
@@ -80,7 +90,7 @@ import { validateRequestText } from './request-text.ts';
 import { confirmationChangedEvent } from './approvals.ts';
 import { createCardInteractions } from './card-interactions.ts';
 
-const messageFields = `m.id,m.role,m.text,m.bot_id AS "botId",CASE WHEN m.role='user' THEN m.display_text END AS "displayText",m.audio_caption AS "audioCaption",m.turn_id AS "turnId",m.created_at AS "createdAt",m.attachments,m.stream_id AS "streamId",m.reaction,m.assistant_reaction AS "assistantReaction",m.reply_to_message_id AS "replyToMessageId",m.suggestions,m.presentation,m.answer_choices AS "answerChoices",(${pendingAnswerChoicesSql}) AS "answerChoicesPending",
+const messageFields = `m.id,m.mentions,m.speaker_bot_id AS "speakerBotId",(SELECT b.name FROM bots b WHERE b.owner_id=m.owner_id AND b.id=m.speaker_bot_id) AS "speakerName",m.role,m.text,m.bot_id AS "botId",CASE WHEN m.role='user' THEN m.display_text END AS "displayText",m.audio_caption AS "audioCaption",m.turn_id AS "turnId",m.created_at AS "createdAt",m.attachments,m.stream_id AS "streamId",m.reaction,m.assistant_reaction AS "assistantReaction",m.reply_to_message_id AS "replyToMessageId",m.suggestions,m.presentation,m.answer_choices AS "answerChoices",(${pendingAnswerChoicesSql}) AS "answerChoicesPending",
  (m.role='user' AND (m.approval_answer IS NOT NULL OR (m.question_answer IS NOT NULL AND m.text<>'' AND jsonb_array_length(m.attachments)=0))) AS "cardAnswer",
  (m.role='user' AND m.card_choice) AS "cardChoice",
  CASE WHEN m.role='assistant' AND m.answer_choices IS NOT NULL THEN (SELECT json_build_object('answer',a.question_answer,'text',a.text) FROM messages a
@@ -100,7 +110,7 @@ const messageFields = `m.id,m.role,m.text,m.bot_id AS "botId",CASE WHEN m.role='
      AND NOT EXISTS (SELECT 1 FROM approvals a JOIN chain c ON c.id IN (a.turn_id,a.execution_turn_id)
        WHERE a.owner_id=u.owner_id AND a.status IN ('confirmed','executing','uncertain','completed'))
  )) AS "retryable",
- CASE WHEN m.role='assistant' THEN (SELECT json_build_object('id',a.id,'status',a.status,'action',a.action,'title',a.title,'decline',a.decline,'cardQuestion',a.card_question,'args',a.args,'failure',CASE WHEN a.status IN ('expired','uncertain') AND jsonb_typeof(a.result->'error')='string' THEN a.result->>'error' END,'active',u.status IN ('running','waiting'),'executionActive',e.status IN ('queued','running','waiting')) FROM approvals a
+ CASE WHEN m.role='assistant' THEN (SELECT json_build_object('id',a.id,'status',a.status,'action',a.action,'title',a.title,'decline',a.decline,'cardQuestion',a.card_question,'reason',a.details->'reason','reasonVersion',a.details->'reasonVersion','trustCheck',a.details->'trustCheck','args',a.args,'failure',CASE WHEN a.status IN ('expired','uncertain') AND jsonb_typeof(a.result->'error')='string' THEN a.result->>'error' END,'active',u.status IN ('running','waiting'),'executionActive',e.status IN ('queued','running','waiting')) FROM approvals a
    JOIN turns u ON u.id=a.turn_id AND u.owner_id=a.owner_id LEFT JOIN turns e ON e.id=a.execution_turn_id AND e.owner_id=a.owner_id
    WHERE a.confirmation_message_id=m.id AND a.owner_id=m.owner_id LIMIT 1) END AS "approval",
  CASE WHEN m.role='assistant' AND (m.answer_choices IS NOT NULL OR EXISTS (SELECT 1 FROM approvals a WHERE a.confirmation_message_id=m.id AND a.owner_id=m.owner_id))
@@ -131,7 +141,8 @@ const messageFields = `m.id,m.role,m.text,m.bot_id AS "botId",CASE WHEN m.role='
      WHERE k.owner_id=m.owner_id AND k.message_id=target.id LIMIT 1) END,
    json_build_object('id',target.id,'role',target.role,'text',COALESCE(m.reply_quote,''),'isQuote',m.reply_quote IS NOT NULL)) END AS "replyTo"`;
 const chatScopeSql = (bot: string) =>
-  `NOT ${reactionReplySql('m')} AND m.bot_id IS NOT DISTINCT FROM ${bot}::uuid`;
+  `NOT ${reactionReplySql('m')} AND m.bot_id IS NOT DISTINCT FROM ${bot}::uuid
+   AND (m.bot_id IS NULL OR EXISTS (SELECT 1 FROM bots b WHERE b.id=m.bot_id AND b.owner_id=m.owner_id AND b.archived_at IS NULL))`;
 const chatMessageSql = `NOT ${reactionReplySql('m')} AND m.bot_id IS NULL`;
 const textMessageOptions = {
   bodyLimit: 8 * 1024 * 1024,
@@ -150,11 +161,42 @@ type ApprovalRow = {
   title?: string | null;
   decline?: string | null;
   cardQuestion?: string | null;
+  reason?: unknown;
+  reasonVersion?: unknown;
+  trustCheck?: unknown;
   active: boolean;
   executionActive: boolean | null;
   failure?: string | null;
 };
 type ChoiceAnswerRow = { answer: unknown; text: string };
+
+const askedSchema = z.object({
+  reason: z.enum(askReasons),
+  reasonVersion: z.number().int().optional().catch(undefined),
+  trustCheck: z
+    .union([
+      z.strictObject({
+        errorClass: z.enum(trustErrorClasses),
+        status: z.number().int().min(400).max(599).optional(),
+        code: z.enum(trustFailureCodes).optional(),
+      }),
+      z.strictObject({ rejection: z.enum(trustRejections) }),
+    ])
+    .optional()
+    .catch(undefined),
+});
+
+function askedView(row: ApprovalRow) {
+  const asked = askedSchema.safeParse({
+    reason: row.reason,
+    reasonVersion: row.reasonVersion ?? undefined,
+    trustCheck: row.trustCheck ?? undefined,
+  });
+  if (!asked.success) return {};
+  const { reason, reasonVersion, trustCheck } = asked.data;
+  if (reason === 'unrequested' && (reasonVersion ?? 0) < askReasonVersion) return {};
+  return { reason, ...(trustCheck ? { trustCheck } : {}) };
+}
 
 function approvalState(row: ApprovalRow): ApprovalState {
   if (row.status === 'pending') return row.active ? 'pending' : 'expired';
@@ -269,6 +311,7 @@ function messageView(row: MessageRow): Message {
             ...(approval.decline ? { decline: approval.decline } : {}),
             ...approvalContent(approval.action, approval.args),
             ...(approval.cardQuestion ? { cardQuestion: approval.cardQuestion } : {}),
+            ...askedView(approval),
           },
         }
       : {}),
@@ -284,6 +327,8 @@ function messageView(row: MessageRow): Message {
 }
 
 export interface AppDependencies {
+  accountSession?: ReturnType<typeof createAccountSession>;
+  auditLog?: AuditLogSink;
   failureLog?: FailureLogSink;
   analytics?: CaptureAnalytics;
   admission?: WorkAdmission;
@@ -364,77 +409,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
     forceCloseConnections: true,
   });
   const streams = new Set<ServerResponse>();
-  const compressGzip = promisify(gzip);
-  const compressBrotli = promisify(brotliCompress);
-  const compressibleType =
-    /^(?:application\/(?:json|javascript)|text\/(?!event-stream)|image\/svg\+xml)/i;
-  function preferredEncoding(header: unknown): 'br' | 'gzip' | null {
-    const accept =
-      typeof header === 'string' ? header : Array.isArray(header) ? header.join(',') : '';
-    if (!accept) return null;
-    let br = 0;
-    let gzipQ = 0;
-    let star = 0;
-    for (const part of accept.split(',')) {
-      const [rawName, ...params] = part.trim().toLowerCase().split(';');
-      if (!rawName) continue;
-      let q = 1;
-      for (const param of params) {
-        const [k, v] = param.trim().split('=');
-        if (k === 'q') {
-          const parsed = Number(v);
-          q = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-        }
-      }
-      if (rawName === 'br') br = Math.max(br, q);
-      else if (rawName === 'gzip') gzipQ = Math.max(gzipQ, q);
-      else if (rawName === '*') star = Math.max(star, q);
-    }
-    const brAllowed = br > 0 || (br === 0 && !/\bbr\b/i.test(accept) && star > 0);
-    const gzipAllowed = gzipQ > 0 || (gzipQ === 0 && !/\bgzip\b/i.test(accept) && star > 0);
-    if (brAllowed && (!gzipAllowed || br >= gzipQ)) return 'br';
-    if (gzipAllowed) return 'gzip';
-    return null;
-  }
-  app.addHook('onSend', async (request, reply, payload) => {
-    if (
-      payload == null ||
-      reply.getHeader('content-encoding') ||
-      reply.getHeader('content-range') ||
-      request.method === 'HEAD' ||
-      reply.statusCode < 200 ||
-      reply.statusCode === 204 ||
-      reply.statusCode === 206 ||
-      reply.statusCode === 304
-    )
-      return payload;
-    const contentType = String(reply.getHeader('content-type') ?? '');
-    if (!compressibleType.test(contentType)) return payload;
-    const raw =
-      typeof payload === 'string'
-        ? Buffer.from(payload)
-        : Buffer.isBuffer(payload)
-          ? payload
-          : null;
-    if (!raw || raw.length < 1024) return payload;
-    const encoding = preferredEncoding(request.headers['accept-encoding']);
-    if (!encoding) return payload;
-    const compressed =
-      encoding === 'br'
-        ? await compressBrotli(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
-        : await compressGzip(raw, { level: 6 });
-    reply.header('content-encoding', encoding);
-    const existingVary = reply.getHeader('vary');
-    const varyText = Array.isArray(existingVary)
-      ? existingVary.join(', ')
-      : existingVary
-        ? String(existingVary)
-        : '';
-    if (!varyText) reply.header('vary', 'Accept-Encoding');
-    else if (!/\baccept-encoding\b/i.test(varyText))
-      reply.header('vary', `${varyText}, Accept-Encoding`);
-    reply.removeHeader('content-length');
-    return compressed;
+  await registerCompression(app, {
+    compressAssets: !desktopMode,
+    root: process.env.NODE_ENV === 'production' ? webRoot : undefined,
   });
   const browserFrameAcks = new Map<
     string,
@@ -450,6 +427,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     stopEventFanout();
     for (const stream of streams) stream.end();
   });
+  registerAuditLog(app, dependencies.auditLog);
   registerLocalAccess(
     app,
     port,
@@ -560,7 +538,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return result.rows;
   }
   app.get('/api/configuration', async () => publicConfiguration());
-  app.get('/api/state', async () => {
+  let revision: string | undefined;
+  const currentRevision = () => (revision ??= randomUUID());
+  async function readState() {
+    const eventRevision = currentRevision();
     const existingThread = (
       await pool.query<{ id: string; at: string | null }>(
         `SELECT id,to_char(chat_cleared_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
@@ -638,6 +619,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     ]);
     const planning = dependencies.planningTasks?.();
     return {
+      eventRevision,
       threadId: thread.id,
       ...(cleared ? { chatClearedAt: cleared } : {}),
       ...(recovery ? { chatRecovery: recovery } : {}),
@@ -657,7 +639,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
       ...(sleepNotice ? { sleepNotice: true as const } : {}),
       configuration: publicConfiguration(),
     };
-  });
+  }
+  app.get('/api/state', readState);
+  dependencies.accountSession?.register(app, { ownerId, readState });
   app.get('/api/messages/search', async (request) => {
     const { q, botId } = z
       .object({ q: z.string().trim().min(1).max(200), botId: z.uuid().optional() })
@@ -703,8 +687,21 @@ export async function createApp(dependencies: AppDependencies = {}) {
   });
   app.get('/api/messages/around/:id', async (request) => {
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
-    const { botId } = z.object({ botId: z.uuid().optional() }).parse(request.query);
+    const { botId, limit } = z
+      .object({
+        botId: z.uuid().optional(),
+        limit: z.coerce.number().int().min(1).max(60).optional(),
+      })
+      .parse(request.query);
     const thread = await activeThread(pool);
+    if (limit === 1) {
+      const { rows } = await pool.query(
+        `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.hidden_at IS NULL AND ${chatScopeSql('$4')}`,
+        [id, ownerId, thread.id, botId ?? null],
+      );
+      if (!rows.length) throw Object.assign(new Error('Message not found.'), { statusCode: 404 });
+      return messageViews(rows);
+    }
     const hit = (
       await pool.query(
         `SELECT m.created_at FROM messages m WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.hidden_at IS NULL AND ${chatScopeSql('$4')}`,
@@ -713,8 +710,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
     ).rows[0];
     if (!hit) throw Object.assign(new Error('Message not found.'), { statusCode: 404 });
     const { rows } = await pool.query(
-      `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND ${chatScopeSql('$5')} AND m.created_at BETWEEN $3::timestamptz-interval '1 day' AND $3::timestamptz+interval '1 day' ORDER BY (m.id=$4) DESC,abs(extract(epoch FROM m.created_at-$3::timestamptz)),m.id LIMIT 60`,
-      [ownerId, thread.id, hit.created_at, id, botId ?? null],
+      `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND ${chatScopeSql('$5')} AND m.created_at BETWEEN $3::timestamptz-interval '1 day' AND $3::timestamptz+interval '1 day' ORDER BY (m.id=$4) DESC,abs(extract(epoch FROM m.created_at-$3::timestamptz)),m.id LIMIT $6`,
+      [ownerId, thread.id, hit.created_at, id, botId ?? null, limit ?? 60],
     );
     return messageViews(rows);
   });
@@ -889,7 +886,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return cancelTurns(
       client,
       threadId,
-      { sessionId, withdrawRequest: true, withdrawWholeRequest: false },
+      {
+        sessionId,
+        withdrawRequest: true,
+        withdrawWholeRequest: false,
+        reason: 'question_dismissed',
+      },
       capture,
       'owner',
     );
@@ -1189,6 +1191,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       {
         channel: 'web',
         displayText: input.displayText,
+        mentions: input.mentions,
         replyToMessageId: input.replyToMessageId,
         replyQuote: input.replyQuote,
         seenMessageId: input.seenMessageId,
@@ -1219,58 +1222,64 @@ export async function createApp(dependencies: AppDependencies = {}) {
       return { ok: true };
     });
   });
-  const serializeEvent = (event: ServerEvent) => {
-    const payload =
-      event.type === 'refresh'
-        ? { type: 'refresh' }
-        : event.type === 'activity' && event.ownerId === ownerId
-          ? { type: 'activity', items: event.items }
-          : event.type === 'delta' && event.ownerId === ownerId && event.channel === 'web'
-            ? {
-                type: 'delta',
-                threadId: event.threadId,
-                turnId: event.turnId,
-                ...(event.botId ? { botId: event.botId } : {}),
-                text: event.text,
-                streamId: event.streamId,
-                done: event.done,
-              }
-            : event.type === 'trace' && event.ownerId === ownerId
-              ? { type: 'trace', turnId: event.turnId }
+  const clientEvent = (event: ServerEvent) =>
+    event.type === 'refresh'
+      ? { type: 'refresh' }
+      : event.type === 'activity' && event.ownerId === ownerId
+        ? { type: 'activity', items: event.items }
+        : event.type === 'delta' && event.ownerId === ownerId && event.channel === 'web'
+          ? {
+              type: 'delta',
+              threadId: event.threadId,
+              turnId: event.turnId,
+              ...(event.botId ? { botId: event.botId } : {}),
+              text: event.text,
+              streamId: event.streamId,
+              done: event.done,
+            }
+          : event.type === 'trace' && event.ownerId === ownerId
+            ? { type: 'trace', turnId: event.turnId }
+            : event.type === 'chrome' && event.ownerId === ownerId
+              ? { type: 'chrome' }
               : undefined;
-    return payload ? `data: ${JSON.stringify(payload)}\n\n` : undefined;
-  };
   const eventStreams = new Set<ServerResponse>();
   let keepalive: ReturnType<typeof setInterval> | undefined;
   const writable = (stream: ServerResponse) => !stream.destroyed && !stream.writableEnded;
   const broadcast = (event: ServerEvent) => {
+    if (!eventStreams.size && !revision) return;
+    const payload = clientEvent(event);
+    if (!payload) return;
+    if (event.type !== 'trace' && event.type !== 'chrome') revision = undefined;
     if (!eventStreams.size) return;
-    const frame = serializeEvent(event);
-    if (!frame) return;
+    const frame = `data: ${JSON.stringify(payload)}\n\n`;
     for (const stream of eventStreams) {
       if (writable(stream)) stream.write(frame);
     }
   };
-  stopEventFanout = () => {
-    events.off('event', broadcast);
+  function stopKeepalive() {
     if (keepalive) {
       clearInterval(keepalive);
       keepalive = undefined;
     }
+  }
+  app.addHook('onReady', async () => {
+    events.on('event', broadcast);
+  });
+  stopEventFanout = () => {
+    events.off('event', broadcast);
+    stopKeepalive();
     eventStreams.clear();
   };
-  const refreshFrame = 'data: {"type":"refresh"}\n\n';
   app.get('/api/events', async (_request, reply) => {
     reply.hijack();
     if (!writable(reply.raw)) return;
     const cleanup = () => {
       streams.delete(reply.raw);
       eventStreams.delete(reply.raw);
-      if (!eventStreams.size) stopEventFanout();
+      if (!eventStreams.size) stopKeepalive();
     };
     reply.raw.on('close', cleanup);
     if (!eventStreams.size) {
-      events.on('event', broadcast);
       keepalive = setInterval(() => {
         for (const stream of eventStreams) {
           if (writable(stream)) stream.write(': keepalive\n\n');
@@ -1288,7 +1297,10 @@ export async function createApp(dependencies: AppDependencies = {}) {
         'X-Accel-Buffering': 'no',
       });
       reply.raw.flushHeaders();
-      if (writable(reply.raw)) reply.raw.write(refreshFrame);
+      if (writable(reply.raw))
+        reply.raw.write(
+          `data: ${JSON.stringify({ type: 'refresh', eventRevision: currentRevision() })}\n\n`,
+        );
     } catch (error) {
       cleanup();
       throw error;
@@ -1336,6 +1348,13 @@ export async function createApp(dependencies: AppDependencies = {}) {
     const versions = await artifacts.readArtifactVersions(request.params.id);
     if (!versions.length) return reply.code(404).send({ error: 'Artifact not found.' });
     return { versions };
+  });
+  app.put<{ Params: { id: string } }>('/api/artifacts/:id', async (request) => {
+    const file = await request.file();
+    if (!file) throw Object.assign(new Error('Choose a file to save.'), { statusCode: 400 });
+    const saved = await artifacts.saveArtifactVersion(request.params.id, await file.toBuffer());
+    refresh();
+    return saved;
   });
   app.delete<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
     if (!(await artifacts.deleteArtifact(request.params.id)))

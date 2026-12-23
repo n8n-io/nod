@@ -7,8 +7,8 @@ import { ScheduleDetail, ScheduleRow } from '../pages/schedule';
 import { TaskCard } from '../pages/tasks';
 import { NewPlan } from './plan-controls';
 import { ScheduleIdeas } from './schedule-ideas';
-import { ChevronDown, ChevronLeft } from './icons';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, Loading, Notice } from './ui';
+import { ChevronDown, ChevronLeft } from '../ui/icons';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, Loading, Notice } from '../ui/ui';
 import {
   StatusPill,
   WorkRow,
@@ -18,6 +18,8 @@ import {
   type WorkView,
 } from './bot-work';
 import { useDateFormat } from '../lib/date-format';
+import './work-dialog.css';
+import '../pages/tasks.css';
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -96,7 +98,12 @@ export default function WorkDialog({
               {work.open.map((item) => (
                 <WorkRow
                   key={item.id}
-                  title={item.title}
+                  assignedId={!botId ? item.botId : null}
+                  title={
+                    !botId && item.delegation
+                      ? `${item.delegation.name} · ${item.title}`
+                      : item.title
+                  }
                   line={taskHeadline(item)}
                   end={<StatusPill task={item} />}
                   onOpen={() => openTask(item.id)}
@@ -109,7 +116,12 @@ export default function WorkDialog({
               {(finishedOpen ? work.done : work.done.slice(0, 5)).map((item) => (
                 <WorkRow
                   key={item.id}
-                  title={item.title}
+                  assignedId={!botId ? item.botId : null}
+                  title={
+                    !botId && item.delegation
+                      ? `${item.delegation.name} · ${item.title}`
+                      : item.title
+                  }
                   line={taskHeadline(item)}
                   onOpen={() => openTask(item.id)}
                 />
@@ -133,9 +145,13 @@ export default function WorkDialog({
   } else if (view.kind === 'task') {
     body = task ? (
       <>
-        {head(task.title, botId ? `${name}’s task` : 'Task', <StatusPill task={task} />)}
+        {head(
+          task.title,
+          botId ? `${name}’s task` : (task.delegation?.name ?? 'Task'),
+          <StatusPill task={task} />,
+        )}
         <div className="work-dialog-body work-dialog-task">
-          <TaskCard key={task.id} task={task} open />
+          <TaskCard key={task.id} task={task} open onAnswered={onClose} />
         </div>
       </>
     ) : (

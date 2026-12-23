@@ -1,8 +1,9 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import type { useAppSignIn } from '../hooks/use-app-sign-in';
 import { desktopLinksAvailable } from '../lib/desktop';
-import { cn } from '../lib/utils';
-import { Button } from './ui';
+import { clsx as cn } from 'clsx';
+import { Button } from '../ui/ui';
+import './connect-row.css';
 
 type SignIn = ReturnType<typeof useAppSignIn>;
 

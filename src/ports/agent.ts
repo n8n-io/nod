@@ -42,7 +42,7 @@ export type RuntimeObservation = (
       status: 'succeeded' | 'failed' | 'cancelled';
       output?: unknown;
       error?: string;
-      failure?: MessageFailure;
+      failure?: ToolFailureReason;
       finishedAt: string;
       durationMs: number;
     }
@@ -52,6 +52,7 @@ export interface BrowserStep {
   step: BrowserAction | { action: 'upload'; selector: string; path: string };
   page: BrowserPage;
   typed: string[];
+  typedEarlier: Array<{ address: string; text: string }>;
   subagent: boolean;
 }
 
@@ -112,6 +113,7 @@ export interface RuntimeContext {
   resumed?: boolean;
   contextRestart?: string;
   prompt: string;
+  promptFrom?: 'owner';
   audioCaption?: string;
   background?: boolean;
   scheduledRun?: boolean;
@@ -132,6 +134,8 @@ export interface RuntimeContext {
   localFiles?: boolean;
   computerUse?: boolean;
   computerUseOff?: boolean;
+  chromeBrowser?: boolean;
+  chromeBrowserOff?: boolean;
   mcpServers?: ConnectedMcpServer[];
   currentMessageId?: string;
   automatic?: boolean;
@@ -145,6 +149,7 @@ export interface RuntimeContext {
     attachments?: MessageAttachment[];
   };
   history: Array<{
+    id?: string;
     role: string;
     text: string;
     audioCaption?: string;
@@ -175,6 +180,8 @@ export interface RuntimeContext {
   confirmedActions?: string[];
   approvals?: Array<{ title: string; status: string; createdAt: string }>;
   taskContext?: {
+    assigned?: boolean;
+    untrustedResults?: unknown[];
     id: string;
     title: string;
     brief: string;
@@ -184,6 +191,7 @@ export interface RuntimeContext {
   };
   tasks?: import('../shared/contracts.ts').Task[];
   bot?: { id: string; uid: number; name: string; job: string; instructions: string };
+  mentions?: Array<{ id: string; name: string; job: string; label: string }>;
   bots?: Array<{ id: string; name: string; job: string }>;
   workspacePath: string;
   signal: AbortSignal;
@@ -228,6 +236,8 @@ export interface RuntimeContext {
     | { result: unknown }
   >;
   delta(text: string, streamId?: string, done?: boolean): void;
+  progress?(): void;
+  holdProgress?<T>(work: () => Promise<T>): Promise<T>;
   publish(path: string, name?: string, artifact?: string): Promise<Artifact>;
   readAudio?(audio: AgentAudio, signal: AbortSignal): Promise<Uint8Array>;
   readAttachment?(
@@ -264,6 +274,7 @@ export interface RuntimeContext {
     signal?: AbortSignal,
     admit?: (asks: boolean, read?: boolean) => Promise<void>,
     nested?: boolean,
+    onReadResult?: (succeeded: boolean) => void,
   ): Promise<unknown>;
 
   manage(
@@ -295,6 +306,8 @@ export interface RuntimeContext {
 export interface RuntimeResult {
   status: 'succeeded' | 'failed' | 'waiting_credentials' | 'waiting_user';
   error?: string;
+  failure?: 'connection_service' | 'no_message' | 'unknown';
+  cause?: unknown;
   waitingFor?: 'question' | 'approval' | 'credentials';
   message?: string;
   replyToMessageId?: string | null;
@@ -389,6 +402,7 @@ export interface AgentSessionOptions extends ExecutionScope {
   contextRestart?: string;
   keepWarm?(): Promise<boolean>;
   systemPrompt: string;
+  sharedSystemPrompt?: string;
   ownerContext?: string;
   compactInstructions?: { systemPrompt: string; ownerContext?: string };
   tools: AgentTool[];
@@ -458,6 +472,28 @@ export const messageFailures = [
   'delivery',
 ] as const;
 export type MessageFailure = (typeof messageFailures)[number];
+export const toolFailureReasons = [
+  ...messageFailures,
+  'timeout',
+  'unavailable',
+  'not_found',
+  'outside_workspace',
+  'task_closed',
+  'task_handoff',
+  'wrong_session',
+  'click_intercepted',
+  'page_changed',
+  'navigation_failed',
+  'action_rejected',
+  'no_page',
+  'wait_condition',
+  'script_error',
+  'trust_refused',
+  'rate_limited',
+  'permission',
+  'other',
+] as const;
+export type ToolFailureReason = (typeof toolFailureReasons)[number];
 export class MessageRejectedError extends Error {
   reason: MessageFailure;
   constructor(reason: MessageFailure, message: string, options?: ErrorOptions) {

@@ -10,8 +10,8 @@ export const agentModels: Partial<Record<ModelProvider, string>> = {
   'cloudflare-workers-ai': '@cf/zai-org/glm-5.3',
   deepseek: 'deepseek-flash',
   fireworks: 'accounts/fireworks/models/kimi-k3',
-  google: 'gemini-4-argon',
-  'google-vertex': 'gemini-4-argon',
+  google: 'gemini-4-hydrogen',
+  'google-vertex': 'gemini-4-hydrogen',
   groq: 'qwen/qwen3.8-27b',
   huggingface: 'moonshotai/Kimi-K3',
   'kimi-coding': 'k3',
@@ -49,6 +49,7 @@ export const memoryModels: Partial<Record<ModelProvider, string>> = {
   hostinger: 'gpt-6-luna',
   google: 'gemini-3.8-flash',
   'google-vertex': 'gemini-3.8-flash',
+  bifrost: 'anthropic/claude-haiku-5-5',
   mistral: 'mistral-small-latest',
   opencode: 'gpt-6-luna',
   'vercel-ai-gateway': 'openai/gpt-6-luna',
@@ -57,17 +58,22 @@ export const memoryModels: Partial<Record<ModelProvider, string>> = {
 
 export function defaultModel(provider: ModelProvider, models: ModelChoice[], method?: ModelMethod) {
   if (provider === 'amazon-bedrock' && models.length > 1) return undefined;
+  const newestOpus = models
+    .filter((model) => provider === 'anthropic' && model.id.startsWith('claude-opus-'))
+    .sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }))[0];
   const preferred =
     (provider === 'openai' && models.find((model) => model.id === 'gpt-6.2-sol')) ||
     (method === 'subscription' && models.find((model) => model.id === 'gpt-6-sol')) ||
-    models.find((model) => model.id === agentModels[provider]);
+    models.find((model) => model.id === agentModels[provider]) ||
+    newestOpus;
   if (preferred || provider === 'google') return preferred;
   return models[0];
 }
 
 export function defaultEffort(model: ModelChoice): ModelEffort {
   return (
-    (['medium', 'high'] as const).find((effort) => model.efforts.includes(effort)) ??
+    (['medium', 'high', 'low'] as const).find((effort) => model.efforts.includes(effort)) ??
+    model.efforts.find((effort) => effort !== 'off') ??
     model.efforts[0]
   );
 }

@@ -7,8 +7,14 @@ import {
   Play,
   Sparkles,
   Square,
-} from '../components/icons';
-import type { Activity, Schedule, ScheduleHistory, ScheduleRun } from '../../shared/contracts';
+} from '../ui/icons';
+import type {
+  Activity,
+  ChannelBlockReason,
+  Schedule,
+  ScheduleHistory,
+  ScheduleRun,
+} from '../../shared/contracts';
 import { StatusIcon, statusLabels } from '../components/turn-status';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage, requestAccountVersion } from '../lib/api';
@@ -22,9 +28,14 @@ import { describeModelFailure } from '../../shared/model-quota';
 import { ModelFailureInline } from '../components/model-failure';
 import { MessageText } from '../components/message';
 import { PauseSwitch, ScheduleEditor, useDirectChange } from '../components/plan-controls';
-import { Button, Loading, Notice } from '../components/ui';
+import { Button, Loading, Notice } from '../ui/ui';
 import { money } from '../lib/money';
 import { ScheduleCost, ScheduleModel } from '../components/model-choices';
+import './tasks.css';
+
+const instructionNotice = (
+  <Notice>Nod needs a complete instruction. Select Edit schedule to review and save it.</Notice>
+);
 
 const focusMessage = (messageId: string) =>
   window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
@@ -172,6 +183,7 @@ function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: (
         : schedule.kind === 'once'
           ? 'One time'
           : null,
+    schedule.needsInstruction ? 'Review instruction' : null,
     schedule.kind === 'once'
       ? schedule.runAt
         ? date(schedule.runAt)
@@ -340,6 +352,7 @@ export function ScheduleRow({
           <LiveLine item={live} quiet={false} />
         </div>
       )}
+      {schedule.needsInstruction && instructionNotice}
       {runError && <Notice>{runError}</Notice>}
       {!onOpen && (
         <div
@@ -503,6 +516,7 @@ export function ScheduleDetail({
           <LiveLine item={live} quiet={false} />
         </div>
       )}
+      {schedule.needsInstruction && instructionNotice}
       {runError && <Notice>{runError}</Notice>}
       <div className="schedule-detail-card">
         <div className="schedule-detail-row">
@@ -548,6 +562,29 @@ function quietScheduleRun(run: ScheduleRun) {
   );
 }
 
+const channelNames = { telegram: 'Telegram', whatsapp: 'WhatsApp' } as const;
+
+const blockReasons: Record<ChannelBlockReason, string> = {
+  message_owner_changed: 'the message belongs to another account',
+  question_closed: 'the question was already answered',
+  channel_access_changed: 'channel access changed',
+  reply_window_closed: "the chat app's reply window closed",
+  message_changed: 'the message changed',
+  presentation_unavailable: "Nod couldn't prepare the message",
+  thread_changed: 'the conversation changed',
+};
+
+function deliveryText(delivery: ScheduleRun['delivery']) {
+  if (!delivery || delivery.result === 'nothing_sent') return null;
+  const channel = delivery.target === 'web' ? 'your chat app' : channelNames[delivery.target];
+  if (delivery.result === 'sent') return `Sent to ${channel}`;
+  if (delivery.result === 'waiting') return `Waiting to send to ${channel}`;
+  if (delivery.result === 'not_confirmed') return `${channel} didn't confirm delivery`;
+  if (delivery.result === 'blocked')
+    return `Didn't reach ${channel}${delivery.reason ? `: ${blockReasons[delivery.reason]}` : ''}`;
+  return delivery.target === 'web' ? 'Shown in Nod only' : `Not sent to ${channel}`;
+}
+
 function ScheduleRunLine({
   run,
   selected,
@@ -578,7 +615,8 @@ function ScheduleRunLine({
         </span>
         <span className="schedule-run-preview">
           {(() => {
-            const failure = run.error ? describeModelFailure(run.error) : undefined;
+            const failure =
+              run.modelFailed && run.error ? describeModelFailure(run.error) : undefined;
             return failure
               ? `${failure.title} — ${failure.guidance}`
               : run.error ||
@@ -612,6 +650,7 @@ function ScheduleRunDetail({
       ? `${money(run.costUsd)}${['queued', 'running', 'waiting'].includes(run.status) ? ' so far' : ' recorded cost'}`
       : null,
     run.timeZone !== dateFormat.timeZone ? run.timeZone : null,
+    deliveryText(run.delivery),
   ].filter(Boolean);
   return (
     <section
@@ -642,7 +681,7 @@ function ScheduleRunDetail({
       {facts.length > 0 && <p className="saved-plan-note">{facts.join(' · ')}</p>}
       {run.error &&
         (() => {
-          const failure = describeModelFailure(run.error);
+          const failure = run.modelFailed ? describeModelFailure(run.error) : undefined;
           return failure ? (
             <div className="schedule-run-error">
               <ModelFailureInline failure={failure} />

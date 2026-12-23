@@ -1,25 +1,31 @@
 import { z } from 'zod';
 import type { Pool } from 'pg';
+import { ownerTimeZoneSql } from './preferences.ts';
 import { withdrawnSql } from './turn-chain.ts';
 export function activeThreadSql(alias = 'm') {
   return `${alias}.thread_id=(SELECT th.id FROM threads th WHERE th.owner_id=${alias}.owner_id AND th.archived_at IS NULL)`;
 }
+
+const bound = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
 
 const inputSchema = z
   .object({
     query: z.string().trim().min(1).max(4000).optional(),
     before: z.uuid().optional(),
     cursor: z.uuid().optional(),
-    from: z.iso.date().optional(),
-    to: z.iso.date().optional(),
+    from: bound.optional(),
+    to: bound.optional(),
     around: z.uuid().optional(),
     order: z.enum(['relevance', 'newest']).default('relevance'),
   })
   .refine((input) => input.query || input.around || input.from || input.to, {
     message: 'Search with query, from or to, or read around a result id.',
   })
-  .refine((input) => !input.from || !input.to || input.from <= input.to, {
-    message: 'The start date must not follow the end date.',
+  .refine(({ from, to }) => !from || !to || from.includes('T') === to.includes('T'), {
+    message: 'Use two local dates or two timestamps with UTC offsets.',
+  })
+  .refine(({ from, to }) => !from || !to || Date.parse(from) <= Date.parse(to), {
+    message: 'The start must not follow the end.',
   });
 
 export interface HistoryMessage {
@@ -45,7 +51,7 @@ export function createHistorySearch({
 }) {
   const kept = (alias: string) =>
     standing ? ` AND NOT (${alias}.role='user' AND ${withdrawnSql(alias)})` : '';
-  return async function search(raw: unknown) {
+  return async function search(raw: unknown, size = 20) {
     const { query, before, cursor, from, to, around, order } = inputSchema.parse(raw);
     if (around) {
       const { rows } = await pool.query<HistoryMessage>(
@@ -80,18 +86,19 @@ export function createHistorySearch({
       : undefined;
     if (before && !boundary) throw new Error('This history result is unavailable.');
     const terms = `WITH terms AS (SELECT replace(plainto_tsquery('english',coalesce($2,''))::text,'&','|')::tsquery AS q,
-      coalesce((SELECT time_zone FROM preferences WHERE owner_id=$1),'UTC') AS zone,
+      ${ownerTimeZoneSql} AS zone,
       (SELECT th.id FROM threads th WHERE th.owner_id=$1 AND th.archived_at IS NULL) AS thread_id)`;
-    const scope = (alias: string) =>
-      `${alias}.owner_id=$1 AND ${alias}.thread_id=terms.thread_id${
-        before
-          ? ` AND (${alias}.created_at,${alias}.id)<($3,$4::uuid)`
-          : ' AND ($3::timestamptz IS NULL OR $4::uuid IS NULL OR TRUE)'
-      }${from ? ` AND (${alias}.created_at AT TIME ZONE terms.zone)::date>=$5` : ' AND ($5::date IS NULL OR TRUE)'}${
-        to
-          ? ` AND (${alias}.created_at AT TIME ZONE terms.zone)::date<=$6`
-          : ' AND ($6::date IS NULL OR TRUE)'
-      }`;
+    const timestamp = (from ?? to)?.includes('T');
+    const type = timestamp ? 'timestamptz' : 'date';
+    const scope = (alias: string) => {
+      const created = timestamp
+        ? `${alias}.created_at`
+        : `(${alias}.created_at AT TIME ZONE terms.zone)::date`;
+      return `${alias}.owner_id=$1 AND ${alias}.thread_id=terms.thread_id
+        AND ($3::timestamptz IS NULL OR (${alias}.created_at,${alias}.id)<($3,$4::uuid))
+        AND ($5::${type} IS NULL OR ${created}>=$5)
+        AND ($6::${type} IS NULL OR ${created}<=$6)`;
+    };
     const where = (alias: string, column: string) =>
       query ? `${scope(alias)} AND to_tsvector('english',${column}) @@ terms.q` : scope(alias);
     const ordered = (alias: string, column: string) =>
@@ -114,7 +121,7 @@ export function createHistorySearch({
         : Promise.resolve({ rows: [] }),
       pool.query<HistoryMessage & { place: string; total: number }>(
         `${terms}, docs AS (
-         SELECT m.id,m.owner_id,m.turn_id,m.role,m.text,m.created_at,to_tsvector('english',m.text) AS v
+         SELECT m.id,m.owner_id,m.turn_id,m.role,m.text,m.created_at,${query && order === 'relevance' ? "to_tsvector('english',m.text)" : 'NULL::tsvector'} AS v
          FROM messages m CROSS JOIN terms WHERE ${where('m', 'm.text')} AND m.hidden_at IS NULL${kept('m')}),
        corpus_size AS (
          SELECT CASE WHEN (SELECT count(*) FROM (SELECT DISTINCT lexeme FROM unnest(tsvector_to_array(to_tsvector('english',coalesce($2,'')))) lexeme) lex)>1
@@ -131,7 +138,7 @@ export function createHistorySearch({
        ranked AS (
          SELECT id,role,text,created_at,row_number() OVER (ORDER BY ${query && order === 'relevance' ? 'score DESC,' : ''}created_at DESC,id DESC) AS place FROM scores),
        position AS (SELECT place FROM ranked WHERE id=$7::uuid),
-       hits AS (SELECT * FROM ranked WHERE $7::uuid IS NULL OR place>(SELECT place FROM position) ORDER BY place LIMIT 21)
+       hits AS (SELECT * FROM ranked WHERE $7::uuid IS NULL OR place>(SELECT place FROM position) ORDER BY place LIMIT ${size + 1})
        SELECT hits.id,hits.role,left(hits.text,6000) AS text,length(hits.text)>6000 AS shortened,hits.created_at,hits.place,
          (SELECT count(*)::int FROM ranked) AS total FROM hits ORDER BY place`,
         [...values, cursor ?? null],
@@ -144,8 +151,8 @@ export function createHistorySearch({
       );
       if (!rows.length) throw new Error('This history cursor does not match the search.');
     }
-    const picked = page.rows.slice(0, 20);
-    const nextCursor = page.rows.length > 20 ? picked.at(-1)!.id : null;
+    const picked = page.rows.slice(0, size);
+    const nextCursor = page.rows.length > size ? picked.at(-1)!.id : null;
     const { rows: messages } = picked.length
       ? await pool.query<HistoryMessage>(
           `WITH terms AS (

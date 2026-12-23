@@ -1,21 +1,29 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync } from 'node:zlib';
+import fastifyStatic from '@fastify/static';
+import Fastify from 'fastify';
 import pg from 'pg';
+import { registerCompression } from '../src/server/compression.ts';
 import { parseIntoClientConfig } from 'pg-connection-string';
 import type { Agent, RuntimeContext, RuntimeResult } from '../src/ports/agent.ts';
 import type { Artifact, AppState, MessageHistoryPage } from '../src/shared/contracts.ts';
 import { createAgentBrowserComputer } from '../src/providers/agent-browser/index.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
+import { runWorkspaceCommand } from '../src/providers/docker/command.ts';
+import { createCommandWorkspace } from '../src/providers/docker/index.ts';
 import { createAgentRuntime } from '../src/runtime/index.ts';
 import { createChannels } from '../src/server/channels.ts';
 import { browserDownloadPdf, createBrowserDownloadFixture } from './browser-download-fixture.ts';
 import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
-import { accessCookie, accessKey } from '../src/server/access.ts';
+import { accessCookie, accessKey, registerLocalAccess } from '../src/server/access.ts';
 
 const native = process.env.NOD_TEST_NATIVE_DOWNLOAD === 'true';
 const pdfHash = createHash('sha256').update(browserDownloadPdf).digest('hex');
@@ -25,6 +33,133 @@ const telegram = {
   TELEGRAM_WEBHOOK_SECRET_TOKEN: 'fixture-browser-download-webhook-secret',
   TELEGRAM_ALLOWED_USER_ID: '123456',
 };
+
+test('web assets and the entry page use compression but only versioned assets stay in the cache', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-static-'));
+  const app = Fastify();
+  const desktop = Fastify();
+  const remote = Fastify();
+  try {
+    await mkdir(join(root, 'assets'));
+    const file = 'assets/app-BpKM12_k.js';
+    const source = Buffer.from('const items = [' + '1,'.repeat(6000) + '];');
+    await writeFile(join(root, file), source);
+    const font = await readFile(new URL('../src/web/fonts/GeistMono-Core.woff2', import.meta.url));
+    const fontPath = 'assets/GeistMono-Core-GH_48Mzl.woff2';
+    await writeFile(join(root, fontPath), font);
+    const page = Buffer.from('<!doctype html><main>' + 'Nod '.repeat(500) + '</main>');
+    await writeFile(join(root, 'index.html'), page);
+    const brotli = brotliCompressSync(source);
+    await writeFile(join(root, file + '.br'), brotli);
+    await registerCompression(app, { root });
+    await rm(join(root, file + '.br'));
+    await app.register(fastifyStatic, { root, wildcard: false });
+    app.setNotFoundHandler((_request, reply) => reply.sendFile('index.html'));
+    app.get('/api/download', (_, reply) =>
+      reply
+        .type('application/javascript')
+        .header('cache-control', 'private, no-store')
+        .send(Readable.from(source)),
+    );
+    for (const url of ['/', '/index.html', '/settings']) {
+      const response = await app.inject({ url, headers: { 'accept-encoding': 'br' } });
+      assert.equal(response.headers['content-encoding'], 'br');
+      assert.match(String(response.headers.vary), /Accept-Encoding/i);
+      assert.doesNotMatch(String(response.headers['cache-control']), /immutable/);
+      assert.deepEqual(brotliDecompressSync(response.rawPayload), page);
+    }
+    const typeface = await app.inject({
+      url: '/' + fontPath,
+      headers: { 'accept-encoding': 'br, gzip' },
+    });
+    assert.match(String(typeface.headers['cache-control']), /immutable/);
+    assert.equal(typeface.headers['content-encoding'], undefined);
+    assert.deepEqual(typeface.rawPayload, font);
+    const url = '/' + file;
+    for (const encoding of ['br', 'gzip', 'identity']) {
+      const response = await app.inject({ url, headers: { 'accept-encoding': encoding } });
+      assert.equal(response.statusCode, 200);
+      assert.match(String(response.headers.vary), /Accept-Encoding/i);
+      assert.match(String(response.headers['cache-control']), /immutable/);
+      assert.equal(
+        response.headers['content-encoding'],
+        encoding === 'identity' ? undefined : encoding,
+      );
+      const bytes = response.rawPayload;
+      assert.deepEqual(
+        encoding === 'br'
+          ? brotliDecompressSync(bytes)
+          : encoding === 'gzip'
+            ? gunzipSync(bytes)
+            : bytes,
+        source,
+      );
+    }
+    const prebuilt = await app.inject({ url, headers: { 'accept-encoding': 'br, gzip' } });
+    assert.equal(prebuilt.headers['content-encoding'], 'br');
+    assert.deepEqual(prebuilt.rawPayload, brotli);
+    const gzip = await app.inject({ url, headers: { 'accept-encoding': 'br;q=0, gzip' } });
+    assert.equal(gzip.headers['content-encoding'], 'gzip');
+    assert.deepEqual(gunzipSync(gzip.rawPayload), source);
+    const signIn = Buffer.from('<!doctype html><form>' + 'Access '.repeat(200) + '</form>');
+    await mkdir(join(root, 'src/web'), { recursive: true });
+    const chat = Buffer.from('<!doctype html><main>' + 'Chat '.repeat(240) + '</main>');
+    await writeFile(join(root, 'src/web/chat.html'), chat);
+    await writeFile(join(root, 'src/web/access.html'), signIn);
+    await registerCompression(remote);
+    const key = randomUUID();
+    registerLocalAccess(remote, 4310, { key });
+    await remote.register(fastifyStatic, { root, wildcard: false });
+    remote.setNotFoundHandler((_request, reply) => reply.sendFile('index.html'));
+    const navigation = {
+      host: 'localhost:4310',
+      'sec-fetch-mode': 'navigate',
+      'sec-fetch-dest': 'document',
+      'accept-encoding': 'br',
+    };
+    for (const path of ['/', '/settings', '/?message=fixture']) {
+      const locked = await remote.inject({ url: path, headers: navigation });
+      assert.deepEqual(brotliDecompressSync(locked.rawPayload), signIn);
+      assert.match(String(locked.headers['cache-control']), /no-store/);
+      const signedIn = await remote.inject({
+        url: path,
+        headers: { ...navigation, cookie: `${accessCookie(4310)}=${key}` },
+      });
+      assert.deepEqual(brotliDecompressSync(signedIn.rawPayload), path === '/' ? chat : page);
+      assert.match(String(signedIn.headers['cache-control']), /no-store/);
+    }
+    const privacy = await remote.inject({ url: '/privacy', headers: navigation });
+    assert.deepEqual(brotliDecompressSync(privacy.rawPayload), page);
+    assert.equal(
+      (await remote.inject({ url: '/api/session', headers: navigation })).statusCode,
+      401,
+    );
+    await registerCompression(desktop, { root, compressAssets: false });
+    await desktop.register(fastifyStatic, { root, wildcard: false });
+    const entry = await desktop.inject({ url: '/', headers: { 'accept-encoding': 'br' } });
+    assert.equal(entry.headers['content-encoding'], undefined);
+    assert.deepEqual(entry.rawPayload, page);
+    const local = await desktop.inject({ url, headers: { 'accept-encoding': 'br, gzip' } });
+    assert.equal(local.headers['content-encoding'], undefined);
+    assert.match(String(local.headers['cache-control']), /immutable/);
+    assert.deepEqual(local.rawPayload, source);
+    const range = await app.inject({
+      url,
+      headers: { 'accept-encoding': 'br', range: 'bytes=4-1200' },
+    });
+    assert.equal(range.statusCode, 206);
+    assert.deepEqual(range.rawPayload, source.subarray(4, 1201));
+    const download = await app.inject({
+      url: '/api/download',
+      headers: { 'accept-encoding': 'br' },
+    });
+    assert.equal(download.headers['cache-control'], 'private, no-store');
+    assert.deepEqual(download.rawPayload, source);
+  } finally {
+    await Promise.all([app.close(), desktop.close(), remote.close()]);
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test(
   'browser downloads pass through runtime publication, owned HTTP delivery and Telegram multipart',
@@ -92,6 +227,8 @@ test(
     const publicationOperations: Promise<unknown>[] = [];
     let completedTurns = 0;
     let stagingCompletion: Promise<unknown> | undefined;
+    let workspaceWriter: ReturnType<typeof createCommandWorkspace> | undefined;
+    let nextTask: RuntimeContext['taskContext'];
     let publicationRead: { started(): void; resume: Promise<void> } | undefined;
     cleanup.push(async () => {
       const results = await Promise.allSettled(
@@ -377,7 +514,9 @@ test(
           await publicationRead?.resume;
           return readFile(join(dataRoot, 'workspaces', threadId, path));
         },
+        taskContext: async () => nextTask,
         writeArtifact: async (threadId, path, bytes, signal) => {
+          if (workspaceWriter) return workspaceWriter.writeArtifact(threadId, path, bytes, signal);
           await stagingCompletion;
           signal?.throwIfAborted();
           await writeFile(join(dataRoot, 'workspaces', threadId, path), bytes);
@@ -1068,6 +1207,144 @@ test(
               runtimes.delete(prompt);
             }
           }
+        },
+      );
+      await t.test(
+        'bot chat and bot task turns resolve relative workspace paths from their bot folder',
+        async (test) => {
+          const botId = randomUUID();
+          await db.pool.query(
+            `INSERT INTO bots (id, owner_id, name, job, instructions, model, uid)
+             VALUES ($1, $2, 'Analyst', 'Prepare reports', '', 'null'::jsonb, 100001)`,
+            [botId, ownerId],
+          );
+          const submitted = await threads.submitUserMessage('Held bot publish', [], { botId });
+          await waitFor(() => held.has(submitted.turnId));
+          const context = held.get(submitted.turnId)!;
+          test.after(() => release.get(submitted.turnId)!());
+          const botDir = join(dataRoot, 'workspaces', context.threadId, 'bots', botId);
+          await mkdir(join(botDir, 'outputs'), { recursive: true });
+          await writeFile(join(botDir, 'outputs', 'brief.md'), '# Bot brief\n');
+          const shared = await context.publish('outputs/brief.md');
+          assert.equal(shared.name, 'brief.md');
+          const fetched = await app.inject({ method: 'GET', url: shared.url, headers });
+          assert.equal(fetched.statusCode, 200);
+          assert.equal(fetched.body, '# Bot brief\n');
+          assert.equal(
+            Buffer.from(await context.readWorkspaceFile!('outputs/brief.md', 1024)).toString(),
+            '# Bot brief\n',
+          );
+          const base = `/workspace/${context.threadId}`;
+          await assert.rejects(
+            context.publish('/home/node/outside.md'),
+            new RegExp(`Only files inside this workspace \\(${base}\\) can be published`),
+          );
+          await assert.rejects(
+            context.readWorkspaceFile!('/home/node/outside.md', 1024),
+            new RegExp(`Files must stay within the task workspace \\(${base}\\)`),
+          );
+          release.get(submitted.turnId)!();
+          await succeeded(submitted.turnId);
+        },
+      );
+      await t.test(
+        'a browser download and a chat attachment staged in a bot task are readable by its workspace user',
+        async (test) => {
+          workspaceWriter = createCommandWorkspace({
+            workspaceRoot: join(dataRoot, 'workspaces'),
+            instructions: '',
+            runCommand: (id, args, input) => {
+              const request = JSON.parse(input.input!);
+              request.base = join(dataRoot, 'workspaces', id);
+              return runWorkspaceCommand({
+                container: 'nod-workspace-fixture',
+                threadId: id,
+                args,
+                ...input,
+                input: JSON.stringify(request),
+                spawn: (_command, programArgs, options) => {
+                  assert.equal(
+                    programArgs[programArgs.indexOf('--workdir') + 1],
+                    `/workspace/${id}`,
+                    'Workspace recovery must not run on the test host.',
+                  );
+                  return spawn('python3', ['-u', '-c', programArgs.at(-1)!], {
+                    ...options,
+                    stdio: 'pipe',
+                  });
+                },
+              });
+            },
+          });
+          test.after(() => {
+            workspaceWriter = undefined;
+            nextTask = undefined;
+          });
+          const botId = randomUUID();
+          await db.pool.query(
+            `INSERT INTO bots (id, owner_id, name, job, instructions, model, uid)
+             VALUES ($1, $2, 'Bookkeeper', 'Reconcile budgets', '', 'null'::jsonb, 100002)`,
+            [botId, ownerId],
+          );
+          const thread = (await threads.activeThread()).id;
+          const upload = await localArtifacts.storeArtifact(
+            Buffer.from('synthetic budget sheet'),
+            'budget.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            thread,
+          );
+          const stale = join(
+            dataRoot,
+            'workspaces',
+            thread,
+            threads.stagedUploadName(upload.id, upload.name),
+          );
+          await mkdir(dirname(stale), { recursive: true });
+          await writeFile(stale, 'staged privately by an older version', { mode: 0o600 });
+          await chmod(stale, 0o600);
+          nextTask = {
+            id: randomUUID(),
+            title: 'Reconcile the budget',
+            brief: 'Compare the statement with the budget.',
+            doneWhen: 'Totals match.',
+            revision: 1,
+          };
+          const submitted = await threads.submitUserMessage('Held bot task staging', [upload], {
+            botId,
+          });
+          await waitFor(() => held.has(submitted.turnId));
+          const context = held.get(submitted.turnId)!;
+          test.after(() => release.get(submitted.turnId)!());
+          const download = await context.publishBrowserFile!({
+            bytes: Buffer.from('synthetic statement'),
+            name: 'statement.pdf',
+            mimeType: 'application/pdf',
+          });
+          const attachment = context.attachments.find((file) => file.id === upload.id);
+          const staged = [
+            { workspaceFile: download.workspaceFile, text: 'synthetic statement' },
+            { workspaceFile: attachment?.workspaceFile, text: 'synthetic budget sheet' },
+          ];
+          const base = `/workspace/${context.threadId}/`;
+          for (const file of staged) {
+            assert.ok(file.workspaceFile?.startsWith(base), String(file.workspaceFile));
+            const path = join(
+              dataRoot,
+              'workspaces',
+              context.threadId,
+              file.workspaceFile!.slice(base.length),
+            );
+            assert.equal(await readFile(path, 'utf8'), file.text);
+            assert.equal((await lstat(path)).mode & 0o777, 0o644);
+            for (
+              let folder = dirname(path);
+              folder !== join(dataRoot, 'workspaces');
+              folder = dirname(folder)
+            )
+              assert.equal((await lstat(folder)).mode & 0o005, 0o005, folder);
+          }
+          release.get(submitted.turnId)!();
+          await succeeded(submitted.turnId);
         },
       );
       await t.test(
