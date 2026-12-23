@@ -17,7 +17,7 @@ import { presentationSchema, type Presentation } from '../src/shared/presentatio
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
@@ -17876,6 +17876,17 @@ const systemClaude = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude'].some(
   existsSync(path),
 );
 
+const claudeFolderVariables = [
+  'NOD_CLAUDE_PATH',
+  'USERPROFILE',
+  'PNPM_HOME',
+  'NVM_DIR',
+  'FNM_DIR',
+  'XDG_DATA_HOME',
+  'MISE_DATA_DIR',
+  'ASDF_DATA_DIR',
+];
+
 test(
   'Claude plan sign-in reads an updated Claude Code again after its version call failed or timed out, and names the copies it refuses',
   {
@@ -17888,6 +17899,7 @@ test(
     const home = await mkdtemp(join(tmpdir(), 'nod-claude-recheck-'));
     t.after(() => rm(home, { recursive: true, force: true }));
     const env = { HOME: home, PATH: join(home, 'empty') };
+    const { signal } = new AbortController();
     const outdated = join(home, '.local/bin/claude');
     const updated = join(home, '.claude/local/claude');
     const marker = join(home, 'started');
@@ -17910,8 +17922,7 @@ test(
     const signIn = async (run: () => Promise<void>) => {
       const previous = { ...process.env };
       Object.assign(process.env, env);
-      delete process.env.NOD_CLAUDE_PATH;
-      delete process.env.USERPROFILE;
+      for (const name of claudeFolderVariables) delete process.env[name];
       try {
         await run();
       } finally {
@@ -17919,47 +17930,221 @@ test(
         Object.assign(process.env, previous);
       }
     };
-    const controller = new AbortController();
     await signIn(async () => {
       await assert.rejects(
-        claudeSignIn({ signal: controller.signal }),
+        claudeSignIn({ signal }),
         refused(
           'claude_cli_unreadable',
           /2\.1\.100 at ~\/\.local\/bin\/claude is too old/,
           /~\/\.claude\/local\/claude, because it exited with code 127 \(env: node: No such file or directory\)/,
         ),
       );
-      const retry = await claudeSignIn({ signal: controller.signal });
+      const retry = await claudeSignIn({ signal });
       assert.equal((await retry.result).type, 'claude_cli');
     });
-    assert.equal(checkClaudeCli(env, 'linux'), updated);
+    assert.equal(await checkClaudeCli(signal, env, 'linux'), updated);
     assert.equal(resolveClaudeCli(env, 'linux'), updated);
     const slowMarker = join(home, 'slow-started');
     await writeFile(
       updated,
       `#!/bin/sh\nif [ ! -e "${slowMarker}" ]; then : > "${slowMarker}"; exec sleep 5; fi\necho "2.1.300 (Claude Code)"\n`,
     );
-    assert.throws(
-      () => checkClaudeCli(env, 'linux', 300),
+    await assert.rejects(
+      checkClaudeCli(signal, env, 'linux', 300),
       refused(
         'claude_cli_unreadable',
         /~\/\.claude\/local\/claude, because it did not answer within 0\.3 seconds/,
       ),
     );
-    assert.equal(checkClaudeCli(env, 'linux', 300), updated);
+    assert.equal(await checkClaudeCli(signal, env, 'linux', 300), updated);
     await rm(updated);
     await signIn(() =>
       assert.rejects(
-        claudeSignIn({ signal: controller.signal }),
+        claudeSignIn({ signal }),
         refused(
           'claude_cli_outdated',
           /^Claude Code 2\.1\.100 at ~\/\.local\/bin\/claude is too old; Nod needs/,
         ),
       ),
     );
-    assert.throws(
-      () => checkClaudeCli(env, 'linux'),
+    await assert.rejects(
+      checkClaudeCli(signal, env, 'linux'),
       (error: Error) => !error.message.includes('could not read'),
+    );
+  },
+);
+
+async function claudeCopies(t: TestContext, scripts: Record<string, string>) {
+  const home = await mkdtemp(join(tmpdir(), 'nod-claude-copies-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const paths: Record<string, string> = {};
+  for (const [name, script] of Object.entries(scripts)) {
+    paths[name] = join(home, name, 'claude');
+    await mkdir(join(home, name));
+    await writeFile(paths[name], `#!/bin/sh\n${script.replaceAll('$HOME_DIR', home)}\n`, {
+      mode: 0o755,
+    });
+  }
+  const env = {
+    HOME: home,
+    PATH: Object.keys(scripts)
+      .map((name) => join(home, name))
+      .join(path.delimiter),
+  };
+  return { home, env, paths };
+}
+
+function useEnv(t: TestContext, values: Record<string, string | undefined>) {
+  for (const [name, value] of Object.entries(values)) {
+    const previous = process.env[name];
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
+}
+
+async function until(done: () => boolean, label: string) {
+  for (let wait = 0; wait < 250; wait++) {
+    if (done()) return;
+    await setTimeout(20);
+  }
+  assert.fail(label);
+}
+
+const hungVersion =
+  'if [ "$1" = --version ]; then echo $$ >> "$HOME_DIR/pids"; sleep 30 & echo $! >> "$HOME_DIR/pids"; wait; exit; fi';
+
+const startedPids = (home: string) =>
+  existsSync(join(home, 'pids'))
+    ? readFileSync(join(home, 'pids'), 'utf8').trim().split('\n').map(Number)
+    : [];
+
+const gone = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+test(
+  'Claude plan sign-in uses the first Claude Code copy when it cannot report its version and another copy is old',
+  {
+    skip:
+      process.platform === 'win32'
+        ? 'POSIX install folders'
+        : systemClaude && 'a system Claude Code would be checked',
+  },
+  async (t) => {
+    const status = JSON.stringify({
+      loggedIn: true,
+      authMethod: 'claude.ai',
+      apiProvider: 'firstParty',
+      email: 'first-copy@example.com',
+    });
+    const { env, paths } = await claudeCopies(t, {
+      first: `if [ "$1" = --version ]; then exit 3; fi\necho '${status}'`,
+      second: 'echo "2.1.100 (Claude Code)"',
+    });
+    useEnv(t, {
+      ...Object.fromEntries(claudeFolderVariables.map((name) => [name, undefined])),
+      ...env,
+    });
+    const { signal } = new AbortController();
+    assert.equal(await checkClaudeCli(signal), paths.first);
+    assert.equal(resolveClaudeCli(), paths.first);
+    const credential = await (await claudeSignIn({ signal })).result;
+    assert.equal(credential.type === 'claude_cli' && credential.email, 'first-copy@example.com');
+  },
+);
+
+test(
+  'Claude plan sign-in checks slow Claude Code copies together under one deadline without blocking Nod, and stops their processes',
+  {
+    skip:
+      process.platform === 'win32'
+        ? 'POSIX install folders'
+        : systemClaude && 'a system Claude Code would be checked',
+  },
+  async (t) => {
+    const { home, env, paths } = await claudeCopies(t, {
+      first: hungVersion,
+      second: hungVersion,
+      third: hungVersion,
+    });
+    const { signal } = new AbortController();
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 20);
+    t.after(() => clearInterval(timer));
+    const started = Date.now();
+    assert.equal(await checkClaudeCli(signal, env, 'linux', 1000), paths.first);
+    assert.ok(Date.now() - started < 2500);
+    assert.ok(ticks > 5);
+    const pids = startedPids(home);
+    assert.equal(pids.length, 6);
+    await until(() => pids.every(gone), 'A timed-out version check left a process running.');
+    await writeFile(paths.third, '#!/bin/sh\necho "2.1.300 (Claude Code)"\n');
+    assert.equal(await checkClaudeCli(signal, env, 'linux', 1000), paths.third);
+    assert.equal(resolveClaudeCli(env, 'linux'), paths.third);
+  },
+);
+
+test(
+  'Canceling Claude plan sign-in stops its version and status checks and never opens the login',
+  { skip: process.platform === 'win32' ? 'fake CLI uses a POSIX shell' : false },
+  async (t) => {
+    const { home, paths } = await claudeCopies(t, {
+      hung: `${hungVersion}\n: > "$HOME_DIR/called"`,
+      status:
+        'case "$1 $2" in "--version ") echo "2.1.300 (Claude Code)";; "auth status") : > "$HOME_DIR/asked"; sleep 1; echo \'{"loggedIn":false}\';; *) : > "$HOME_DIR/called";; esac',
+    });
+    useEnv(t, { NOD_CLAUDE_PATH: undefined });
+    const canceled = async (command: string, ready: () => boolean) => {
+      process.env.NOD_CLAUDE_PATH = command;
+      const controller = new AbortController();
+      const refused = assert.rejects(claudeSignIn({ signal: controller.signal }), {
+        name: 'AbortError',
+      });
+      await until(ready, 'Claude Code did not start.');
+      controller.abort();
+      const aborted = Date.now();
+      await refused;
+      return Date.now() - aborted;
+    };
+    assert.ok((await canceled(paths.hung, () => startedPids(home).length === 2)) < 1000);
+    const pids = startedPids(home);
+    await until(() => pids.every(gone), 'A canceled version check left a process running.');
+    await canceled(paths.status, () => existsSync(join(home, 'asked')));
+    await setTimeout(200);
+    assert.equal(existsSync(join(home, 'called')), false);
+  },
+);
+
+test(
+  'Claude plan sign-in removes credentials from a Claude Code version error before shortening it',
+  {
+    skip:
+      process.platform === 'win32'
+        ? 'POSIX install folders'
+        : systemClaude && 'a system Claude Code would be checked',
+  },
+  async (t) => {
+    const password = `fixture-password-${'p'.repeat(80)}`;
+    const { env } = await claudeCopies(t, {
+      first: 'echo "2.1.100 (Claude Code)"',
+      second: `echo "${'x'.repeat(150)} http://fixture-user:${password}@proxy.example:8080" >&2; exit 7`,
+    });
+    await assert.rejects(
+      checkClaudeCli(new AbortController().signal, env, 'linux'),
+      (error: Error) => {
+        assert.match(error.message, /it exited with code 7 \(x{150} http:\/\/\[redacted\]@proxy/);
+        assert.doesNotMatch(error.message, /fixture-user|fixture-password/);
+        return true;
+      },
     );
   },
 );
