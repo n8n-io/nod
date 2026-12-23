@@ -108,6 +108,17 @@ GitHub doesn't trigger workflows from a merge made with `GITHUB_TOKEN`, so the w
 Dependabot doesn't update Python packages installed inline in Dockerfiles, tools downloaded by pinned workflow commands, or the desktop runtime's custom build lock. Update those by hand. It also skips `@composio/client`, which must match the exact version `@composio/core` depends on: change both together.
 :::
 
+### Update Pi
+
+Update Pi by hand. Dependabot can move one Pi package without the other, which leaves two copies of `@earendil-works/pi-ai` whose types don't match. It also can't move Nod's patches to Pi, which `patches/` keeps per Pi version.
+
+1. Set `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` to the same version in `package.json`, then run `pnpm install`.
+2. Move each Pi patch to the new version. Run `pnpm patch <package>@<version> --edit-dir <folder>`, apply the old patch file inside that folder, port any part that no longer applies, then run `pnpm patch-commit <folder>`. Delete the old patch file and point `patchedDependencies` in `pnpm-workspace.yaml` at the new one.
+3. Check that every default model in `src/shared/model-defaults.ts` is still in Pi's model list, and update [Models](/connect/models/) if a default or listed model changes.
+4. Run `pnpm run check` and `pnpm test`.
+
+The pi-coding-agent patch reports a tool call that was still running when a script ended as "outcome unknown", never as cancelled. Keep that behaviour when you port it, and ask for a careful review of the port.
+
 ## Related resources
 
 - [Contribute to Nod](/contribute/)
