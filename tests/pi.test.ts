@@ -63,6 +63,7 @@ import type { ProviderUsageEvent } from '../src/ports/provider-usage.ts';
 import { createSandbox } from '../src/providers/pi/sandbox.ts';
 import { createAgentRuntime } from '../src/runtime/index.ts';
 import { inlineAppResult, noMailCheck } from '../src/server/integration-result.ts';
+import { createMailCheck } from '../src/server/mail-check.ts';
 import { createCommandRedactor } from '../src/server/redaction.ts';
 import type { WorkspaceCommandRecord } from '../src/shared/execution.ts';
 import { Type } from '@sinclair/typebox';
@@ -15875,6 +15876,83 @@ test('compatible servers offer the effort levels they publish for each model', a
       'gateway-malformed-reasoning': ['off'],
     },
   );
+});
+
+test('mail checks with effort off send the word a compatible server publishes for off', async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  const published: Record<string, string[]> = {
+    'gateway-says-off': ['off', 'low', 'high'],
+    'gateway-says-none': ['none', 'low', 'high'],
+    'gateway-says-both': ['none', 'off', 'low'],
+    'gateway-no-off': ['low', 'high'],
+  };
+  const sent: Record<string, Array<string | undefined>> = {};
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const path = new URL(request.url).pathname;
+    if (path === '/v1/models')
+      return Response.json({
+        data: Object.entries(published).map(([id, efforts]) => ({
+          id,
+          context_length: 32768,
+          reasoning: { supported_efforts: efforts },
+        })),
+      });
+    if (path !== '/v1/chat/completions') return new Response(null, { status: 404 });
+    const body = (await request.json()) as { model: string; reasoning_effort?: string };
+    (sent[body.model] ??= []).push(body.reasoning_effort);
+    if (
+      body.reasoning_effort !== undefined &&
+      !published[body.model].includes(body.reasoning_effort)
+    )
+      return Response.json(
+        { error: { message: 'Invalid value for reasoning_effort.' } },
+        { status: 400 },
+      );
+    return reply({ role: 'assistant', content: '{"access":false}' });
+  };
+  const credential = { type: 'endpoint' as const, url: 'http://127.0.0.1:1/v1' };
+  const definitions = await createPiModelBackend({ fetch: globalThis.fetch }).catalog(
+    'compatible',
+    'api_key',
+    credential,
+  );
+  assert.deepEqual(
+    Object.fromEntries(definitions.map((entry) => [entry.choice.id, entry.choice.efforts])),
+    {
+      'gateway-says-off': ['off', 'low', 'high'],
+      'gateway-says-none': ['off', 'low', 'high'],
+      'gateway-says-both': ['off', 'low'],
+      'gateway-no-off': ['low', 'high'],
+    },
+  );
+  for (const definition of definitions) {
+    const check = createMailCheck({
+      curator: createPiMemoryCurator({
+        provider: 'compatible',
+        configured: () => true,
+        resolve: async () => ({
+          provider: 'compatible',
+          method: 'api_key',
+          definition,
+          effort: 'off',
+          read: async () => credential,
+        }),
+      }),
+    });
+    assert.deepEqual(
+      await check([{ from: 'shop@example.test', subject: 'Receipt', text: 'Order dispatched.' }]),
+      [false],
+      definition.choice.id,
+    );
+  }
+  assert.deepEqual(sent, {
+    'gateway-says-off': ['off'],
+    'gateway-says-none': ['none'],
+    'gateway-says-both': ['none'],
+    'gateway-no-off': [undefined],
+  });
 });
 
 test('Bifrost models take prices and long-input prices from the Bifrost price sheet under Bifrost names', async () => {
