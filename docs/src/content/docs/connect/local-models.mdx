@@ -140,9 +140,11 @@ LLM_PROVIDER=compatible
 OPENAI_COMPATIBLE_BASE_URL=http://localhost:11434/v1
 OPENAI_COMPATIBLE_API_KEY=
 LLM_MODEL=gpt-oss:20b
+# Optional hard cap for generated tokens from OpenAI-compatible models.
+NOD_COMPATIBLE_MAX_TOKENS=4096
 ```
 
-Leave `OPENAI_COMPATIBLE_API_KEY` empty if the server doesn't need a key, and `LLM_MODEL` empty to use the server's first model. After editing `.env`, [apply the configuration change](/deploy/configuration/#how-settings-work). If the server isn't running when Nod starts, start it, open the **…** menu beside **OpenAI-compatible**, then select **Load models** or **Try again**.
+Leave `OPENAI_COMPATIBLE_API_KEY` empty if the server doesn't need a key, and `LLM_MODEL` empty to use the server's first model. `NOD_COMPATIBLE_MAX_TOKENS` caps the output-token limit Nod advertises for every discovered OpenAI-compatible model; without it, Nod uses its existing per-model limit. It does not change the model's context window. After editing `.env`, [apply the configuration change](/deploy/configuration/#how-settings-work), then reload the compatible connection's models so Nod saves the new limit. If the server isn't running when Nod starts, start it, open the **…** menu beside **OpenAI-compatible**, then select **Load models** or **Try again**.
 
 ## Other OpenAI-compatible services
 

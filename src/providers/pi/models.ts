@@ -405,8 +405,22 @@ function lmStudioModel(model: z.infer<typeof lmStudioModelSchema>) {
   };
 }
 
-export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): ModelBackend {
+export function createPiModelBackend(
+  options: { fetch?: typeof fetch; compatibleMaxTokens?: number } = {},
+): ModelBackend {
   const request = options.fetch ?? nodFetch;
+  const configuredMaxTokens =
+    options.compatibleMaxTokens ??
+    (process.env.NOD_COMPATIBLE_MAX_TOKENS === undefined ||
+    process.env.NOD_COMPATIBLE_MAX_TOKENS.trim() === ''
+      ? undefined
+      : Number(process.env.NOD_COMPATIBLE_MAX_TOKENS));
+  if (
+    configuredMaxTokens !== undefined &&
+    (!Number.isSafeInteger(configuredMaxTokens) || configuredMaxTokens < 1)
+  )
+    throw new Error('NOD_COMPATIBLE_MAX_TOKENS must be a positive integer.');
+  const compatibleOutputLimit = configuredMaxTokens;
   let catalogRuntime: Promise<ModelRuntime> | undefined;
   const runtime = () =>
     (catalogRuntime ??= ModelRuntime.create({
@@ -611,7 +625,10 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
               thinkingLevelMap,
               input: known?.images || price?.supports_vision ? ['text', 'image'] : ['text'],
               contextWindow,
-              maxTokens: Math.min(32_768, Math.floor(contextWindow / 2)),
+              maxTokens: Math.min(
+                compatibleOutputLimit ?? 32_768,
+                Math.floor(contextWindow / 2),
+              ),
               cost: bifrostCost(price),
             } as Model<Api>),
           ];
