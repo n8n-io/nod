@@ -17953,7 +17953,7 @@ test(
       checkClaudeCli(signal, env, 'linux', 300),
       refused(
         'claude_cli_unreadable',
-        /~\/\.claude\/local\/claude, because it did not answer within 0\.3 seconds/,
+        /~\/\.claude\/local\/claude, because it did not answer within 0\.\d seconds/,
       ),
     );
     assert.equal(await checkClaudeCli(signal, env, 'linux', 300), updated);
@@ -18063,7 +18063,7 @@ test(
 );
 
 test(
-  'Claude plan sign-in checks slow Claude Code copies together under one deadline without blocking Nod, and stops their processes',
+  'Claude plan sign-in moves on from a slow first Claude Code copy, checks the rest together under one deadline without blocking Nod, and stops their processes',
   {
     skip:
       process.platform === 'win32'
@@ -18081,15 +18081,53 @@ test(
     const timer = setInterval(() => ticks++, 20);
     t.after(() => clearInterval(timer));
     const started = Date.now();
-    assert.equal(await checkClaudeCli(signal, env, 'linux', 1000), paths.first);
-    assert.ok(Date.now() - started < 2500);
+    assert.equal(await checkClaudeCli(signal, env, 'linux', 2000), paths.first);
+    assert.ok(Date.now() - started < 3500);
     assert.ok(ticks > 5);
     const pids = startedPids(home);
     assert.equal(pids.length, 6);
     await until(() => pids.every(gone), 'A timed-out version check left a process running.');
     await writeFile(paths.third, '#!/bin/sh\necho "2.1.300 (Claude Code)"\n');
-    assert.equal(await checkClaudeCli(signal, env, 'linux', 1000), paths.third);
+    assert.equal(await checkClaudeCli(signal, env, 'linux', 2000), paths.third);
     assert.equal(resolveClaudeCli(env, 'linux'), paths.third);
+  },
+);
+
+test(
+  'Claude plan sign-in runs no other Claude Code copy when the first one is current',
+  {
+    skip:
+      process.platform === 'win32'
+        ? 'POSIX install folders'
+        : systemClaude && 'a system Claude Code would be checked',
+  },
+  async (t) => {
+    const { home, env, paths } = await claudeCopies(t, {
+      first: 'sleep 0.3; echo "2.1.300 (Claude Code)"',
+      second: ': > "$HOME_DIR/second-ran"; echo "2.1.300 (Claude Code)"',
+    });
+    assert.equal(await checkClaudeCli(new AbortController().signal, env, 'linux'), paths.first);
+    assert.equal(existsSync(join(home, 'second-ran')), false);
+  },
+);
+
+test(
+  'Claude plan sign-in accepts Claude Code after an update that leaves its launcher file unchanged',
+  {
+    skip:
+      process.platform === 'win32'
+        ? 'POSIX install folders'
+        : systemClaude && 'a system Claude Code would be checked',
+  },
+  async (t) => {
+    const { home, env, paths } = await claudeCopies(t, {
+      launcher: '. "$HOME_DIR/installed"',
+    });
+    const { signal } = new AbortController();
+    await writeFile(join(home, 'installed'), 'echo "2.1.100 (Claude Code)"\n');
+    await assert.rejects(checkClaudeCli(signal, env, 'linux'), /2\.1\.100 .* is too old/);
+    await writeFile(join(home, 'installed'), 'echo "2.1.300 (Claude Code)"\n');
+    assert.equal(await checkClaudeCli(signal, env, 'linux'), paths.launcher);
   },
 );
 
@@ -18146,6 +18184,22 @@ test(
         return true;
       },
     );
+  },
+);
+
+test(
+  'Claude plan sign-in removes credentials from the output of a login that did not finish',
+  { skip: process.platform === 'win32' ? 'fake CLI uses a POSIX shell' : false },
+  async (t) => {
+    const password = `fixture-password-${'p'.repeat(420)}`;
+    const { paths } = await claudeCopies(t, {
+      broken: `echo "proxy failed http://fixture-user:${password}@proxy.example:8080" >&2; exit 7`,
+    });
+    useEnv(t, { NOD_CLAUDE_PATH: paths.broken });
+    const { result } = await claudeSignIn({ signal: new AbortController().signal });
+    await assert.rejects(result, {
+      message: 'Claude sign-in did not finish. proxy failed http://[redacted]@proxy.example:8080',
+    });
   },
 );
 

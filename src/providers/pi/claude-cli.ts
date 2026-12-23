@@ -118,7 +118,8 @@ function versionProblem(error: unknown, timeout: number) {
     signal?: string | null;
     stderr?: string;
   };
-  if (failure.code === 'ETIMEDOUT') return `it did not answer within ${timeout / 1000} seconds`;
+  if (failure.code === 'ETIMEDOUT')
+    return `it did not answer within ${Math.round(timeout / 100) / 10} seconds`;
   if (typeof failure.code === 'string') return `it could not start (${failure.code})`;
   const ending = failure.signal
     ? `it was stopped by ${failure.signal}`
@@ -221,7 +222,7 @@ function freshVersion(
   const { key } = target;
   const known = () => {
     const check = versionCache.get(key);
-    return check?.version && check;
+    return check && current(check) ? check : undefined;
   };
   return (
     known() ??
@@ -379,14 +380,25 @@ async function freshCopies(paths: Iterable<string>, timeout: number, signal: Abo
   const deadline = new AbortController();
   const canceled = AbortSignal.any([signal, settled.signal]);
   const stop = AbortSignal.any([canceled, deadline.signal]);
+  const started = Date.now();
   const timer = setTimeout(() => deadline.abort(), timeout);
+  let headStart: NodeJS.Timeout | undefined;
   const checks: { path: string; check: VersionCheck | Promise<VersionCheck> }[] = [];
   const copies: ClaudeCliCopy[] = [];
   try {
     for (const path of paths) {
-      const check = freshVersion(path, timeout, stop, canceled);
+      const check = freshVersion(path, timeout - (Date.now() - started), stop, canceled);
       checks.push({ path, check });
-      if ('version' in check && current(check)) break;
+      const answer = headStart
+        ? check
+        : await Promise.race([
+            check,
+            new Promise<VersionCheck>((resolve) => {
+              headStart = setTimeout(() => resolve({}), timeout / 2);
+            }),
+          ]);
+      signal.throwIfAborted();
+      if ('version' in answer && current(answer)) break;
     }
     for (const { path, check } of checks) {
       const copy = { path, ...(await check) };
@@ -397,6 +409,7 @@ async function freshCopies(paths: Iterable<string>, timeout: number, signal: Abo
     return copies;
   } finally {
     clearTimeout(timer);
+    clearTimeout(headStart);
     settled.abort();
   }
 }
@@ -620,7 +633,7 @@ export async function claudeSignIn(input: {
           if (!next)
             return reject(
               new ModelAuthError(
-                `Claude sign-in did not finish. ${output.trim().slice(-400) || loginHint}`,
+                `Claude sign-in did not finish. ${redactSecretText(output).trim().slice(-400) || loginHint}`,
                 false,
                 { cause: { reason: 'claude_login_incomplete' } },
               ),
