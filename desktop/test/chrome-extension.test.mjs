@@ -271,6 +271,46 @@ test('desktop chrome bridge pairs with real native messaging host process end to
   }
 });
 
+test('an extension update keeps the owner disconnected until they reconnect', async () => {
+  const stored = { nod_chrome_disconnected: true };
+  const listeners = {};
+  const event = (name) => ({ addListener: (listener) => (listeners[name] = listener) });
+  let connections = 0;
+  globalThis.chrome = {
+    runtime: {
+      id: DEFAULT_EXTENSION_ID,
+      getManifest: () => ({ version: '0.1.0' }),
+      connectNative: () => {
+        connections += 1;
+        return { postMessage() {}, onMessage: event('host'), onDisconnect: event('hostGone') };
+      },
+      onMessage: event('message'),
+      onInstalled: event('installed'),
+      onStartup: event('startup'),
+    },
+    storage: {
+      local: {
+        get: async (key) => ({ [key]: stored[key] }),
+        set: async (values) => void Object.assign(stored, values),
+      },
+    },
+    tabs: { onRemoved: event('tabRemoved') },
+  };
+  try {
+    await import('../../extension/chrome/background.js');
+    listeners.installed({ reason: 'update' });
+    await new Promise((settled) => setTimeout(settled, 20));
+    assert.equal(connections, 0);
+    assert.equal(stored.nod_chrome_disconnected, true);
+
+    await new Promise((replied) => listeners.message({ type: 'popup_reconnect' }, null, replied));
+    await new Promise((settled) => setTimeout(settled, 20));
+    assert.equal(connections, 1);
+  } finally {
+    delete globalThis.chrome;
+  }
+});
+
 test(
   'a failed extension update keeps the installed version whole and says why',
   { skip: process.platform === 'win32' || process.getuid?.() === 0 },
