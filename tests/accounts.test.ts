@@ -6237,7 +6237,7 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
     const f = await fixture(t);
     const key = 'fixture-catalog-outage-key';
     let available = true;
-    let offered = ['gpt-6.1-sol', 'gpt-6.3-astra'];
+    let offered = ['gpt-6.1-sol', 'gpt-fixture-astra'];
     let thinkingLevelMap: Record<string, string | null> = {};
     const backend = createPiModelBackend({
       fetch: async (input) => {
@@ -6246,7 +6246,7 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
         if (!available) throw new Error('Synthetic pi.dev outage.');
         return Response.json([
           {
-            id: 'gpt-6.3-astra',
+            id: 'gpt-fixture-astra',
             name: 'Fixture Astra',
             api: 'openai-responses',
             reasoning: true,
@@ -6261,27 +6261,27 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
     });
     const bootstrap = {
       provider: 'openai' as const,
-      model: 'gpt-6.3-astra',
+      model: 'gpt-fixture-astra',
       credentials: { openai: { type: 'api_key' as const, key } },
     };
     const owner = await f.create('fixture-catalog-outage', backend);
     const connectionId = await owner.addKey('openai', key);
-    await owner.select({ connectionId, modelId: 'gpt-6.3-astra', effort: 'high' });
+    await owner.select({ connectionId, modelId: 'gpt-fixture-astra', effort: 'high' });
     const server = await f.create('fixture-catalog-server', backend, bootstrap);
     assert.equal(server.configured, true);
     available = false;
     await owner.refreshCatalog(connectionId);
     assert.equal(owner.configured, true);
     assert.equal(await owner.addKey('openai', key), connectionId);
-    assert.equal((await owner.resolve()).definition.choice.id, 'gpt-6.3-astra');
+    assert.equal((await owner.resolve()).definition.choice.id, 'gpt-fixture-astra');
     const restarted = await f.create('fixture-catalog-server', backend, bootstrap);
-    assert.equal((await restarted.resolve()).definition.choice.id, 'gpt-6.3-astra');
+    assert.equal((await restarted.resolve()).definition.choice.id, 'gpt-fixture-astra');
     available = true;
     thinkingLevelMap = { off: null, minimal: null, high: null };
     await owner.refreshCatalog(connectionId);
     assert.deepEqual(owner.view().selection, {
       connectionId,
-      modelId: 'gpt-6.3-astra',
+      modelId: 'gpt-fixture-astra',
       effort: 'low',
     });
     assert.equal((await owner.resolve()).effort, 'low');
