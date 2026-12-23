@@ -32,6 +32,8 @@ export type ModelCredential =
       email?: string;
     };
 
+export const claudeUnknownAccount = '28e174396028f226b3bead259d197492';
+
 export class ModelAuthError extends Error {
   constructor(
     message: string,
@@ -103,6 +105,7 @@ export interface ModelBackend {
     signal: AbortSignal;
     hostId: string;
     previous?: ModelCredential;
+    configDir?: string;
   }): Promise<{
     url?: string;
     state: string;
@@ -125,4 +128,5 @@ export interface ModelBackend {
     callback: URL,
   ): Promise<ModelCredential>;
   refresh(credential: ModelCredential): Promise<ModelCredential>;
+  signOut?(configDir: string): Promise<void>;
 }

@@ -246,7 +246,7 @@ export function useModelSignIn(
       if (mounted.current) setPending(false);
     }
   }
-  async function connect(provider: SignInModelProvider, connectionId?: string) {
+  async function connect(provider: SignInModelProvider, connectionId?: string, another = false) {
     if (pending || signIn) return;
     const desktop = desktopLinksAvailable();
     const popup = desktop || provider === 'anthropic' ? null : window.open('about:blank', '_blank');
@@ -257,6 +257,7 @@ export function useModelSignIn(
       const response = await post<{ url?: string; attempt: string }>('/api/models/oauth', {
         provider,
         connectionId,
+        ...(another ? { another } : {}),
       });
       activeAttempt.current = response.attempt;
       if (!mounted.current) {

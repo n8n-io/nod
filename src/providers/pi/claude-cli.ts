@@ -21,7 +21,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
-import { ModelAuthError, type ModelCredential } from '../../ports/models.ts';
+import { ModelAuthError, claudeUnknownAccount, type ModelCredential } from '../../ports/models.ts';
 import { appPages } from '../../shared/app-links.ts';
 
 const reconnectClaude = `Reconnect your Claude plan in ${appPages['/settings/models']}.`;
@@ -371,10 +371,12 @@ function planCredential(status: AuthStatus, configDir?: string): ClaudeCliCreden
       false,
       { cause: { reason: 'claude_metered_login' } },
     );
-  const identity = status.email ?? status.orgId ?? 'claude-code';
+  const identity = status.email ?? status.orgId;
   return {
     type: 'claude_cli',
-    accountId: createHash('sha256').update(identity).digest('hex').slice(0, 32),
+    accountId: identity
+      ? createHash('sha256').update(identity).digest('hex').slice(0, 32)
+      : claudeUnknownAccount,
     ...(status.email ? { email: status.email } : {}),
     ...(status.subscriptionType ? { plan: status.subscriptionType } : {}),
     ...(configDir ? { configDir } : {}),
@@ -385,6 +387,7 @@ function planCredential(status: AuthStatus, configDir?: string): ClaudeCliCreden
 export async function claudeSignIn(input: {
   signal: AbortSignal;
   previous?: ModelCredential;
+  configDir?: string;
 }): Promise<{ state: string; result: Promise<ModelCredential> }> {
   const command = resolveClaudeCli();
   if (!command)
@@ -398,8 +401,8 @@ export async function claudeSignIn(input: {
     );
   const state = randomBytes(32).toString('base64url');
   const previous = input.previous?.type === 'claude_cli' ? input.previous : undefined;
-  const configDir = previous?.configDir;
-  const status = previous ? undefined : await readAuthStatus(command, configDir);
+  const configDir = previous ? previous.configDir : input.configDir;
+  const status = previous || configDir ? undefined : await readAuthStatus(command, configDir);
   if (
     status?.loggedIn &&
     !meteredAuth.has(status.authMethod ?? '') &&
@@ -458,6 +461,12 @@ export async function claudeSignIn(input: {
   });
   result.catch(() => {});
   return { state, result };
+}
+
+export async function claudeSignOut(configDir: string) {
+  const command = resolveClaudeCli();
+  if (!command) return;
+  await runClaude(command, ['auth', 'logout'], claudeChildEnv(configDir), 8000).catch(() => {});
 }
 
 export async function claudeCliRefresh(
