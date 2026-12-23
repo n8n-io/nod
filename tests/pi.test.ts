@@ -18112,6 +18112,28 @@ test(
 );
 
 test(
+  'Claude plan sign-in gives a slow current Claude Code copy the full time once the first copy is known to be old',
+  {
+    skip:
+      process.platform === 'win32'
+        ? 'POSIX install folders'
+        : systemClaude && 'a system Claude Code would be checked',
+  },
+  async (t) => {
+    const { env, paths } = await claudeCopies(t, {
+      first: 'sleep 1.9; echo "2.1.100 (Claude Code)"',
+      second: 'sleep 1.9; echo "2.1.300 (Claude Code)"',
+    });
+    const { signal } = new AbortController();
+    await assert.rejects(
+      checkClaudeCli(signal, env, 'linux', 3000),
+      /second\/claude, because it did not answer within 1\.\d seconds/,
+    );
+    assert.equal(await checkClaudeCli(signal, env, 'linux', 3000), paths.second);
+  },
+);
+
+test(
   'Claude plan sign-in accepts Claude Code after an update that leaves its launcher file unchanged',
   {
     skip:

@@ -211,6 +211,11 @@ function readVersion(command: string, stop: AbortSignal) {
   });
 }
 
+function lastCheck(command: string) {
+  const { key } = versionTarget(command);
+  return key === undefined ? undefined : versionCache.get(key);
+}
+
 function freshVersion(
   command: string,
   timeout: number,
@@ -387,16 +392,17 @@ async function freshCopies(paths: Iterable<string>, timeout: number, signal: Abo
   const copies: ClaudeCliCopy[] = [];
   try {
     for (const path of paths) {
+      const alone = !checks.length && !lastCheck(path);
       const check = freshVersion(path, timeout - (Date.now() - started), stop, canceled);
       checks.push({ path, check });
-      const answer = headStart
-        ? check
-        : await Promise.race([
+      const answer = alone
+        ? await Promise.race([
             check,
             new Promise<VersionCheck>((resolve) => {
               headStart = setTimeout(() => resolve({}), timeout / 2);
             }),
-          ]);
+          ])
+        : check;
       signal.throwIfAborted();
       if ('version' in answer && current(answer)) break;
     }
