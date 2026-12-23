@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -272,7 +273,7 @@ test('desktop chrome bridge pairs with real native messaging host process end to
 
 test(
   'a failed extension update keeps the installed version whole and says why',
-  { skip: process.platform === 'win32' },
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'nod-chrome-test-'));
     const extensionSource = join(root, 'source');
@@ -304,6 +305,13 @@ test(
       assert.deepEqual(installed(), ['1', '1', '1']);
 
       release('2');
+      chmodSync(extensionSource, 0o555);
+      await start();
+      chmodSync(extensionSource, 0o755);
+      chmodSync(join(stateDir, 'extension-next'), 0o755);
+      assert.deepEqual(installed(), ['1', '1', '1']);
+      assert.match(bridge.status().extensionError, /Could not update .*EACCES.*rename/);
+
       execFileSync('mkfifo', [join(extensionSource, 'uncopyable')]);
       await start();
       assert.deepEqual(installed(), ['1', '1', '1']);
