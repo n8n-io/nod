@@ -70,11 +70,11 @@ To change the effort, tell Nod which model and level to use. For example, ask â€
 
 Nod uses the thinking levels a gateway lists for each model. If the gateway omits the levels, Nod looks up the model in its built-in list. A gateway can limit which levels you can use. If Nod cannot find evidence of thinking support, it leaves the effort setting out of the request.
 
-Nod can offer new Claude and OpenAI models without a Nod update. When you connect or reload Anthropic, OpenAI or ChatGPT, Nod asks that service or Claude Code which models your account can use. If Nod doesn't know one of them, it gets the model's price, limits and thinking levels from [pi.dev's public model catalog](https://pi.dev). This also happens when Nod starts with a key from its server configuration. The request names only the provider and doesn't include your key or account. If pi.dev is unavailable, Nod offers the models it already knows. Reload the connection later to try again.
+Nod can offer new Claude and OpenAI models without a Nod update. When you connect or reload Anthropic, OpenAI or ChatGPT, Nod asks that service or Claude Code which models your account can use. If Nod doesn't know one of them, it gets the model's price, limits and thinking levels from [pi.dev's public model catalog](https://pi.dev). This also happens when Nod starts with a key from its server configuration. The request names only the provider and doesn't include your key or account. If pi.dev is unavailable, Nod offers the models it already knows, including any it loaded earlier. Reload the connection later to try again.
 
 A new model appears only when your account lists it and pi.dev describes it. Reloading keeps your saved model choice while that model is still listed.
 
-A Claude plan shows only the models that your version of Claude Code lists. Run `claude update`, then reload the connection to load the latest ones. If Claude Code stops listing a model that your connection already had, such as Claude Opus 5.5, Nod keeps it in the picker and your choice stays the same. A new connection shows only the current list.
+A Claude plan shows only the models that your version of Claude Code lists. Run `claude update`, then reload the connection to load the latest ones. If Claude Code stops listing a model that your connection already had, such as Claude Opus 5.5, Nod keeps it in the picker and your choice stays the same. A new connection, or signing in with a different Claude account, shows only the current list.
 
 NVIDIA reloads its hosted model list. A listed model can still require account access or an available route. A failed reload keeps the saved list and selection. If a successful reload removes your selected model, choose another model yourself.
 

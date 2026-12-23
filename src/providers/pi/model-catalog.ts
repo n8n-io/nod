@@ -134,6 +134,7 @@ export async function newModels(
   provider: ModelProvider,
   local: Model<Api>[],
   offered: Iterable<string | undefined>,
+  saved: Model<Api>[],
   request: typeof fetch,
   region?: OpenAIRegion,
 ): Promise<Model<Api>[]> {
@@ -144,6 +145,7 @@ export async function newModels(
   const base = local.find((model) => model.id === agentModels[provider]);
   if (!missing.size || !base) return [];
   const { api, baseUrl, inputLimits, promptCache } = base;
+  const added: Model<Api>[] = [];
   try {
     const response = await request(`https://pi.dev/api/models/providers/${provider}?types=chat`, {
       redirect: 'error',
@@ -154,22 +156,27 @@ export async function newModels(
       .array(z.unknown())
       .max(10000)
       .parse(await response.json());
-    return listed.flatMap((entry) => {
+    for (const entry of listed) {
       const { id } = Object(entry);
-      if (!missing.has(id) || Object(entry).api !== api) return [];
+      if (!missing.has(id) || Object(entry).api !== api) continue;
       const parsed = newModel.safeParse(entry);
       if (!parsed.success) {
         logFailure('model_catalog_entry_refused', parsed.error, { provider });
-        return [];
+        continue;
       }
       missing.delete(id);
       const cost = regionalCost(parsed.data.cost, region);
-      return [{ ...parsed.data, cost, provider, api, baseUrl, inputLimits, promptCache }];
-    });
+      added.push({ ...parsed.data, cost, provider, api, baseUrl, inputLimits, promptCache });
+    }
   } catch (error) {
     logFailure('model_catalog_failed', error, { provider });
-    return [];
   }
+  for (const model of saved)
+    if (missing.has(model.id) && model.api === api && model.baseUrl === baseUrl) {
+      missing.delete(model.id);
+      added.push(model);
+    }
+  return added;
 }
 
 export function openAIModels(region: OpenAIRegion = 'global'): Model<'openai-responses'>[] {

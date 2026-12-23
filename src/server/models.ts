@@ -982,11 +982,12 @@ export function createModelService(options: {
     provider: ModelProvider,
     method: ModelMethod,
     value?: ModelCredential,
+    saved?: ModelDefinition[],
     rejected?: () => Promise<void>,
   ) {
     if (value) remember(value);
     try {
-      return await backend.catalog(provider, method, value);
+      return await backend.catalog(provider, method, value, saved);
     } catch (error) {
       if (error instanceof ModelAuthError && error.requiresReconnect) await rejected?.();
       let keyPattern: RegExp | undefined;
@@ -1074,14 +1075,17 @@ export function createModelService(options: {
           );
       if (!previous && state.connections.length - duplicates.length >= 80)
         throw new ConnectionError('Remove an unused model connection before adding another.');
-      const working = status === 'loading' && previous?.status === 'connected';
+      const loading =
+        status === 'loading' &&
+        previous &&
+        (value.type !== 'claude_cli' || sameAccount(previous, provider, method, value));
+      const working = loading && previous.status === 'connected';
       const row: ModelRecord = {
         id: previous?.id ?? id ?? randomUUID(),
         provider,
         method,
         label: connectionLabel(provider, method, value),
-        models:
-          status === 'loading' && previous ? previous.models : keepPricing(previous, definitions),
+        models: loading ? previous.models : keepPricing(previous, definitions),
         managed,
         status: working ? 'connected' : status,
         requestFailures: previous?.requestFailures,
@@ -1142,7 +1146,7 @@ export function createModelService(options: {
     const previous = JSON.stringify(snapshot);
     let definitions: ModelDefinition[];
     try {
-      definitions = await catalog(snapshot.provider, snapshot.method, value, () =>
+      definitions = await catalog(snapshot.provider, snapshot.method, value, snapshot.models, () =>
         needsReconnect(id, snapshot),
       );
       if (!definitions.length && !modelProviderInfo[snapshot.provider].speechOnly)
@@ -1159,12 +1163,7 @@ export function createModelService(options: {
       if (!row || JSON.stringify(row) !== previous)
         throw new ConnectionError('This model connection changed. Refresh its models again.');
       signal?.throwIfAborted();
-      const listed = new Set(definitions.map((model) => model.choice.id));
-      const kept =
-        value.type === 'claude_cli'
-          ? row.models.filter((model) => !listed.has(model.choice.id))
-          : [];
-      row.models = keepPricing(row, [...definitions, ...kept]);
+      row.models = keepPricing(row, definitions);
       row.status = 'connected';
       row.label = connectionLabel(row.provider, row.method, value);
       selectDefault(state, row, snapshot.models);
@@ -1659,7 +1658,12 @@ export function createModelService(options: {
         let definitions: ModelDefinition[] | undefined;
         let reason: string | undefined;
         try {
-          definitions = await catalog(provider as ModelProvider, 'api_key', value);
+          definitions = await catalog(
+            provider as ModelProvider,
+            'api_key',
+            value,
+            existing?.models,
+          );
         } catch (error) {
           reason = error instanceof Error ? error.message : String(error);
         }
@@ -1702,8 +1706,9 @@ export function createModelService(options: {
       remember(value);
       return tracked(provider, 'api_key', async () => {
         await checkStorage();
+        const known = rows.flatMap((row) => (row.provider === provider ? row.models : []));
         if (backend.connectKey) {
-          const connected = await backend.connectKey(provider, value).catch((error) => {
+          const connected = await backend.connectKey(provider, value, known).catch((error) => {
             if (error instanceof ModelWorkspaceSelectionError) throw error;
             throw new ConnectionError(
               createTextRedactor([...secrets])(
@@ -1713,7 +1718,7 @@ export function createModelService(options: {
           });
           return save(provider, 'api_key', connected.credential, connected.models);
         }
-        return save(provider, 'api_key', value, await catalog(provider, 'api_key', value));
+        return save(provider, 'api_key', value, await catalog(provider, 'api_key', value, known));
       });
     },
     async addEndpoint(

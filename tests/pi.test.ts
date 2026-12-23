@@ -10867,11 +10867,13 @@ test('native OpenAI model discovery and requests keep each connection in its reg
   const { modelKeyCredential } = await import('../src/server/models.ts');
   const { openAIBaseUrl } = await import('../src/providers/openai/api.ts');
   const geography = 'Attempted to access resource from outside project geography EU';
+  let available = true;
   const backend = createPiModelBackend({
     fetch: async (input, init) => {
       const url = new URL(String(input));
       if (url.origin === 'https://pi.dev') {
         assert.equal(new Headers(init?.headers).get('authorization'), null);
+        if (!available) throw new Error('Synthetic pi.dev outage.');
         return Response.json([
           catalogEntry('openai', 'gpt-6.3-astra', 4),
           catalogEntry('openai', 'gpt-6.3-unlisted', 1),
@@ -10965,6 +10967,25 @@ test('native OpenAI model discovery and requests keep each connection in its reg
       }
     }),
   );
+  const europe = modelKeyCredential('openai', 'fixture-eu', { region: 'eu' });
+  const saved = await Promise.all(
+    (['global', 'eu'] as const).map((region) =>
+      backend.catalog(
+        'openai',
+        'api_key',
+        modelKeyCredential('openai', `fixture-${region}`, { region }),
+      ),
+    ),
+  );
+  available = false;
+  const reused = await Promise.all(
+    saved.map(async (models) =>
+      (await backend.catalog('openai', 'api_key', europe, models))
+        .filter(({ choice }) => choice.id === 'gpt-6.3-astra')
+        .map(({ spec }) => spec.baseUrl),
+    ),
+  );
+  assert.deepEqual(reused, [[], [openAIBaseUrl('eu')]]);
 });
 
 test('ChatGPT discovery preserves account visibility and reasoning controls through requests', async () => {

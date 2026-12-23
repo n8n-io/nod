@@ -907,7 +907,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       result.catch(() => {});
       return { url: url.toString(), state, result, complete };
     },
-    async connectKey(provider, credential) {
+    async connectKey(provider, credential, saved) {
       if (
         provider === 'anthropic' &&
         credential.type === 'api_key' &&
@@ -917,7 +917,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
           'Nod does not use Claude setup tokens. Connect your Claude plan through Claude Code, or paste an Anthropic API key.',
         );
       try {
-        return { credential, models: await this.catalog(provider, 'api_key', credential) };
+        return { credential, models: await this.catalog(provider, 'api_key', credential, saved) };
       } catch (error) {
         if (
           provider !== 'anthropic' ||
@@ -983,9 +983,17 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
           workspaces.data.map(({ id, name }) => ({ id, name })),
         );
       const resolved = { ...credential, workspaceId: workspaces.data[0].id };
-      return { credential: resolved, models: await this.catalog(provider, 'api_key', resolved) };
+      return {
+        credential: resolved,
+        models: await this.catalog(provider, 'api_key', resolved, saved),
+      };
     },
-    async catalog(provider: ModelProvider, method: ModelMethod, credential?: ModelCredential) {
+    async catalog(
+      provider: ModelProvider,
+      method: ModelMethod,
+      credential?: ModelCredential,
+      saved: ModelDefinition[] = [],
+    ) {
       if (provider === 'elevenlabs') {
         if (credential?.type !== 'api_key' || method !== 'api_key')
           throw new ModelAuthError('Connect ElevenLabs with an API key.');
@@ -1018,21 +1026,24 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         local = [...local, nativeAudioModel].map((model) => ({ ...model, baseUrl }));
       }
       if (!credential) return local.map(definition);
+      const previous = saved.map(({ spec }) => spec as unknown as Model<Api>);
       if (provider === 'anthropic' && method === 'subscription') {
         const current = claudeCliCredential(credential);
-        const offered = await claudePickerModels(current.configDir);
-        if (!offered?.length) return local.map(definition);
-        const ids = new Set(offered.flatMap((model) => [model.value, model.resolvedModel ?? '']));
-        const matched = [
-          ...local.filter((model) => ids.has(model.id)),
-          ...(await newModels(
-            provider,
-            local,
-            offered.map((model) => model.resolvedModel ?? model.value),
-            request,
-          )),
-        ];
-        return (matched.length ? matched : local).map(definition);
+        const offered = (await claudePickerModels(current.configDir)) ?? [];
+        const kept = previous.map((model) => model.id);
+        const added = await newModels(
+          provider,
+          local,
+          [...offered.map((model) => model.resolvedModel ?? model.value), ...kept],
+          previous,
+          request,
+        );
+        const ids = new Set([
+          ...offered.flatMap((model) => [model.value, model.resolvedModel ?? '']),
+          ...kept,
+        ]);
+        const matched = [...local.filter((model) => ids.has(model.id)), ...added];
+        return (offered.length && matched.length ? matched : [...local, ...added]).map(definition);
       }
       if (provider === 'amazon-bedrock') return bedrockCatalog(local, credential);
       if (provider === 'google-vertex') return vertexCatalog(local, credential);
@@ -1136,6 +1147,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
           provider,
           local,
           ids,
+          previous,
           request,
           credential.type === 'api_key' ? credential.region : undefined,
         );
