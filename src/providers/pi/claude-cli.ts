@@ -443,10 +443,10 @@ export function checkClaudeCli(
   const outdated = copies.filter((copy) => copy.version);
   if (!outdated.length) return copies[0]!.path;
   const unreadable = copies.filter((copy) => !copy.version);
-  const home = env.HOME ?? env.USERPROFILE;
+  const home = (env.HOME ?? env.USERPROFILE)?.replace(/[\\/]+$/, '');
   const separator = platform === 'win32' ? '\\' : '/';
   const short = (text: string) =>
-    home ? text.replaceAll(`${home.replace(/[\\/]+$/, '')}${separator}`, `~${separator}`) : text;
+    home ? text.replaceAll(`${home}${separator}`, `~${separator}`) : text;
   const old = outdated.map((copy) => `${copy.version!.join('.')} at ${short(copy.path)}`);
   const message = [
     `Claude Code ${old.join(', ')} ${old.length > 1 ? 'are' : 'is'} too old; Nod needs ${minimumVersion.join('.')} or newer.`,
@@ -455,7 +455,7 @@ export function checkClaudeCli(
           `Nod could not read the version of ${unreadable.map((copy) => `${short(copy.path)}, because ${short(copy.problem ?? 'it gave no version')}`).join('; ')}.`,
         ]
       : []),
-    `${unreadable.length ? 'Check that copy in a terminal' : 'Run `claude update`'}, or remove the old ${old.length > 1 ? 'copies' : 'copy'}, then connect again.`,
+    `${unreadable.length ? `Check ${unreadable.length > 1 ? 'those copies' : 'that copy'} in a terminal` : 'Run `claude update`'}, or remove the old ${old.length > 1 ? 'copies' : 'copy'}, then connect again.`,
   ].join(' ');
   throw new ModelAuthError(message, false, {
     cause: { reason: unreadable.length ? 'claude_cli_unreadable' : 'claude_cli_outdated' },

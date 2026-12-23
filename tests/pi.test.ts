@@ -17896,7 +17896,7 @@ test(
     await writeFile(outdated, '#!/bin/sh\necho "2.1.100 (Claude Code)"\n');
     await writeFile(
       updated,
-      `#!/bin/sh\nif [ ! -e "${marker}" ]; then : > "${marker}"; echo "env: node: No such file or directory" >&2; exit 127; fi\necho "2.1.300 (Claude Code)"\n`,
+      `#!/bin/sh\nif [ "$1" = auth ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"fixture@example.com"}'; exit 0; fi\nif [ ! -e "${marker}" ]; then : > "${marker}"; echo "env: node: No such file or directory" >&2; exit 127; fi\necho "2.1.300 (Claude Code)"\n`,
     );
     await chmod(outdated, 0o755);
     await chmod(updated, 0o755);
@@ -17907,14 +17907,32 @@ test(
         (error.cause as { reason?: string }).reason === reason &&
         !error.message.includes(home) &&
         parts.every((part) => part.test(error.message));
-    assert.throws(
-      () => checkClaudeCli(env, 'linux'),
-      refused(
-        'claude_cli_unreadable',
-        /2\.1\.100 at ~\/\.local\/bin\/claude is too old/,
-        /~\/\.claude\/local\/claude, because it exited with code 127 \(env: node: No such file or directory\)/,
-      ),
-    );
+    const signIn = async (run: () => Promise<void>) => {
+      const previous = { ...process.env };
+      Object.assign(process.env, env);
+      delete process.env.NOD_CLAUDE_PATH;
+      delete process.env.USERPROFILE;
+      try {
+        await run();
+      } finally {
+        for (const key of Object.keys(process.env))
+          if (!(key in previous)) delete process.env[key];
+        Object.assign(process.env, previous);
+      }
+    };
+    const controller = new AbortController();
+    await signIn(async () => {
+      await assert.rejects(
+        claudeSignIn({ signal: controller.signal }),
+        refused(
+          'claude_cli_unreadable',
+          /2\.1\.100 at ~\/\.local\/bin\/claude is too old/,
+          /~\/\.claude\/local\/claude, because it exited with code 127 \(env: node: No such file or directory\)/,
+        ),
+      );
+      const retry = await claudeSignIn({ signal: controller.signal });
+      assert.equal((await retry.result).type, 'claude_cli');
+    });
     assert.equal(checkClaudeCli(env, 'linux'), updated);
     assert.equal(resolveClaudeCli(env, 'linux'), updated);
     const slowMarker = join(home, 'slow-started');
@@ -17931,11 +17949,13 @@ test(
     );
     assert.equal(checkClaudeCli(env, 'linux', 300), updated);
     await rm(updated);
-    assert.throws(
-      () => checkClaudeCli(env, 'linux'),
-      refused(
-        'claude_cli_outdated',
-        /^Claude Code 2\.1\.100 at ~\/\.local\/bin\/claude is too old/,
+    await signIn(() =>
+      assert.rejects(
+        claudeSignIn({ signal: controller.signal }),
+        refused(
+          'claude_cli_outdated',
+          /^Claude Code 2\.1\.100 at ~\/\.local\/bin\/claude is too old; Nod needs/,
+        ),
       ),
     );
     assert.throws(
