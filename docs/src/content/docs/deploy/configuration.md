@@ -231,12 +231,15 @@ This version exports model spans only. It does not export metrics, logs, browser
 
 ## Computers
 
-| Variable              | What it does                            | Default         |
-| --------------------- | --------------------------------------- | --------------- |
-| `WORKSPACE_CONTAINER` | The Docker container for the workspace. | `nod-workspace` |
-| `BROWSER_CONTAINER`   | The Docker container for the browser.   | `nod-browser`   |
+| Variable                   | What it does                                                                                                                                                                  | Default                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `WORKSPACE_CONTAINER`      | The Docker container for the workspace.                                                                                                                                       | `nod-workspace`        |
+| `BROWSER_CONTAINER`        | The Docker container for the browser.                                                                                                                                         | `nod-browser`          |
+| `NOD_WORKSPACE_LAN_ACCESS` | `true` allows private IPv4 LAN destinations from the workspace; `false` forces them to be denied. Unset or empty follows the **Settings → General → Sandbox network** switch. | Unset; deny LAN access |
 
-The self-hosting stack sets these names to `nod-workspace-<project>` and `nod-browser-<project>`, using `COMPOSE_PROJECT_NAME` for `<project>`. It gives the server a restricted Docker connection; the workspace and browser receive no Docker socket or provider keys.
+The self-hosting stack sets the workspace and browser names to `nod-workspace-<project>` and `nod-browser-<project>`, using `COMPOSE_PROJECT_NAME` for `<project>`. It gives the server a restricted Docker connection; the workspace and browser receive no Docker socket or provider keys.
+
+`NOD_WORKSPACE_LAN_ACCESS` takes precedence over the Settings switch whenever it is set to `true` or `false`. The switch is disabled while the variable is set. The exception applies only to the RFC1918 IPv4 ranges `10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16`. Cloud metadata, loopback, multicast, link-local, carrier-grade NAT, documentation, benchmarking, and other reserved ranges remain blocked, as does external IPv6 traffic. The desktop-local runtime keeps its existing isolation and does not expose this switch; when the desktop app connects to a server, the server's setting applies to that server's workspace.
 
 ## Local speech
 

@@ -47,6 +47,12 @@ import {
 import { runProcess, serviceEnvironment } from '../src/providers/process.ts';
 import { prepareLocalDirectories } from '../scripts/local-database.ts';
 import { createSandbox } from '../src/providers/pi/sandbox.ts';
+import { createWorkspaceNetworkControl } from '../src/providers/docker/workspace-network.ts';
+import {
+  createWorkspaceNetworkSettings,
+  workspaceLanAccessConfirmation,
+  workspaceLanAccessOverride,
+} from '../src/server/workspace-network-settings.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createLocalFiles, localFileRules } from '../src/server/local-files.ts';
 import { computerAppRule, createComputerUse, systemShortcut } from '../src/server/computer-use.ts';
@@ -227,6 +233,33 @@ Server(('::', 8080), Handler).serve_forever()
         await compose('restart', 'workspace-network');
         assert.equal(await request(publicAddress), 'synthetic network fixture');
         await assert.rejects(request(metadataAddress), /fetch failed|TimeoutError/);
+        await compose(
+          'exec',
+          '-T',
+          '--user',
+          'root',
+          'workspace-network',
+          '/usr/local/bin/nod-workspace-network',
+          '--set-lan-access',
+          'true',
+        );
+        assert.equal(await request(privateAddress), 'synthetic network fixture');
+        assert.equal(await request('private-fixture'), 'synthetic network fixture');
+        await assert.rejects(request(metadataAddress), /fetch failed|TimeoutError/);
+        await assert.rejects(request(`[${ipv6Address}]`), /fetch failed|TimeoutError/);
+        await assert.rejects(request(publicAddress, '/redirect'), /fetch failed|TimeoutError/);
+        await compose(
+          'exec',
+          '-T',
+          '--user',
+          'root',
+          'workspace-network',
+          '/usr/local/bin/nod-workspace-network',
+          '--set-lan-access',
+          'false',
+        );
+        await assert.rejects(request(privateAddress), /fetch failed|TimeoutError/);
+        await assert.rejects(request('private-fixture'), /fetch failed|TimeoutError/);
         await compose('down');
         guard.entrypoint = ['sh', '-c', 'exit 1'];
         guard.restart = 'no';
@@ -237,6 +270,181 @@ Server(('::', 8080), Handler).serve_forever()
       }
     },
   );
+
+test('workspace LAN settings default to deny, require confirmation, and honor the environment override', async () => {
+  let saved = false;
+  const applied: boolean[] = [];
+  const database = {
+    query: async (sql: string, parameters: unknown[] = []) => {
+      if (sql.startsWith('SELECT lan_access_enabled')) return { rows: [{ enabled: saved }] };
+      if (sql.startsWith('INSERT INTO workspace_network_settings')) {
+        saved = parameters[1] as boolean;
+        return { rows: [] };
+      }
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+  } as unknown as Pool;
+  const control = { setLanAccess: async (enabled: boolean) => void applied.push(enabled) };
+  const settings = createWorkspaceNetworkSettings({
+    database,
+    ownerId: 'fixture-owner',
+    control,
+    environment: {},
+  });
+  await settings.initialize();
+  assert.deepEqual(applied, [false]);
+  assert.deepEqual(await settings.status(), {
+    available: true,
+    enabled: false,
+    environmentOverride: false,
+  });
+  await assert.rejects(settings.update({ enabled: true }), /Confirm/);
+  assert.deepEqual(applied, [false]);
+  await settings.update({ enabled: true, confirmation: workspaceLanAccessConfirmation });
+  assert.equal(saved, true);
+  assert.deepEqual(applied, [false, true]);
+  const overridden = createWorkspaceNetworkSettings({
+    database,
+    ownerId: 'fixture-owner',
+    control,
+    environment: { NOD_WORKSPACE_LAN_ACCESS: 'false' },
+  });
+  assert.deepEqual(await overridden.status(), {
+    available: true,
+    enabled: false,
+    environmentOverride: true,
+  });
+  await assert.rejects(
+    overridden.update({ enabled: true, confirmation: workspaceLanAccessConfirmation }),
+    /takes precedence/,
+  );
+  const forced = createWorkspaceNetworkSettings({
+    database,
+    ownerId: 'fixture-owner',
+    control,
+    environment: { NOD_WORKSPACE_LAN_ACCESS: 'true' },
+  });
+  assert.deepEqual(await forced.status(), {
+    available: true,
+    enabled: true,
+    environmentOverride: true,
+  });
+  await forced.initialize();
+  assert.equal(applied.at(-1), true);
+  assert.equal(workspaceLanAccessOverride({ NOD_WORKSPACE_LAN_ACCESS: 'true' }), true);
+  assert.equal(workspaceLanAccessOverride({ NOD_WORKSPACE_LAN_ACCESS: '' }), undefined);
+  assert.throws(
+    () => workspaceLanAccessOverride({ NOD_WORKSPACE_LAN_ACCESS: 'yes' }),
+    /true or false/,
+  );
+});
+
+test('workspace firewall control uses the fixed command and preserves its error', async () => {
+  const calls: Array<{ command: string; args: string[] }> = [];
+  const control = createWorkspaceNetworkControl(
+    'nod-workspace-network-fixture',
+    async (command, args) => {
+      calls.push({ command, args });
+      return { stdout: '', stderr: '', exitCode: 0 };
+    },
+  );
+  await control.setLanAccess(true);
+  assert.deepEqual(calls, [
+    {
+      command: 'docker',
+      args: [
+        'exec',
+        '--user',
+        'root',
+        'nod-workspace-network-fixture',
+        '/usr/local/bin/nod-workspace-network',
+        '--set-lan-access',
+        'true',
+      ],
+    },
+  ]);
+  assert.throws(
+    () => createWorkspaceNetworkControl('unrelated-container'),
+    /WORKSPACE_NETWORK_CONTAINER/,
+  );
+  const failed = createWorkspaceNetworkControl('nod-workspace-network-fixture', async () => ({
+    stdout: '',
+    stderr: 'firewall refused the change',
+    exitCode: 1,
+  }));
+  await assert.rejects(failed.setLanAccess(false), /firewall refused the change/);
+});
+
+test('workspace firewall script allows only RFC1918 IPv4 when LAN access is enabled', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-network-rules-'));
+  const bin = join(root, 'bin');
+  await mkdir(bin);
+  const script = new URL('../src/providers/docker/workspace-network.sh', import.meta.url).pathname;
+  for (const [name, suffix] of [
+    ['ip6tables-restore', 'ipv6'],
+    ['iptables-restore', 'ipv4'],
+  ] as const)
+    await writeFile(join(bin, name), `#!/bin/sh\ncat > "$NOD_TEST_CAPTURE.${suffix}"\n`, {
+      mode: 0o755,
+    });
+  const run = async (mode: string) => {
+    const capture = join(root, mode);
+    await promisify(execFile)('sh', [script, '--set-lan-access', mode], {
+      env: { ...process.env, PATH: `${bin}:/usr/bin:/bin`, NOD_TEST_CAPTURE: capture },
+    });
+    return {
+      ipv4: await readFile(`${capture}.ipv4`, 'utf8'),
+      ipv6: await readFile(`${capture}.ipv6`, 'utf8'),
+    };
+  };
+  try {
+    const denied = await run('false');
+    const allowed = await run('true');
+    const privateRanges = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+    const reservedRanges = [
+      '0.0.0.0/8',
+      '100.64.0.0/10',
+      '127.0.0.0/8',
+      '169.254.0.0/16',
+      '192.0.0.0/24',
+      '224.0.0.0/3',
+    ];
+    for (const range of [...privateRanges, ...reservedRanges])
+      assert.ok(denied.ipv4.includes(`-A OUTPUT -d ${range} -j REJECT`), range);
+    for (const range of privateRanges)
+      assert.ok(!allowed.ipv4.includes(`-A OUTPUT -d ${range} -j REJECT`), range);
+    for (const range of reservedRanges)
+      assert.ok(allowed.ipv4.includes(`-A OUTPUT -d ${range} -j REJECT`), range);
+    assert.ok(allowed.ipv6.includes(':OUTPUT DROP [0:0]'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('LAN confirmation explains the security risk and explicit allow action', async () => {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { WorkspaceNetworkConfirmationContent } =
+    await import('../src/web/components/workspace-network-settings.tsx');
+  const { AlertDialog } = await import('../src/web/components/ui.tsx');
+  const html = renderToStaticMarkup(
+    createElement(
+      AlertDialog,
+      { open: true },
+      createElement(WorkspaceNetworkConfirmationContent, {
+        busy: false,
+        error: '',
+        onCancel() {},
+        onConfirm() {},
+      }),
+    ),
+  );
+  assert.match(html, /Allow LAN access\?/);
+  assert.match(html, /private devices and services on your local network/);
+  assert.match(html, /unauthorized access/);
+  assert.match(html, /Cloud metadata, loopback, multicast/);
+  assert.match(html, /Allow LAN access/);
+});
 
 test('local startup protects data through its private root and preserves workspace mount traversal', async () => {
   const parent = await mkdtemp(join(tmpdir(), 'nod-local-directories-'));
@@ -1223,6 +1431,7 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
     socketPath: socket,
     workspace: 'nod-workspace-fixture',
     browser: 'nod-browser-fixture',
+    network: 'nod-workspace-network-fixture',
   });
   await new Promise<void>((resolve) => engine.listen(socket, resolve));
   await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
@@ -1378,6 +1587,31 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
       (await call('/containers/nod-workspace-fixture/exec?unsafe=true', command)).status,
       403,
     );
+    const networkCommand = {
+      ...command,
+      User: 'root',
+      WorkingDir: '',
+      Cmd: ['/usr/local/bin/nod-workspace-network', '--set-lan-access', 'true'],
+    };
+    assert.equal(
+      (await call('/containers/nod-workspace-network-fixture/exec', networkCommand)).status,
+      201,
+    );
+    for (const change of [
+      { User: 'node' },
+      { Cmd: ['sh'] },
+      { Env: ['FIXTURE=value'] },
+      { WorkingDir: '/workspace' },
+    ])
+      assert.equal(
+        (
+          await call('/containers/nod-workspace-network-fixture/exec', {
+            ...networkCommand,
+            ...change,
+          })
+        ).status,
+        403,
+      );
     const { connect } = await import('node:net');
     const attach = (body: unknown, split = false) =>
       new Promise<{ head: string; stream: ReturnType<typeof connect> }>((resolve, reject) => {

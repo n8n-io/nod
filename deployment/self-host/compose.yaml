@@ -21,6 +21,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql://nod:${NOD_POSTGRES_PASSWORD:?Run sh setup.sh first}@postgres:5432/nod}
       DOCKER_HOST: tcp://runtime:2375
       WORKSPACE_CONTAINER: nod-workspace-${COMPOSE_PROJECT_NAME:-nod-server}
+      WORKSPACE_NETWORK_CONTAINER: nod-workspace-network-${COMPOSE_PROJECT_NAME:-nod-server}
       BROWSER_CONTAINER: nod-browser-${COMPOSE_PROJECT_NAME:-nod-server}
     ports:
       - '${NOD_BIND_ADDRESS:-127.0.0.1}:${PORT:-4310}:${PORT:-4310}'
@@ -74,6 +75,7 @@ services:
     command: ['node', '/app/docker-proxy.mjs']
     environment:
       WORKSPACE_CONTAINER: nod-workspace-${COMPOSE_PROJECT_NAME:-nod-server}
+      WORKSPACE_NETWORK_CONTAINER: nod-workspace-network-${COMPOSE_PROJECT_NAME:-nod-server}
       BROWSER_CONTAINER: nod-browser-${COMPOSE_PROJECT_NAME:-nod-server}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -142,6 +144,9 @@ services:
 
   workspace-network:
     image: nod-workspace:${NOD_IMAGE_TAG:-local}
+    container_name: nod-workspace-network-${COMPOSE_PROJECT_NAME:-nod-server}
+    environment:
+      NOD_WORKSPACE_LAN_ACCESS: ${NOD_WORKSPACE_LAN_ACCESS:-}
     pull_policy: never
     dns: [1.1.1.1, 8.8.8.8]
     user: root

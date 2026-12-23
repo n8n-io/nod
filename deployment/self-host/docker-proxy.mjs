@@ -5,12 +5,16 @@ export function createRuntimeProxy({
   socketPath = '/var/run/docker.sock',
   workspace = process.env.WORKSPACE_CONTAINER,
   browser = process.env.BROWSER_CONTAINER,
+  network = process.env.WORKSPACE_NETWORK_CONTAINER,
 } = {}) {
   if (!/^nod-workspace-[a-zA-Z0-9_-]+$/.test(workspace || ''))
     throw new Error('A workspace container is required.');
   if (!/^nod-browser-[a-zA-Z0-9_-]+$/.test(browser || ''))
     throw new Error('A browser container is required.');
+  if (network !== undefined && !/^nod-workspace-network-[a-zA-Z0-9_-]+$/.test(network))
+    throw new Error('The workspace firewall container is invalid.');
   const executions = new Map();
+  const containers = [workspace, browser, ...(network ? [network] : [])];
   const denied = (response) => response.writeHead(403).end('Runtime operation refused.');
   const handle = async (request, response, source = request) => {
     const path = request.url?.replace(/^\/v1\.\d+(?=\/)/, '') || '';
@@ -34,7 +38,7 @@ export function createRuntimeProxy({
       const execute = path.match(/^\/exec\/([a-f0-9]{64})\/(start|json)$/);
       if (method === 'GET' && inspect && [workspace, browser].includes(inspect[1])) {
         inspecting = inspect[1];
-      } else if (method === 'POST' && create && [workspace, browser].includes(create[1])) {
+      } else if (method === 'POST' && create && containers.includes(create[1])) {
         if (executions.size >= 4096) return response.writeHead(503).end();
         body = await readJson(await source);
         const allowed = new Set([
@@ -68,7 +72,27 @@ export function createRuntimeProxy({
           body.Cmd.some((part) => typeof part !== 'string' || part.includes('\0'))
         )
           return denied(response);
-        if (create[1] === browser) {
+        if (create[1] === network) {
+          const cmd = JSON.stringify(body.Cmd);
+          if (
+            !emptyEnv ||
+            body.User !== 'root' ||
+            (body.WorkingDir !== undefined && body.WorkingDir !== '' && body.WorkingDir !== '/') ||
+            (cmd !==
+              JSON.stringify([
+                '/usr/local/bin/nod-workspace-network',
+                '--set-lan-access',
+                'true',
+              ]) &&
+              cmd !==
+                JSON.stringify([
+                  '/usr/local/bin/nod-workspace-network',
+                  '--set-lan-access',
+                  'false',
+                ]))
+          )
+            return denied(response);
+        } else if (create[1] === browser) {
           const cmd = JSON.stringify(body.Cmd);
           if (
             !emptyEnv ||

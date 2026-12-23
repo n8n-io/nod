@@ -216,7 +216,7 @@ flowchart LR
 
 The database, workspace, and browser stay private. Model keys and saved credentials stay with the server, outside the workspace and browser containers.
 
-The workspace uses a separate firewall container. It blocks private and reserved IPv4 destinations, including cloud metadata services, and external IPv6 traffic. The workspace starts only after this firewall is ready. Keep the `workspace-network` service and its network settings when you change the Compose file. Its DNS requests use public resolvers at `1.1.1.1` and `8.8.8.8`. These rules do not change the server's own connections to models or apps.
+The workspace uses a separate firewall container. By default it blocks private and reserved IPv4 destinations, including cloud metadata services, and external IPv6 traffic. **Settings → General → Sandbox network → Allow LAN access** can allow only RFC1918 IPv4 destinations after an explicit risk confirmation. Set `NOD_WORKSPACE_LAN_ACCESS=true` or `false` in `.env` to override the switch; unset or empty follows the switch. Metadata, loopback, multicast, and other reserved ranges remain blocked. The workspace starts only after this firewall is ready. Keep the `workspace-network` service and its network settings when you change the Compose file. Its DNS requests use public resolvers at `1.1.1.1` and `8.8.8.8`. These rules do not change the server's own connections to models or apps.
 
 The stack uses named volumes for its persistent data. Recreating a container keeps those volumes. Deleting the volumes removes your data.
 

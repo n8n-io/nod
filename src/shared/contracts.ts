@@ -437,6 +437,12 @@ export interface Preferences {
   proactivePaused: boolean;
   localFilesEnabled: boolean;
 }
+export interface WorkspaceNetworkSettings {
+  available: boolean;
+  enabled: boolean;
+  environmentOverride: boolean;
+}
+export const workspaceLanAccessConfirmation = 'allow-lan-access';
 export type ChannelProvider = 'telegram' | 'whatsapp';
 export interface ChannelLinkStatus {
   pairingId?: string;

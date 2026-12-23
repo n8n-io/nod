@@ -58,6 +58,7 @@ try {
       NOD_BROWSER_CPUS: cpuLimit('NOD_BROWSER_CPUS', 6),
       NOD_WORKSPACE_CPUS: cpuLimit('NOD_WORKSPACE_CPUS', 4),
       NOD_DATA_ROOT: resolve(process.env.NOD_DATA_ROOT || settings.NOD_DATA_ROOT || '.local'),
+      WORKSPACE_NETWORK_CONTAINER: 'nod-workspace-network',
       ...(appVersion !== undefined ? { NOD_APP_VERSION: appVersion } : {}),
     };
     await prepareLocalDirectories(environment.NOD_DATA_ROOT);

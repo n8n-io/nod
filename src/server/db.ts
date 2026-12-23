@@ -272,6 +272,10 @@ export async function initializeDatabase() {
     ALTER TABLE preferences ADD COLUMN IF NOT EXISTS phone_offer_trigger text NOT NULL DEFAULT 'schedule' CHECK (phone_offer_trigger IN ('schedule','first_answer'));
     ALTER TABLE preferences ADD COLUMN IF NOT EXISTS phone_offer_first_answer_shown boolean NOT NULL DEFAULT false;
     ALTER TABLE preferences ADD COLUMN IF NOT EXISTS sleep_notice_seen boolean NOT NULL DEFAULT false;
+    CREATE TABLE IF NOT EXISTS workspace_network_settings (
+      owner_id text PRIMARY KEY, lan_access_enabled boolean NOT NULL DEFAULT false,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
     CREATE INDEX IF NOT EXISTS messages_owner_time ON messages(owner_id,created_at);
     CREATE INDEX IF NOT EXISTS messages_thread_time ON messages(thread_id,created_at);
     CREATE INDEX IF NOT EXISTS messages_thread_visible_owner ON messages(owner_id,thread_id) WHERE hidden_at IS NULL;

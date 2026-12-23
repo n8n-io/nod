@@ -12,6 +12,7 @@ import { TimeZonePicker } from './time-zone-picker';
 import { TimePicker } from './time-picker';
 import { useSettingsDraft } from './settings-drafts';
 import { SettingRow } from './setting-row';
+import { WorkspaceNetworkSettings } from './workspace-network-settings';
 import { usePageData } from '../hooks/use-page-data';
 import { errorMessage } from '../lib/api';
 import {
@@ -265,6 +266,7 @@ export function GeneralPreferences({
         </SettingRow>
         {desktop && desktopZoomAvailable() && <FontSizeControls />}
       </section>
+      <WorkspaceNetworkSettings />
       <section className="account-region" aria-labelledby={`${id}-date`}>
         <header className="settings-subheading">
           <h3 id={`${id}-date`}>Date & time</h3>

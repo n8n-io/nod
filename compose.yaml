@@ -71,6 +71,9 @@ services:
     command: ['sleep', 'infinity']
   workspace-network:
     image: nod-local-workspace
+    container_name: nod-workspace-network
+    environment:
+      NOD_WORKSPACE_LAN_ACCESS: ${NOD_WORKSPACE_LAN_ACCESS:-}
     restart: unless-stopped
     pull_policy: never
     dns: [1.1.1.1, 8.8.8.8]

@@ -110,6 +110,8 @@ import { createChromeBrowser, isChromeAction } from './chrome-browser.ts';
 import { createComputerUse, isComputerAction } from './computer-use.ts';
 import { createAppGrantVault } from './vault-app-grants.ts';
 import { createDockerWorkspace } from '../providers/docker/index.ts';
+import { createWorkspaceNetworkControl } from '../providers/docker/workspace-network.ts';
+import { createWorkspaceNetworkSettings } from './workspace-network-settings.ts';
 import { createEnvironmentKeyStore } from '../providers/environment/key-store.ts';
 import { createKeychainKeyStore } from '../providers/keychain/key-store.ts';
 import { createFilesystemKeyStore } from '../providers/filesystem/key-store.ts';
@@ -266,6 +268,7 @@ export interface ApplicationAdapters {
   agent: Agent;
   computer: Computer;
   workspace: Workspace;
+  workspaceNetwork?: ReturnType<typeof createWorkspaceNetworkSettings>;
   speech: SpeechProvider;
   localSpeech?: LocalSpeechControls;
   speechInputFormat?: (voice: string | null) => 'wav' | undefined;
@@ -727,12 +730,25 @@ export function createDefaultAdapters(
     url: !desktopMode || env.NOD_DESKTOP_USER_DATA ? env.NOD_COMPOSIO_PROXY_URL : undefined,
   });
   const integrations = composio.provider;
+  const workspaceContainer = env.WORKSPACE_CONTAINER || 'nod-workspace';
+  const workspaceNetworkContainer =
+    env.WORKSPACE_NETWORK_CONTAINER ||
+    (workspaceContainer === 'nod-workspace'
+      ? 'nod-workspace-network'
+      : `nod-workspace-network-${workspaceContainer.slice('nod-workspace-'.length)}`);
+  const workspaceNetwork = createWorkspaceNetworkSettings({
+    database: pool,
+    ownerId,
+    control: desktopMode ? undefined : createWorkspaceNetworkControl(workspaceNetworkContainer),
+    environment: env,
+  });
   return {
     ...(analyticsEnabled(env) ? { analytics: createPostHogAnalytics() } : {}),
     telemetry: createOtlpTelemetry(env.OTEL_EXPORTER_OTLP_ENDPOINT),
     initialize: async () => {
       await models.initialize();
       await composio.initialize();
+      await workspaceNetwork.initialize();
     },
     models,
     agent: lazyPiAgent({
@@ -754,11 +770,12 @@ export function createDefaultAdapters(
     chrome: desktopMode ? chromeControl() : undefined,
     keepAwake: desktopMode ? desktopKeepAwake() : undefined,
     workspace: createDockerWorkspace({
-      container: env.WORKSPACE_CONTAINER || 'nod-workspace',
+      container: workspaceContainer,
       workspaceRoot: join(dataRoot, 'workspaces'),
       ready: computer?.ready,
       available: computer?.available,
     }),
+    workspaceNetwork,
     localSpeech,
     speechInputFormat: (voice) => {
       const { connections, selection } = models.view();
@@ -3551,6 +3568,7 @@ async function initializeApplication(
   tasks.registerRoutes(app);
   bots.registerRoutes(app);
   triage.registerRoutes(app);
+  adapters.workspaceNetwork?.registerRoutes(app);
   let channelSettings: Awaited<ReturnType<typeof createChannelSettings>> | undefined;
   let lastChannelObservation: { consentVersion: number; signature: string } | undefined;
   if (options.channels !== false && (adapters.messaging || adapters.messagingSetup)) {
