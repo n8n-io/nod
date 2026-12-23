@@ -905,6 +905,13 @@ test(
     await t.test("Nod's Stop leaves a working bot alone and the bot's Stop ends it", async () => {
       const held = await nod.send('hold: compare bills', { botId: penny.id });
       await nod.running('hold: compare bills');
+      const task = randomUUID();
+      await nod.query(
+        `INSERT INTO tasks(id,owner_id,turn_id,session_id,bot_id,title,done_when,now_text)
+         SELECT $1,owner_id,id,$1,bot_id,'Synthetic bot task','Synthetic result','Working' FROM turns WHERE id=$2`,
+        [task, held.turnId],
+      );
+      await nod.query('UPDATE turns SET task_id=$1 WHERE id=$2', [task, held.turnId]);
       await nod.stopAll();
       assert.deepEqual(await nod.query('SELECT status FROM turns WHERE id=$1', [held.turnId]), [
         { status: 'running' },
@@ -914,6 +921,10 @@ test(
       assert.deepEqual(await nod.query('SELECT status FROM turns WHERE id=$1', [held.turnId]), [
         { status: 'cancelled' },
       ]);
+      assert.deepEqual(
+        await nod.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [task]),
+        [{ state: 'cancelled', cancel_reason: 'owner_stopped_bot' }],
+      );
       const again = await nod.send('hold: compare bills again', { botId: penny.id });
       await nod.running('hold: compare bills again');
       await nod.api('POST', '/api/thread/stop', { all: true });
