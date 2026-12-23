@@ -936,6 +936,7 @@ export async function createApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
+    modelRefresh?: boolean;
     starting?: (step: string) => void;
   } = {},
 ) {
@@ -971,6 +972,7 @@ async function initializeApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
+    modelRefresh?: boolean;
     starting?: (step: string) => void;
   },
   diagnostics: {
@@ -3828,6 +3830,7 @@ async function initializeApplication(
       clearTimeout(timer);
     }
   }
+  if (options.modelRefresh) adapters.models?.startCatalogRefresh();
   app.addHook('onReady', async () => {
     void discovered.servers().catch((error) => logFailure('mcp_tool_list_preload', error));
     return activity.start();

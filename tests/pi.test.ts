@@ -12182,6 +12182,128 @@ test('Cloudflare catalogs and streams use only the owned account and gateway wit
   }
 });
 
+test('new models from pi.dev keep each provider’s own address, headers and account list', async () => {
+  const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+  const entry = (id: string, api: string, extra: object = {}) => ({
+    ...catalogEntry('openai', id, 1),
+    api,
+    ...extra,
+  });
+  const nvidia = {
+    compat: { thinkingFormat: 'qwen', maxTokensField: 'max_tokens', supportsStrictTools: true },
+    headers: { 'X-Fixture': 'injected' },
+    promptCache: { short: 1 },
+  };
+  const catalogs: Record<string, object[]> = {
+    nvidia: [
+      entry('fixture/listed', 'openai-completions', nvidia),
+      entry('fixture/unlisted', 'openai-completions', nvidia),
+      entry('fixture/unsupported', 'openai-completions', { compat: { thinkingFormat: 'new' } }),
+    ],
+    fireworks: [
+      entry('fixture/completions', 'openai-completions'),
+      entry('fixture/messages', 'anthropic-messages'),
+      entry('fixture/unknown-api', 'fixture-api'),
+    ],
+    'amazon-bedrock': [
+      entry('eu.fixture.v1:0', 'bedrock-converse-stream', {
+        baseUrl: 'https://bedrock-runtime.eu-central-1.amazonaws.com',
+      }),
+      entry('us.fixture.v1:0', 'bedrock-converse-stream'),
+    ],
+    azure: [entry('gpt-6.3-astra', 'azure-openai-responses')],
+  };
+  let available = true;
+  let looked: string[] = [];
+  let offered = ['fixture/listed', 'fixture/unsupported'];
+  const backend = createPiModelBackend({
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      if (url.origin === 'https://pi.dev') {
+        assert.deepEqual([...new Headers(init?.headers).keys()], []);
+        const provider = url.pathname.split('/').at(-1)!;
+        looked.push(provider);
+        if (!available) throw new Error('Synthetic pi.dev outage.');
+        return Response.json(catalogs[provider]);
+      }
+      if (url.pathname === '/foundation-models')
+        return Response.json({
+          modelSummaries: ['eu.fixture.v1:0', 'us.fixture.v1:0'].map((modelId) => ({ modelId })),
+        });
+      if (url.pathname === '/inference-profiles')
+        return Response.json({ inferenceProfileSummaries: [] });
+      return Response.json({ data: offered.map((id) => ({ id })) });
+    },
+  });
+  const key = { type: 'api_key' as const, key: 'fixture-key' };
+  const bundled = async (provider: 'nvidia' | 'fireworks') =>
+    (await backend.catalog(provider, 'api_key')).map(({ spec }) => spec);
+  const specs = (definitions: { spec: Record<string, unknown> }[]) =>
+    new Map(definitions.map(({ spec }) => [spec.id, spec]));
+
+  const known = (await bundled('nvidia'))[0]!;
+  const listed = await backend.catalog('nvidia', 'api_key', key);
+  assert.deepEqual([...specs(listed).keys()], ['fixture/listed']);
+  const { baseUrl, headers, promptCache, compat } = listed[0]!.spec;
+  assert.deepEqual(
+    { baseUrl, headers, promptCache, compat },
+    {
+      baseUrl: known.baseUrl,
+      headers: known.headers,
+      promptCache: undefined,
+      compat: { thinkingFormat: 'qwen', maxTokensField: 'max_tokens' },
+    },
+  );
+  looked = [];
+  offered = [String(known.id)];
+  assert.equal((await backend.catalog('nvidia', 'api_key', key)).length, 1);
+  assert.deepEqual(looked, []);
+
+  const local = await bundled('fireworks');
+  const fireworks = await backend.catalog('fireworks', 'api_key', key);
+  assert.equal(fireworks.length, local.length + 2);
+  for (const [id, api] of [
+    ['fixture/completions', 'openai-completions'],
+    ['fixture/messages', 'anthropic-messages'],
+  ])
+    assert.equal(
+      specs(fireworks).get(id)?.baseUrl,
+      local.find((model) => model.api === api)?.baseUrl,
+    );
+
+  const bedrock = await backend.catalog('amazon-bedrock', 'api_key', {
+    type: 'bedrock',
+    key: 'fixture-key',
+    region: 'eu-central-1',
+  });
+  assert.deepEqual(
+    bedrock.map(({ spec }) => [spec.id, spec.baseUrl]),
+    [['eu.fixture.v1:0', 'https://bedrock-runtime.eu-central-1.amazonaws.com']],
+  );
+
+  const azureKey = {
+    type: 'azure' as const,
+    key: 'fixture-key',
+    url: 'https://fixture.openai.azure.com/openai/v1',
+    model: 'gpt-6.3-astra',
+    deployment: 'fixture-deployment',
+  };
+  assert.ok(specs(await backend.catalog('azure', 'api_key')).has('gpt-6.3-astra'));
+  const azure = await backend.catalog('azure', 'api_key', azureKey);
+  assert.equal(azure[0]?.spec.baseUrl, azureKey.url);
+
+  available = false;
+  assert.deepEqual(await backend.catalog('azure', 'api_key', azureKey, azure), azure);
+  assert.deepEqual(
+    specs(await backend.catalog('fireworks', 'api_key', key, [...fireworks, ...fireworks])),
+    specs(fireworks),
+  );
+  assert.equal(
+    (await backend.catalog('fireworks', 'api_key', key, [...fireworks, ...fireworks])).length,
+    fireworks.length,
+  );
+});
+
 test('cloud connections list only the account’s models and send each key only to its service', async () => {
   const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
   const requests: string[] = [];

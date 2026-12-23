@@ -38,6 +38,8 @@ import { createModelTraces } from '../src/server/traces.ts';
 import type { ModelTrace } from '../src/ports/traces.ts';
 import type { ProviderUsageEvent } from '../src/ports/provider-usage.ts';
 import { setRequestAccount } from '../src/web/lib/api.ts';
+import { ModelAuthError } from '../src/ports/models.ts';
+import type { ModelEffort, ModelProvider } from '../src/shared/models.ts';
 import { createOtlpTelemetry } from '../src/providers/otlp/telemetry.ts';
 import {
   evaluateTrustBasis,
@@ -6283,6 +6285,76 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
     assert.equal(owner.configured, false);
   });
 
+  test('an automatic model refresh adds models without removing one or changing the choice', async (t) => {
+    const f = await fixture(t);
+    const catalog = await f.backend.catalog('openai', 'api_key');
+    const model = (id: string, efforts?: ModelEffort[]) => {
+      const found = structuredClone(catalog.find(({ choice }) => choice.id === id)!);
+      if (efforts) found.choice.efforts = efforts;
+      return found;
+    };
+    let offered = [model('gpt-6.1-sol')];
+    let failing: string | undefined;
+    let changes = 0;
+    const listed: string[] = [];
+    const backend = {
+      ...f.backend,
+      connectKey: undefined,
+      catalog: async (provider: ModelProvider) => {
+        listed.push(provider);
+        if (provider === failing) throw new ModelAuthError('Synthetic rejected sign-in.', true);
+        return structuredClone(offered);
+      },
+    };
+    const owner = await f.create('fixture-automatic-refresh', backend, undefined, () => {
+      changes += 1;
+    });
+    const connectionId = await owner.addKey('openai', 'fixture-automatic-openai');
+    await owner.addKey('mistral', 'fixture-automatic-mistral');
+    await owner.addEndpoint('http://127.0.0.1:1234/v1');
+    const selection = { connectionId, modelId: 'gpt-6.1-sol', effort: 'high' as const };
+    await owner.select(selection);
+    const models = (provider: ModelProvider) =>
+      owner
+        .view()
+        .connections.find((row) => row.provider === provider)!
+        .models.map(({ id }) => id);
+
+    listed.length = 0;
+    changes = 0;
+    await owner.refreshCatalogs();
+    assert.deepEqual(listed.sort(), ['mistral', 'openai']);
+    assert.equal(changes, 0);
+
+    offered = [model('gpt-6-luna')];
+    await owner.refreshCatalogs();
+    assert.deepEqual(models('openai'), ['gpt-6-luna', 'gpt-6.1-sol']);
+    assert.deepEqual(models('compatible'), ['gpt-6.1-sol']);
+    assert.deepEqual(owner.view().selection, selection);
+
+    offered = [model('gpt-6.1-sol', ['low', 'medium']), model('gpt-6.2-sol')];
+    failing = 'mistral';
+    await owner.refreshCatalogs();
+    assert.deepEqual(models('openai'), ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6-luna']);
+    assert.deepEqual(models('mistral'), ['gpt-6-luna', 'gpt-6.1-sol']);
+    assert.ok(owner.view().connections.every((row) => row.status === 'connected'));
+    assert.deepEqual(owner.view().selection, { ...selection, effort: 'low' });
+
+    await f.database.query(
+      `UPDATE model_connections SET status = 'reconnect' WHERE provider = 'openai'`,
+    );
+    failing = undefined;
+    const restarted = await f.create('fixture-automatic-refresh', backend);
+    await restarted.refreshCatalogs();
+    assert.equal(restarted.view().selection?.connectionId, connectionId);
+
+    offered = [model('gpt-6-luna')];
+    await owner.refreshCatalog(
+      owner.view().connections.find((row) => row.provider === 'mistral')!.id,
+    );
+    assert.deepEqual(models('mistral'), ['gpt-6-luna']);
+  });
+
   test('Claude sign-in is refused outside the desktop app', async (t) => {
     const f = await fixture(t);
     const owner = await f.create('fixture-claude-desktop-gate');
@@ -6488,6 +6560,7 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
             return Response.json({ inferenceProfileSummaries: [] });
           if (url === 'http://127.0.0.1:11434/v1/models')
             return Response.json({ data: [{ id: 'fixture-local' }] });
+          if (url.startsWith('https://pi.dev/')) return Response.json([]);
           assert.ok(
             ['http://127.0.0.1:11434/api/version', 'http://127.0.0.1:11434/api/v1/models'].includes(
               url,
@@ -6562,6 +6635,7 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
         url: 'https://api.anthropic.com/v1/models?limit=1000',
         key: 'sk-synthetic-shared-prefix',
       },
+      { url: 'https://pi.dev/api/models/providers/baseten?types=chat', key: null },
       ...bedrockKeys.flatMap((key) =>
         [
           '/foundation-models?byInferenceType=ON_DEMAND&byOutputModality=TEXT',

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient } from 'pg';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -453,6 +454,7 @@ export function createModelService(options: {
   let backups: ModelSelection[] = [];
   let starting: Promise<unknown> = Promise.resolve();
   const pendingControllers = new Set<AbortController>();
+  let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let closed = false;
   const secrets = new Set<string>();
   const observers = new Set<(values: string[]) => void>();
@@ -1097,15 +1099,19 @@ export function createModelService(options: {
       if (!previous) state.connections.push(row);
       if (state.selection && duplicates.some((item) => item.id === state.selection!.connectionId))
         state.selection = { ...state.selection, connectionId: row.id };
-      selectDefault(state, row, previous?.models);
+      fitEfforts(state, row, previous?.models);
+      selectDefault(state, row);
       return row.id;
     }, signal);
     await reload();
     return saved;
   }
-  function selectDefault(state: ModelState, row: ModelRecord, previous?: ModelDefinition[]) {
-    const { provider, method, models: definitions, id, managed, status } = row;
-    const choices = definitions.map((model) => model.choice);
+  function fitEfforts(
+    state: ModelState,
+    { id, models }: ModelRecord,
+    previous?: ModelDefinition[],
+  ) {
+    const choices = models.map((model) => model.choice);
     for (const route of [state.selection, ...Object.values(state.routes), ...state.backups]) {
       if (!route || route === 'light' || route.connectionId !== id) continue;
       const choice = choices.find((model) => model.id === route.modelId);
@@ -1117,6 +1123,10 @@ export function createModelService(options: {
       if (!state.backups.includes(route) && !choice.efforts.includes(route.effort))
         route.effort = lightestEffort(choice.efforts);
     }
+  }
+  function selectDefault(state: ModelState, row: ModelRecord) {
+    const { provider, method, models: definitions, id, managed, status } = row;
+    const choices = definitions.map((model) => model.choice);
     const configuredModel =
       managed && options.bootstrap?.provider === provider ? options.bootstrap.model : undefined;
     const preferred = configuredModel
@@ -1136,7 +1146,7 @@ export function createModelService(options: {
       state.selectionSet = true;
     }
   }
-  async function updateCatalog(id: string, signal?: AbortSignal) {
+  async function updateCatalog(id: string, signal?: AbortSignal, automatic = false) {
     signal?.throwIfAborted();
     const snapshot = (await store.read()).connections.find((item) => item.id === id);
     if (!snapshot) throw new ConnectionError('This model connection is unavailable.');
@@ -1146,8 +1156,12 @@ export function createModelService(options: {
     const previous = JSON.stringify(snapshot);
     let definitions: ModelDefinition[];
     try {
-      definitions = await catalog(snapshot.provider, snapshot.method, value, snapshot.models, () =>
-        needsReconnect(id, snapshot),
+      definitions = await catalog(
+        snapshot.provider,
+        snapshot.method,
+        value,
+        snapshot.models,
+        automatic ? undefined : () => needsReconnect(id, snapshot),
       );
       if (!definitions.length && !modelProviderInfo[snapshot.provider].speechOnly)
         throw new ConnectionError('This connection has no supported models.');
@@ -1158,6 +1172,11 @@ export function createModelService(options: {
       }
       throw error;
     }
+    if (automatic) {
+      const listed = new Set(definitions.map((model) => model.choice.id));
+      definitions.push(...snapshot.models.filter((model) => !listed.has(model.choice.id)));
+      if (isDeepStrictEqual(definitions, snapshot.models)) return;
+    }
     await store.change((state) => {
       const row = state.connections.find((item) => item.id === id);
       if (!row || JSON.stringify(row) !== previous)
@@ -1166,7 +1185,8 @@ export function createModelService(options: {
       row.models = keepPricing(row, definitions);
       row.status = 'connected';
       row.label = connectionLabel(row.provider, row.method, value);
-      selectDefault(state, row, snapshot.models);
+      fitEfforts(state, row, snapshot.models);
+      if (!automatic) selectDefault(state, row);
     }, signal);
     if (snapshot.managed) managedIssues.delete(snapshot.provider);
     await reload();
@@ -1176,6 +1196,27 @@ export function createModelService(options: {
     if (!row) throw new ConnectionError('This model connection is unavailable.');
     if (!row.managed) await read(id);
     return updateCatalog(id);
+  }
+  async function refreshCatalogs(targets = rows) {
+    const controller = new AbortController();
+    pendingControllers.add(controller);
+    for (const { id, provider, managed, status } of targets) {
+      if (closed) break;
+      if (
+        status !== 'connected' ||
+        provider === 'compatible' ||
+        provider === 'bifrost' ||
+        modelProviderInfo[provider].speechOnly
+      )
+        continue;
+      try {
+        if (!managed) await read(id);
+        await updateCatalog(id, controller.signal, true);
+      } catch (error) {
+        if (!closed) logFailure('model_catalog_refresh_failed', error, { provider });
+      }
+    }
+    pendingControllers.delete(controller);
   }
   function signInStatus(state: string) {
     const attempt = attempts.get(state);
@@ -1833,6 +1874,13 @@ export function createModelService(options: {
       });
     },
     refreshCatalog,
+    refreshCatalogs,
+    startCatalogRefresh() {
+      if (closed || refreshTimer) return;
+      void refreshCatalogs(rows.filter((row) => !row.managed));
+      refreshTimer = setInterval(() => void refreshCatalogs(), 24 * 60 * 60 * 1000);
+      refreshTimer.unref();
+    },
     async setModelPricing(
       id: string,
       modelId: string,
@@ -2080,6 +2128,7 @@ export function createModelService(options: {
     },
     async close() {
       closed = true;
+      clearInterval(refreshTimer);
       for (const controller of pendingControllers) controller.abort();
       await starting;
       await Promise.all([...attempts.keys()].map((state) => cancel(state, 'shutdown')));

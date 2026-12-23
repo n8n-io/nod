@@ -63,7 +63,8 @@ import { ModelServiceError, modelServiceError } from '../model-error.ts';
 import {
   antLingModel,
   nativeAudioModel,
-  newModels,
+  selectModels,
+  type SelectModels,
   openAIModels,
   assistantModelId,
   assistantModels,
@@ -633,7 +634,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
     }
     return response;
   }
-  async function bedrockCatalog(local: readonly Model<Api>[], credential: ModelCredential) {
+  async function bedrockCatalog(select: SelectModels, credential: ModelCredential) {
     if (credential.type !== 'bedrock' || !bedrockRegionPattern.test(credential.region))
       throw new Error('This model connection is unavailable.');
     const root = `https://bedrock.${credential.region}.amazonaws.com`;
@@ -668,9 +669,13 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
           ? profiles.nextToken
           : undefined;
     } while (page);
-    return local.filter((model) => available.has(model.id)).map(definition);
+    return (await select(available)).map(definition);
   }
-  async function vertexCatalog(local: readonly Model<Api>[], credential: ModelCredential) {
+  async function vertexCatalog(
+    local: readonly Model<Api>[],
+    select: SelectModels,
+    credential: ModelCredential,
+  ) {
     if (credential.type !== 'api_key' || !local.length)
       throw new Error('This model connection is unavailable.');
     const response = await request(
@@ -692,11 +697,11 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
     if (!response.ok && response.status !== 404)
       throw await modelServiceError(response, 'Google Vertex AI model discovery', [credential.key]);
     await response.body?.cancel();
-    return local.map(definition);
+    return (await select()).map(definition);
   }
-  async function azureCatalog(local: readonly Model<Api>[], credential: ModelCredential) {
+  async function azureCatalog(select: SelectModels, credential: ModelCredential) {
     if (credential.type !== 'azure') throw new Error('This model connection is unavailable.');
-    const model = local.find((item) => item.id === credential.model);
+    const [model] = await select([credential.model]);
     if (!model) throw new Error('This model connection is unavailable.');
     await jsonResponse(
       await cloudResponse(
@@ -1025,35 +1030,40 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         );
         local = [...local, nativeAudioModel].map((model) => ({ ...model, baseUrl }));
       }
-      if (!credential) return local.map(definition);
-      const previous = saved.map(({ spec }) => spec as unknown as Model<Api>);
+      const previous = saved.map(({ spec }) => ({
+        ...(spec as unknown as Model<Api>),
+        ...(provider === 'azure' && { baseUrl: '' }),
+      }));
+      const select = (ids?: Iterable<string | undefined>) =>
+        selectModels(
+          provider,
+          local,
+          previous,
+          request,
+          credential?.type === 'api_key' ? credential.region : undefined,
+          ids,
+        );
+      if (!credential) return (provider === 'azure' ? await select() : local).map(definition);
       if (provider === 'anthropic' && method === 'subscription') {
         const current = claudeCliCredential(credential);
         const offered = (await claudePickerModels(current.configDir)) ?? [];
-        const kept = previous.map((model) => model.id);
-        const added = await newModels(
-          provider,
-          local,
-          [...offered.map((model) => model.resolvedModel ?? model.value), ...kept],
-          previous,
-          request,
-        );
-        const ids = new Set([
-          ...offered.flatMap((model) => [model.value, model.resolvedModel ?? '']),
-          ...kept,
+        const matched = await select([
+          ...offered
+            .flatMap((model) => [model.value, model.resolvedModel])
+            .filter((id) => id?.startsWith('claude-')),
+          ...previous.map((model) => model.id),
         ]);
-        const matched = [...local.filter((model) => ids.has(model.id)), ...added];
-        return (offered.length && matched.length ? matched : [...local, ...added]).map(definition);
+        return (
+          offered.length && matched.length ? matched : [...new Set([...local, ...matched])]
+        ).map(definition);
       }
-      if (provider === 'amazon-bedrock') return bedrockCatalog(local, credential);
-      if (provider === 'google-vertex') return vertexCatalog(local, credential);
-      if (provider === 'azure') return azureCatalog(local, credential);
+      if (provider === 'amazon-bedrock') return bedrockCatalog(select, credential);
+      if (provider === 'google-vertex') return vertexCatalog(local, select, credential);
+      if (provider === 'azure') return azureCatalog(select, credential);
       const router =
         provider === 'openrouter' || provider === 'hostinger' ? routers[provider] : undefined;
       if (provider !== 'openai' && provider !== 'anthropic' && !router)
-        return (await nativeCatalog(provider, local, credential, previous, request)).map(
-          definition,
-        );
+        return (await nativeCatalog(provider, local, credential, request, select)).map(definition);
       if (credential.type !== 'api_key' && credential.type !== 'oauth')
         throw new Error('This model connection is unavailable.');
       if (method === 'subscription') chatgptCredential(credential);
@@ -1145,15 +1155,7 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         const ids = new Set(
           list.filter((m) => !m.visibility || m.visibility === 'list').map((m) => m.slug ?? m.id),
         );
-        const added = await newModels(
-          provider,
-          local,
-          ids,
-          previous,
-          request,
-          credential.type === 'api_key' ? credential.region : undefined,
-        );
-        return [...local.filter((m) => ids.has(m.id)), ...added].map(definition);
+        return (await select(ids)).map(definition);
       }
       const lookup = await lookupEfforts();
       const list = entries(
