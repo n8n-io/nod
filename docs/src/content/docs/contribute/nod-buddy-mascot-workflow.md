@@ -11,7 +11,7 @@ Use this workflow when adding a new animated mascot or replacing an existing one
 
 ## 1. Write the brief
 
-Record the canonical reference, fixed identity cues, forbidden parts, animation states, and final atlas layout. ChatGPT v2 uses an `8 ? 11` atlas with `192 ? 208` cells and a `1536 ? 2288` output.
+Record the canonical reference, fixed identity cues, forbidden parts, animation states, and final atlas layout. ChatGPT v2 uses an `8 × 11` atlas with `192 × 208` cells and a `1536 × 2288` output.
 
 ## 2. Prepare the run
 
