@@ -63,6 +63,7 @@ import { ModelServiceError, modelServiceError } from '../model-error.ts';
 import {
   antLingModel,
   nativeAudioModel,
+  newModels,
   openAIModels,
   assistantModelId,
   assistantModels,
@@ -1022,7 +1023,15 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         const offered = await claudePickerModels(current.configDir);
         if (!offered?.length) return local.map(definition);
         const ids = new Set(offered.flatMap((model) => [model.value, model.resolvedModel ?? '']));
-        const matched = local.filter((model) => ids.has(model.id));
+        const matched = [
+          ...local.filter((model) => ids.has(model.id)),
+          ...(await newModels(
+            provider,
+            local,
+            offered.map((model) => model.resolvedModel ?? model.value),
+            request,
+          )),
+        ];
         return (matched.length ? matched : local).map(definition);
       }
       if (provider === 'amazon-bedrock') return bedrockCatalog(local, credential);
@@ -1123,7 +1132,14 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
         const ids = new Set(
           list.filter((m) => !m.visibility || m.visibility === 'list').map((m) => m.slug ?? m.id),
         );
-        return local.filter((m) => ids.has(m.id)).map(definition);
+        const added = await newModels(
+          provider,
+          local,
+          ids,
+          request,
+          credential.type === 'api_key' ? credential.region : undefined,
+        );
+        return [...local.filter((m) => ids.has(m.id)), ...added].map(definition);
       }
       const lookup = await lookupEfforts();
       const list = entries(

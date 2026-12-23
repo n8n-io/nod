@@ -1,5 +1,6 @@
 import type { Api, Model } from '@earendil-works/pi-ai';
 import { z } from 'zod';
+import { logFailure } from '../../ports/failure-log.ts';
 import { ModelAuthError, type ModelCredential } from '../../ports/models.ts';
 import { ModelServiceError, modelErrorText, modelServiceError } from '../model-error.ts';
 import {
@@ -10,6 +11,7 @@ import {
   type OpenAIRegion,
   type ModelProvider,
 } from '../../shared/models.ts';
+import { agentModels } from '../../shared/model-defaults.ts';
 import { openAIBaseUrl } from '../openai/api.ts';
 
 const modelId = z
@@ -74,8 +76,103 @@ const catalogEndpoints = {
   nvidia: 'https://integrate.api.nvidia.com/v1/models',
 } as const;
 
+const rate = z.number().nonnegative().finite();
+const rates = { input: rate, output: rate, cacheRead: rate, cacheWrite: rate };
+const catalogModel = z.object({
+  id: modelId,
+  name: z.string().min(1).max(200),
+  reasoning: z.boolean(),
+  input: z
+    .array(z.enum(['text', 'image']))
+    .min(1)
+    .max(2),
+  cost: z.object(rates),
+  contextWindow: z.number().int().positive().max(100000000),
+  maxTokens: z.number().int().positive().max(100000000),
+  thinkingLevelMap: z
+    .partialRecord(z.enum(['off', ...levels]), z.string().max(50).nullable())
+    .optional(),
+});
+const flag = z.boolean().optional();
+const newModel = catalogModel.extend({
+  cost: z.object({
+    ...rates,
+    tiers: z
+      .array(z.object({ ...rates, inputTokensAbove: z.number().int().positive() }))
+      .max(10)
+      .optional(),
+  }),
+  compat: z
+    .object({
+      forceAdaptiveThinking: flag,
+      supportsAdditionalTools: flag,
+      supportsExplicitPromptCacheMode: flag,
+      supportsMidConvoEffort: flag,
+      supportsMidConvoSystemMessages: flag,
+      supportsMidConvoToolChanges: flag,
+      supportsOpenAIGrammarTools: flag,
+      supportsStrictMode: flag,
+      supportsTemperature: flag,
+      supportsToolSearch: flag,
+    })
+    .optional(),
+});
+
+function regionalCost(cost: Model<Api>['cost'], region: OpenAIRegion = 'global') {
+  if (region === 'global') return cost;
+  const scale = <T extends Omit<Model<Api>['cost'], 'tiers'>>(value: T): T => ({
+    ...value,
+    input: value.input * 1.1,
+    output: value.output * 1.1,
+    cacheRead: value.cacheRead * 1.1,
+    cacheWrite: value.cacheWrite * 1.1,
+  });
+  return { ...scale(cost), ...(cost.tiers ? { tiers: cost.tiers.map(scale) } : {}) };
+}
+
+export async function newModels(
+  provider: ModelProvider,
+  local: Model<Api>[],
+  offered: Iterable<string | undefined>,
+  request: typeof fetch,
+  region?: OpenAIRegion,
+): Promise<Model<Api>[]> {
+  const known = new Set(local.map((model) => model.id));
+  const missing = new Set(
+    [...offered].filter((id) => id && !known.has(id) && assistantModelId(id)),
+  );
+  const base = local.find((model) => model.id === agentModels[provider]);
+  if (!missing.size || !base) return [];
+  const { api, baseUrl, inputLimits, promptCache } = base;
+  try {
+    const response = await request(`https://pi.dev/api/models/providers/${provider}?types=chat`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw await modelServiceError(response, 'pi.dev model catalog');
+    const listed = z
+      .array(z.unknown())
+      .max(10000)
+      .parse(await response.json());
+    return listed.flatMap((entry) => {
+      const { id } = Object(entry);
+      if (!missing.has(id) || Object(entry).api !== api) return [];
+      const parsed = newModel.safeParse(entry);
+      if (!parsed.success) {
+        logFailure('model_catalog_entry_refused', parsed.error, { provider });
+        return [];
+      }
+      missing.delete(id);
+      const cost = regionalCost(parsed.data.cost, region);
+      return [{ ...parsed.data, cost, provider, api, baseUrl, inputLimits, promptCache }];
+    });
+  } catch (error) {
+    logFailure('model_catalog_failed', error, { provider });
+    return [];
+  }
+}
+
 export function openAIModels(region: OpenAIRegion = 'global'): Model<'openai-responses'>[] {
-  const rate = region === 'global' ? 1 : 1.1;
   return [
     {
       id: 'gpt-6.2-sol',
@@ -96,21 +193,21 @@ export function openAIModels(region: OpenAIRegion = 'global'): Model<'openai-res
     input: ['text', 'image'],
     contextWindow: 1_050_000,
     maxTokens: 128_000,
-    cost: {
-      input: model.cost.input * rate,
-      output: model.cost.output * rate,
-      cacheRead: model.cost.cacheRead * rate,
-      cacheWrite: model.cost.cacheWrite * rate,
-      tiers: [
-        {
-          inputTokensAbove: 272_000,
-          input: model.cost.input * 2 * rate,
-          output: model.cost.output * 1.5 * rate,
-          cacheRead: model.cost.cacheRead * 2 * rate,
-          cacheWrite: model.cost.cacheWrite * 2 * rate,
-        },
-      ],
-    },
+    cost: regionalCost(
+      {
+        ...model.cost,
+        tiers: [
+          {
+            inputTokensAbove: 272_000,
+            input: model.cost.input * 2,
+            output: model.cost.output * 1.5,
+            cacheRead: model.cost.cacheRead * 2,
+            cacheWrite: model.cost.cacheWrite * 2,
+          },
+        ],
+      },
+      region,
+    ),
     thinkingLevelMap: {
       off: null,
       minimal: null,
@@ -396,32 +493,7 @@ export async function nativeCatalog(
       }),
       await read('https://radius.pi.dev/v1/config', headers),
     );
-    const models = list(
-      data.models,
-      z.object({
-        id: modelId,
-        name: z.string().min(1).max(200),
-        reasoning: z.boolean(),
-        input: z
-          .array(z.enum(['text', 'image']))
-          .min(1)
-          .max(2),
-        cost: z.object({
-          input: z.number().nonnegative().finite(),
-          output: z.number().nonnegative().finite(),
-          cacheRead: z.number().nonnegative().finite(),
-          cacheWrite: z.number().nonnegative().finite(),
-        }),
-        contextWindow: z.number().int().positive().max(100000000),
-        maxTokens: z.number().int().positive().max(100000000),
-        thinkingLevelMap: z
-          .partialRecord(
-            z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
-            z.string().max(50).nullable(),
-          )
-          .optional(),
-      }),
-    ).map((model) => ({
+    const models = list(data.models, catalogModel).map((model) => ({
       ...local.find((known) => known.id === model.id),
       ...model,
       api: 'pi-messages' as const,

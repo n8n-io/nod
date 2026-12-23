@@ -1080,7 +1080,8 @@ export function createModelService(options: {
         provider,
         method,
         label: connectionLabel(provider, method, value),
-        models: working ? previous.models : keepPricing(previous, definitions),
+        models:
+          status === 'loading' && previous ? previous.models : keepPricing(previous, definitions),
         managed,
         status: working ? 'connected' : status,
         requestFailures: previous?.requestFailures,
@@ -1158,7 +1159,12 @@ export function createModelService(options: {
       if (!row || JSON.stringify(row) !== previous)
         throw new ConnectionError('This model connection changed. Refresh its models again.');
       signal?.throwIfAborted();
-      row.models = keepPricing(row, definitions);
+      const listed = new Set(definitions.map((model) => model.choice.id));
+      const kept =
+        value.type === 'claude_cli'
+          ? row.models.filter((model) => !listed.has(model.choice.id))
+          : [];
+      row.models = keepPricing(row, [...definitions, ...kept]);
       row.status = 'connected';
       row.label = connectionLabel(row.provider, row.method, value);
       selectDefault(state, row, snapshot.models);

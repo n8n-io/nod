@@ -6093,9 +6093,9 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
 
   test('Claude sign-in stores a subscription connection and finishes without a callback', async (t) => {
     const f = await fixture(t);
-    const definitions = (await f.backend.catalog('anthropic', 'api_key')).filter(
-      (model) => model.choice.id === 'claude-opus-5-5',
-    );
+    const known = await f.backend.catalog('anthropic', 'api_key');
+    const pick = (...ids: string[]) => known.filter((model) => ids.includes(model.choice.id));
+    let definitions = pick('claude-opus-5-5');
     let finishSignIn!: (value: import('../src/ports/models.ts').ModelCredential) => void;
     const owner = await f.create(
       'fixture-claude-signin',
@@ -6149,6 +6149,34 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.equal(row?.method, 'subscription');
     assert.equal(row?.label, 'fixture-claude@example.com');
     assert.equal(row?.status, 'connected');
+    const selected = owner.view().selection;
+    assert.equal(selected?.modelId, 'claude-opus-5-5');
+    definitions = pick('claude-fable-5-2');
+    await owner.refreshCatalog(row!.id);
+    assert.deepEqual(owner.view().selection, selected);
+    assert.equal(owner.configured, true);
+    const access = await owner.resolve();
+    assert.equal(access.definition.choice.id, 'claude-opus-5-5');
+    await access.needsReconnect!();
+    assert.equal(owner.configured, false);
+    const again = await owner.start('anthropic', row!.id);
+    finishSignIn({
+      type: 'claude_cli',
+      accountId: 'fixture-claude-account',
+      checkedAt: Date.now(),
+    });
+    for (
+      let attempt = 0;
+      attempt < 200 && owner.signInStatus(again.attempt).status !== 'connected';
+      attempt++
+    )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(owner.configured, true);
+    assert.deepEqual(owner.view().selection, selected);
+    assert.deepEqual(
+      owner.view().connections[0]?.models.map(({ id }) => id),
+      ['claude-fable-5-2', 'claude-opus-5-5'],
+    );
   });
 
   test('Claude sign-in is refused outside the desktop app', async (t) => {
