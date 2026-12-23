@@ -318,6 +318,114 @@ export async function nativeCatalog(
   if (credential.type !== 'api_key' || !credential.key)
     throw new Error('The selected model connection is unavailable.');
   const headers = { Authorization: `Bearer ${credential.key}` };
+  if (provider === 'opencode-go') {
+    const efforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+    const price = z.number().nonnegative().finite().optional().catch(undefined);
+    const size = z.number().int().positive().max(100000000).optional().catch(undefined);
+    const data = parse(
+      z.object({ data: z.array(z.unknown()) }),
+      await read('https://opencode.ai/inference/go/openai/v1/models', headers),
+    );
+    const live = list(
+      data.data,
+      z.object({
+        id: modelId,
+        name: z.string().min(1).max(200).optional().catch(undefined),
+        type: z.string().max(50).optional().catch(undefined),
+        recommended_api: z.string().max(50).optional().catch(undefined),
+        api: z
+          .record(
+            z.string(),
+            z
+              .object({ base_url: z.string().url().startsWith('https://opencode.ai/').max(500) })
+              .partial(),
+          )
+          .optional()
+          .catch(undefined),
+        capabilities: z
+          .object({
+            reasoning: z
+              .object({
+                supported: z.boolean().optional(),
+                effort: z.array(z.string()).max(20).optional(),
+              })
+              .optional()
+              .catch(undefined),
+          })
+          .optional()
+          .catch(undefined),
+        modalities: z
+          .object({ input: z.array(z.string().max(100)).max(100) })
+          .optional()
+          .catch(undefined),
+        limit: z.object({ context: size, output: size }).optional().catch(undefined),
+        cost: z
+          .object({
+            text: z.object({
+              input: z.object({
+                price,
+                cache: z.object({ read: price, write: price }).optional().catch(undefined),
+              }),
+              output: z.object({ price }),
+            }),
+          })
+          .optional()
+          .catch(undefined),
+      }),
+    ).filter((entry) => (entry.type ?? 'chat') === 'chat');
+    const apis = {
+      'chat-completions': 'openai-completions',
+      responses: 'openai-responses',
+    } as const;
+    const models = live.flatMap((entry): Model<Api>[] => {
+      const known = local.find((model) => model.id === entry.id);
+      if (known) return [{ ...known, name: entry.name ?? known.name }];
+      const route = entry.recommended_api as keyof typeof apis | undefined;
+      const api = route && Object.hasOwn(apis, route) ? apis[route] : undefined;
+      const template =
+        api &&
+        local
+          .filter((model) => model.api === api)
+          .sort(
+            (a, b) => Object.keys(a.compat ?? {}).length - Object.keys(b.compat ?? {}).length,
+          )[0];
+      if (!api || !template) return [];
+      const offered = entry.capabilities?.reasoning?.effort ?? [];
+      const reasoning = entry.capabilities?.reasoning?.supported === true && offered.length > 0;
+      const text = entry.cost?.text;
+      const contextWindow = entry.limit?.context ?? 128_000;
+      return [
+        {
+          ...template,
+          id: entry.id,
+          name: entry.name ?? entry.id,
+          baseUrl: entry.api?.[route!]?.base_url ?? template.baseUrl,
+          reasoning,
+          thinkingLevelMap: reasoning
+            ? Object.fromEntries(
+                efforts.map((level) => {
+                  const value = level === 'off' ? 'none' : level;
+                  return [level, offered.includes(value) ? value : null];
+                }),
+              )
+            : undefined,
+          input: entry.modalities?.input.some((type) => type.startsWith('image'))
+            ? ['text', 'image']
+            : ['text'],
+          cost: {
+            input: text?.input.price ?? 0,
+            output: text?.output.price ?? 0,
+            cacheRead: text?.input.cache?.read ?? 0,
+            cacheWrite: text?.input.cache?.write ?? 0,
+          },
+          contextWindow,
+          maxTokens: Math.min(entry.limit?.output ?? 32_768, 131_072, contextWindow),
+        } as Model<Api>,
+      ];
+    });
+    if (!models.length) throw failed();
+    return models;
+  }
   if (modelProviderInfo[provider].catalog === 'bundled') return local;
 
   if (provider === 'google') {

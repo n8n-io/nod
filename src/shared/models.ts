@@ -483,7 +483,7 @@ export const modelProviderInfo: Record<
   },
   nvidia: { keyUrl: 'build.nvidia.com', env: 'NVIDIA_API_KEY', catalog: 'account' },
   opencode: { keyUrl: 'opencode.ai/auth', env: 'OPENCODE_API_KEY', catalog: 'bundled' },
-  'opencode-go': { keyUrl: 'opencode.ai/auth', env: 'OPENCODE_GO_API_KEY', catalog: 'bundled' },
+  'opencode-go': { keyUrl: 'opencode.ai/auth', env: 'OPENCODE_GO_API_KEY', catalog: 'account' },
   'qwen-token-plan': {
     keyUrl: 'modelstudio.console.alibabacloud.com',
     env: 'QWEN_TOKEN_PLAN_API_KEY',
