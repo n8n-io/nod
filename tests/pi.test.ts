@@ -17915,8 +17915,7 @@ test(
       try {
         await run();
       } finally {
-        for (const key of Object.keys(process.env))
-          if (!(key in previous)) delete process.env[key];
+        for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
         Object.assign(process.env, previous);
       }
     };
