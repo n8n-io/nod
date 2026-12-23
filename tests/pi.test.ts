@@ -7406,6 +7406,75 @@ test('Pi recovers a text companion overflow under an audio model selection', asy
   );
 });
 
+test('a long saved summary reaches the next compaction whole, so the goals and rules at its start survive', async (t) => {
+  const saved = `## Goal\nSynthetic goal\n\n## Constraints & Preferences\n- Never email Jordan.\n\n## Progress\n${'- [x] Filed a synthetic item\n'.repeat(1_000)}`;
+  const priors: string[] = [];
+  const server = createServer((request, response) => {
+    const parts: Buffer[] = [];
+    request.on('data', (part) => parts.push(part));
+    request.on('end', () => {
+      const body = Buffer.concat(parts).toString();
+      const text = (JSON.parse(body).messages as Array<{ content: unknown }>)
+        .map(({ content }) =>
+          typeof content === 'string'
+            ? content
+            : (content as Array<{ text?: string }>).map((part) => part.text ?? '').join('\n'),
+        )
+        .join('\n');
+      const compacting = text.includes('<conversation>');
+      const prior = /<previous-summary>\n([\s\S]*?)\n<\/previous-summary>/.exec(text)?.[1];
+      if (compacting && prior) priors.push(prior);
+      const tokens = Math.ceil(body.length / 4);
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(
+        `data: ${JSON.stringify({
+          id: 'long-summary',
+          choices: [
+            {
+              index: 0,
+              delta: { role: 'assistant', content: compacting ? saved : 'Synthetic answer' },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: tokens, completion_tokens: 2, total_tokens: tokens + 2 },
+        })}\n\ndata: [DONE]\n\n`,
+      );
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const url = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/v1`;
+  const access = smallContextAccess('compatible', 'fixture-large', 300_000);
+  access.read = async () => ({ type: 'endpoint', url });
+  access.definition.spec = { ...access.definition.spec, baseUrl: url };
+  const directory = await mkdtemp(join(tmpdir(), 'nod-pi-long-summary-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const agent = createPiAgent({
+    provider: 'compatible',
+    sessionRoot: directory,
+    resolve: async () => access,
+  });
+  t.after(() => agent.dispose());
+  const execution = fakeExecution(randomUUID());
+  for (let turn = 0; turn < 16 && !priors.length; turn++) {
+    const session = await agent.open({
+      ...execution,
+      restricted: true,
+      systemPrompt: 'Synthetic instructions',
+      workspace: recordingWorkspace().workspace,
+      runTool: async (_name, _params, run) => run(),
+      tools: [],
+      shouldStop: () => false,
+      onEvent: () => {},
+    });
+    await session.prompt(`Turn ${turn}: ${'filler words '.repeat(9_000)}`, []);
+    await session.dispose();
+  }
+
+  assert.equal(priors.length, 1);
+  assert.ok(priors[0]!.startsWith(saved.trim()));
+});
+
 test('a provider-reported mid-turn context overflow compacts without repeating tools', async (t) => {
   for (const variant of [
     'summary',

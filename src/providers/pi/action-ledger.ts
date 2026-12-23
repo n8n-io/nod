@@ -7,7 +7,6 @@ import { isRead } from './context.ts';
 const LEDGER_OPEN = '<action-ledger>';
 const LEDGER_CLOSE = '</action-ledger>';
 const MAX_LEDGER_CHARS = 4_000;
-const MAX_PROSE_TAIL_CHARS = 16_000;
 const MAX_SCANNED_CHARS = 100_000;
 const MAX_VALUE_CHARS = 4_000;
 const HEADER = [
@@ -279,13 +278,6 @@ function parsePriorLedger(previousSummary?: string): Ledger {
 
 export function stripActionLedger(summary?: string): string {
   return splitLedger(summary).prose;
-}
-
-export function boundPreviousSummary(previousSummary?: string): string | undefined {
-  const { prose, ledger } = splitLedger(previousSummary);
-  if (prose.length <= MAX_PROSE_TAIL_CHARS) return previousSummary;
-  const tail = prose.slice(-MAX_PROSE_TAIL_CHARS);
-  return `[Earlier summary prose truncated to continuity tail]\n${tail}${ledger && `\n\n${ledger}`}`;
 }
 
 function renderLedger(ledger: Ledger): string {

@@ -31,11 +31,7 @@ import {
   createMemoryRecall,
   scoreNotesDeterministic,
 } from '../src/server/memory-recall.ts';
-import {
-  attachActionLedger,
-  boundPreviousSummary,
-  buildActionLedger,
-} from '../src/providers/pi/action-ledger.ts';
+import { attachActionLedger, buildActionLedger } from '../src/providers/pi/action-ledger.ts';
 import {
   firstInstruction,
   languageInstruction,
@@ -4327,12 +4323,6 @@ test('memory v2 approach C builds deterministic action-ledger across compactions
   assert.match(ledger, /GMAIL_SEND_EMAIL.*-> error/);
   assert.doesNotMatch(ledger, /Users\/lukazivkovic/);
   assert.doesNotMatch(ledger, /supersecretvalue123/);
-
-  const hugeProse = 'x'.repeat(25_000);
-  const bounded = boundPreviousSummary(attachActionLedger(hugeProse, ledger));
-  assert.ok(bounded && bounded.length < 22_000);
-  assert.match(bounded!, /INV-8842-R2/);
-  assert.match(bounded!, /<action-ledger>/);
 });
 
 test('memory v2 prepareSentMemory does not repeat messages when updateCheck flips across turns', () => {
@@ -4789,7 +4779,6 @@ test('memory v2 action-ledger keeps sends over reads, the latest outcome last an
 test('memory v2 action-ledger loads summaries saved before it existed', () => {
   const summary = 'Synthetic v0.11.2 summary: invoice INV-1001 was discussed.';
   assert.equal(buildActionLedger(summary, []), '');
-  assert.equal(boundPreviousSummary(summary), summary);
   assert.equal(attachActionLedger(summary, ''), summary);
 
   const people = Array.from({ length: 20 }, (_, index) => `owner: person${index}@example.com`);
@@ -4833,10 +4822,8 @@ test('memory v2 action-ledger preserves earlier decisions and actions across suc
     },
   ]);
   const summary1 = attachActionLedger(`First summary. ${'a'.repeat(18_000)}`, ledger1);
-  const bounded1 = boundPreviousSummary(summary1);
-  assert.ok(bounded1 && bounded1.includes('<action-ledger>'));
 
-  const ledger2 = buildActionLedger(bounded1, [
+  const ledger2 = buildActionLedger(summary1, [
     ledgerPrompt('Also do not auto-RSVP yes while flight BOOK-4419 is delayed.'),
     {
       role: 'assistant',
