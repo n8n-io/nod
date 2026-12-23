@@ -146,8 +146,8 @@ export function ChromeBrowserSettings() {
                   ) : (
                     'Add the Nod extension to Chrome once; it then connects automatically.'
                   )}{' '}
-                  If you already added it and disconnected in Chrome, open the Nod extension there
-                  and select <strong>Reconnect</strong>.
+                  If you already added it and disconnected, open the Nod extension in Chrome and
+                  select <strong>Reconnect</strong>.
                 </>
               )
             }
