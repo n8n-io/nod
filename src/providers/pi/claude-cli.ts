@@ -98,32 +98,60 @@ const authStatusSchema = z.object({
 
 type AuthStatus = z.infer<typeof authStatusSchema>;
 
-const versionCache = new Map<string, number[] | undefined>();
+type VersionCheck = { version?: number[]; problem?: string };
+type ClaudeCliCopy = VersionCheck & { path: string };
 
-function cliVersion(command: string): number[] | undefined {
+const versionTimeout = 8000;
+const versionCache = new Map<string, VersionCheck>();
+
+function fileKey(path: string) {
+  const stat = statSync(path);
+  return `${path}:${stat.mtimeMs}:${stat.size}`;
+}
+
+function versionProblem(error: unknown, timeout: number) {
+  const failure = error as NodeJS.ErrnoException & {
+    status?: number | null;
+    signal?: string | null;
+    stderr?: string;
+  };
+  if (failure.code === 'ETIMEDOUT') return `it did not answer within ${timeout / 1000} seconds`;
+  if (typeof failure.code === 'string') return `it could not start (${failure.code})`;
+  const ending = failure.signal
+    ? `it was stopped by ${failure.signal}`
+    : `it exited with code ${failure.status}`;
+  const detail = failure.stderr?.trim().split('\n').at(-1)?.trim().slice(0, 200);
+  return detail ? `${ending} (${detail})` : ending;
+}
+
+function cliVersion(command: string, timeout = versionTimeout): VersionCheck {
+  let invocation: { file: string; args: string[] };
   let key: string;
   try {
-    const stat = statSync(command);
-    key = `${command}:${stat.mtimeMs}:${stat.size}`;
-  } catch {
-    return undefined;
+    invocation = claudeInvocation(command);
+    key = [...new Set([command, invocation.args[0] ?? invocation.file])].map(fileKey).join('|');
+  } catch (error) {
+    return { problem: `it could not be read (${(error as NodeJS.ErrnoException).code})` };
   }
-  if (!versionCache.has(key)) {
-    let version: number[] | undefined;
+  let check = versionCache.get(key);
+  if (!check) {
     try {
-      const invocation = claudeInvocation(command);
       const out = execFileSync(invocation.file, [...invocation.args, '--version'], {
         env: launchEnv(invocation, claudeChildEnv()),
-        timeout: 8000,
+        timeout,
         encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
+        stdio: ['ignore', 'pipe', 'pipe'],
       }) as string;
       const match = /(\d+)\.(\d+)\.(\d+)/.exec(out);
-      version = match ? match.slice(1, 4).map(Number) : undefined;
-    } catch {}
-    versionCache.set(key, version);
+      check = match
+        ? { version: match.slice(1, 4).map(Number) }
+        : { problem: 'it printed no version number' };
+    } catch (error) {
+      check = { problem: versionProblem(error, timeout) };
+    }
+    versionCache.set(key, check);
   }
-  return versionCache.get(key);
+  return check;
 }
 
 function atLeast(version: number[], floor: readonly number[]) {
@@ -132,6 +160,10 @@ function atLeast(version: number[], floor: readonly number[]) {
     if (current !== floor[index]) return current > floor[index]!;
   }
   return true;
+}
+
+function current(check: VersionCheck) {
+  return check.version !== undefined && atLeast(check.version, minimumVersion);
 }
 
 function executable(candidate: string) {
@@ -237,12 +269,11 @@ function envManagedPrefixes(env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
   return folders;
 }
 
-export function resolveClaudeCli(
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
-): string | undefined {
-  const override = env.NOD_CLAUDE_PATH?.trim();
-  if (override) return executable(override) ? override : undefined;
+function claudeCliCopies(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  timeout: number,
+): ClaudeCliCopy[] {
   const home = env.HOME ?? env.USERPROFILE;
   const homeList = platform === 'win32' ? windowsHomePrefixes : posixHomePrefixes;
   const prefixes = [
@@ -254,16 +285,27 @@ export function resolveClaudeCli(
     ]),
   ];
   const names = platform === 'win32' ? ['claude.exe', 'claude.cmd'] : ['claude'];
-  let fallback: string | undefined;
+  const copies: ClaudeCliCopy[] = [];
   for (const prefix of prefixes)
     for (const name of names) {
-      const candidate = join(prefix, name);
-      if (!executable(candidate)) continue;
-      const version = cliVersion(candidate);
-      if (version && atLeast(version, minimumVersion)) return candidate;
-      fallback ??= candidate;
+      const path = join(prefix, name);
+      if (!executable(path)) continue;
+      const copy = { path, ...cliVersion(path, timeout) };
+      copies.push(copy);
+      if (current(copy)) return copies;
     }
-  return fallback;
+  return copies;
+}
+
+export function resolveClaudeCli(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  timeout = versionTimeout,
+): string | undefined {
+  const override = env.NOD_CLAUDE_PATH?.trim();
+  if (override) return executable(override) ? override : undefined;
+  const copies = claudeCliCopies(env, platform, timeout);
+  return (copies.find(current) ?? copies[0])?.path;
 }
 
 export function claudeChildEnv(configDir?: string): NodeJS.ProcessEnv {
@@ -385,18 +427,39 @@ function planCredential(status: AuthStatus, configDir?: string): ClaudeCliCreden
 export function checkClaudeCli(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
+  timeout = versionTimeout,
 ): string {
-  const command = resolveClaudeCli(env, platform);
-  if (!command)
+  for (const [key, check] of versionCache) if (!check.version) versionCache.delete(key);
+  const override = env.NOD_CLAUDE_PATH?.trim();
+  const copies = !override
+    ? claudeCliCopies(env, platform, timeout)
+    : executable(override)
+      ? [{ path: override, ...cliVersion(override, timeout) }]
+      : [];
+  if (!copies.length)
     throw new ModelAuthError(installHint, false, { cause: { reason: 'claude_cli_missing' } });
-  const version = cliVersion(command);
-  if (version && !atLeast(version, minimumVersion))
-    throw new ModelAuthError(
-      `Claude Code ${version.join('.')} is too old. Run \`claude update\`, then connect again.`,
-      false,
-      { cause: { reason: 'claude_cli_outdated' } },
-    );
-  return command;
+  const usable = copies.find(current);
+  if (usable) return usable.path;
+  const outdated = copies.filter((copy) => copy.version);
+  if (!outdated.length) return copies[0]!.path;
+  const unreadable = copies.filter((copy) => !copy.version);
+  const home = env.HOME ?? env.USERPROFILE;
+  const separator = platform === 'win32' ? '\\' : '/';
+  const short = (text: string) =>
+    home ? text.replaceAll(`${home.replace(/[\\/]+$/, '')}${separator}`, `~${separator}`) : text;
+  const old = outdated.map((copy) => `${copy.version!.join('.')} at ${short(copy.path)}`);
+  const message = [
+    `Claude Code ${old.join(', ')} ${old.length > 1 ? 'are' : 'is'} too old; Nod needs ${minimumVersion.join('.')} or newer.`,
+    ...(unreadable.length
+      ? [
+          `Nod could not read the version of ${unreadable.map((copy) => `${short(copy.path)}, because ${short(copy.problem ?? 'it gave no version')}`).join('; ')}.`,
+        ]
+      : []),
+    `${unreadable.length ? 'Check that copy in a terminal' : 'Run `claude update`'}, or remove the old ${old.length > 1 ? 'copies' : 'copy'}, then connect again.`,
+  ].join(' ');
+  throw new ModelAuthError(message, false, {
+    cause: { reason: unreadable.length ? 'claude_cli_unreadable' : 'claude_cli_outdated' },
+  });
 }
 
 export async function claudeSignIn(input: {

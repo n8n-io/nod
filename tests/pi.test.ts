@@ -17877,7 +17877,7 @@ const systemClaude = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude'].some(
 );
 
 test(
-  'Claude plan sign-in reads an updated Claude Code again after its version call failed',
+  'Claude plan sign-in reads an updated Claude Code again after its version call failed or timed out, and names the copies it refuses',
   {
     skip:
       process.platform === 'win32'
@@ -17900,8 +17900,48 @@ test(
     );
     await chmod(outdated, 0o755);
     await chmod(updated, 0o755);
-    assert.throws(() => checkClaudeCli(env, 'linux'), ModelAuthError);
+    const refused =
+      (reason: string, ...parts: RegExp[]) =>
+      (error: unknown) =>
+        error instanceof ModelAuthError &&
+        (error.cause as { reason?: string }).reason === reason &&
+        !error.message.includes(home) &&
+        parts.every((part) => part.test(error.message));
+    assert.throws(
+      () => checkClaudeCli(env, 'linux'),
+      refused(
+        'claude_cli_unreadable',
+        /2\.1\.100 at ~\/\.local\/bin\/claude is too old/,
+        /~\/\.claude\/local\/claude, because it exited with code 127 \(env: node: No such file or directory\)/,
+      ),
+    );
     assert.equal(checkClaudeCli(env, 'linux'), updated);
+    assert.equal(resolveClaudeCli(env, 'linux'), updated);
+    const slowMarker = join(home, 'slow-started');
+    await writeFile(
+      updated,
+      `#!/bin/sh\nif [ ! -e "${slowMarker}" ]; then : > "${slowMarker}"; exec sleep 5; fi\necho "2.1.300 (Claude Code)"\n`,
+    );
+    assert.throws(
+      () => checkClaudeCli(env, 'linux', 300),
+      refused(
+        'claude_cli_unreadable',
+        /~\/\.claude\/local\/claude, because it did not answer within 0\.3 seconds/,
+      ),
+    );
+    assert.equal(checkClaudeCli(env, 'linux', 300), updated);
+    await rm(updated);
+    assert.throws(
+      () => checkClaudeCli(env, 'linux'),
+      refused(
+        'claude_cli_outdated',
+        /^Claude Code 2\.1\.100 at ~\/\.local\/bin\/claude is too old/,
+      ),
+    );
+    assert.throws(
+      () => checkClaudeCli(env, 'linux'),
+      (error: Error) => !error.message.includes('could not read'),
+    );
   },
 );
 
