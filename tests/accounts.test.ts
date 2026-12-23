@@ -6428,6 +6428,156 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
     assert.equal(await stale.saved(), 'off');
   });
 
+  async function effortServer(t: import('node:test').TestContext, name: string, ids: string[]) {
+    const f = await fixture(t);
+    const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+    type Listed = { id: string; reasoning?: { supported_efforts: string[] } };
+    const server = {
+      loads: 0,
+      gate: Promise.resolve(),
+      listed: ids.map((id): Listed => ({
+        id,
+        reasoning: { supported_efforts: ['none', 'low', 'high'] },
+      })),
+      studio: undefined as string[] | undefined,
+      down: false,
+    };
+    const backend = createPiModelBackend({
+      fetch: async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path === '/v1/models') {
+          server.loads += 1;
+          await server.gate;
+          if (server.down) return new Response(null, { status: 503 });
+          return Response.json({ data: server.listed });
+        }
+        if (path === '/api/v1/models' && server.studio)
+          return Response.json({
+            models: ids.map((key) => ({
+              key,
+              type: 'llm',
+              capabilities: { reasoning: { allowed_options: server.studio } },
+            })),
+          });
+        if (path === '/api/v1/models') throw new Error('Synthetic metadata timeout.');
+        return new Response(null, { status: 404 });
+      },
+    });
+    const owner = await f.create(name, backend);
+    const load = async () => {
+      const connectionId = await owner.addEndpoint('http://127.0.0.1:1236/v1');
+      server.loads = 0;
+      return connectionId;
+    };
+    const saved = async () =>
+      (await f.database.query('SELECT models FROM model_connections')).rows[0].models as Array<{
+        choice: { id: string };
+        spec: { thinkingLevelMap?: Record<string, string | null> };
+      }>;
+    const request = async (modelId: string) =>
+      (await owner.resolve()).prepareRequest!(modelId, false);
+    const fail = async (modelId: string, status: number) =>
+      (await request(modelId))(`HTTP ${status}: Synthetic failure.`, status);
+    const paused = async (modelId: string) =>
+      (await owner.resolve()).prepareRequest!(modelId, true).then(
+        () => false,
+        () => true,
+      );
+    const settle = async (done: () => boolean | Promise<boolean>) => {
+      for (let wait = 0; wait < 200 && !(await done()); wait++)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+    const hold = () => {
+      let release!: () => void;
+      server.gate = new Promise((resolve) => (release = resolve));
+      return release;
+    };
+    return { server, owner, load, saved, fail, paused, settle, hold };
+  }
+
+  test('effort recovery changes only the refused model and keeps saved efforts when the server leaves some out', async (t) => {
+    const f = await effortServer(t, 'fixture-effort-metadata', ['studio-a', 'studio-b']);
+    const { server, owner } = f;
+    server.listed = ['studio-a', 'studio-b'].map((id) => ({ id }));
+    server.studio = ['off', 'low', 'high'];
+    const connectionId = await f.load();
+    const selection = { connectionId, modelId: 'studio-a', effort: 'off' as const };
+    const schedule = { connectionId, modelId: 'studio-b', effort: 'high' as const };
+    await owner.select(selection);
+    await owner.setRoute('schedule', schedule);
+    const before = await f.saved();
+    assert.deepEqual(
+      before.map((model) => model.spec.thinkingLevelMap?.off),
+      ['none', 'none'],
+    );
+
+    server.studio = undefined;
+    await f.fail('studio-a', 400);
+    await f.settle(() => server.loads === 1);
+    assert.deepEqual(await f.saved(), before);
+    assert.equal(await f.paused('studio-a'), true);
+
+    server.down = true;
+    await f.fail('studio-a', 400);
+    await f.settle(() => server.loads === 2);
+    assert.deepEqual(await f.saved(), before);
+
+    server.down = false;
+    server.listed = [
+      { id: 'studio-a', reasoning: { supported_efforts: ['off', 'low'] } },
+      { id: 'studio-b' },
+    ];
+    await f.fail('studio-a', 400);
+    await f.settle(async () => !(await f.paused('studio-a')));
+    assert.equal(server.loads, 3);
+    assert.equal(await f.paused('studio-a'), false);
+    const expected = structuredClone(before);
+    expected.find((model) => model.choice.id === 'studio-a')!.spec.thinkingLevelMap!.off = 'off';
+    assert.deepEqual(await f.saved(), expected);
+    assert.deepEqual(owner.view().selection, selection);
+    assert.deepEqual(owner.view().routes.schedule, schedule);
+  });
+
+  test('effort recovery resumes only the models whose refused request it still has on record', async (t) => {
+    const ids = ['refused', 'joined', 'replaced', 'unrelated'];
+    const f = await effortServer(t, 'fixture-effort-pauses', ids);
+    const { server, owner } = f;
+    const connectionId = await f.load();
+    await owner.select({ connectionId, modelId: 'refused', effort: 'off' });
+    const off = async () =>
+      Object.fromEntries(
+        (await f.saved()).map((model) => [model.choice.id, model.spec.thinkingLevelMap!.off]),
+      );
+    server.listed = ids.map((id) => ({ id, reasoning: { supported_efforts: ['off', 'low'] } }));
+
+    await f.fail('unrelated', 503);
+    const release = f.hold();
+    await f.fail('refused', 400);
+    await f.settle(() => server.loads === 1);
+    await f.fail('joined', 400);
+    await f.fail('refused', 400);
+    await f.fail('replaced', 400);
+    await f.fail('replaced', 503);
+    release();
+    await f.settle(async () => !(await f.paused('refused')));
+    assert.deepEqual(await Promise.all(ids.map(f.paused)), [false, false, true, true]);
+    assert.deepEqual(await off(), {
+      refused: 'off',
+      joined: 'off',
+      replaced: 'off',
+      unrelated: 'none',
+    });
+    assert.equal(server.loads, 1);
+
+    await f.fail('unrelated', 400);
+    await f.settle(async () => !(await f.paused('unrelated')));
+    assert.equal(server.loads, 2);
+    assert.equal((await off()).unrelated, 'off');
+    assert.equal(await f.paused('unrelated'), false);
+    assert.equal(await f.paused('replaced'), true);
+  });
+
   test('Claude sign-in is refused outside the desktop app', async (t) => {
     const f = await fixture(t);
     const owner = await f.create('fixture-claude-desktop-gate');
