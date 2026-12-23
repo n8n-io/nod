@@ -116,7 +116,6 @@ test('chrome browser enforces site allowlist, owner-only turns, resume-turn bind
             activeTab: connected
               ? { tabId: 7, url: currentUrl, host: 'vercel.com', title: 'Billing' }
               : null,
-            installUrl: 'https://chromewebstore.google.com/detail/nod',
           };
         }
         if (req.op === 'connect') return { opened: true };

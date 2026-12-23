@@ -16,7 +16,6 @@ export type ChromeBrowserStatus = {
   extensionVersion: string | null;
   profileName: string | null;
   activeTab: { tabId: number; url: string; host: string; title: string } | null;
-  installUrl: string | null;
   bridgeError?: string | null;
   allowedHosts: string[];
   onceHosts: string[];
@@ -27,13 +26,13 @@ const path = '/api/chrome-browser';
 export function ChromeBrowserSettings() {
   const { data, error: loadError, update, refresh } = usePageData<ChromeBrowserStatus>(path);
   const [busy, setBusy] = useState(false);
-  const [connecting, setConnecting] = useState(false);
+  const [connecting, setConnecting] = useState<'' | 'waiting' | 'install'>('');
   const [hostInput, setHostInput] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!connecting || data?.connected) {
-      if (data?.connected && connecting) setConnecting(false);
+      if (data?.connected && connecting) setConnecting('');
       return;
     }
     const timer = window.setInterval(() => {
@@ -74,6 +73,16 @@ export function ChromeBrowserSettings() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function connect() {
+    setConnecting('waiting');
+    const ok = await save(async () => {
+      const saved = await post<ChromeBrowserStatus & { opened: boolean }>(`${path}/connect`, {});
+      if (saved.opened) setConnecting('install');
+      return saved;
+    });
+    if (!ok) setConnecting('');
   }
 
   async function addHost() {
@@ -123,9 +132,17 @@ export function ChromeBrowserSettings() {
           <SettingRow
             label={connectionSummary}
             description={
-              data.connected
-                ? 'Nod Desktop pairs with the Chrome extension automatically.'
-                : 'Install the Nod Chrome extension once; it connects automatically with no pairing code. If you disconnected earlier, open the Nod extension in Chrome and click Reconnect.'
+              data.connected ? (
+                'Nod Desktop pairs with the Chrome extension automatically.'
+              ) : connecting === 'install' ? (
+                <>
+                  In Chrome, go to <code>chrome://extensions</code> and turn on{' '}
+                  <strong>Developer mode</strong>. Then drag the <strong>Nod for Chrome</strong>{' '}
+                  folder that Nod just opened onto that page, and keep Developer mode on.
+                </>
+              ) : (
+                'Add the Nod extension to Chrome once; it then connects automatically. If you disconnected in Chrome, open the Nod extension there and select Reconnect.'
+              )
             }
           >
             {data.connected ? (
@@ -142,14 +159,13 @@ export function ChromeBrowserSettings() {
                 variant="secondary"
                 size="sm"
                 disabled={busy || !data.chromeInstalled}
-                onClick={() => {
-                  setConnecting(true);
-                  void save(() => post<ChromeBrowserStatus>(`${path}/connect`, {})).then((ok) => {
-                    if (!ok) setConnecting(false);
-                  });
-                }}
+                onClick={() => void connect()}
               >
-                {connecting ? 'Connecting...' : 'Connect Chrome'}
+                {connecting === 'install'
+                  ? 'Open folder again'
+                  : connecting
+                    ? 'Connecting...'
+                    : 'Connect Chrome'}
               </Button>
             )}
           </SettingRow>

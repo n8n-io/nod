@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { CHROME_NATIVE_HOST_NAME, createChromeExtensionBridge } from '../main/chrome-extension.mjs';
+import {
+  CHROME_NATIVE_HOST_NAME,
+  DEFAULT_EXTENSION_ID,
+  createChromeExtensionBridge,
+} from '../main/chrome-extension.mjs';
 import { createNativeFrameReader, encodeNativeMessage } from '../main/chrome-native-host.mjs';
 import { checkPublicHttpUrl } from '../../extension/chrome/url-guard.js';
 
@@ -32,17 +37,18 @@ test('desktop chrome bridge pairs with real native messaging host process end to
   const root = mkdtempSync(join(tmpdir(), 'nod-chrome-test-'));
   const stateDir = join(root, 'state');
   const manifestDir = join(root, 'manifests');
-  const openedUrls = [];
+  const extensionSource = resolve(import.meta.dirname, '../../extension/chrome');
+  const extensionDir = join(root, 'chrome-extension', 'Nod for Chrome');
+  const shownFolders = [];
   const extensionId = 'abcdefghijklmnopabcdefghijklmnop';
   const bridge = createChromeExtensionBridge({
     stateDir,
     manifestDir,
     extensionId,
     writeWindowsRegistry: false,
-    storeUrl: 'https://chromewebstore.google.com/detail/nod',
-    openExternal: async (url) => {
-      openedUrls.push(url);
-    },
+    extensionSource,
+    extensionDir,
+    showExtension: (path) => shownFolders.push(path),
   });
 
   try {
@@ -59,7 +65,14 @@ test('desktop chrome bridge pairs with real native messaging host process end to
 
     const connectStatus = await bridge.request({ op: 'connect' });
     assert.equal(connectStatus.opened, true);
-    assert.deepEqual(openedUrls, ['https://chromewebstore.google.com/detail/nod']);
+    assert.deepEqual(shownFolders, [extensionDir]);
+    const installed = JSON.parse(readFileSync(join(extensionDir, 'manifest.json'), 'utf8'));
+    const installedId = createHash('sha256')
+      .update(Buffer.from(installed.key, 'base64'))
+      .digest('hex')
+      .slice(0, 32)
+      .replace(/./g, (digit) => String.fromCharCode(97 + parseInt(digit, 16)));
+    assert.equal(installedId, DEFAULT_EXTENSION_ID);
 
     await new Promise((resolveRejectTest) => {
       const badClient = createConnection(bridge.socketPath);
@@ -173,19 +186,23 @@ test('desktop chrome bridge pairs with real native messaging host process end to
     assert.deepEqual(blockedMessages, [{ type: 'disconnected' }]);
 
     await bridge.close();
+    writeFileSync(join(extensionDir, 'background.js'), 'outdated');
 
     const restartedBridge = createChromeExtensionBridge({
       stateDir,
       manifestDir,
       extensionId,
       writeWindowsRegistry: false,
-      storeUrl: 'https://chromewebstore.google.com/detail/nod',
-      openExternal: async (url) => {
-        openedUrls.push(url);
-      },
+      extensionSource,
+      extensionDir,
+      showExtension: (path) => shownFolders.push(path),
     });
     try {
       await restartedBridge.ready;
+      assert.equal(
+        readFileSync(join(extensionDir, 'background.js'), 'utf8'),
+        readFileSync(join(extensionSource, 'background.js'), 'utf8'),
+      );
       const stillBlockedHost = spawn(process.execPath, [hostScript], {
         env: {
           ...process.env,
@@ -211,7 +228,7 @@ test('desktop chrome bridge pairs with real native messaging host process end to
 
       const reconnectResult = await restartedBridge.request({ op: 'connect' });
       assert.equal(reconnectResult.opened, false);
-      assert.equal(openedUrls.length, 1);
+      assert.equal(shownFolders.length, 1);
 
       const reconnectedHost = spawn(process.execPath, [hostScript], {
         env: {

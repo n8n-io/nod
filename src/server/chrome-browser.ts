@@ -266,7 +266,6 @@ export function createChromeBrowser(
         extensionVersion: null,
         profileName: null,
         activeTab: null,
-        installUrl: null,
         bridgeError: null,
         allowedHosts: [],
         onceHosts: [],
@@ -290,7 +289,6 @@ export function createChromeBrowser(
         typeof bridge.extensionVersion === 'string' ? bridge.extensionVersion : null,
       profileName: typeof bridge.profileName === 'string' ? bridge.profileName : null,
       activeTab: bridge.activeTab && typeof bridge.activeTab === 'object' ? bridge.activeTab : null,
-      installUrl: typeof bridge.installUrl === 'string' ? bridge.installUrl : null,
       bridgeError,
       allowedHosts: prefs.allowedHosts,
       onceHosts: [...onceHosts].sort(),
@@ -696,15 +694,16 @@ export function createChromeBrowser(
          ON CONFLICT(owner_id) DO UPDATE SET chrome_browser=true`,
         [ownerId],
       );
+      let opened: boolean;
       try {
-        await chrome.request({ op: 'connect' });
+        opened = Boolean((await chrome.request({ op: 'connect' })).opened);
       } catch (error) {
         return reply.code(502).send({
           error: error instanceof Error ? error.message : 'Could not connect to Chrome bridge.',
         });
       }
       notifyChrome();
-      return status();
+      return { ...(await status()), opened };
     });
 
     app.post('/api/chrome-browser/disconnect', async (_request, reply) => {
