@@ -1,4 +1,4 @@
-import { isEnterKey, isTabKey } from '../shared/browser-keys.ts';
+import { isTabKey, isTextEntryKey } from '../shared/browser-keys.ts';
 import {
   Kind,
   Type,
@@ -35,6 +35,11 @@ import {
   type BrowserAction,
   type BrowserObservation,
 } from '../ports/computer.ts';
+import {
+  browserInputRoles,
+  browserTextEntryRoles,
+  primaryBrowserControl,
+} from '../shared/browser-controls.ts';
 import { fileBytes } from '../shared/files.ts';
 import { basename } from 'node:path';
 import { isMessageReaction } from '../shared/emoji.ts';
@@ -1099,44 +1104,7 @@ function bind<P extends TSchema>(
   } as NodTool;
 }
 
-const pageAddress = (url: string) => (URL.canParse(url) ? new URL(url).href : url);
-
-function pageKey(url: string) {
-  try {
-    const page = new URL(url);
-    return `${page.origin}${page.pathname}`;
-  } catch {
-    return url;
-  }
-}
-
-const inputRoles = new Set([
-  'link',
-  'tab',
-  'switch',
-  'checkbox',
-  'radio',
-  'textbox',
-  'searchbox',
-  'combobox',
-  'spinbutton',
-  'listbox',
-  'option',
-]);
-
 const toggleRoles = new Set(['switch', 'checkbox', 'radio']);
-
-const areaRoles = new Set([
-  'RootWebArea',
-  'document',
-  'dialog',
-  'alertdialog',
-  'region',
-  'group',
-  'form',
-  'generic',
-]);
-
 const moves = new Set(['open', 'back', 'forward', 'reload', 'tab_switch']);
 
 const commits = (step: BrowserAction) =>
@@ -1359,33 +1327,34 @@ export function nodTools(
     await pause('question', actionLink(url, text));
     return 'Waiting for the user to sign in.';
   };
-  let typedPage = '';
-  let typedAddress = '';
+  let typedPage: URL | undefined;
   let typed: string[] = [];
-  let leftFrom: string | undefined;
   let pressing = false;
   const differ = createPageDiffer();
+  const syncTypedPage = (url: string, editing: boolean, reset = false) => {
+    const page = URL.parse(url);
+    const same =
+      !reset &&
+      page !== null &&
+      (!typedPage ||
+        typedPage.href === page.href ||
+        (editing && typedPage.origin === page.origin && typedPage.pathname === page.pathname));
+    typedPage = page ?? undefined;
+    if (!same) {
+      typed = [];
+      pressing = false;
+    }
+    return same;
+  };
   const recordObservation = (
     step: { action: string; text?: string; key?: string },
     page: BrowserObservation,
     choice?: string,
   ) => {
     turn.visited(browserId, page.url);
-    const key = pageKey(page.url);
-    const address = pageAddress(page.url);
-    const left = moves.has(step.action)
-      ? address !== typedAddress
-      : leftFrom !== undefined &&
-        address !== leftFrom &&
-        !['type', 'fill', 'select'].includes(step.action) &&
-        !(step.action === 'press' && isTabKey(step.key));
-    leftFrom = undefined;
-    typedAddress = address;
-    const same = !typedPage || (typedPage === key && !left);
-    if (key !== typedPage || left) {
-      typedPage = key;
-      typed = [];
-    }
+    const reset = moves.has(step.action);
+    const editing = ['type', 'fill', 'select'].includes(step.action);
+    const same = page.dialog && !reset ? true : syncTypedPage(page.url, editing, reset);
     const pressed =
       step.action === 'press' && [...(step.key ?? '')].length === 1 ? step.key : undefined;
     if (same && pressed)
@@ -1429,11 +1398,11 @@ export function nodTools(
     | {
         binding: { expectOrigin?: string; expectUrl?: string; expectTarget?: string };
         choice?: string;
+        editingKey?: boolean;
         record?: () => Promise<void>;
       }
     | { output: unknown }
   > => {
-    leftFrom = undefined;
     if (!context.browserStep) return { binding: {} };
     checkSignal.throwIfAborted();
     const page = await computer.currentPage(
@@ -1441,48 +1410,38 @@ export function nodTools(
       step.action === 'upload' ? { action: 'click', selector: step.selector } : step,
     );
     checkSignal.throwIfAborted();
-    const [first, ...wrappers] = page.controls ?? [];
-    const control = (
-      step.action === 'press' || step.action === 'select'
-        ? !wrappers.length
-        : wrappers.every((wrapper) => areaRoles.has(wrapper.role))
-    )
-      ? first
-      : undefined;
+    const control = primaryBrowserControl(page.controls);
+    const field = control && browserTextEntryRoles.has(control.role);
+    const tabbing =
+      step.action === 'press' && isTabKey(step.key) && (field || control?.role === 'combobox');
+    syncTypedPage(page.url, tabbing);
     const choice =
       ['check', 'uncheck'].includes(step.action) && control?.name
         ? `${step.action === 'check' ? 'Checked' : 'Unchecked'}: ${control.name}`
         : undefined;
-    if (
+    const wrapped = (page.controls?.length ?? 0) > 1;
+    const skipCheck =
       control &&
-      inputRoles.has(control.role) &&
-      (!wrappers.length || !toggleRoles.has(control.role)) &&
-      (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
+      !(wrapped && (step.action === 'select' || toggleRoles.has(control.role))) &&
       !page.dialog &&
-      ['click', 'press', 'select', 'check', 'uncheck'].includes(step.action) &&
-      !(step.action === 'press' && isEnterKey(step.key))
-    ) {
-      if (['link', 'tab'].includes(control.role)) leftFrom = pageAddress(page.url);
-      return {
-        binding: {
-          expectOrigin: page.origin,
-          expectUrl: page.url,
-          ...(page.target ? { expectTarget: page.target } : {}),
-        },
-        ...(choice ? { choice } : {}),
-      };
-    }
-    const verdict = await context.browserStep({
-      step,
-      page,
-      typed: pageKey(page.url) === typedPage ? typed : [],
-      subagent: Boolean(turn.execution.parentRunId),
-    });
+      (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
+      (step.action === 'press'
+        ? field && isTextEntryKey(step.key)
+        : browserInputRoles.has(control.role) &&
+          ['click', 'select', 'check', 'uncheck'].includes(step.action));
+    const verdict = skipCheck
+      ? 'run'
+      : await context.browserStep({
+          step,
+          page,
+          typed: [...typed],
+          subagent: Boolean(turn.execution.parentRunId),
+        });
     checkSignal.throwIfAborted();
     if (verdict === 'run' || (typeof verdict === 'object' && 'record' in verdict)) {
-      leftFrom = pageAddress(page.url);
       return {
         ...(verdict === 'run' ? {} : { record: verdict.record }),
+        editingKey: step.action === 'press' && (tabbing || skipCheck),
         binding: {
           expectOrigin: page.origin,
           expectUrl: page.url,
@@ -1504,7 +1463,6 @@ export function nodTools(
     options?: { observe?: boolean; signal?: AbortSignal },
   ): Promise<{ page: BrowserObservation; choice?: string } | { output: unknown }> => {
     const activeSignal = options?.signal ?? signal;
-    leftFrom = undefined;
     if (step.action === 'evaluate' && context.browserStep)
       try {
         return { page: await computer.act(browserId, { ...step, readOnly: true }, activeSignal) };
@@ -1512,8 +1470,15 @@ export function nodTools(
         if (!(error instanceof BrowserActionError && error.code === 'browser_script_writes'))
           throw error;
       }
-    const checked = commits(step) ? await check(step, activeSignal) : { binding: {} };
+    const committing = commits(step);
+    const checked = committing ? await check(step, activeSignal) : { binding: {} };
     if ('output' in checked) return { output: checked.output };
+    if (!committing && typed.length && (step.action === 'fill' || step.action === 'type')) {
+      const page = await computer.currentPage(browserId);
+      activeSignal.throwIfAborted();
+      syncTypedPage(page.url, false);
+      checked.binding.expectUrl = page.url;
+    }
     started?.();
     const shouldSkipObserve =
       options?.observe === false &&
@@ -1530,6 +1495,7 @@ export function nodTools(
       activeSignal,
     );
     if ('record' in checked) await checked.record?.();
+    if (checked.editingKey && !page.dialog) syncTypedPage(page.url, true);
     return { page, choice: checked.choice };
   };
   const task = context.proactivity ? observerTask : toolDefinitions.task;

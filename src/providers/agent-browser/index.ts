@@ -1109,11 +1109,13 @@ export function createAgentBrowserComputer(options: {
     if (!dialog) return;
     let url = state.saved.url;
     try {
-      url = redactBrowserUrl(await dialogPageUrl(state, signal), state.secrets);
+      const active = await dialogPageUrl(state, signal);
+      browserUrl(active);
+      url = redactBrowserUrl(active, state.secrets);
     } catch (error) {
       if (signal?.aborted) throw error;
     }
-    return { text: dialog, url };
+    return { text: dialog, url, dialog: true };
   }
 
   async function currentUrl(state: BrowserState, signal?: AbortSignal): Promise<string> {
