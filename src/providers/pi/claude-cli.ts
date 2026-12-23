@@ -382,11 +382,11 @@ function planCredential(status: AuthStatus, configDir?: string): ClaudeCliCreden
   };
 }
 
-export async function claudeSignIn(input: {
-  signal: AbortSignal;
-  previous?: ModelCredential;
-}): Promise<{ state: string; result: Promise<ModelCredential> }> {
-  const command = resolveClaudeCli();
+export function checkClaudeCli(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const command = resolveClaudeCli(env, platform);
   if (!command)
     throw new ModelAuthError(installHint, false, { cause: { reason: 'claude_cli_missing' } });
   const version = cliVersion(command);
@@ -396,6 +396,14 @@ export async function claudeSignIn(input: {
       false,
       { cause: { reason: 'claude_cli_outdated' } },
     );
+  return command;
+}
+
+export async function claudeSignIn(input: {
+  signal: AbortSignal;
+  previous?: ModelCredential;
+}): Promise<{ state: string; result: Promise<ModelCredential> }> {
+  const command = checkClaudeCli();
   const state = randomBytes(32).toString('base64url');
   const previous = input.previous?.type === 'claude_cli' ? input.previous : undefined;
   const configDir = previous?.configDir;

@@ -4,6 +4,7 @@ import type { Context, UserMessage } from '@earendil-works/pi-ai';
 import { ModelAuthError, type ModelAccess } from '../src/ports/models.ts';
 import { createPiModelBackend, createPiModelRuntime } from '../src/providers/pi/models.ts';
 import {
+  checkClaudeCli,
   claudeCliRefresh,
   claudeInvocation,
   claudeSignIn,
@@ -17868,6 +17869,39 @@ test(
       }),
       customBin,
     );
+  },
+);
+
+const systemClaude = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude'].some((path) =>
+  existsSync(path),
+);
+
+test(
+  'Claude plan sign-in reads an updated Claude Code again after its version call failed',
+  {
+    skip:
+      process.platform === 'win32'
+        ? 'POSIX install folders'
+        : systemClaude && 'a system Claude Code would be checked',
+  },
+  async (t) => {
+    const home = await mkdtemp(join(tmpdir(), 'nod-claude-recheck-'));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const env = { HOME: home, PATH: join(home, 'empty') };
+    const outdated = join(home, '.local/bin/claude');
+    const updated = join(home, '.claude/local/claude');
+    const marker = join(home, 'started');
+    await mkdir(path.dirname(outdated), { recursive: true });
+    await mkdir(path.dirname(updated), { recursive: true });
+    await writeFile(outdated, '#!/bin/sh\necho "2.1.100 (Claude Code)"\n');
+    await writeFile(
+      updated,
+      `#!/bin/sh\nif [ ! -e "${marker}" ]; then : > "${marker}"; echo "env: node: No such file or directory" >&2; exit 127; fi\necho "2.1.300 (Claude Code)"\n`,
+    );
+    await chmod(outdated, 0o755);
+    await chmod(updated, 0o755);
+    assert.throws(() => checkClaudeCli(env, 'linux'), ModelAuthError);
+    assert.equal(checkClaudeCli(env, 'linux'), updated);
   },
 );
 
