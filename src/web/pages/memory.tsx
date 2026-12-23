@@ -276,14 +276,15 @@ function MemoryDetails({
   );
 }
 
-const BackLabel = createContext('Memory');
+const BackLabel = createContext<string>('sections.memory');
 
 function Back({ onBack, disabled }: { onBack?: () => void; disabled?: boolean }) {
-  const label = useContext(BackLabel);
+  const labelKey = useContext(BackLabel);
+  const { t } = useTranslation('settings');
   return onBack ? (
     <Button variant="ghost" size="sm" className="memory-back" disabled={disabled} onClick={onBack}>
       <ChevronLeft size={16} aria-hidden="true" />
-      {label}
+      {t(labelKey)}
     </Button>
   ) : null;
 }
@@ -492,10 +493,7 @@ function NoteDetail({
               onChange={(event) => setText(event.target.value)}
             />
           </Field>
-          <Field
-            label={t('memory.keepUntil')}
-            hint="Optional. After this date, the note moves to Archived."
-          >
+          <Field label={t('memory.keepUntil')} hint={t('memory.keepUntilHint')}>
             <input
               className="input memory-short-input"
               type="date"
@@ -530,7 +528,7 @@ function NoteDetail({
           <Fact label={t('memory.noteField')}>
             <p className="memory-text">{note.text}</p>
           </Fact>
-          <Fact label="Status">
+          <Fact label={t('memory.status')}>
             <div className="memory-fact-status">
               {t(stageLabel[note.status])}
               {note.status !== 'stated' && (
@@ -646,7 +644,7 @@ function ArchivedDetail({
         </>
       ) : (
         <MemoryDetails
-          dateLabel="Archived"
+          dateLabel={t('memory.archived')}
           updated={item.archived}
           sources={item.sources}
           onOpenSource={onOpenSource}
@@ -654,7 +652,7 @@ function ArchivedDetail({
           <Fact label={t('memory.noteField')}>
             <p className="memory-text">{item.text}</p>
           </Fact>
-          <Fact label="Reason">{t(reasonLabels[item.reason])}</Fact>
+          <Fact label={t('memory.reason')}>{t(reasonLabels[item.reason])}</Fact>
         </MemoryDetails>
       )}
     </article>
@@ -1337,10 +1335,7 @@ function AddNote({
               onValueChange={setArea}
             />
           </Field>
-          <Field
-            label={t('memory.keepUntil')}
-            hint="Optional. After this date, the note moves to Archived."
-          >
+          <Field label={t('memory.keepUntil')} hint={t('memory.keepUntilHint')}>
             <input
               className="input memory-short-input"
               type="date"
@@ -1598,6 +1593,7 @@ function ReviewCard({
   onForget(): Promise<void>;
   onLater(): void;
 }) {
+  const { t } = useTranslation('settings');
   const format = useDateFormat();
   const [forgetting, setForgetting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1623,21 +1619,26 @@ function ReviewCard({
     <section className="memory-review" aria-labelledby="memory-review-title">
       <div className="memory-review-header">
         <h3 id="memory-review-title">
-          Nod isn’t sure about this
-          <span> · {queued === 1 ? '1 to check' : `1 of ${formatNumber(queued)} to check`}</span>
+          {t('memory.reviewTitle')}
+          <span>
+            {' · '}
+            {queued === 1
+              ? t('memory.reviewQueueOne')
+              : t('memory.reviewQueueOther', { count: formatNumber(queued) })}
+          </span>
         </h3>
         <Button variant="ghost" size="sm" disabled={locked} onClick={onLater}>
-          Later
+          {t('memory.later')}
         </Button>
       </div>
       <p className="memory-review-text">{note.text}</p>
       <p className="memory-review-hint">
-        You mentioned it once, {formatDayLabel(heard, format)}. Is it right?
+        {t('memory.reviewHint', { date: formatDayLabel(heard, format) })}
       </p>
       {error && <Notice>{error}</Notice>}
       {forgetting ? (
         <div className="memory-confirm">
-          <p>Forget this and its earlier versions? This can’t be undone.</p>
+          <p>{t('memory.reviewForgetConfirm')}</p>
           <div className="memory-actions">
             <Button
               variant="destructive"
@@ -1645,7 +1646,7 @@ function ReviewCard({
               disabled={locked}
               onClick={() => void run(onForget)}
             >
-              Forget
+              {t('memory.forget')}
             </Button>
             <Button
               variant="ghost"
@@ -1653,17 +1654,17 @@ function ReviewCard({
               disabled={locked}
               onClick={() => setForgetting(false)}
             >
-              Cancel
+              {t('common:cancel')}
             </Button>
           </div>
         </div>
       ) : (
         <div className="memory-actions">
           <Button size="sm" disabled={locked} onClick={() => void run(onKeep)}>
-            Yes, keep it
+            {t('memory.yesKeep')}
           </Button>
           <Button variant="ghost" size="sm" disabled={locked} onClick={onEdit}>
-            Edit
+            {t('common:edit')}
           </Button>
           <Button
             variant="ghost"
@@ -1672,7 +1673,7 @@ function ReviewCard({
             disabled={locked}
             onClick={() => setForgetting(true)}
           >
-            Forget
+            {t('memory.forget')}
           </Button>
         </div>
       )}
@@ -2032,7 +2033,9 @@ export function Memory({
           )),
         ]
       ) : (
-        <p className="memory-empty">{search ? t('memory.nothingHere') : 'Nothing archived.'}</p>
+        <p className="memory-empty">
+          {search ? t('memory.nothingHere') : t('memory.emptyArchived')}
+        </p>
       )
     ) : notes.length ? (
       memoryAreas.map((area) => {
@@ -2045,11 +2048,7 @@ export function Memory({
         ) : null;
       })
     ) : (
-      <p className="memory-empty">
-        {search
-          ? t('memory.nothingHere')
-          : 'Nothing yet. Tell Nod something to remember, or add it here.'}
-      </p>
+      <p className="memory-empty">{search ? t('memory.nothingHere') : t('memory.emptyNotes')}</p>
     );
 
   const detail = note ? (
@@ -2196,7 +2195,8 @@ export function Memory({
     />
   );
   const inArchive = stage === 'archive';
-  const listTitle = inArchive ? 'Archived' : 'Nod’s memory';
+  const listTitleKey = inArchive ? 'memory.archived' : 'memory.memoryTitle';
+  const listTitle = t(listTitleKey);
   const reviewNote = queue[0];
   const notesScreen = !browsing ? (
     <>
@@ -2208,37 +2208,37 @@ export function Memory({
         <>
           <section className="account-region">
             <SettingRow
-              label="Save memories from chats"
-              description="Nod saves facts, preferences and skills from your chats and uses them later."
+              label={t('memory.saveMemories')}
+              description={t('memory.saveMemoriesDescription')}
             >
               <Switch
                 checked={view.saving}
                 disabled={saving > 0}
-                aria-label="Save memories from chats"
+                aria-label={t('memory.saveMemories')}
                 onCheckedChange={(saving) => void setting({ saving })}
               />
             </SettingRow>
             <SettingRow
-              label="Include sensitive topics"
-              description="Health, religion, politics and other personal topics. When off, Nod saves these only when you ask."
+              label={t('memory.includeSensitiveTopics')}
+              description={t('memory.includeSensitiveTopicsDescription')}
             >
               <Switch
                 checked={view.sensitive}
                 disabled={saving > 0}
-                aria-label="Include sensitive topics"
+                aria-label={t('memory.includeSensitiveTopics')}
                 onCheckedChange={(sensitive) => void setting({ sensitive })}
               />
             </SettingRow>
           </section>
           <section className="account-region">
             <SettingRow
-              label="Nod’s memory"
+              label={t('memory.memoryTitle')}
               description={
                 <>
-                  See, add, change or forget what Nod knows about you.
+                  {t('memory.memoryDescription')}
                   {unsure.length > 0 && (
                     <span className="memory-unsure memory-unsure-count">
-                      Nod isn’t sure about {formatNumber(unsure.length)}
+                      {t('memory.unsureCount', { count: formatNumber(unsure.length) })}
                     </span>
                   )}
                 </>
@@ -2256,12 +2256,12 @@ export function Memory({
                   setLater([]);
                 }}
               >
-                Open
+                {t('memory.open')}
               </Button>
             </SettingRow>
             <SettingRow
-              label="Bring memory from another assistant"
-              description="Nod gives you a prompt for ChatGPT, Claude or Gemini. Paste their answer back into Nod."
+              label={t('memory.importFromAnotherAssistant')}
+              description={t('memory.importFromAnotherAssistantDescription')}
             >
               <Button
                 ref={importButton}
@@ -2270,12 +2270,12 @@ export function Memory({
                 disabled={locked}
                 onClick={() => setImporting(true)}
               >
-                Import
+                {t('memory.import')}
               </Button>
             </SettingRow>
             <SettingRow
-              label="Export memory"
-              description="Download everything Nod remembers as a text file."
+              label={t('memory.exportMemory')}
+              description={t('memory.exportMemoryDescription')}
             >
               <Button
                 variant="secondary"
@@ -2283,7 +2283,7 @@ export function Memory({
                 disabled={locked || exporting}
                 onClick={exportMemory}
               >
-                Download
+                {t('memory.download')}
               </Button>
             </SettingRow>
           </section>
@@ -2313,7 +2313,7 @@ export function Memory({
         }}
       >
         <ChevronLeft size={16} aria-hidden="true" />
-        {inArchive ? 'Nod’s memory' : t('sections.memory')}
+        {inArchive ? t('memory.memoryTitle') : t('sections.memory')}
       </Button>
       <div className="memory-title">
         <h2 id={headingId} tabIndex={-1} className="settings-page-title">
@@ -2329,17 +2329,14 @@ export function Memory({
               disabled={locked}
               onClick={() => setAdding(true)}
             >
-              Add
+              {t('memory.add')}
             </Button>
           )}
         </div>
       </div>
       {settingError && <Notice>{settingError}</Notice>}
       {inArchive ? (
-        <p className="memory-intro">
-          Replaced, expired or not mentioned for 60 days. Nod doesn’t use these, and you can bring
-          them back. When memory is full, the oldest drop off first.
-        </p>
+        <p className="memory-intro">{t('memory.archiveIntro')}</p>
       ) : (
         <>
           {reviewNote && !search && (
@@ -2372,7 +2369,7 @@ export function Memory({
           onClick={() => filter('archive')}
         >
           <FileArchive size={16} aria-hidden="true" className="memory-row-chevron" />
-          <span>Archived</span>
+          <span>{t('memory.archived')}</span>
           <span className="memory-row-meta">{formatNumber(counts.archive)}</span>
           <ChevronRight size={16} aria-hidden="true" className="memory-row-chevron" />
         </button>
@@ -2381,7 +2378,7 @@ export function Memory({
   );
 
   return (
-    <BackLabel.Provider value={skillsSection ? t('sections.skills') : listTitle}>
+    <BackLabel.Provider value={skillsSection ? 'sections.skills' : listTitleKey}>
       <div className="memory-panel" ref={panelRef} data-analytics-private>
         {!skillsSection ? (
           view ? (
