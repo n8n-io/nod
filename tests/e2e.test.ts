@@ -34,14 +34,23 @@ test(
         /upstream HTTP 401: .*Synthetic Gmail sign-in expired/,
         [['a retried tool search that fails for another reason fails the run', false, false]],
       ],
+      [
+        'search-down',
+        /HTTP 502: .*Synthetic Gmail is down/,
+        [
+          ['an app outage fails a run that read nothing', false, false],
+          ['a later app read delivers the run despite an app outage', false, false, 'read'],
+          ['a quiet run says when an app outage left it incomplete', false, true, 'read'],
+        ],
+      ],
     ] as const) {
       const nod = await startNod({
         appOutage: outage,
         nodeEnv: 'development',
-        checker: outage === 'search-failed',
+        checker: outage === 'search-failed' || outage === 'search-down',
       });
       t.after(() => nod.close());
-      if (outage === 'search-failed') await nod.connect('gmail');
+      if (outage === 'search-failed' || outage === 'search-down') await nod.connect('gmail');
       for (const [name, fallback, quiet, then] of cases)
         await t.test(name, async () => {
           const { id } = await nod.api<{ id: string }>('POST', '/api/schedules', {
@@ -70,7 +79,7 @@ test(
           const { runs } = await history();
           assert.equal(runs.length, 1);
           const [run] = runs;
-          const read = then === 'read';
+          const read = then === 'read' && !quiet;
           assert.equal(run!.status, fallback || read ? 'succeeded' : 'failed');
           if (fallback || read) {
             assert.equal(run!.error, null);
@@ -82,11 +91,12 @@ test(
             assert.match(run!.error ?? '', reason);
             assert.match(run!.messageText ?? '', /Synthetic Gmail/);
             assert.match(run!.messageText ?? '', reason);
-            const notices = await nod.query<{ count: number }>(
-              `SELECT count(*)::int AS count FROM messages m WHERE m.turn_id=$1 AND m.role='assistant'`,
+            const notices = await nod.query<{ type: string; acted: boolean }>(
+              `SELECT m.presentation->>'type' AS type,m.presentation ? 'acted' AS acted
+               FROM messages m WHERE m.turn_id=$1 AND m.role='assistant'`,
               [run!.turnId],
             );
-            assert.deepEqual(notices, [{ count: 1 }]);
+            assert.deepEqual(notices, [{ type: 'schedule-run', acted: then === 'write' }]);
           }
           const [execution] = await nod.query<{
             retry_count: number;
@@ -107,7 +117,9 @@ test(
             browser_completed: fallback,
           });
         });
-      const failed = cases.filter(([, fallback, , then]) => !fallback && then !== 'read').length;
+      const failed = cases.filter(
+        ([, fallback, quiet, then]) => !fallback && (quiet || then !== 'read'),
+      ).length;
       assert.deepEqual(await nod.violations({ failed }), []);
     }
   },

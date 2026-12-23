@@ -1304,6 +1304,7 @@
     "thread": {
       "bugReportTitle": "Rapport de bug pour l’équipe Nod",
       "diskFull": "Cet ordinateur n’a plus d’espace disque, et Nod n’a donc pas pu enregistrer son travail ({detail}). Libérez de l’espace, puis répondez pour continuer.",
+      "failedOutside": "Il se peut qu’il ait déjà effectué une action hors de Nod ; vérifiez-la avant de le relancer.",
       "failedPlain": "Je n’ai pas pu terminer ceci.",
       "failedWork": "Je n’ai pas pu terminer « {work} ».",
       "inactivity": "Il n’a fait aucun progrès pendant 30 minutes et a été arrêté",

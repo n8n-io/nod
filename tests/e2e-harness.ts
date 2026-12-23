@@ -305,6 +305,7 @@ for (const id of ids) await tools.nod({ action: 'schedule_pause', args: { id } }
           },
         };
     }
+    if (then && gmailCheck.text.includes('Keep the result quiet.')) return { text: 'NO_REPLY' };
     if (!requestCalls.some((part) => part.name === 'send_message'))
       return {
         call: {
@@ -448,6 +449,8 @@ async function serve() {
           refused = true;
           if (outage === 'search-failed' || (outage === 'search-then-failed' && retried))
             throw Object.assign(new Error('Synthetic Gmail sign-in expired.'), { status: 401 });
+          if (outage === 'search-down')
+            throw Object.assign(new Error('Synthetic Gmail is down.'), { status: 502 });
           throw new IntegrationConnectionError(
             'unavailable',
             'session',
@@ -606,7 +609,8 @@ export async function startNod(
     checker?: boolean;
     memory?: boolean;
     nodeEnv?: string;
-    appOutage?: 'session' | 'search' | 'search-once' | 'search-failed' | 'search-then-failed';
+    appOutage?:
+      'session' | 'search' | 'search-once' | 'search-failed' | 'search-then-failed' | 'search-down';
   } = {},
 ) {
   const base = new URL(process.env.TEST_DATABASE_URL!);

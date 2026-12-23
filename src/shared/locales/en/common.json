@@ -1303,6 +1303,7 @@
     "thread": {
       "bugReportTitle": "Bug report for the Nod team",
       "diskFull": "This computer is out of disk space, so Nod couldn't save its work ({detail}). Free up some space, then reply to continue.",
+      "failedOutside": "It may already have done something outside Nod, so check that before you run it again.",
       "failedPlain": "I couldn't finish this.",
       "failedWork": "I couldn't finish “{work}”.",
       "inactivity": "It made no progress for 30 minutes and was stopped",

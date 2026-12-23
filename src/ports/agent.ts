@@ -52,6 +52,7 @@ export interface BrowserStep {
   step: BrowserAction | { action: 'upload'; selector: string; path: string };
   page: BrowserPage;
   typed: string[];
+  typedEarlier: Array<{ address: string; text: string }>;
   subagent: boolean;
 }
 
@@ -112,6 +113,7 @@ export interface RuntimeContext {
   resumed?: boolean;
   contextRestart?: string;
   prompt: string;
+  promptFrom?: 'owner';
   audioCaption?: string;
   background?: boolean;
   scheduledRun?: boolean;

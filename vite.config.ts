@@ -125,11 +125,11 @@ function startupAssets(): Plugin {
       };
       const input = entryFiles('src/web/chat.html');
       input.add(entryChunk(/[\\/]web[\\/]lib[\\/]composer-editor\.ts$/));
-      await measure('chat input', input, 2_350_000, 560_000);
+      await measure('chat input', input, 2_360_000, 563_000);
       const files = entryFiles('index.html');
-      await measure('web entry', files, 2_400_000, 570_000);
+      await measure('web entry', files, 2_410_000, 578_000);
       files.add(entryChunk(/[\\/]web[\\/]workspace\.tsx$/));
-      await measure('workspace', files, 2_780_000, 670_000);
+      await measure('workspace', files, 2_780_000, 676_000);
       files.add(entryChunk(/[\\/]web[\\/]pages[\\/]chat\.tsx$/));
       for (const file of input) files.add(file);
       files.add(entryChunk(/[\\/]clay[\\/]surface\.js$/));

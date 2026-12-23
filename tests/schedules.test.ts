@@ -3964,6 +3964,16 @@ test('failed app reads on scheduled runs keep Run now and are not classified as 
   assert.doesNotMatch(dom.window.document.body.textContent ?? '', /Run now/);
   assert.ok(dom.window.document.querySelector('a[href="/settings/models"]'));
 
+  await act(async () =>
+    root.render(
+      createElement(ScheduleRunTrack, {
+        run: { ...baseNotice, reason: 'Synthetic app is down.', acted: true },
+      }),
+    ),
+  );
+  assert.match(dom.window.document.body.textContent ?? '', /Synthetic app is down/);
+  assert.equal(dom.window.document.querySelector('button'), null);
+
   pageDataCache.clear();
   const scheduleId = randomUUID();
   const appFailedRun: ScheduleRun = {

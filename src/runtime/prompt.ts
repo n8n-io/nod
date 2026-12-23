@@ -5,6 +5,7 @@ import type { WorkspaceSession } from '../ports/computer.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
 import { memoryEvidenceSource, untrustedBlock } from '../shared/untrusted.ts';
 import { appPages } from '../shared/app-links.ts';
+import { requestDataHeader } from '../shared/request-data.ts';
 import {
   conversationCadence,
   conversationLanguage,
@@ -621,6 +622,7 @@ function requestParts(
     workspaceAttachments: workspaceAttachments(context.attachments, omittedImages),
     ...(context.conversationLanguage ? { conversationLanguage: context.conversationLanguage } : {}),
     currentInstruction: context.prompt,
+    ...(context.promptFrom ? { currentInstructionFrom: context.promptFrom } : {}),
     ...(imageAnalysis ? { imageAnalysis } : {}),
   };
   const lastMessage = recentConversation.at(-1)?.createdAt;
@@ -665,7 +667,7 @@ function requestParts(
     later.flatMap((key) => (key in data ? [[key, data[key as keyof typeof data]]] : [])),
   );
   return {
-    preamble: `${silence && !context.scheduleCache ? `${silence}\n` : ''}${teamGuide(context, mode)}${context.withdrawnRequest ? 'withdrawnRequest: your previous request in this session ended unfinished because the user stopped it (stopped) or its model request failed (failed). Do not continue it unless the user asks again; steps it completed still happened.\n' : ''}${context.confirmedActions?.length ? 'confirmedActions holds the outcome of actions the user confirmed in work that stopped before it finished.\n' : ''}${context.approvals?.length ? 'approvals lists recent actions that needed the owner’s confirmation in this chat, newest first. pending waits for the owner; expired closed unanswered when the owner sent another message and nothing ran; declined and cancelled did not run; completed ran; confirmed was approved and has not run yet. executing and uncertain may or may not have taken effect: call that outcome unknown and check the connected app before saying whether it happened, and never repeat the action. Answer other status questions about them from this list without reading connected apps, and ask again only when the owner still wants the action.\n' : ''}Request data (JSON):\n`,
+    preamble: `${silence && !context.scheduleCache ? `${silence}\n` : ''}${teamGuide(context, mode)}${context.withdrawnRequest ? 'withdrawnRequest: your previous request in this session ended unfinished because the user stopped it (stopped) or its model request failed (failed). Do not continue it unless the user asks again; steps it completed still happened.\n' : ''}${context.confirmedActions?.length ? 'confirmedActions holds the outcome of actions the user confirmed in work that stopped before it finished.\n' : ''}${context.approvals?.length ? 'approvals lists recent actions that needed the owner’s confirmation in this chat, newest first. pending waits for the owner; expired closed unanswered when the owner sent another message and nothing ran; declined and cancelled did not run; completed ran; confirmed was approved and has not run yet. executing and uncertain may or may not have taken effect: call that outcome unknown and check the connected app before saying whether it happened, and never repeat the action. Answer other status questions about them from this list without reading connected apps, and ask again only when the owner still wants the action.\n' : ''}${requestDataHeader}`,
     stable,
     volatile,
     guide: `${context.scheduleCache && silence ? `\n\n${silence}` : ''}${mode === 'conversation' && context.firstConversationTurn ? `\n\n${firstConversationGuide}` : ''}${context.spendingLimitReached ? `\n\n${spendingLimitGuide}` : ''}`,
@@ -752,7 +754,7 @@ export function languageInstruction(language: NonNullable<RuntimeContext['conver
     ...(language.owner ? { owner: languageHint(language.owner) } : {}),
     ...(language.nod ? { nod: languageHint(language.nod) } : {}),
   };
-  return `Not a request and nothing to reply to: the owner wrote elsewhere in this conversation, so conversationLanguage is updated. Its texts are short language samples, not work for this task. Continue the current step and any fallback as planned. Only owner-facing text you write from now on, such as progress, questions and the result, follows the updated conversationLanguage.\nRequest data (JSON):\n${JSON.stringify({ conversationLanguage: hint })}`;
+  return `Not a request and nothing to reply to: the owner wrote elsewhere in this conversation, so conversationLanguage is updated. Its texts are short language samples, not work for this task. Continue the current step and any fallback as planned. Only owner-facing text you write from now on, such as progress, questions and the result, follows the updated conversationLanguage.\n${requestDataHeader}${JSON.stringify({ conversationLanguage: hint })}`;
 }
 
 export function steeredInstruction(
@@ -774,11 +776,12 @@ export function steeredInstruction(
       : batch.index < batch.total - 1
         ? `The owner sent ${batch.total} messages together while you were working. This is message ${batch.index + 1}; read them all before you answer.`
         : `This is the last of the ${batch.total} messages the owner sent together while you were working. Take them as one update: a later message can correct an earlier one. ${guide} Answer them together in one short message, without replyToMessageId, and state only what changed or what you need; do not confirm each detail separately or restate what earlier replies said.`;
-  return `${lead}\nRequest data (JSON):\n${JSON.stringify({
+  return `${lead}\n${requestDataHeader}${JSON.stringify({
     messageId: message.id,
     replyTo: message.replyTo ?? null,
     workspaceAttachments: workspaceAttachments(message.attachments, omittedImages),
     currentInstruction: message.text,
+    currentInstructionFrom: 'owner',
     ...(imageAnalysis ? { imageAnalysis } : {}),
   })}`;
 }

@@ -65,6 +65,7 @@ import {
 } from '../ui/ui';
 import Select from '../ui/select';
 import { SettingRow } from '../ui/setting-row';
+import { useHistoryEntry } from '../hooks/use-history-entry';
 import { usePageData } from '../hooks/use-page-data';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { downloadExport } from '../lib/download';
@@ -79,7 +80,7 @@ import {
   useDateFormat,
 } from '../lib/date-format';
 import { clsx as cn } from 'clsx';
-import { isPrimaryModifier } from '../lib/navigation';
+import { confirmNavigation, isPrimaryModifier } from '../lib/navigation';
 import './memory.css';
 
 type Stage = MemoryStatus | 'archive' | 'skills';
@@ -1722,9 +1723,6 @@ export function Memory({
   const [exporting, setExporting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(0);
-  const screen = `${browsing}:${stage}`;
-  const depth = !browsing ? 0 : stage === 'archive' ? 2 : 1;
-  const shownScreen = useRef({ screen, depth });
   const scrolled = useRef(0);
   const scrollPositions = useRef(new Map<string, number>());
   useEffect(() => {
@@ -1737,18 +1735,6 @@ export function Memory({
     scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => scroller.removeEventListener('scroll', onScroll);
   }, [panel]);
-  useLayoutEffect(() => {
-    const shown = shownScreen.current;
-    if (shown.screen === screen) return;
-    shownScreen.current = { screen, depth };
-    scrollPositions.current.set(shown.screen, scrolled.current);
-    const scroller = scrollParent(panel);
-    if (scroller) {
-      scroller.scrollTop = depth < shown.depth ? (scrollPositions.current.get(screen) ?? 0) : 0;
-      scrolled.current = scroller.scrollTop;
-    }
-    if (headingId) document.getElementById(headingId)?.focus({ preventScroll: true });
-  }, [screen, depth, headingId, panel]);
   const requests = useRef(new Set<AbortController>());
   const mounted = useRef(true);
   useEffect(() => {
@@ -1814,14 +1800,6 @@ export function Memory({
     setStage(next ?? defaultStage);
     setChosen(undefined);
   }
-  function focusList() {
-    requestAnimationFrame(() => {
-      if (!mounted.current) return;
-      panel
-        ?.querySelector<HTMLElement>('.memory-search input,.memory-detail .button')
-        ?.focus({ preventScroll: true });
-    });
-  }
 
   const counts = {
     tentative: 0,
@@ -1858,7 +1836,7 @@ export function Memory({
           matches(`${item.name} ${item.description} ${item.body}`),
         )
       : [];
-  const visible: NonNullable<Selection>[] =
+  const items: NonNullable<Selection>[] =
     stage === 'archive'
       ? [
           ...archive.map((item) => ({ archived: archivedKey(item) })),
@@ -1872,18 +1850,8 @@ export function Memory({
         : memoryAreas.flatMap((area) =>
             notes.filter((note) => note.area === area).map((note) => ({ note: note.path })),
           );
-  const listed = (value: NonNullable<Selection>) =>
-    visible.some((item) =>
-      'note' in value
-        ? 'note' in item && item.note === value.note
-        : 'archived' in value
-          ? 'archived' in item && item.archived === value.archived
-          : 'archivedSkill' in value
-            ? 'archivedSkill' in item && item.archivedSkill === value.archivedSkill
-            : 'addedSkill' in value
-              ? 'addedSkill' in item && item.addedSkill === value.addedSkill
-              : 'skill' in item && item.skill === value.skill,
-    );
+  const visible = items.map((item) => JSON.stringify(item));
+  const listed = (value: NonNullable<Selection>) => visible.includes(JSON.stringify(value));
   if (view && chosen && !locked && !listed(chosen)) setChosen(undefined);
   const selection = chosen === undefined || (!locked && chosen && !listed(chosen)) ? null : chosen;
   const note =
@@ -1914,27 +1882,69 @@ export function Memory({
   const back = () => setChosen(null);
   const unsure = (view?.notes ?? []).filter((item) => item.status === 'tentative');
   const queue = unsure.filter((item) => !later.includes(item.path));
-  const openedRow = useRef(-1);
+  const opened = pageMode ? JSON.stringify(selection) : '';
+  const openedRow = useRef<{ key: string; index: number } | null>(null);
+  const screen = `${browsing}:${stage}:${pageMode}`;
+  const depth = pageMode ? 3 : !browsing ? 0 : stage === 'archive' ? 2 : 1;
+  const shownScreen = useRef({ screen, depth });
+  useLayoutEffect(() => {
+    const shown = shownScreen.current;
+    if (shown.screen === screen) return;
+    shownScreen.current = { screen, depth };
+    scrollPositions.current.set(shown.screen, scrolled.current);
+    const scroller = scrollParent(panel);
+    if (scroller && panel?.getClientRects().length) {
+      scroller.scrollTop = depth < shown.depth ? (scrollPositions.current.get(screen) ?? 0) : 0;
+      scrolled.current = scroller.scrollTop;
+    }
+    if (headingId && !pageMode && !openedRow.current)
+      document.getElementById(headingId)?.focus({ preventScroll: true });
+  }, [screen, depth, headingId, panel]);
   useEffect(() => {
-    if (!panel) return;
+    if (!panel || !opened) return;
+    openedRow.current = editing ? null : { key: opened, index: visible.indexOf(opened) };
     const frame = requestAnimationFrame(() => {
-      if (pageMode) {
-        (
-          panel.querySelector<HTMLElement>('.memory-detail textarea') ??
-          panel.querySelector<HTMLElement>(
-            '.memory-detail .memory-item-title, .memory-detail .memory-text',
-          ) ??
-          panel.querySelector<HTMLElement>('.memory-detail .memory-back')
-        )?.focus({ preventScroll: true });
-      } else if (openedRow.current >= 0) {
-        panel
-          .querySelectorAll<HTMLElement>('.memory-row')
-          [openedRow.current]?.focus({ preventScroll: true });
-        openedRow.current = -1;
-      }
+      (
+        panel.querySelector<HTMLElement>('.memory-detail textarea') ??
+        panel.querySelector<HTMLElement>(
+          '.memory-detail .memory-item-title, .memory-detail .memory-text',
+        ) ??
+        panel.querySelector<HTMLElement>('.memory-detail .memory-back')
+      )?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [pageMode, panel]);
+  }, [opened, panel]);
+  useEffect(() => {
+    if (!panel || opened || locked || !openedRow.current) return;
+    const { key, index } = openedRow.current;
+    const frame = requestAnimationFrame(() => {
+      openedRow.current = null;
+      const rows = panel.querySelectorAll<HTMLElement>('.memory-row');
+      const view = scrollParent(panel)?.getBoundingClientRect();
+      const row = rows[visible.indexOf(key)];
+      const place = row?.getBoundingClientRect();
+      const target =
+        (place && view && place.bottom > view.top && place.top < view.bottom
+          ? row
+          : rows[Math.min(index, rows.length - 1)]) ??
+        panel.querySelector<HTMLElement>('.memory-search input');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView?.({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [opened, locked, panel]);
+  useHistoryEntry<MemoryNavigationState>(pageMode ? { stage, query, selection } : null, (shown) => {
+    if (!shown) {
+      if (!locked) return back();
+      window.history.forward();
+      confirmNavigation(back);
+    } else if (!locked) {
+      setBrowsing(true);
+      setStage(shown.stage);
+      setQuery(shown.query);
+      setChosen(shown.selection);
+    }
+  });
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const detailDirty = useCallback((next: boolean) => {
@@ -2068,12 +2078,10 @@ export function Memory({
       onArchive={async () => {
         await send(`/api/memory/notes/${note.path}/archive`, 'POST');
         setChosen(undefined);
-        focusList();
       }}
       onForget={async () => {
         await send(`/api/memory/notes/${note.path}`, 'DELETE');
         setChosen(undefined);
-        focusList();
       }}
     />
   ) : archived ? (
@@ -2089,7 +2097,6 @@ export function Memory({
         });
         setStage(null);
         setChosen(next.path ? { note: next.path } : undefined);
-        focusList();
       }}
       onForget={async () => {
         await send('/api/memory/archive/forget', 'POST', {
@@ -2097,7 +2104,6 @@ export function Memory({
           archived: archived.archived,
         });
         setChosen(undefined);
-        focusList();
       }}
     />
   ) : skill ? (
@@ -2116,7 +2122,6 @@ export function Memory({
       onForget={async () => {
         await send(`/api/memory/skills/${skill.name}`, 'DELETE');
         setChosen(undefined);
-        focusList();
       }}
     />
   ) : addedSkill ? (
@@ -2132,7 +2137,6 @@ export function Memory({
       onForget={async () => {
         await send(`/api/memory/added-skills/${addedSkill.name}`, 'DELETE');
         setChosen(undefined);
-        focusList();
       }}
       onUpdate={async (hash) => {
         await send('/api/memory/added-skills', 'POST', { name: addedSkill.name, hash });
@@ -2151,7 +2155,6 @@ export function Memory({
         });
         setStage('skills');
         setChosen(next.path ? { skill: next.path } : undefined);
-        focusList();
       }}
       onForget={async () => {
         await send('/api/memory/skill-archive/forget', 'POST', {
@@ -2159,7 +2162,6 @@ export function Memory({
           archived: archivedSkill.archived,
         });
         setChosen(undefined);
-        focusList();
       }}
     />
   ) : null;
@@ -2171,18 +2173,7 @@ export function Memory({
       .catch((cause) => setSettingError(errorMessage(cause)))
       .finally(() => setExporting(false));
   };
-  const listRegion = (
-    <div
-      className="memory-list"
-      onFocus={(event) => {
-        openedRow.current = [
-          ...event.currentTarget.querySelectorAll<HTMLElement>('.memory-row'),
-        ].indexOf(event.target as HTMLElement);
-      }}
-    >
-      {list}
-    </div>
-  );
+  const listRegion = <div className="memory-list">{list}</div>;
   const searchField = (
     <SearchField
       className="memory-search"

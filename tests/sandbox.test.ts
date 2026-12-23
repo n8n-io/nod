@@ -23,7 +23,7 @@ import {
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { PassThrough } from 'node:stream';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import Fastify from 'fastify';
 import { promisify } from 'node:util';
@@ -4391,6 +4391,72 @@ test('tool output retention ignores serialized tool results in recovery transcri
     await rm(pyRoot, { recursive: true, force: true });
   }
 });
+
+test(
+  'tool output retention deletes nothing while a chat cannot be read and resumes once it can',
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+  async (t) => {
+    const { protectedLegacyRecoveryOutputs, pruneToolOutputs, startToolOutputRetention } =
+      await import('../src/server/output-retention.ts');
+    const root = await mkdtemp(join(tmpdir(), 'nod-retention-unreadable-'));
+    const sessions = join(root, 'sessions');
+    const workspaces = join(root, 'workspaces');
+    const week = 7 * 86_400_000;
+    const expired = new Date(Date.now() - 2 * week);
+    const output = (chat: string, letter: string) =>
+      join(workspaces, chat, '.nod', 'outputs', `${letter.repeat(64)}.txt`);
+    const needed = output('chat-1', 'a');
+    const unneeded = [output('chat-1', 'b'), output('chat-2', 'c')];
+    const directory = join(sessions, 'chat-1');
+    const file = join(directory, 'session.jsonl');
+    let retention: ReturnType<typeof startToolOutputRetention> | undefined;
+    try {
+      for (const path of [needed, ...unneeded]) {
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, 'Synthetic output');
+        await utimes(path, expired, expired);
+      }
+      for (const chat of ['chat-1', 'chat-2']) {
+        await mkdir(join(sessions, chat), { recursive: true });
+        await writeFile(
+          join(sessions, chat, 'session.jsonl'),
+          JSON.stringify({
+            type: 'compaction',
+            summary:
+              chat === 'chat-1'
+                ? JSON.stringify({ workspaceFile: `.nod/outputs/${'a'.repeat(64)}.txt` })
+                : 'Synthetic',
+          }),
+        );
+      }
+      await chmod(directory, 0);
+      await assert.rejects(protectedLegacyRecoveryOutputs(sessions), { code: 'EACCES' });
+      await chmod(directory, 0o700);
+      assert.equal((await protectedLegacyRecoveryOutputs(join(root, 'missing'))).size, 0);
+
+      await chmod(file, 0);
+      let passes = 0;
+      retention = startToolOutputRetention(
+        async () => {
+          passes += 1;
+          const keep = await protectedLegacyRecoveryOutputs(sessions);
+          return pruneToolOutputs(workspaces, week, Date.now(), keep);
+        },
+        () => week,
+        20,
+      );
+      await t.waitFor(() => assert.ok(passes > 2));
+      assert.deepEqual([needed, ...unneeded].map(existsSync), [true, true, true]);
+
+      await chmod(file, 0o600);
+      await t.waitFor(() => assert.deepEqual(unneeded.map(existsSync), [false, false]));
+      assert.equal(existsSync(needed), true);
+    } finally {
+      retention?.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test('tool output retention ignores assistant tool calls reading saved outputs while preserving assistant text recovery references', async () => {
   const { protectedLegacyRecoveryOutputs, pruneToolOutputs } =

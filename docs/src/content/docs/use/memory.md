@@ -83,7 +83,7 @@ Open **Settings → Memory**. The **Save memories from chats** and **Include sen
 
 Notes Nod isn't sure about are marked **Not sure**. Nod asks about them one at a time above the list: select **Yes, keep it**, **Edit**, **Forget** or **Later**. **Later** skips a note until you open Memory again. When Nod has archived notes, the **Archived** row at the bottom lists them.
 
-Open a note to see its status, when it was last updated and its source. **View message** opens a note’s source in the current chat. **Back to Memory** restores the selected note and search. A source from a reset conversation remains an excerpt instead of a link. Missing messages are marked unavailable.
+Open a note to see its status, when it was last updated and its source. Going back, on the page or in your browser, returns you to the same place in the list. **View message** opens a note’s source in the current chat. **Back to Memory** restores the selected note and search. A source from a reset conversation remains an excerpt instead of a link. Missing messages are marked unavailable.
 
 Note edits appear in the Settings save review. Save or discard them before selecting another memory item. Saving preserves any further edits you make while the request finishes.
 

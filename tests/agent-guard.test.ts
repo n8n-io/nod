@@ -2765,16 +2765,39 @@ test('browser checks retain successful named checkbox choices only on their page
   assert.deepEqual(seen.find(({ selector }) => selector === '@other-save')?.typed, []);
 });
 
-test('links navigate without a check unless they send a known form', async () => {
+test('a link skips the check only when the browser reports its address, and an option never skips it', async () => {
   const seen: string[] = [];
+  let focused = '';
   const url = 'https://example.com/results';
+  const areas = [
+    { role: 'group', name: 'Actions' },
+    { role: 'region', name: 'Details' },
+  ];
   const pages = new Map<string, Record<string, unknown>>([
-    ['@link', { controls: [{ role: 'link', name: 'Click here' }], submits: 'unknown' }],
+    [
+      '@link',
+      { controls: [{ role: 'link', name: 'Click here' }], submits: 'unknown', navigates: true },
+    ],
+    ['@area-link', { controls: [{ role: 'link', name: 'Next' }, ...areas], navigates: true }],
+    ['@tab', { controls: [{ role: 'tab', name: 'Reviews' }, ...areas] }],
     [
       '@form-link',
       {
         controls: [{ role: 'link', name: 'Continue' }],
         submits: { method: 'POST', to: 'https://example.com/book' },
+        navigates: true,
+      },
+    ],
+    ['@script-link', { controls: [{ role: 'link', name: 'Send' }] }],
+    ['@unread-link', { controls: [{ role: 'link', name: 'Send' }], submits: 'unknown' }],
+    ['@area-script-link', { controls: [{ role: 'link', name: 'Send' }, ...areas] }],
+    ['@option', { controls: [{ role: 'option', name: 'Anyone with the link' }] }],
+    ['@area-option', { controls: [{ role: 'option', name: 'Anyone with the link' }, ...areas] }],
+    [
+      '@row-link',
+      {
+        controls: [{ role: 'link', name: 'Delete' }, ...areas, { role: 'row', name: 'Invoice 7' }],
+        navigates: true,
       },
     ],
     ['@button', { controls: [{ role: 'button', name: 'Click here' }], submits: 'unknown' }],
@@ -2783,10 +2806,14 @@ test('links navigate without a check unless they send a known form', async () =>
     async (tools) => {
       for (const selector of pages.keys())
         await call(tools, 'browser', { action: 'click', selector });
+      for (const selector of ['@link', '@script-link', '@row-link']) {
+        focused = selector;
+        await call(tools, 'browser', { action: 'press', key: 'Space' });
+      }
     },
     {
       browserStep: async ({ step }) => {
-        seen.push(step.selector ?? '');
+        seen.push(step.selector ?? `${step.action} ${focused}`);
         return 'run';
       },
     },
@@ -2795,13 +2822,97 @@ test('links navigate without a check unless they send a known form', async () =>
         currentPage: async (_id, step) => ({
           origin: 'https://example.com',
           url,
-          ...pages.get(step?.selector ?? ''),
+          ...pages.get(step?.selector ?? focused),
         }),
         act: async () => ({ url, text: 'Synthetic page' }),
       }),
     },
   );
-  assert.deepEqual(seen, ['@form-link', '@button']);
+  assert.deepEqual(seen, [
+    '@form-link',
+    '@script-link',
+    '@unread-link',
+    '@area-script-link',
+    '@option',
+    '@area-option',
+    '@row-link',
+    '@button',
+    'press @script-link',
+    'press @row-link',
+  ]);
+});
+
+test('text typed before an address change stays visible, marked with that address, until the path or document changes', async () => {
+  const site = 'https://bank.example.test';
+  const details = `${site}/app#/transfer/details`;
+  const confirm = `${site}/app#/transfer/confirm`;
+  const saved = `${site}/app?draft=42#/transfer/details`;
+  let url = details;
+  let document = 'first';
+  const seen: Array<{ selector?: string; typed: string[]; typedEarlier: unknown }> = [];
+  const moves: Record<string, () => void> = {
+    '@next': () => (url = confirm),
+    '@bold': () => (url = saved),
+    '@reopen': () => {
+      url = details;
+      document = 'second';
+    },
+    '@home': () => (url = `${site}/home`),
+    '@app': () => (url = details),
+  };
+  await taskFixture(
+    async (tools) => {
+      const click = (selector: string) => call(tools, 'browser', { action: 'click', selector });
+      const fill = (text: string) =>
+        call(tools, 'browser', { action: 'fill', selector: '@field', text });
+      await call(tools, 'browser', { action: 'open', url });
+      await fill('DE00 SYNTHETIC');
+      await fill('500');
+      await click('@next');
+      await fill('Rent');
+      await click('@confirm');
+      await call(tools, 'browser', { action: 'back' });
+      await click('@confirm');
+      await click('@bold');
+      await click('@confirm');
+      await click('@reopen');
+      await click('@confirm');
+      await fill('900');
+      await click('@next');
+      await click('@home');
+      await click('@app');
+      await click('@confirm');
+    },
+    {
+      browserStep: async ({ step, typed, typedEarlier }) => {
+        if (step.selector === '@confirm')
+          seen.push({ selector: step.selector, typed: [...typed], typedEarlier });
+        return 'run';
+      },
+    },
+    {
+      computer: fakeComputer({
+        currentPage: async () => ({ origin: site, url, document }),
+        act: async (_id, step) => {
+          if (step.action === 'back') url = details;
+          else moves[('selector' in step && step.selector) || '']?.();
+          return { url, text: 'Synthetic bank' };
+        },
+      }),
+    },
+  );
+  const transfer = [
+    { address: details, text: 'DE00 SYNTHETIC' },
+    { address: details, text: '500' },
+  ];
+  const all = [...transfer, { address: confirm, text: 'Rent' }];
+  assert.deepEqual(seen, [
+    { selector: '@confirm', typed: ['Rent'], typedEarlier: transfer },
+    { selector: '@confirm', typed: [], typedEarlier: all },
+    { selector: '@confirm', typed: [], typedEarlier: all },
+    { selector: '@confirm', typed: [], typedEarlier: [] },
+    { selector: '@confirm', typed: [], typedEarlier: [] },
+  ]);
 });
 
 test('a draft is checked with its own typing across address rewrites and named areas do not force a check', async () => {
@@ -2896,6 +3007,7 @@ test('a draft is checked with its own typing across address rewrites and named a
           origin: new URL(url).origin,
           url,
           controls: controls.get(step?.selector ?? ''),
+          ...(step?.selector === '@other-draft' ? { navigates: true } : {}),
         }),
         act: async (_id, step) => {
           if (step.action === 'open') url = step.url ?? url;
@@ -3151,6 +3263,7 @@ test('Tab preserves typed text when draft save rewrites the URL hash on the same
           origin: new URL(url).origin,
           url,
           controls: controls.get(step?.selector ?? ''),
+          ...(step?.selector === '@other-draft' ? { navigates: true } : {}),
         }),
         act: async (_id, step) => {
           if (step.action === 'press' && step.key === 'Tab' && step.selector === '@to')
@@ -4777,7 +4890,7 @@ test('delegated tool failure limits do not stop the parent or carry into another
 
 test('a scheduled run fails when no app read worked and succeeds once one did', async () => {
   const briefing = (
-    failing: Record<string, boolean | 'once'>,
+    failing: Record<string, boolean | 'once' | 'then rejected' | 'rejected'>,
     steps: string[],
     end: 'final' | 'completed' | 'plain' = 'final',
     overrides: Partial<RuntimeContext> = { background: true, scheduledRun: true },
@@ -4819,7 +4932,10 @@ test('a scheduled run fails when no app read worked and succeeds once one did', 
           const key = action === 'CONNECTED_MCP_CALL' ? String(args.tool) : action;
           await admit?.(false, !key.includes('SEND'));
           const refused = failing[key];
+          if (refused === 'rejected')
+            return { status: 'rejected', code: 'invalid_search_arguments', message: 'No request.' };
           if (refused === 'once') delete failing[key];
+          if (refused === 'then rejected') failing[key] = 'rejected';
           if (refused !== undefined)
             throw new ScheduledAppReadError(
               `HTTP 401: Synthetic ${key} sign-in expired.`,
@@ -4857,6 +4973,82 @@ test('a scheduled run fails when no app read worked and succeeds once one did', 
       assert.equal(partial.result.status, 'succeeded');
       if (end === 'final') assert.deepEqual(partial.replies, ['Synthetic briefing.']);
     }
+
+  const watch = (
+    down: string[],
+    steps: string[],
+    end: { text?: string; completed?: boolean } = {},
+    outage = true,
+  ) =>
+    fixture(
+      async (tools, emit) => {
+        for (const action of steps) await call(tools, 'apps', { action, args: {} }).catch(() => {});
+        if (end.text || end.completed)
+          await call(tools, 'send_message', {
+            text: end.text ?? '',
+            intent: 'final',
+            ...(end.completed ? { scheduleCompleted: true } : {}),
+          });
+        emit({ type: 'message_start' });
+        emit({ type: 'final', text: end.text || end.completed ? '' : 'NO_REPLY' });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      {
+        background: true,
+        scheduledRun: true,
+        integration: async (action, _args, _signal, admit) => {
+          await admit?.(false, !action.includes('SEND'));
+          if (down[0] === action) {
+            down.shift();
+            throw new ScheduledAppReadError(`HTTP 502: ${action} is down.`, false, outage);
+          }
+          return { items: [] };
+        },
+      },
+    );
+  const mail = 'GMAIL_FETCH_EMAILS';
+  const calendar = 'GOOGLECALENDAR_EVENTS_LIST';
+  for (const steps of [
+    [mail, calendar],
+    [calendar, mail],
+  ]) {
+    const silent = await watch([mail], steps);
+    assert.equal(silent.result.status, 'failed');
+    assert.equal(silent.result.failure, 'unknown');
+    assert.match(silent.result.error ?? '', /GMAIL_FETCH_EMAILS is down/);
+    assert.deepEqual(silent.replies, []);
+  }
+  for (const run of [
+    await watch([mail], [mail, calendar, mail]),
+    await watch([mail], [mail, calendar], { text: 'Synthetic partial briefing.' }),
+    await watch([mail], [mail, calendar], { completed: true }),
+    await watch([mail], [mail, calendar, 'SLACK_SEND_MESSAGE']),
+    await watch([mail], [mail, calendar], {}, false),
+  ])
+    assert.equal(run.result.status, 'succeeded');
+
+  const searchedAgain = await briefing({ SEARCH_TOOLS: 'once' }, [
+    'SEARCH_TOOLS',
+    'SEARCH_TOOLS',
+    'SLACK_SEND_MESSAGE',
+  ]);
+  assert.equal(searchedAgain.result.status, 'succeeded');
+  assert.deepEqual(searchedAgain.replies, ['Synthetic briefing.']);
+
+  for (const [failing, steps, cause] of [
+    [{ SEARCH_TOOLS: false }, ['SEARCH_TOOLS', 'SLACK_SEND_MESSAGE'], /SEARCH_TOOLS/],
+    [{ SEARCH_TOOLS: 'then rejected' }, ['SEARCH_TOOLS', 'SEARCH_TOOLS'], /SEARCH_TOOLS/],
+    [
+      { SEARCH_TOOLS: 'once', GMAIL_FETCH_EMAILS: false },
+      ['SEARCH_TOOLS', 'GMAIL_FETCH_EMAILS', 'SEARCH_TOOLS'],
+      /GMAIL_FETCH_EMAILS/,
+    ],
+  ] as const) {
+    const unread = await briefing({ ...failing }, [...steps]);
+    assert.equal(unread.result.status, 'failed');
+    assert.match(unread.result.error ?? '', cause);
+    assert.deepEqual(unread.replies, []);
+  }
 
   for (const steps of [
     ['GMAIL_FETCH_EMAILS', 'usage'],
@@ -5289,6 +5481,13 @@ test('scheduled runs never drop substantive plain text and keep conditional watc
     async (tools, emit) => {
       observedPrompts++;
       if (observedPrompts === 1) {
+        await assert.rejects(
+          call(tools, 'nod', {
+            action: 'schedule_record_observation',
+            args: { status: 'verified' },
+          }),
+          /needs \{status, sourceUrl, value, summary\}/,
+        );
         await call(tools, 'nod', {
           action: 'schedule_record_observation',
           args: {

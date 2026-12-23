@@ -227,7 +227,7 @@ export const approvalCases = inParts(
     const readOnlySeenSchemas: Array<{ action: string; schema: Record<string, unknown> }> = [];
     let appOutage = false;
     let connectionWait: IntegrationBackoff | undefined;
-    let appRefusal: { status?: number; code?: string; reason?: string } | undefined;
+    let appRefusal: { status?: number; code?: string; reason?: string; draft?: string } | undefined;
     let scheduledReadRetryDelay = () => 150;
     let appSessions = 0;
     let unoffered: string | undefined;
@@ -804,7 +804,7 @@ export const approvalCases = inParts(
             session.execute = async (...input) => {
               executedApps.push(input[0]);
               if (input[0] === 'GMAIL_GET_DRAFT') draftReadArgs.push({ ...input[1] });
-              if (appRefusal)
+              if (appRefusal && (!appRefusal.draft || appRefusal.draft === input[1]?.draft_id))
                 throw Object.assign(
                   new Error(
                     `${appRefusal.code ? `${appRefusal.code}, ` : ''}${appRefusal.status ? `HTTP ${appRefusal.status}` : 'Synthetic connection reset'}`,
@@ -1039,11 +1039,15 @@ export const approvalCases = inParts(
             ['Enter', { action: 'press', key: 'Enter' }],
           ] as const;
           const checks: string[] = [];
+          let typedEarlier: unknown;
           const actions: string[] = [];
           const events: Array<{ title?: string; time?: string }> = [];
           const fields: { title?: string; time?: string } = {};
           let index = 0;
-          const url = () => (index > 0 && index < editor.length ? `${calendar}/new` : calendar);
+          const url = () =>
+            index > 0 && index < editor.length
+              ? `${calendar}/new${index > 2 ? '#confirm' : ''}`
+              : calendar;
           calendarBrowser = {
             currentPage: async (_id, step) => ({
               origin,
@@ -1073,11 +1077,18 @@ export const approvalCases = inParts(
           };
           calendarReview = (input) => {
             const { action, userMessages } = input as {
-              action: { arguments: { website: string; control?: { name: string }[] } };
+              action: {
+                arguments: {
+                  website: string;
+                  control?: { name: string }[];
+                  typedAtEarlierAddress?: unknown;
+                };
+              };
               userMessages?: { text: string }[];
             };
             const label = action.arguments.control?.[0]?.name ?? '';
             checks.push(label);
+            if (label === 'Enter') typedEarlier = action.arguments.typedAtEarlierAddress;
             const index = (userMessages ?? []).findLastIndex(({ text }) => text === ownerRequest);
             return action.arguments.website === origin &&
               editor.some(([name]) => label === name) &&
@@ -1162,6 +1173,10 @@ export const approvalCases = inParts(
           assert.notEqual(resumed.turn_id, first.turn_id);
           const controls = editor.map(([name]) => name);
           assert.deepEqual(checks, ['Create', ...controls]);
+          assert.deepEqual(typedEarlier, [
+            { address: `${calendar}/new`, text: title },
+            { address: `${calendar}/new`, text: time },
+          ]);
           assert.deepEqual(actions, ['snapshot', 'Create', 'snapshot', ...controls, 'snapshot']);
           assert.deepEqual(events, [{ title, time }]);
           assert.equal((await taskOf()).result, verified);
@@ -2443,6 +2458,31 @@ export const approvalCases = inParts(
                 { ...entry.step, expectOrigin: page.origin, expectUrl: page.url },
               ]);
             }
+            const nearest = [
+              { role: 'link', name: 'Delete' },
+              { role: 'group', name: 'Actions' },
+              { role: 'region', name: 'Details' },
+            ];
+            const all = [...nearest, { role: 'row', name: 'Invoice 7' }];
+            page = { origin: page.origin, url: page.url, controls: nearest };
+            const clicked = seen.filter((step) => step.action === 'click').length;
+            const saved = await propose('click', { selector: '#delete' }, 'browser');
+            const [older] = await approvalsFor(saved);
+            assert.deepEqual(older.args.control, nearest);
+            page = { ...page, controls: all };
+            const late = await request('POST', '/api/messages', {
+              text: 'Yes',
+              replyToMessageId: older.confirmation_message_id,
+              approvalAnswer: { approvalId: older.id, approved: true },
+            });
+            assert.equal(late.statusCode, 200, late.body);
+            await waitFor(late.json().turnId, 'succeeded');
+            assert.equal((await approvalsFor(saved))[0].status, 'expired');
+            assert.equal(seen.filter((step) => step.action === 'click').length, clicked);
+            const again = await propose('click', { selector: '#delete' }, 'browser');
+            const [fresh] = await approvalsFor(again);
+            assert.equal(fresh.status, 'pending');
+            assert.deepEqual(fresh.args.control, all);
             page = { origin: page.origin, url: page.url, controls, submits: 'unknown' };
             for (const args of [{ selector: '#owner-approved' }, { x: 0.5, y: 0.5 }]) {
               const text = `Click the synthetic owner-approved control ${randomUUID()}`;
@@ -2878,16 +2918,20 @@ export const approvalCases = inParts(
             );
 
             await t.test(
-              'a refusal without a connection-service code is not retried while the connection service is paused',
+              'a pause that starts during the retry wait blocks the run even after another read worked',
               async () => {
-                appRefusal = { status: 503 };
+                appRefusal = { status: 503, draft: 'refused-draft' };
                 scheduledReadRetryDelay = () => 300;
                 const before = executedApps.length;
+                const errors = batchErrors.length;
                 const prompt = `Synthetic retry uncoded paused ${randomUUID()}`;
-                plans.set(prompt, {
-                  tool: 'apps',
-                  action: 'GMAIL_GET_DRAFT',
-                  args: { draft_id: 'synthetic-draft' },
+                batches.set(prompt, {
+                  subagents: false,
+                  calls: ['synthetic-draft', 'refused-draft'].map((draft_id) => ({
+                    tool: 'apps',
+                    action: 'GMAIL_GET_DRAFT',
+                    args: { args: { draft_id } },
+                  })),
                 });
                 try {
                   const turn = await enqueueTurn(prompt, {
@@ -2895,12 +2939,18 @@ export const approvalCases = inParts(
                     parentTurnId: parent,
                     background: true,
                   });
-                  for (let attempt = 0; attempt < 300 && executedApps.length === before; attempt++)
+                  for (
+                    let attempt = 0;
+                    attempt < 300 && executedApps.length < before + 2;
+                    attempt++
+                  )
                     await delay(10);
                   connectionWait = { until: Date.now() + 120_000, status: 503 };
                   await waitFor(turn, 'failed');
                   await delay(100);
-                  assert.equal(executedApps.length, before + 1);
+                  assert.equal(executedApps.length, before + 2);
+                  assert.equal(batchErrors.length, errors + 1);
+                  assert.match(batchErrors.at(-1)!, /Continue with any available fallback/);
                 } finally {
                   scheduledReadRetryDelay = () => 30;
                   connectionWait = undefined;

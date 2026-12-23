@@ -2986,6 +2986,7 @@ test(
             await waitFor(settled(check.id));
             const context = ran(check.id)!;
             assert.equal(context.sessionId, id);
+            assert.equal(context.promptFrom, undefined);
             assert.equal(context.prompt.includes(prompt), !withdrawn && !copied);
             assert.equal(
               context.history.some(({ text }) => text === prompt),
@@ -3205,6 +3206,7 @@ test(
         assert.equal(ran(second.turnId)?.threadId, first.threadId);
         assert.equal(ran(first.turnId)?.workspacePath, ran(second.turnId)?.workspacePath);
         assert.equal(ran(first.turnId)?.currentMessageId, first.messageId);
+        assert.equal(ran(first.turnId)?.promptFrom, 'owner');
         assert.equal(ran(second.turnId)?.currentMessageId, second.messageId);
         firstThreadId = first.threadId;
         assert.deepEqual(ran(first.turnId)?.connectedApps, [connected]);

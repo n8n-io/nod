@@ -1860,7 +1860,7 @@ async function scheduleRuns(client: PoolClient) {
 async function scheduleRunNotice(
   client: PoolClient,
   turnId: string,
-  run: Pick<ScheduleRunPresentation, 'outcome' | 'reason' | 'code' | 'link'>,
+  run: Pick<ScheduleRunPresentation, 'outcome' | 'reason' | 'code' | 'link' | 'acted'>,
 ) {
   if (!(await scheduleRuns(client))) return;
   const row = (
@@ -2044,13 +2044,22 @@ async function failTurn(
   if (!turn.owner_started && !turn.work) return true;
   if (error === interrupted && turn.handed_off) return true;
   const work = turn.owner_started && !turn.task_id ? undefined : (turn.work ?? undefined);
+  const acted = Boolean(turn.outside_action && work && !turn.task_id);
+  const advice = [next, acted && ownerText()('server.thread.failedOutside')]
+    .filter(Boolean)
+    .join(' ');
   const presented = modelFailure
     ? undefined
     : await present?.(
         turn.thread_id,
         error === interrupted
           ? { kind: 'interrupted', outsideAction: turn.outside_action, ...(work ? { work } : {}) }
-          : { kind: 'failed', error, ...(next ? { next } : {}), ...(work ? { work } : {}) },
+          : {
+              kind: 'failed',
+              error,
+              ...(advice ? { next: advice } : {}),
+              ...(work ? { work } : {}),
+            },
         undefined,
         turnId,
       ).catch(() => undefined);
@@ -2059,7 +2068,7 @@ async function failTurn(
       ? presented
       : error === interrupted
         ? `${ownerText()(work ? 'server.thread.interruptedWork' : 'server.thread.interruptedPlain', work ? { work } : {})} ${ownerText()(turn.outside_action ? 'server.thread.interruptedOutside' : 'server.thread.interruptedSafe')}`
-        : `${ownerText()(work ? 'server.thread.failedWork' : 'server.thread.failedPlain', work ? { work } : {})} ${error}${next && (work || failure !== 'offline') ? ` ${next}` : ''}`;
+        : `${ownerText()(work ? 'server.thread.failedWork' : 'server.thread.failedPlain', work ? { work } : {})} ${error}${advice && (work || failure !== 'offline') ? ` ${advice}` : ''}`;
   const message =
     failure === 'model'
       ? `${body}\n\n[Change the model or check its connection in ${appPages['/settings/models']}](/settings/models).`
@@ -2103,7 +2112,11 @@ async function failTurn(
         streamId,
         undefined,
         cause
-          ? await scheduleRunNotice(client, turnId, { outcome: 'failed', ...cause })
+          ? await scheduleRunNotice(client, turnId, {
+              outcome: 'failed',
+              ...cause,
+              ...(acted ? { acted } : {}),
+            })
           : undefined,
       );
     if (modelFailure && (await scheduleRuns(client)))
@@ -3288,6 +3301,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       sessionId: turn.session_id,
       resumed: turn.source === 'resume' || Boolean(turn.parent_turn_id),
       prompt: initialPrompt,
+      ...(['user', 'task'].includes(turn.source) ? { promptFrom: 'owner' } : {}),
       background: turn.background,
       ...(scheduledRun ? { scheduledRun: true } : {}),
       ...(scheduleCache ? { scheduleCache } : {}),

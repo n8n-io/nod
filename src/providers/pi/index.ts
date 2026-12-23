@@ -69,7 +69,7 @@ import { agentModels } from '../../shared/model-defaults.ts';
 import { lighterEffort, modelPricingSignature, type ModelSelection } from '../../shared/models.ts';
 import { createSandbox, workspaceOutputs } from './sandbox.ts';
 import { untrustedBlock } from '../../shared/untrusted.ts';
-import { attachActionLedger, boundPreviousSummary, buildActionLedger } from './action-ledger.ts';
+import { attachActionLedger, buildActionLedger } from './action-ledger.ts';
 import { providerToolSchema } from '../../shared/json-schema.ts';
 import { isPublicAddress, publicLookup } from '../agent-browser/network.ts';
 
@@ -1205,21 +1205,12 @@ export function createPiAgent(options: {
                 ...convertToLlm(preparation.turnPrefixMessages),
               ];
               const actionLedger = buildActionLedger(preparation.previousSummary, ledgerMessages);
-              const previousSummaryFitsWindow =
-                !preparation.previousSummary ||
-                Math.ceil(preparation.previousSummary.length / 4) < selected.contextWindow;
-              const effectivePreparation = {
-                ...preparation,
-                previousSummary: previousSummaryFitsWindow
-                  ? boundPreviousSummary(preparation.previousSummary)
-                  : preparation.previousSummary,
-              };
               const runCompact = (
                 targetModel: typeof selected,
                 targetStream: typeof compactStream,
               ) =>
                 compact(
-                  effectivePreparation,
+                  preparation,
                   targetModel,
                   undefined,
                   undefined,
@@ -1241,9 +1232,10 @@ export function createPiAgent(options: {
                   result = await runCompact(selected, session.agent.streamFunction);
                 }
                 return {
-                  compaction: actionLedger
-                    ? { ...result, summary: attachActionLedger(result.summary, actionLedger) }
-                    : result,
+                  compaction: {
+                    ...result,
+                    summary: attachActionLedger(result.summary, actionLedger),
+                  },
                 };
               } catch (error) {
                 if (signal.aborted) return { cancel: true };

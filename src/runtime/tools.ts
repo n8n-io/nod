@@ -34,12 +34,14 @@ import {
   BrowserActionError,
   type BrowserAction,
   type BrowserObservation,
+  type BrowserPage,
 } from '../ports/computer.ts';
 import { fileBytes } from '../shared/files.ts';
 import { basename } from 'node:path';
 import { isMessageReaction } from '../shared/emoji.ts';
 import { actionLink, paymentExplanation, paymentInvitation } from './communication.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
+import { waitingNotices } from '../shared/waiting-notices.ts';
 import { withoutSchemaPatterns } from '../shared/json-schema.ts';
 import type { Turn } from './turn.ts';
 import type { FlightOption, FlightSearch } from '../ports/flights.ts';
@@ -1101,6 +1103,11 @@ function bind<P extends TSchema>(
 
 const pageAddress = (url: string) => (URL.canParse(url) ? new URL(url).href : url);
 
+const leaving = ({ url, document }: BrowserPage) => ({
+  address: pageAddress(url),
+  ...(document ? { document } : {}),
+});
+
 function pageKey(url: string) {
   try {
     const page = new URL(url);
@@ -1121,7 +1128,6 @@ const inputRoles = new Set([
   'combobox',
   'spinbutton',
   'listbox',
-  'option',
 ]);
 
 const toggleRoles = new Set(['switch', 'checkbox', 'radio']);
@@ -1357,12 +1363,13 @@ export function nodTools(
   };
   const link = async (url: unknown, text: unknown) => {
     await pause('question', actionLink(url, text));
-    return 'Waiting for the user to sign in.';
+    return waitingNotices.signIn;
   };
   let typedPage = '';
   let typedAddress = '';
   let typed: string[] = [];
-  let leftFrom: string | undefined;
+  let typedEarlier: Array<{ address: string; document?: string; text: string }> = [];
+  let leftFrom: { address: string; document?: string } | undefined;
   let pressing = false;
   const differ = createPageDiffer();
   const recordObservation = (
@@ -1373,15 +1380,22 @@ export function nodTools(
     turn.visited(browserId, page.url);
     const key = pageKey(page.url);
     const address = pageAddress(page.url);
+    const from = leftFrom;
     const left = moves.has(step.action)
       ? address !== typedAddress
-      : leftFrom !== undefined &&
-        address !== leftFrom &&
+      : from !== undefined &&
+        address !== from.address &&
         !['type', 'fill', 'select'].includes(step.action) &&
         !(step.action === 'press' && isTabKey(step.key));
     leftFrom = undefined;
     typedAddress = address;
     const same = !typedPage || (typedPage === key && !left);
+    if (key !== typedPage) typedEarlier = [];
+    else if (left && from)
+      typedEarlier = [
+        ...typedEarlier,
+        ...[...typed, ...(choice ? [choice.slice(0, 500)] : [])].map((text) => ({ ...from, text })),
+      ].slice(-10);
     if (key !== typedPage || left) {
       typedPage = key;
       typed = [];
@@ -1408,7 +1422,7 @@ export function nodTools(
     signal.throwIfAborted();
     differ.reset();
     await pause('browser', instruction);
-    return 'The browser is in chat. Wait for the user to return control.';
+    return waitingNotices.browser;
   };
   const observed = (
     step: { action: string; text?: string; key?: string; full?: boolean },
@@ -1457,12 +1471,14 @@ export function nodTools(
       control &&
       inputRoles.has(control.role) &&
       (!wrappers.length || !toggleRoles.has(control.role)) &&
-      (!page.submits || (control.role === 'link' && page.submits === 'unknown')) &&
+      (control.role === 'link'
+        ? page.navigates && (!page.submits || page.submits === 'unknown')
+        : !page.submits) &&
       !page.dialog &&
       ['click', 'press', 'select', 'check', 'uncheck'].includes(step.action) &&
       !(step.action === 'press' && isEnterKey(step.key))
     ) {
-      if (['link', 'tab'].includes(control.role)) leftFrom = pageAddress(page.url);
+      if (['link', 'tab'].includes(control.role)) leftFrom = leaving(page);
       return {
         binding: {
           expectOrigin: page.origin,
@@ -1472,15 +1488,21 @@ export function nodTools(
         ...(choice ? { choice } : {}),
       };
     }
+    const here = pageKey(page.url) === typedPage;
     const verdict = await context.browserStep({
       step,
       page,
-      typed: pageKey(page.url) === typedPage ? typed : [],
+      typed: here ? typed : [],
+      typedEarlier: here
+        ? typedEarlier
+            .filter(({ document }) => !document || !page.document || document === page.document)
+            .map(({ address, text }) => ({ address, text }))
+        : [],
       subagent: Boolean(turn.execution.parentRunId),
     });
     checkSignal.throwIfAborted();
     if (verdict === 'run' || (typeof verdict === 'object' && 'record' in verdict)) {
-      leftFrom = pageAddress(page.url);
+      leftFrom = leaving(page);
       return {
         ...(verdict === 'run' ? {} : { record: verdict.record }),
         binding: {
@@ -1514,6 +1536,8 @@ export function nodTools(
       }
     const checked = commits(step) ? await check(step, activeSignal) : { binding: {} };
     if ('output' in checked) return { output: checked.output };
+    if (moves.has(step.action) && typed.length)
+      leftFrom = await computer.currentPage(browserId).then(leaving, () => undefined);
     started?.();
     const shouldSkipObserve =
       options?.observe === false &&
@@ -1787,7 +1811,7 @@ export function nodTools(
           multiple: p.multiple ?? false,
         });
         await pause('question', text, choices, { presentation: visual });
-        return 'Waiting for the user to choose.';
+        return waitingNotices.choice;
       }
       const choices = p.choices
         ? answerChoicesSchema.parse({
@@ -1799,7 +1823,7 @@ export function nodTools(
           })
         : undefined;
       await pause('question', text, choices);
-      return 'Waiting for the user to reply.';
+      return waitingNotices.reply;
     }),
     bind(toolDefinitions.react_to_message, async (p) => {
       if (p.reaction !== null && !isMessageReaction(p.reaction))
@@ -1914,7 +1938,7 @@ export function nodTools(
           ? paymentInvitation(result.url, result.question, result.action)
           : paymentExplanation(result.question),
       );
-      return 'Waiting for private payment approval.';
+      return waitingNotices.payment;
     }),
     ...(context.localFiles
       ? [
@@ -2044,7 +2068,9 @@ export function nodTools(
         if (p.action !== 'schedule_record_observation')
           return confirm(await context.manage(p.action, p.args));
         if (!Value.Check(scheduleObservation, p.args))
-          return 'schedule_record_observation needs {status, sourceUrl, value, summary}; value is null when unavailable.';
+          throw new Error(
+            'schedule_record_observation needs {status, sourceUrl, value, summary}; value is null when unavailable.',
+          );
         return context.manage(p.action, p.args);
       }),
       eager: Boolean(context.spendingLimitReached),

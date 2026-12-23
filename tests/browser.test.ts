@@ -28,6 +28,7 @@ import {
   BrowserActionError,
   type BrowserAction,
   type BrowserViewFrame,
+  type BrowserPage,
   type Computer,
   type TypedLogin,
 } from '../src/ports/computer.ts';
@@ -991,6 +992,34 @@ async function transportFixture() {
     },
   };
 }
+
+test('every page detail for the trust check crosses the browser bridge', async () => {
+  const controls = Array.from({ length: 6 }, (_, index) => ({
+    role: index ? 'group' : 'link',
+    name: `Synthetic control ${index}`,
+  }));
+  const page: Required<BrowserPage> = {
+    origin: 'https://example.test',
+    url: 'https://example.test/compose?draft=1',
+    target: 'a'.repeat(64),
+    document: 'loader-1',
+    controls,
+    navigates: true,
+    submits: { method: 'POST', to: 'https://example.test/send' },
+    dropTarget: controls,
+    dialog: 'Send now?',
+  };
+  const fixture = await harness({ computer: fakeComputer({ currentPage: async () => page }) });
+  try {
+    const computer = fixture.client('/synthetic/page-details');
+    assert.deepEqual(
+      await computer.currentPage('task', { action: 'click', selector: '#send' }),
+      page,
+    );
+  } finally {
+    await fixture.close();
+  }
+});
 
 test('browser files larger than one protocol message stream through the bridge both ways', async () => {
   const file = Buffer.alloc(13 * 1024 * 1024 + 7);
@@ -4792,6 +4821,132 @@ describe('native browser controls', { concurrency: 3 }, () => {
           (error) => error instanceof BrowserActionError && error.code === 'browser_target_changed',
         );
         assert.deepEqual(sent, []);
+      } finally {
+        await computer.dispose();
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test(
+    'a click reports whether its link leads to another address and every named control around it',
+    { timeout: 60_000 },
+    async (t) => {
+      const server = createHttpServer((request, response) => {
+        response.setHeader('content-type', 'text/html');
+        response.end(
+          request.url === '/frame'
+            ? '<a href="/inner">Framed page</a><a href="#">Framed script</a>'
+            : `<title>Synthetic links</title><style>a{display:inline-block}</style>
+              <a id="page" href="/page">Page</a><a id="card" href="/card"><h3>Card</h3></a><a id="part" href="#notes">Part</a>
+              <a id="bare" role="link" tabindex="0">Bare</a><a id="hash" href="#">Hash</a><a id="empty" href="">Empty</a>
+              <a id="script" href="javascript:void 0">Script</a><a id="mail" href="mailto:sam@example.test">Mail</a>
+              <a id="route" href="#/inbox">Route</a><a id="nested" href="/nested"><button>Nested</button></a>
+              <table><tr aria-label="Invoice 7"><td><section aria-label="Details"><div role="group" aria-label="Actions"><a id="delete" role="link" tabindex="0">Delete</a></div></section></td></tr></table>
+              <iframe src="/frame"></iframe>`,
+        );
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      const directory = await mkdtemp(join(tmpdir(), 'nod-links-'));
+      const computer = createAgentBrowserComputer({
+        dataRoot: directory,
+        browserExecutable: process.env.NOD_TEST_BROWSER_EXECUTABLE,
+        privateNetwork: true,
+        headless: true,
+      });
+      try {
+        try {
+          await computer.act('links', { action: 'open', url: origin });
+        } catch {
+          t.skip('Chrome is not available here.');
+          return;
+        }
+        const reported = async (names: string[]) => {
+          const snapshot = (await computer.act('links', { action: 'snapshot' })).text;
+          const found: string[] = [];
+          for (const name of names) {
+            const ref = new RegExp(`link "${name}" \\[ref=(e\\d+)`).exec(snapshot)?.[1];
+            assert.ok(ref, `No ${name} link in the snapshot.`);
+            const css = `#${name.toLowerCase()}`;
+            for (const selector of name.startsWith('Framed') ? [`@${ref}`] : [css, `@${ref}`]) {
+              const page = await computer.currentPage('links', { action: 'click', selector });
+              assert.equal(page.controls?.[0]?.role, 'link');
+              assert.ok(page.document);
+              if (page.navigates) found.push(`${name} ${selector === css ? 'css' : 'ref'}`);
+            }
+          }
+          return found;
+        };
+        assert.deepEqual(
+          await reported([
+            'Page',
+            'Card',
+            'Part',
+            'Route',
+            'Bare',
+            'Hash',
+            'Empty',
+            'Script',
+            'Mail',
+            'Delete',
+            'Framed page',
+            'Framed script',
+          ]),
+          [
+            'Page css',
+            'Page ref',
+            'Card css',
+            'Card ref',
+            'Part css',
+            'Part ref',
+            'Route css',
+            'Route ref',
+            'Framed page ref',
+          ],
+        );
+        const nested = /link "Nested" \[ref=(e\d+)/.exec(
+          (await computer.act('links', { action: 'snapshot' })).text,
+        )?.[1];
+        assert.ok(nested);
+        const inner = await computer.currentPage('links', {
+          action: 'click',
+          selector: `@${nested}`,
+        });
+        assert.equal(inner.navigates, undefined);
+        for (const [id, away] of [
+          ['page', true],
+          ['delete', undefined],
+        ] as const) {
+          await computer.act('links', {
+            action: 'evaluate',
+            script: `document.querySelector('#${id}').focus()`,
+          });
+          const pressed = await computer.currentPage('links', { action: 'press', key: 'Space' });
+          assert.equal(pressed.controls?.[0]?.role, 'link');
+          assert.equal(pressed.navigates, away);
+        }
+        const row = await computer.currentPage('links', { action: 'click', selector: '#delete' });
+        assert.deepEqual(row.controls?.slice(0, 3), [
+          { role: 'link', name: 'Delete' },
+          { role: 'group', name: 'Actions' },
+          { role: 'region', name: 'Details' },
+        ]);
+        assert.ok(row.controls?.slice(3).some(({ name }) => name === 'Invoice 7'));
+        await computer.act('links', {
+          action: 'evaluate',
+          script: "history.pushState(null, '', '#/inbox')",
+        });
+        assert.deepEqual(await reported(['Route', 'Hash', 'Empty', 'Part']), [
+          'Part css',
+          'Part ref',
+        ]);
+        const routed = await computer.currentPage('links');
+        assert.equal(routed.document, row.document);
+        await computer.act('links', { action: 'reload' });
+        assert.notEqual((await computer.currentPage('links')).document, row.document);
       } finally {
         await computer.dispose();
         server.closeAllConnections();
@@ -11597,15 +11752,17 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
       });
       for (const name of ['Node', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement',
-        'HTMLButtonElement', 'Event', 'CustomEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
+        'HTMLButtonElement', 'Event', 'CustomEvent', 'PopStateEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
         globalThis[name] = dom.window[name];
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
       window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
       window.HTMLElement.prototype.getClientRects = function() { return [{ top: 0, bottom: 40, left: 0, right: 640 }]; };
       window.HTMLElement.prototype.scrollTo = function() {};
+      document.head.innerHTML = '<style>.settings-scroll { overflow-y: auto; }</style>';
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { navigate } = await import('./src/web/lib/navigation.ts');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       let preferences = { quietHoursEnabled: true, quietStart: '22:00', quietEnd: '08:00',
         locale: 'en-GB', timeZone: 'Europe/Lisbon', hourCycle: 'h23', speechReply: 'auto', speechVoice: null };
@@ -11708,14 +11865,66 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => renderSettings());
         await settle();
         await click(document.querySelector('.memory-detail .memory-back'));
+        const scroll = document.querySelector('.settings-scroll');
+        const lastRow = () => [...document.querySelectorAll('.memory-row')].at(-1);
+        const traverse = async action => {
+          await act(async () => {
+            const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
+            action();
+            await popped;
+          });
+          await settle();
+        };
+        const assertReturned = () => {
+          assert.equal(document.querySelector('.memory-detail'), null);
+          assert.equal(scroll.scrollTop, 400);
+          assert.equal(document.activeElement, lastRow());
+        };
+        scroll.scrollTop = 400;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        for (const leave of [() => document.querySelector('.memory-detail .memory-back').click(),
+          () => window.history.back()]) {
+          await click(lastRow());
+          assert.equal(scroll.scrollTop, 0);
+          await traverse(leave);
+          assertReturned();
+          await traverse(() => window.history.forward());
+          assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
+          await traverse(() => window.history.back());
+          assertReturned();
+        }
+        const visit = async path => {
+          await act(async () => navigate(path));
+          await settle();
+        };
+        await click(lastRow());
+        const path = window.location.pathname;
+        await visit('/settings/general');
+        await visit(path);
+        await traverse(() => window.history.back());
+        assertReturned();
+        await traverse(() => window.history.back());
+        assert.equal(window.location.pathname, '/settings/general');
+        await traverse(() => window.history.back());
+        assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
+        await traverse(() => window.history.back());
+        assertReturned();
+        await click(lastRow());
+        await editNote('Synthetic edit before Back');
+        await traverse(() => window.history.back());
+        assert.equal(document.querySelector('.memory-detail textarea').value, 'Synthetic edit before Back');
+        await traverse(() => button('Discard', document.querySelector('.settings-review-dialog')).click());
+        assertReturned();
         await input(document.querySelector('.memory-search input'), 'Source');
         await click([...document.querySelectorAll('.memory-row')].at(-1));
         await click(button('View message'));
         assert.deepEqual(opened, ['synthetic-source-message']);
         assert.equal(document.querySelector('.memory-panel'), null);
         open = true;
+        const entered = window.history.length;
         await act(async () => renderSettings());
         await settle();
+        assert.equal(window.history.length, entered);
         assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
         await click(document.querySelector('.memory-detail .memory-back'));
         assert.equal(document.querySelector('.memory-search input').value, 'Source');

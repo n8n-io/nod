@@ -193,6 +193,9 @@ test('browser confirmation uses the page as context without displaying its actio
         'Enter your order number to check ticket cancellation.',
       );
       assert.deepEqual(request.data.args.typedOnPage, ['SYNTHETIC-42']);
+      assert.deepEqual(request.data.args.typedAtEarlierAddress, [
+        { address: 'https://tickets.example.test/orders#details', text: 'Synthetic name' },
+      ]);
       assert.equal(request.data.args.step, 'click');
       assert.deepEqual(request.data.args.control, [{ role: 'button', name: 'Submit' }]);
       assert.equal(request.data.args.command, undefined);
@@ -222,6 +225,9 @@ test('browser confirmation uses the page as context without displaying its actio
       step: 'click',
       control: [{ role: 'button', name: 'Submit' }],
       typedOnPage: ['SYNTHETIC-42'],
+      typedAtEarlierAddress: [
+        { address: 'https://tickets.example.test/orders#details', text: 'Synthetic name' },
+      ],
       command: { action: 'click', selector: '@e17' },
       connectionId: 'synthetic-private-connection',
       api_key: 'synthetic-secret',

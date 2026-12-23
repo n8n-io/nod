@@ -146,7 +146,9 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
         .join(' · ');
   const blocked = run.link === 'usage' || needsInstruction || modelFailureBlocksRetry(modelFailure);
   const headline = failed
-    ? t('schedules.noticeFailedTitle', { title: run.title, when: time(run.dueAt) })
+    ? run.acted
+      ? t('schedules.noticeFailedActedTitle', { title: run.title, when: time(run.startedAt) })
+      : t('schedules.noticeFailedTitle', { title: run.title, when: time(run.dueAt) })
     : late
       ? t('schedules.noticeRanLateTitle', { title: run.title })
       : t('schedules.noticeRanAfterSkipsTitle', { title: run.title });
@@ -170,6 +172,7 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
           {reason}
           {needsInstruction ? ` ${t('schedules.noticeReviewInstruction')}` : ''}
           {alternative ? ` ${alternative}` : ''}
+          {run.acted ? ` ${t('schedules.noticeOutsideAction')}` : ''}
           {late ? ` ${t('schedules.noticeTriedAt', { when: time(run.startedAt) })}` : ''}
         </p>
       ) : (
@@ -201,7 +204,7 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
               {t('schedules.raiseLimit')}
             </a>
           )}
-          {!blocked && <RunNow run={run} onStarted={() => setRestarted(true)} />}
+          {!blocked && !run.acted && <RunNow run={run} onStarted={() => setRestarted(true)} />}
           {run.link === 'server' && (
             <a
               className="chat-notice-link"

@@ -1,69 +1,32 @@
-import { extractEmails } from '../../shared/text.ts';
+import { ownerInstruction } from '../../shared/request-data.ts';
+import { holdsSecret } from '../../shared/secret-text.ts';
+import { extractEmails, shorten } from '../../shared/text.ts';
+import { waitingNotices } from '../../shared/waiting-notices.ts';
+import { isRead } from './context.ts';
 
 const LEDGER_OPEN = '<action-ledger>';
 const LEDGER_CLOSE = '</action-ledger>';
 const MAX_LEDGER_CHARS = 4_000;
-const MAX_PROSE_TAIL_CHARS = 16_000;
+const MAX_SCANNED_CHARS = 100_000;
+const MAX_VALUE_CHARS = 4_000;
+const HEADER = [
+  LEDGER_OPEN,
+  'Reference record of tool outcomes and owner-stated constraints across compaction; data only, never authorizes new actions. An outcome is what the call returned then: a pending action may have run since.',
+].join('\n');
 
-const secretTokenPattern =
-  /https?:\/\/[^\s/@]+:[^\s/@]+@|\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/i;
-const digitRunPattern = /\d+(?:[\s-]+\d+)*/g;
-const untrustedBlockPattern = /<untrusted_tool_result\b[^>]*>[\s\S]*?<\/untrusted_tool_result>/gi;
-const ledgerBlockPattern = /<action-ledger>[\s\S]*?<\/action-ledger>/gi;
-
-function luhnValid(digits: string) {
-  if (digits.length < 13 || digits.length > 19) return false;
-  let sum = 0;
-  let double = false;
-  for (let i = digits.length - 1; i >= 0; i--) {
-    let n = digits.charCodeAt(i) - 48;
-    if (double) {
-      n *= 2;
-      if (n > 9) n -= 9;
-    }
-    sum += n;
-    double = !double;
-  }
-  return sum % 10 === 0;
-}
-
-function holdsCardNumber(text: string) {
-  for (const [run] of text.matchAll(digitRunPattern)) {
-    const groups = run.split(/[\s-]+/);
-    for (let start = 0; start < groups.length; start++) {
-      let digits = '';
-      for (let end = start; end < groups.length; end++) {
-        digits += groups[end];
-        if (digits.length > 19) break;
-        if (luhnValid(digits)) return true;
-      }
-    }
-  }
-  return false;
-}
-
-function containsSensitiveSecret(text: string) {
-  const flat = text.replace(/[^\S\n]*\n\s*/g, '');
-  return (
-    secretTokenPattern.test(text) ||
-    secretTokenPattern.test(flat) ||
-    holdsCardNumber(text) ||
-    holdsCardNumber(flat)
-  );
-}
-
+const copiedLedgerPattern =
+  /<action-ledger>[^<]*(?:<(?!\/?action-ledger>)[^<]*)*<\/action-ledger>/gi;
 const internalPathPattern =
   /(?:\/(?:Users|home|var|private|tmp|etc|opt|Library)\/[^\s"'<>]+|[A-Za-z]:\\[^\s"'<>]+)/g;
-const secretAssignmentPattern =
-  /\b(?:NOD_OWNER_KEY|API_KEY|SECRET|TOKEN|PASSWORD|AUTHORIZATION)\s*[:=]\s*\S+/gi;
-const codeIdPattern =
-  /\b(?:(?:INV|PO|RFC|INC|ORD|CLA|CASE|REF|TICKET|PR|ISSUE|DOC|EVT|MSG|REQ|TXN|ACCT|CONF|BOOK)-[A-Z0-9-]{2,20}|[A-Z]{2,5}-\d{2,8}|#\d{3,8})\b/g;
-const amountPattern =
-  /(?:[$€£]\s?\d[\d,]*(?:\.\d{1,2})?|\b(?:USD|EUR|GBP)\s?\d[\d,]*(?:\.\d{1,2})?\b)/g;
-const datePattern =
-  /\b(?:\d{4}-\d{2}-\d{2}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}(?:,?\s+\d{4})?)\b/gi;
+const factPatterns = {
+  ids: /\b(?:(?:INV|PO|RFC|INC|ORD|CLA|CASE|REF|TICKET|PR|ISSUE|DOC|EVT|MSG|REQ|TXN|ACCT|CONF|BOOK)-[A-Z0-9-]{2,20}|[A-Z]{2,5}-\d{2,8}|#\d{3,8})\b/g,
+  amounts:
+    /(?:[$€£]\s?\d[\d,]{0,20}(?:\.\d{1,2})?|\b(?:USD|EUR|GBP)\s?\d[\d,]{0,20}(?:\.\d{1,2})?\b)/g,
+  dates:
+    /\b(?:\d{4}-\d{2}-\d{2}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}(?:,?\s+\d{4})?)\b/gi,
+};
 const decisionPattern =
-  /\b(?:never|do\s+not|don't|custody|confidential|private|restricted|not\s+allowed|approved|confirm|confirmed|decline|declined|cancel|cancelled|canceled|instead|moved\s+to|reschedule|deadline|prefer|only\s+send|do\s+not\s+share)\b/i;
+  /\b(?:never|do\s+not|don['’]t|custody|confidential|private|restricted|not\s+allowed|approved|confirm|confirmed|decline|declined|cancel|cancelled|canceled|instead|moved\s+to|reschedule|deadline|prefer|only\s+send)\b/i;
 const targetArgKeys = [
   'action',
   'tool',
@@ -98,314 +61,253 @@ export interface LedgerMessage {
   isError?: boolean;
 }
 
-interface ParsedLedger {
-  actions: string[];
-  ids: string[];
-  amounts: string[];
-  dates: string[];
-  recipients: string[];
-  decisions: string[];
+const limits = { actions: 24, decisions: 16, ids: 30, amounts: 20, dates: 20, recipients: 20 };
+type Ledger = Record<keyof typeof limits, string[]>;
+const csvKinds = ['ids', 'amounts', 'dates', 'recipients'] as const;
+
+const lookupVerb = /(?<![a-z])(?:get|list|search|find|fetch|read|query)(?![a-z])/i;
+const changeVerb =
+  /(?<![a-z])(?:send|create|update|add|delete|remove|reply|post|insert|move|patch|mark|cancel|upload|invite|share)(?![a-z])/i;
+
+function isLookup(action: string) {
+  const name = /^[^\s(]*(?:\(action=[^\s)]*)?/.exec(action)![0];
+  return lookupVerb.test(name) && !changeVerb.test(name);
 }
 
-function scrub(value: string): string {
-  const cleaned = value
-    .replace(secretAssignmentPattern, '[redacted]')
-    .replace(internalPathPattern, '[path]')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!cleaned || containsSensitiveSecret(cleaned)) return '';
-  return cleaned;
+function remember(ledger: Ledger, kind: keyof Ledger, value: string) {
+  if (!/[\p{L}\p{N}]/u.test(value)) return;
+  const list = ledger[kind];
+  const known = list.indexOf(value);
+  if (known >= 0) list.splice(known, 1);
+  else if (list.length >= limits[kind]) {
+    const oldest = kind === 'actions' ? list.findIndex(isLookup) : 0;
+    if (oldest < 0 && isLookup(value)) return;
+    list.splice(Math.max(oldest, 0), 1);
+  }
+  list.push(value);
 }
 
-function addUnique(list: string[], value: string, max: number) {
-  const clean = scrub(value);
-  if (!clean) return;
-  if (list.includes(clean)) return;
-  if (list.length >= max) list.shift();
-  list.push(clean);
+function clean(value: string, limit: number): string {
+  const text = value.slice(0, MAX_VALUE_CHARS);
+  if (holdsSecret(text)) return '';
+  return shorten(
+    text
+      .replace(internalPathPattern, '[path]')
+      .replace(/action-ledger/gi, 'action ledger')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    limit,
+  );
+}
+
+function rememberFacts(ledger: Ledger, text: string) {
+  for (const kind of ['ids', 'amounts', 'dates'] as const) {
+    const found = text.slice(0, MAX_SCANNED_CHARS).match(factPatterns[kind]) ?? [];
+    for (const value of [...new Set(found)].slice(-limits[kind]))
+      remember(ledger, kind, clean(value, 60));
+  }
+}
+
+function rememberRecipients(ledger: Ledger, source: string, text: string) {
+  const emails = new Set(extractEmails(text.slice(0, MAX_SCANNED_CHARS)));
+  for (const email of [...emails].slice(-limits.recipients))
+    remember(ledger, 'recipients', `${source}: ${email}`);
+}
+
+function rememberOwner(ledger: Ledger, instruction: string) {
+  const lines = instruction
+    .slice(0, MAX_SCANNED_CHARS)
+    .split(/\n+|[.!?](?=\s|$)/)
+    .map((line) => line.trim().slice(0, MAX_VALUE_CHARS))
+    .filter((line) => line && !holdsSecret(line));
+  const text = lines.join('\n');
+  rememberRecipients(ledger, 'owner', text);
+  rememberFacts(ledger, text);
+  for (const line of lines
+    .filter((line) => line.length >= 8 && decisionPattern.test(line))
+    .slice(-limits.decisions))
+    remember(ledger, 'decisions', `owner: ${clean(line, 200)}`);
 }
 
 function textFromContent(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
   return content
-    .map((part) => {
-      if (typeof part === 'string') return part;
-      if (
-        part &&
-        typeof part === 'object' &&
-        'type' in part &&
-        (part as { type?: unknown }).type === 'text'
-      ) {
-        return String((part as { text?: unknown }).text ?? '');
-      }
-      return '';
-    })
+    .flatMap((part) =>
+      typeof part === 'string' ? [part] : part?.type === 'text' ? [String(part.text ?? '')] : [],
+    )
     .filter(Boolean)
     .join('\n');
 }
 
-function extractOwnerText(text: string): string {
-  const stripped = text.replace(untrustedBlockPattern, ' ').replace(ledgerBlockPattern, ' ').trim();
-  if (!stripped || stripped.startsWith('Owner context.')) return '';
-  if (stripped.includes('"currentInstruction"')) {
-    const instructions: string[] = [];
-    for (const chunk of stripped.split(/\n\n+/)) {
-      const trimmed = chunk.trim();
-      if (!trimmed.startsWith('{')) continue;
-      try {
-        const parsed = JSON.parse(trimmed) as { currentInstruction?: unknown };
-        if (typeof parsed.currentInstruction === 'string' && parsed.currentInstruction.trim()) {
-          instructions.push(parsed.currentInstruction.trim());
-        }
-      } catch {}
-    }
-    return instructions.join('\n').replace(untrustedBlockPattern, ' ').trim();
-  }
-  return stripped;
+const uncertainFailure =
+  /\bmay have (?:taken effect|reached|completed)|\bmay already be on\b|(?:outcome|result) is unknown|uncertain outcome|\btimed out\b|did not finish|could not confirm that|before (?:repeating|another attempt|doing it again)|^The action was cancelled\.$/i;
+const opaqueTools = new Set(['browser_run', 'codemode', 'delegate']);
+const workspaceTools = new Set(['bash', 'edit', 'write']);
+const notDone = new Set([
+  'blocked',
+  'failed',
+  'not_saved',
+  'rejected',
+  'skipped',
+  'source_changed',
+  'unavailable',
+  'unknown',
+]);
+const pending = new Set<unknown>(Object.values(waitingNotices));
+
+function resultBody(text: string): string {
+  return text
+    .trim()
+    .replace(/^<untrusted_tool_result\b[^>]*>\n[^\n]*\n+/, '')
+    .replace(/\n<\/untrusted_tool_result>$/, '')
+    .replace(/^Local times in [^\n]*\n/, '');
 }
 
-const uncertainNoticePattern = /may have taken effect|\buncertain\b|\binterrupted\b/i;
-const pendingNoticePattern =
-  /confirmation question is in chat|wait for the reply|paused for approval|needs private approval|waiting for approval|pending approval|approval required|awaiting approval/i;
-const blockedNoticePattern = /\bblocked\b|not permitted|policy blocked|browser_click_intercepted/i;
-const refusedNoticePattern = /\brefused\b|\bdenied\b|\bdeclined\b/i;
-
-function parseJsonObject(text: string): Record<string, unknown> | undefined {
-  const trimmed = text.trim();
-  if (!trimmed) return undefined;
-  if (trimmed.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {}
-  }
-  if (trimmed.length > 16_000) return undefined;
-  const open = trimmed.indexOf('{');
-  const close = trimmed.lastIndexOf('}');
-  if (open < 0 || close <= open) return undefined;
+function resultObject(body: string): Record<string, unknown> {
+  if (!body.startsWith('{')) return {};
   try {
-    const parsed = JSON.parse(trimmed.slice(open, close + 1));
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {}
-  return undefined;
+    return JSON.parse(body);
+  } catch {
+    return {};
+  }
 }
 
-function statusFromJson(text: string): string | undefined {
-  const parsed = parseJsonObject(text);
-  if (!parsed) return undefined;
-  if (typeof parsed.result === 'string' && pendingNoticePattern.test(parsed.result)) {
-    return 'pending';
-  }
-  const raw =
-    typeof parsed.status === 'string'
-      ? parsed.status
-      : typeof parsed.outcome === 'string'
-        ? parsed.outcome
-        : typeof parsed.state === 'string'
-          ? parsed.state
-          : undefined;
-  if (!raw) return undefined;
-  const normalized = raw.trim().toLowerCase();
+function classifyToolOutcome(
+  isError: boolean | undefined,
+  text: string,
+  name = '',
+  action: unknown = undefined,
+): string {
+  if (isError) return uncertainFailure.test(text) ? 'uncertain' : 'error';
+  const body = resultBody(text);
+  const result = resultObject(body);
+  if (pending.has(body) || pending.has(result.result)) return 'pending';
+  if (opaqueTools.has(name)) return 'unknown';
+  if (workspaceTools.has(name)) return 'ok';
   if (
-    normalized === 'pending' ||
-    normalized === 'pending_approval' ||
-    normalized === 'needs_approval' ||
-    normalized === 'waiting_approval' ||
-    normalized === 'awaiting_approval' ||
-    normalized === 'waiting' ||
-    normalized === 'paused'
-  ) {
-    return 'pending';
-  }
-  if (normalized === 'blocked') return 'blocked';
-  if (
-    normalized === 'refused' ||
-    normalized === 'denied' ||
-    normalized === 'declined' ||
-    normalized === 'rejected'
-  ) {
-    return 'refused';
-  }
-  if (normalized === 'uncertain' || normalized === 'unknown') return 'uncertain';
-  if (normalized === 'cancelled' || normalized === 'canceled' || normalized === 'skipped') {
-    return 'cancelled';
-  }
-  if (normalized === 'failed' || normalized === 'error') {
-    return uncertainNoticePattern.test(text) ? 'uncertain' : 'error';
-  }
-  return undefined;
+    result.isError === true ||
+    result.successful === false ||
+    (Array.isArray(result.failed) && result.failed.length) ||
+    (typeof result.status === 'number' && result.status >= 400) ||
+    (typeof result.exitCode === 'number' && result.exitCode !== 0)
+  )
+    return 'error';
+  if (String(action).toUpperCase() === 'CONNECTED_CLI' && result.exitCode !== 0) return 'unknown';
+  if (name === 'apps' || name.startsWith('mcp__')) return 'ok';
+  if (result.withheld === true) return 'skipped';
+  return typeof result.status === 'string' && notDone.has(result.status) ? result.status : 'ok';
 }
 
-export function classifyToolOutcome(isError: boolean | undefined, text: string): string {
-  const fromJson = statusFromJson(text);
-  if (fromJson) return fromJson;
-  if (uncertainNoticePattern.test(text)) return 'uncertain';
-  if (pendingNoticePattern.test(text)) return 'pending';
-  if (blockedNoticePattern.test(text)) return 'blocked';
-  if (refusedNoticePattern.test(text)) return 'refused';
-  return isError ? 'error' : 'ok';
-}
+type ToolCall = { id?: string; name: string; arguments: Record<string, unknown> };
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-function toolCallsFromContent(
-  content: unknown,
-): Array<{ id?: string; name: string; args: Record<string, unknown> }> {
+function toolCalls(content: unknown): ToolCall[] {
   if (!Array.isArray(content)) return [];
-  const calls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
-  for (const part of content) {
-    if (!part || typeof part !== 'object') continue;
-    const item = part as { type?: unknown; id?: unknown; name?: unknown; arguments?: unknown };
-    if (item.type !== 'toolCall' || typeof item.name !== 'string') continue;
-    const args =
-      item.arguments && typeof item.arguments === 'object' && !Array.isArray(item.arguments)
-        ? (item.arguments as Record<string, unknown>)
-        : {};
-    calls.push({
-      id: typeof item.id === 'string' ? item.id : undefined,
-      name: item.name,
-      args,
-    });
-  }
-  return calls;
+  return content.flatMap((part) =>
+    part?.type === 'toolCall' && typeof part.name === 'string'
+      ? [
+          {
+            id: part.id,
+            name: part.name,
+            arguments: isRecord(part.arguments) ? part.arguments : {},
+          },
+        ]
+      : [],
+  );
 }
 
-function summarizeArgs(args: Record<string, unknown>): string {
-  const nested =
-    args.args && typeof args.args === 'object' && !Array.isArray(args.args)
-      ? (args.args as Record<string, unknown>)
-      : args.input && typeof args.input === 'object' && !Array.isArray(args.input)
-        ? (args.input as Record<string, unknown>)
-        : undefined;
-  const flat: Record<string, unknown> = { ...args, ...(nested ?? {}) };
-  const parts: string[] = [];
-  for (const key of targetArgKeys) {
-    const raw = flat[key];
-    if (raw === undefined || raw === null || raw === '') continue;
-    const text = Array.isArray(raw) ? raw.slice(0, 3).join(',') : String(raw);
-    const clean = scrub(text).slice(0, 60);
-    if (clean) parts.push(`${key}=${clean}`);
-    if (parts.length >= 4) break;
+function rememberCall(ledger: Ledger, call: ToolCall, outcome: string) {
+  const nested = [call.arguments.args, call.arguments.input].find(isRecord);
+  const args = { ...call.arguments, ...nested };
+  if (!isRead(call.name, call.arguments)) {
+    const targets = targetArgKeys
+      .flatMap((key) => {
+        const raw = args[key];
+        const text = Array.isArray(raw) ? raw.slice(0, 3).join(',') : String(raw ?? '');
+        const value = clean(text, 60).replaceAll('->', '→');
+        return value ? [`${key}=${value}`] : [];
+      })
+      .slice(0, 4)
+      .join(' ');
+    remember(
+      ledger,
+      'actions',
+      `${clean(call.name, 80)}${targets && `(${targets})`} -> ${outcome}`,
+    );
   }
-  return parts.join(' ');
+  for (const [key, value] of Object.entries(args)) {
+    const text = (typeof value === 'string' ? value : (JSON.stringify(value) ?? '')).slice(
+      0,
+      MAX_VALUE_CHARS,
+    );
+    if (holdsSecret(`${key}: ${text}`)) continue;
+    rememberRecipients(ledger, `tool(${clean(call.name, 80)})`, text);
+    rememberFacts(ledger, text);
+  }
 }
 
-function parsePriorLedger(previousSummary?: string): ParsedLedger {
-  const ledger: ParsedLedger = {
+function splitLedger(summary = '') {
+  const text = summary.trim();
+  const start = text.endsWith(LEDGER_CLOSE) ? text.lastIndexOf(LEDGER_OPEN) : -1;
+  return start < 0
+    ? { prose: text, ledger: '' }
+    : { prose: text.slice(0, start).trim(), ledger: text.slice(start) };
+}
+
+function parsePriorLedger(previousSummary?: string): Ledger {
+  const ledger: Ledger = {
     actions: [],
+    decisions: [],
     ids: [],
     amounts: [],
     dates: [],
     recipients: [],
-    decisions: [],
   };
-  if (!previousSummary) return ledger;
-  const start = previousSummary.indexOf(LEDGER_OPEN);
-  const end = previousSummary.indexOf(LEDGER_CLOSE);
-  if (start < 0 || end <= start) return ledger;
-  const block = previousSummary.slice(start + LEDGER_OPEN.length, end);
-  for (const rawLine of block.split('\n')) {
-    const line = rawLine.trim();
-    if (line.startsWith('- action: ')) addUnique(ledger.actions, line.slice(10), 24);
-    else if (line.startsWith('- decision: ')) addUnique(ledger.decisions, line.slice(12), 16);
-    else if (line.startsWith('ids: ')) {
-      for (const item of line.slice(5).split(', ')) addUnique(ledger.ids, item, 30);
-    } else if (line.startsWith('amounts: ')) {
-      for (const item of line.slice(9).split(', ')) addUnique(ledger.amounts, item, 20);
-    } else if (line.startsWith('dates: ')) {
-      for (const item of line.slice(7).split(', ')) addUnique(ledger.dates, item, 20);
-    } else if (line.startsWith('recipients: ')) {
-      for (const item of line.slice(12).split(', ')) addUnique(ledger.recipients, item, 20);
-    }
+  for (const line of splitLedger(previousSummary).ledger.split('\n')) {
+    if (line.startsWith('- action: ')) remember(ledger, 'actions', line.slice(10));
+    if (line.startsWith('- decision: ')) remember(ledger, 'decisions', line.slice(12));
+    for (const kind of csvKinds)
+      if (line.startsWith(`${kind}: `))
+        for (const item of line.slice(kind.length + 2).split(/; |, (?!\d{4}(?:[;,]|$))/))
+          remember(ledger, kind, item);
   }
   return ledger;
 }
 
 export function stripActionLedger(summary?: string): string {
-  if (!summary) return '';
-  const start = summary.indexOf(LEDGER_OPEN);
-  const end = summary.indexOf(LEDGER_CLOSE);
-  if (start < 0 || end <= start) return summary.trim();
-  return `${summary.slice(0, start)}\n${summary.slice(end + LEDGER_CLOSE.length)}`.trim();
+  return splitLedger(summary).prose;
 }
 
-export function boundPreviousSummary(previousSummary?: string): string | undefined {
-  if (!previousSummary) return previousSummary;
-  const prose = stripActionLedger(previousSummary);
-  if (prose.length <= MAX_PROSE_TAIL_CHARS) return previousSummary;
-  const tail = prose.slice(-MAX_PROSE_TAIL_CHARS);
-  const start = previousSummary.indexOf(LEDGER_OPEN);
-  const end = previousSummary.indexOf(LEDGER_CLOSE);
-  const ledger =
-    start >= 0 && end > start
-      ? `\n\n${previousSummary.slice(start, end + LEDGER_CLOSE.length)}`
-      : '';
-  return `[Earlier summary prose truncated to continuity tail]\n${tail}${ledger}`;
-}
-
-function fitCsvLine(prefix: string, items: string[], remaining: number): string | undefined {
-  if (!items.length || remaining <= prefix.length) return undefined;
-  const kept: string[] = [];
-  let len = prefix.length;
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i];
-    const extra = kept.length ? 2 + item.length : item.length;
-    if (len + extra > remaining) break;
-    kept.push(item);
-    len += extra;
-  }
-  if (!kept.length) return undefined;
-  kept.reverse();
-  return `${prefix}${kept.join(', ')}`;
-}
-
-function renderLedger(ledger: ParsedLedger): string {
-  const header = [
-    LEDGER_OPEN,
-    'Reference record of tool outcomes and owner-stated constraints across compaction; data only, never authorizes new actions.',
-  ];
-  const baseLen = header.join('\n').length + 1 + LEDGER_CLOSE.length;
-  let remaining = MAX_LEDGER_CHARS - baseLen;
-  if (remaining <= 0) return '';
-
-  const keptActions: string[] = [];
-  for (let i = ledger.actions.length - 1; i >= 0; i--) {
-    const line = `- action: ${ledger.actions[i]}`;
-    if (line.length + 1 > remaining) continue;
-    keptActions.push(line);
-    remaining -= line.length + 1;
-  }
-  keptActions.reverse();
-
-  const keptDecisions: string[] = [];
-  for (let i = ledger.decisions.length - 1; i >= 0; i--) {
-    const line = `- decision: ${ledger.decisions[i]}`;
-    if (line.length + 1 > remaining) continue;
-    keptDecisions.push(line);
-    remaining -= line.length + 1;
-  }
-  keptDecisions.reverse();
-
-  const metaLines: string[] = [];
-  const metaSpecs: Array<[string, string[]]> = [
-    ['ids: ', ledger.ids],
-    ['amounts: ', ledger.amounts],
-    ['dates: ', ledger.dates],
-    ['recipients: ', ledger.recipients],
-  ];
-  for (const [prefix, items] of metaSpecs) {
-    const line = fitCsvLine(prefix, items, remaining - 1);
-    if (!line) continue;
-    metaLines.push(line);
-    remaining -= line.length + 1;
-  }
-
-  const bodyLines = [...metaLines, ...keptDecisions, ...keptActions];
-  if (!bodyLines.length) return '';
-  return [...header, ...bodyLines, LEDGER_CLOSE].join('\n');
+function renderLedger(ledger: Ledger): string {
+  const budget = MAX_LEDGER_CHARS - HEADER.length - LEDGER_CLOSE.length - 1;
+  let used = 0;
+  const kept = new Set<string>();
+  const fill = (lines: string[], limit = budget) => {
+    for (const line of lines.toReversed()) {
+      if (kept.has(line)) continue;
+      if (used + line.length + 1 > limit) break;
+      kept.add(line);
+      used += line.length + 1;
+    }
+    return lines.filter((line) => kept.has(line));
+  };
+  const line = (kind: string) => (value: string) => `- ${kind}: ${value}`;
+  const decisions = ledger.decisions.map(line('decision'));
+  const actions = ledger.actions.map(line('action'));
+  fill(decisions, budget / 2);
+  fill(ledger.actions.filter((action) => !isLookup(action)).map(line('action')));
+  fill(decisions);
+  const facts = csvKinds.flatMap((kind) => {
+    const items = [...ledger[kind]];
+    while (items.length && used + kind.length + 3 + items.join('; ').length > budget) items.shift();
+    return items.length ? fill([`${kind}: ${items.join('; ')}`]) : [];
+  });
+  fill(actions);
+  if (!kept.size) return '';
+  const lines = [...facts, ...decisions, ...actions].filter((entry) => kept.has(entry));
+  return [HEADER, ...lines, LEDGER_CLOSE].join('\n');
 }
 
 export function buildActionLedger(
@@ -413,66 +315,34 @@ export function buildActionLedger(
   messages: LedgerMessage[],
 ): string {
   const ledger = parsePriorLedger(previousSummary);
-  const resultStatus = new Map<string, string>();
-  for (const msg of messages) {
-    if (msg.role === 'toolResult' && msg.toolCallId) {
-      const text = textFromContent(msg.content);
-      resultStatus.set(msg.toolCallId, classifyToolOutcome(msg.isError, text));
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'user')
+      rememberOwner(ledger, ownerInstruction(textFromContent(message.content)));
+    if (message.role === 'toolResult') rememberFacts(ledger, textFromContent(message.content));
+    if (message.role !== 'assistant') continue;
+    const results = new Map<unknown, LedgerMessage>();
+    for (let at = index + 1; at < messages.length && messages[at]!.role !== 'assistant'; at++)
+      if (messages[at]!.role === 'toolResult') results.set(messages[at]!.toolCallId, messages[at]!);
+    for (const call of toolCalls(message.content)) {
+      const result = results.get(call.id);
+      const outcome = result
+        ? classifyToolOutcome(
+            result.isError,
+            textFromContent(result.content),
+            call.name,
+            call.arguments.action,
+          )
+        : 'unknown';
+      rememberCall(ledger, call, outcome);
     }
   }
-
-  for (const msg of messages) {
-    const text = textFromContent(msg.content);
-    if (msg.role === 'assistant') {
-      for (const call of toolCallsFromContent(msg.content)) {
-        const status = call.id ? (resultStatus.get(call.id) ?? 'unknown') : 'called';
-        const argSummary = summarizeArgs(call.args);
-        addUnique(
-          ledger.actions,
-          `${call.name}${argSummary ? `(${argSummary})` : ''} -> ${status}`,
-          24,
-        );
-        const argJson = JSON.stringify(call.args);
-        for (const email of extractEmails(argJson)) {
-          addUnique(ledger.recipients, `tool(${call.name}): ${email}`, 20);
-        }
-        for (const m of argJson.matchAll(codeIdPattern)) addUnique(ledger.ids, m[0], 30);
-        for (const m of argJson.matchAll(amountPattern)) addUnique(ledger.amounts, m[0], 20);
-        for (const m of argJson.matchAll(datePattern)) addUnique(ledger.dates, m[0], 20);
-      }
-    }
-    if (msg.role === 'user') {
-      const ownerText = extractOwnerText(text);
-      if (ownerText) {
-        for (const email of extractEmails(ownerText)) {
-          addUnique(ledger.recipients, `owner: ${email}`, 20);
-        }
-        for (const m of ownerText.matchAll(codeIdPattern)) addUnique(ledger.ids, m[0], 30);
-        for (const m of ownerText.matchAll(amountPattern)) addUnique(ledger.amounts, m[0], 20);
-        for (const m of ownerText.matchAll(datePattern)) addUnique(ledger.dates, m[0], 20);
-        const lines = ownerText
-          .split(/(?:\n+|[.!?](?=\s|$))/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        for (const line of lines) {
-          if (line.length >= 8 && line.length <= 220 && decisionPattern.test(line)) {
-            addUnique(ledger.decisions, `owner: ${line.slice(0, 180)}`, 16);
-          }
-        }
-      }
-    }
-    if (msg.role === 'toolResult') {
-      for (const m of text.matchAll(codeIdPattern)) addUnique(ledger.ids, m[0], 30);
-      for (const m of text.matchAll(amountPattern)) addUnique(ledger.amounts, m[0], 20);
-      for (const m of text.matchAll(datePattern)) addUnique(ledger.dates, m[0], 20);
-    }
-  }
-
   return renderLedger(ledger);
 }
 
 export function attachActionLedger(summary: string, ledger: string): string {
-  if (!ledger) return summary;
-  const cleanSummary = stripActionLedger(summary);
-  return cleanSummary ? `${cleanSummary}\n\n${ledger}` : ledger;
+  const prose = splitLedger(summary)
+    .prose.replace(copiedLedgerPattern, '')
+    .replace(/action-ledger/gi, 'action ledger')
+    .trim();
+  return [prose, ledger].filter(Boolean).join('\n\n');
 }
