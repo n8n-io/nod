@@ -1992,11 +1992,25 @@ test(
               times[0].scheduled_for.toISOString(),
               times[1].scheduled_for.toISOString(),
             );
+            const laterTask = randomUUID();
+            await db.pool.query(
+              `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+               SELECT $1,owner_id,id,session_id,'Synthetic run task','Synthetic result','Working' FROM turns WHERE id=$2`,
+              [laterTask, later],
+            );
+            await db.pool.query('UPDATE turns SET task_id=$1 WHERE id=$2', [laterTask, later]);
             const response = await request(
               'POST',
               `/api/schedules/${schedule.id}/runs/${later}/stop`,
             );
             assert.equal(response.statusCode, 200, response.body);
+            assert.deepEqual(
+              (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [laterTask]))
+                .rows[0],
+              { state: 'cancelled', cancel_reason: 'owner_stopped' },
+            );
+            await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [laterTask]);
+            await db.pool.query('DELETE FROM tasks WHERE id=$1', [laterTask]);
             const nextJob = await jobFor(schedule.id);
             clock = new Date(nextJob.data.scheduledFor);
             await deliver([nextJob]);
@@ -2528,7 +2542,24 @@ test(
             channels: providers,
           });
 
+          const clearedTask = randomUUID();
+          await db.pool.query(
+            `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+             SELECT $1,owner_id,id,session_id,'Synthetic chat task','Synthetic result','Working' FROM turns WHERE id=$2`,
+            [clearedTask, folded.turnId],
+          );
+          await db.pool.query('UPDATE turns SET task_id=$1 WHERE id=$2', [
+            clearedTask,
+            folded.turnId,
+          ]);
           await thread.clearChatContext(undefined, randomUUID(), { channel: 'web' });
+          assert.deepEqual(
+            (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [clearedTask]))
+              .rows[0],
+            { state: 'cancelled', cancel_reason: 'chat_cleared' },
+          );
+          await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [clearedTask]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [clearedTask]);
           assert.equal(await phoneOffer.pending(), undefined);
 
           const second = await thread.submitUserMessage('Second web question.', [], {
