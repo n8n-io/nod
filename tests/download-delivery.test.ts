@@ -1262,11 +1262,17 @@ test(
                 args,
                 ...input,
                 input: JSON.stringify(request),
-                spawn: (_command, programArgs, options) =>
-                  spawn('python3', ['-u', '-c', programArgs.at(-1)!], {
+                spawn: (_command, programArgs, options) => {
+                  assert.equal(
+                    programArgs[programArgs.indexOf('--workdir') + 1],
+                    `/workspace/${id}`,
+                    'Workspace recovery must not run on the test host.',
+                  );
+                  return spawn('python3', ['-u', '-c', programArgs.at(-1)!], {
                     ...options,
                     stdio: 'pipe',
-                  }),
+                  });
+                },
               });
             },
           });
