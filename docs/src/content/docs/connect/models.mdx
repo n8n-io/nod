@@ -273,6 +273,8 @@ Each deployment is one connection with one model. Add another connection for eac
 
 Select **Reload models** to update an existing connection. Nod checks the gateway's model list and gets prices and thinking levels from [Bifrost's public price list](https://getbifrost.ai/datasheet). This request doesn't include your key or address. A model ID such as `anthropic/claude-fable-5` gets the price of `claude-fable-5` from Anthropic. Nod matches provider and model names the same way Bifrost does, without regard to uppercase and lowercase letters, so `vertex/gemini-4-neon` gets the price listed for `vertex_ai`. If the list has a higher price for requests above 100,000, 128,000, 200,000, or 272,000 input tokens, Nod uses that price for those requests. A model that isn't in the list shows **No price**, the same as an [OpenAI-compatible server](/connect/local-models/#what-changes-with-these-connections). Nod doesn't read prices you set on your own gateway.
 
+With Bifrost 2.6 or later, Nod uses OpenAI's and Anthropic's own request formats for their recent models. This lets Nod load tools during a task without paying to cache the whole conversation again. Other models and older gateways use chat completions, which cost more in tasks that load tools. If your gateway routes one of these requests to a different provider, Nod discards that reply, sends the request again as a chat completion and uses chat completions for that model for the next hour. The provider may charge for the discarded reply. After you upgrade or downgrade your gateway, select **Reload models**.
+
 </TabItem>
 <TabItem label="OpenAI-compatible">
 

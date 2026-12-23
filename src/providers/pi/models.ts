@@ -58,6 +58,7 @@ import { piUsageMetrics } from './usage.ts';
 import { audioUsage, nativeAudioRequest, readsNativeAudio } from './audio.ts';
 import { completeAssistantMessage } from './checkpoint.ts';
 import { appResult, modelContext } from './context.ts';
+import { chatFormat, nativeFormats, resendRerouted } from './bifrost.ts';
 import { anthropicCache, cachePrefixes, openAiCache } from './prompt-cache.ts';
 import { ModelServiceError, modelServiceError } from '../model-error.ts';
 import {
@@ -537,10 +538,12 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       })
         .then((response) => (response.ok ? response.json() : undefined))
         .catch(() => undefined);
-    const [version, studio] =
-      provider === 'compatible'
-        ? await Promise.all([serverJson('/api/version'), serverJson('/api/v1/models')])
-        : [];
+    const [version, studio] = await Promise.all([
+      serverJson('/api/version'),
+      provider === 'compatible' ? serverJson('/api/v1/models') : undefined,
+    ]);
+    const native =
+      provider === 'bifrost' ? nativeFormats(version, root, await runtime()) : undefined;
     const ollama = z.object({ version: z.string() }).safeParse(version).success;
     const running = ollama ? await serverJson('/api/ps') : undefined;
     const loadedModels = entries(
@@ -600,14 +603,8 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
             definition({
               id: entry.id,
               name: entry.id,
-              api: 'openai-completions',
               provider,
-              baseUrl: found.url,
-              compat: {
-                supportsStore: false,
-                supportsDeveloperRole: false,
-                maxTokensField: 'max_tokens',
-              },
+              ...(native?.(entry.id) ?? chatFormat(found.url)),
               reasoning: !!thinkingLevelMap,
               thinkingLevelMap,
               input: known?.images || price?.supports_vision ? ['text', 'image'] : ['text'],
@@ -1615,6 +1612,7 @@ export async function createPiModelRuntime(
               const headers = new Headers(init?.headers);
               if (headers.get('authorization') === `Bearer ${keyless}`)
                 headers.delete('authorization');
+              if (headers.get('x-api-key') === keyless) headers.delete('x-api-key');
               phase = 'request';
               const response = await (claudeTransport ?? options?.fetch ?? nodFetch)(input, {
                 ...init,
@@ -1809,6 +1807,7 @@ export async function createPiModelRuntime(
     }
     return events;
   };
+  if (provider === 'bifrost') runtime.streamSimple = resendRerouted(runtime.streamSimple);
   const model = runtime.getModel(provider, access.definition.choice.id);
   if (!model) throw new Error('The selected model is unavailable. Refresh the model list.');
   return {

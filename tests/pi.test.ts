@@ -15991,6 +15991,117 @@ test('Bifrost models take prices and long-input prices from the Bifrost price sh
   assert.deepEqual(Object.values(await costs()), Array(listed.length).fill([0, false]));
 });
 
+test('Bifrost gets native requests only where it forwards added tools, and rerouted requests are resent with every tool', async () => {
+  const listed = [
+    'openai/gpt-6.1-sol',
+    'anthropic/claude-fable-5-2',
+    'openai/gpt-4o',
+    'bedrock/anthropic.claude-sonnet-5-5',
+  ];
+  const catalog = (version: string | undefined, url: string) =>
+    createPiModelBackend({
+      fetch: async (input) => {
+        const { pathname, origin } = new URL(new Request(input).url);
+        if (origin === url && pathname === '/v1/models')
+          return Response.json({ data: listed.map((id) => ({ id })) });
+        if (origin === url && pathname === '/api/version' && version) return Response.json(version);
+        return new Response(null, { status: 404 });
+      },
+    }).catalog('bifrost', 'api_key', { type: 'endpoint', url });
+  for (const version of [undefined, 'v1.6.11', 'v2.5.1', 'unknown'])
+    assert.deepEqual(
+      (await catalog(version, 'http://127.0.0.1:1')).map(({ spec }) => spec.api),
+      Array(listed.length).fill('openai-completions'),
+      version,
+    );
+  const tool = (name: string) => ({
+    name,
+    description: name,
+    parameters: { type: 'object', properties: {} },
+  });
+  const stream = (events: Array<Record<string, unknown>>) =>
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+  const native: Record<string, string> = {
+    '/v1/responses': stream([
+      {
+        type: 'response.completed',
+        response: { id: 'fixture', status: 'completed', output: [], usage: {} },
+      },
+    ]),
+    '/anthropic/v1/messages': stream([
+      {
+        type: 'message_start',
+        message: { id: 'fixture', content: [], usage: { input_tokens: 1, output_tokens: 0 } },
+      },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } },
+      { type: 'message_stop' },
+    ]),
+  };
+  const chat = '/v1/chat/completions';
+  for (const [port, provider, status] of [
+    [2, 'own', 200],
+    [3, 'bedrock', 200],
+    [4, undefined, 404],
+    [5, undefined, 503],
+  ] as const) {
+    const url = `http://127.0.0.1:${port}`;
+    const models = await catalog('v2.6.0-enterprise', url);
+    assert.deepEqual(
+      models.map(({ spec }) => spec.api),
+      ['openai-responses', 'anthropic-messages', 'openai-completions', 'openai-completions'],
+    );
+    for (const [index, path] of Object.keys(native).entries()) {
+      const definition = models[index]!;
+      const vendor = definition.choice.id.split('/')[0]!;
+      const { runtime, model } = await createPiModelRuntime({
+        provider: 'bifrost',
+        method: 'api_key',
+        definition,
+        effort: 'low',
+        read: async () => ({ type: 'endpoint', url }),
+      });
+      const sent: string[] = [];
+      const ask = () =>
+        runtime.completeSimple(
+          model,
+          {
+            messages: [
+              { role: 'system', content: 'Fixture', toolsAdded: [tool('first')], timestamp: 1 },
+              { role: 'user', content: 'Finish the synthetic task.', timestamp: 2 },
+              { role: 'system', content: '', toolsAdded: [tool('second')], timestamp: 3 },
+            ],
+          },
+          {
+            cacheRetention: 'long',
+            fetch: async (input, init) => {
+              const { pathname } = new URL(new Request(input).url);
+              const headers = new Headers(init?.headers);
+              const body = String(init?.body);
+              sent.push(pathname);
+              assert.equal(headers.get('authorization') ?? headers.get('x-api-key'), null);
+              assert.equal(JSON.parse(body).fallbacks, undefined);
+              assert.equal(JSON.parse(body).prompt_cache_retention, undefined);
+              for (const name of ['first', 'second']) assert.ok(body.includes(`"name":"${name}"`));
+              if (pathname === chat) return reply({ role: 'assistant', content: 'Done.' });
+              return new Response(status === 200 ? native[path] : null, {
+                status,
+                headers: {
+                  'content-type': 'text/event-stream',
+                  ...(provider && { 'x-bifrost-provider': provider === 'own' ? vendor : provider }),
+                },
+              });
+            },
+          },
+        );
+      const results = [await ask(), await ask()];
+      const moved = provider === 'bedrock' || status === 404;
+      assert.deepEqual(sent, moved ? [path, chat, chat] : [path, path]);
+      for (const result of results)
+        assert.equal(result.stopReason, status === 503 ? 'error' : 'stop', result.errorMessage);
+    }
+  }
+});
+
 test('gateways use the model catalog for missing levels and respect explicit limits', async () => {
   const backend = createPiModelBackend({
     fetch: async (url) => {
