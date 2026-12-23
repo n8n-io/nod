@@ -5,6 +5,7 @@ import {
   FileVideo as LucideFileVideo,
   KeyRound as LucideKeyRound,
   ListOrdered as LucideListOrdered,
+  Menu as LucideMenu,
   Monitor as LucideMonitor,
   Pause as LucidePause,
   Presentation as LucidePresentation,
@@ -73,6 +74,7 @@ export const FileSpreadsheet = lucideIcon(LucideFileSpreadsheet);
 export const FileVideo = lucideIcon(LucideFileVideo);
 export const KeyRound = lucideIcon(LucideKeyRound);
 export const ListOrdered = lucideIcon(LucideListOrdered);
+export const Menu = lucideIcon(LucideMenu);
 export const Monitor = lucideIcon(LucideMonitor);
 export const Pause = lucideIcon(LucidePause);
 export const Presentation = lucideIcon(LucidePresentation);

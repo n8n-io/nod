@@ -1,57 +1,12 @@
-.composer-editor {
-  min-height: 40px;
-  max-height: 240px;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  padding: 0 4px 8px;
-  outline: none;
-  color: var(--color-text);
-  font-size: var(--text-body);
-  line-height: 1.6;
-  cursor: text;
-}
-
-.composer-editor p {
-  margin-bottom: 8px;
-}
-
-.composer-editor :is(p, h1, h2, h3) {
-  text-wrap-style: stable;
-}
-
-.composer-editor p.is-editor-empty:first-child::before {
-  content: attr(data-placeholder);
-  color: var(--color-text-placeholder);
-  float: left;
-  height: 0;
-  pointer-events: none;
-}
-
-.composer-editor ul[data-type='taskList'] {
-  list-style: none;
-  padding-left: 0;
-}
-
-.composer-editor li[data-type='taskItem'] {
-  display: flex;
-  gap: 8px;
-}
-
-.composer-editor li[data-type='taskItem'] > label {
-  flex: none;
-}
-
-.composer-editor li[data-type='taskItem'] > div {
-  flex: 1;
-}
-
-.composer-editor .selectedCell {
-  background: var(--accent-soft);
+@container (max-width: 620px) {
+  .chat-bottom .composer {
+    padding: 8px;
+  }
 }
 
 .composer-attachments {
   gap: 6px;
-  padding: 0 4px 12px;
+  padding: 0 4px 8px;
 }
 
 .composer-file {
@@ -63,7 +18,7 @@
   max-width: 100%;
   min-height: 36px;
   overflow: hidden;
-  border: 1px solid transparent;
+  border: 1px solid var(--color-border-tertiary);
   border-radius: var(--control-radius);
   background: var(--color-bg-subtle);
   color: var(--color-text);

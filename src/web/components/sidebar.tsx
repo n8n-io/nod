@@ -9,6 +9,7 @@ const minimumWidth = 240;
 const maximumWidth = 420;
 const collapseWidth = 190;
 const railWidth = 86;
+const mobileQuery = '(max-width: 760px)';
 
 const clampWidth = (value: number) =>
   Math.round(Math.min(Math.max(value, minimumWidth), maximumWidth));
@@ -37,7 +38,9 @@ export function Sidebar({
   const aside = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(savedWidth);
   const [preview, setPreview] = useState<boolean>();
-  const rail = preview ?? panelHidden;
+  const [mobile, setMobile] = useState(() => window.matchMedia(mobileQuery).matches);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const rail = mobile ? !drawerOpen : (preview ?? panelHidden);
   function saveWidth(next: number) {
     setWidth(next);
     writeUiPreference('nod.sidebar-width', String(next));
@@ -116,6 +119,28 @@ export function Sidebar({
       window.removeEventListener('keydown', down);
     };
   }, [mac]);
+  useEffect(() => {
+    const media = window.matchMedia(mobileQuery);
+    const change = () => {
+      setMobile(media.matches);
+      setDrawerOpen(false);
+    };
+    const toggleDrawer = () => setDrawerOpen((open) => !open);
+    const close = () => setDrawerOpen(false);
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    media.addEventListener('change', change);
+    window.addEventListener('nod:toggle-sidebar', toggleDrawer);
+    window.addEventListener('popstate', close);
+    window.addEventListener('keydown', key);
+    return () => {
+      media.removeEventListener('change', change);
+      window.removeEventListener('nod:toggle-sidebar', toggleDrawer);
+      window.removeEventListener('popstate', close);
+      window.removeEventListener('keydown', key);
+    };
+  }, []);
   return (
     <>
       <aside
@@ -126,6 +151,13 @@ export function Sidebar({
       >
         {nav}
       </aside>
+      <button
+        type="button"
+        className="sidebar-scrim"
+        aria-label="Close sidebar"
+        tabIndex={-1}
+        onClick={() => setDrawerOpen(false)}
+      />
       <div
         className="sidebar-resize"
         role="separator"

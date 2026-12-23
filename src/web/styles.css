@@ -848,17 +848,16 @@ select.input {
   position: relative;
   z-index: 3;
   border: 1px solid var(--color-border-secondary);
-  border-radius: 24px;
+  border-radius: var(--card-radius);
   background: var(--color-bg-raised);
-  box-shadow: var(--shadow-composer);
-  padding: 12px;
+  padding: 12px 10px 8px;
   transition:
     border-color 200ms ease,
     box-shadow 200ms ease;
 }
 .composer:focus-within {
   border-color: var(--border-composer-focus);
-  box-shadow: var(--shadow-composer-focus);
+  box-shadow: 0 0 0 1px var(--color-border-tertiary);
 }
 .composer-tools {
   display: flex;
@@ -888,7 +887,6 @@ select.input {
   border: 0;
   background: var(--primary);
   color: var(--primary-foreground);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--black) 12%, transparent);
   transition:
     background 140ms,
     transform 140ms;
