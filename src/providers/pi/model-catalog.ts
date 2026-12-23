@@ -50,16 +50,17 @@ export function listedEfforts(entry: z.infer<typeof gatewayModel>) {
 }
 
 export function effortMap(values: (string | boolean)[] = [], mandatory = false) {
-  const offered = values.map((value) => (value === false || value === 'off' ? 'none' : value));
+  const offered = values.map((value) => (value === false ? 'none' : value));
   if (!levels.some((level) => offered.includes(level))) {
     if (!offered.includes(true) && !offered.includes('on')) return;
     offered.push('high');
   }
+  const off = mandatory ? undefined : ['none', 'off'].find((value) => offered.includes(value));
   return Object.fromEntries(
-    ['off', ...levels].map((level) => {
-      const value = level === 'off' ? 'none' : level;
-      return [level, offered.includes(value) && !(mandatory && level === 'off') ? value : null];
-    }),
+    ['off', ...levels].map((level) => [
+      level,
+      (level === 'off' ? off : offered.includes(level) ? level : undefined) ?? null,
+    ]),
   );
 }
 

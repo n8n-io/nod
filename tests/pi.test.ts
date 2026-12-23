@@ -15887,24 +15887,45 @@ test('mail checks with effort off send the word a compatible server publishes fo
     'gateway-says-both': ['none', 'off', 'low'],
     'gateway-no-off': ['low', 'high'],
   };
+  const accepted: Record<string, string[]> = {
+    ...published,
+    'studio-model': ['none', 'low', 'medium', 'high'],
+  };
   const sent: Record<string, Array<string | undefined>> = {};
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
     if (path === '/v1/models')
       return Response.json({
-        data: Object.entries(published).map(([id, efforts]) => ({
-          id,
-          context_length: 32768,
-          reasoning: { supported_efforts: efforts },
-        })),
+        data: [
+          ...Object.entries(published).map(([id, efforts]) => ({
+            id,
+            context_length: 32768,
+            reasoning: { supported_efforts: efforts },
+          })),
+          { id: 'studio-model', context_length: 32768 },
+        ],
+      });
+    if (path === '/api/v1/models')
+      return Response.json({
+        models: [
+          {
+            key: 'studio-model',
+            type: 'llm',
+            capabilities: {
+              vision: false,
+              trained_for_tool_use: true,
+              reasoning: { allowed_options: ['off', 'on'] },
+            },
+          },
+        ],
       });
     if (path !== '/v1/chat/completions') return new Response(null, { status: 404 });
     const body = (await request.json()) as { model: string; reasoning_effort?: string };
     (sent[body.model] ??= []).push(body.reasoning_effort);
     if (
       body.reasoning_effort !== undefined &&
-      !published[body.model].includes(body.reasoning_effort)
+      !accepted[body.model].includes(body.reasoning_effort)
     )
       return Response.json(
         { error: { message: 'Invalid value for reasoning_effort.' } },
@@ -15925,6 +15946,7 @@ test('mail checks with effort off send the word a compatible server publishes fo
       'gateway-says-none': ['off', 'low', 'high'],
       'gateway-says-both': ['off', 'low'],
       'gateway-no-off': ['low', 'high'],
+      'studio-model': ['off', 'high'],
     },
   );
   for (const definition of definitions) {
@@ -15952,6 +15974,7 @@ test('mail checks with effort off send the word a compatible server publishes fo
     'gateway-says-none': ['none'],
     'gateway-says-both': ['none'],
     'gateway-no-off': [undefined],
+    'studio-model': ['none'],
   });
 });
 

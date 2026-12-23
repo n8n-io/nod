@@ -403,7 +403,9 @@ function lmStudioModel(model: z.infer<typeof lmStudioModelSchema>) {
       ['llm', 'vlm'].includes(model.type) && model.capabilities.trained_for_tool_use !== false,
     images: model.capabilities.vision || model.type === 'vlm',
     contextWindow: model.loaded_instances[0]?.config.context_length ?? model.max_context_length,
-    efforts: model.capabilities.reasoning?.allowed_options,
+    efforts: model.capabilities.reasoning?.allowed_options.map((option) =>
+      option === 'off' ? false : option,
+    ),
   };
 }
 
