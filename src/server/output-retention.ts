@@ -84,23 +84,30 @@ function parseSessionRows(text: string): Array<Record<string, unknown>> {
   return rows;
 }
 
+const absent =
+  <T>(fallback: T) =>
+  (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return fallback;
+    throw error;
+  };
+
 export async function protectedLegacyRecoveryOutputs(sessionRoot: string): Promise<Set<string>> {
   const keep = new Set<string>();
-  const directories = await readdir(sessionRoot, { withFileTypes: true }).catch(() => []);
+  const directories = await readdir(sessionRoot, { withFileTypes: true }).catch(absent([]));
   for (const entry of directories) {
     if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
     const directory = join(sessionRoot, entry.name);
-    const files = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    const files = await readdir(directory, { withFileTypes: true }).catch(absent([]));
     let latest: { path: string; mtimeMs: number } | undefined;
     for (const file of files) {
       if (!file.isFile() || file.isSymbolicLink() || !file.name.endsWith('.jsonl')) continue;
       const path = join(directory, file.name);
-      const info = await lstat(path).catch(() => undefined);
+      const info = await lstat(path).catch(absent(undefined));
       if (!info || info.isSymbolicLink() || !info.isFile()) continue;
       if (!latest || info.mtimeMs > latest.mtimeMs) latest = { path, mtimeMs: info.mtimeMs };
     }
     if (!latest) continue;
-    const text = await readFile(latest.path, 'utf8').catch(() => '');
+    const text = await readFile(latest.path, 'utf8').catch(absent(''));
     if (!text.includes('.nod/outputs/')) continue;
     const rows = parseSessionRows(text);
     const roles = new Map<string, string>();
@@ -291,17 +298,9 @@ export async function pruneToolOutputs(
   keep?: ReadonlySet<string>,
 ): Promise<number> {
   if (maxAgeMs <= 0) return 0;
-  const realRoot = await realpath(workspaceRoot).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return undefined;
-    throw error;
-  });
+  const realRoot = await realpath(workspaceRoot).catch(absent(undefined));
   if (!realRoot) return 0;
-  const threads = await readdir(realRoot, { withFileTypes: true }).catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    },
-  );
+  const threads = await readdir(realRoot, { withFileTypes: true }).catch(absent([]));
   let removed = 0;
   for (const thread of threads) {
     if (!thread.isDirectory() || thread.isSymbolicLink()) continue;

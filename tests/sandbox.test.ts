@@ -4392,6 +4392,29 @@ test('tool output retention ignores serialized tool results in recovery transcri
   }
 });
 
+test(
+  'tool output retention stops when a chat that may still need its outputs cannot be read',
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+  async () => {
+    const { protectedLegacyRecoveryOutputs } = await import('../src/server/output-retention.ts');
+    const sessions = await mkdtemp(join(tmpdir(), 'nod-retention-unreadable-'));
+    const directory = join(sessions, 'thread-1');
+    const file = join(directory, 'session.jsonl');
+    try {
+      await mkdir(directory);
+      await writeFile(file, JSON.stringify({ type: 'compaction', summary: 'Synthetic' }));
+      for (const path of [file, directory]) {
+        await chmod(path, 0);
+        await assert.rejects(protectedLegacyRecoveryOutputs(sessions), { code: 'EACCES' });
+        await chmod(path, 0o700);
+      }
+      assert.equal((await protectedLegacyRecoveryOutputs(join(sessions, 'missing'))).size, 0);
+    } finally {
+      await rm(sessions, { recursive: true, force: true });
+    }
+  },
+);
+
 test('tool output retention ignores assistant tool calls reading saved outputs while preserving assistant text recovery references', async () => {
   const { protectedLegacyRecoveryOutputs, pruneToolOutputs } =
     await import('../src/server/output-retention.ts');
