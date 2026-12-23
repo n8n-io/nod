@@ -11945,8 +11945,11 @@ test(
 
           assert.equal(reset.statusCode, 200, reset.body);
           assert.deepEqual(
-            (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [openAtReset]))
-              .rows[0],
+            (
+              await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [
+                openAtReset,
+              ])
+            ).rows[0],
             { state: 'cancelled', cancel_reason: 'chat_cleared' },
           );
           freshThread = reset.json<{ ok: boolean; threadId: string }>().threadId;

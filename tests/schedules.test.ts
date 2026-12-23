@@ -2005,8 +2005,11 @@ test(
             );
             assert.equal(response.statusCode, 200, response.body);
             assert.deepEqual(
-              (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [laterTask]))
-                .rows[0],
+              (
+                await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [
+                  laterTask,
+                ])
+              ).rows[0],
               { state: 'cancelled', cancel_reason: 'owner_stopped' },
             );
             await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [laterTask]);
@@ -2554,8 +2557,11 @@ test(
           ]);
           await thread.clearChatContext(undefined, randomUUID(), { channel: 'web' });
           assert.deepEqual(
-            (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [clearedTask]))
-              .rows[0],
+            (
+              await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [
+                clearedTask,
+              ])
+            ).rows[0],
             { state: 'cancelled', cancel_reason: 'chat_cleared' },
           );
           await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [clearedTask]);

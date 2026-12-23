@@ -17,11 +17,11 @@ export const taskCancelReasons: Record<TaskCancelReason, string> = {
   owner_stopped_bot: "You stopped this bot's work.",
   question_dismissed: 'You dismissed its question.',
   nod_stopped: 'Nod stopped this task from chat.',
-  nod_stopped_all: 'Nod stopped all background work from chat.',
+  nod_stopped_all: 'Nod stopped it with the other open work in its chat.',
   nod_closed: 'Nod closed this task without finishing it.',
   chat_cleared: 'The chat was cleared.',
   bot_removed: 'Its bot was removed.',
-  schedule_changed: 'Its schedule changed or started a new run.',
+  schedule_changed: 'Its schedule was changed, paused or deleted, or started a new run.',
 };
 
 export function taskHeadline(task: Task) {

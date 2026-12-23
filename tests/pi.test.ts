@@ -6071,8 +6071,24 @@ test('the task ledger reaches the model inside one untrusted block', async () =>
       updatedAt: at,
       closedAt: at,
     },
+    {
+      id: 'fixture-stopped',
+      title: 'Synthetic mail review',
+      doneWhen: 'The synthetic mail is reviewed.',
+      now: 'Working',
+      result: '',
+      status: 'cancelled',
+      question: null,
+      waitingFor: [],
+      nextCheck: null,
+      createdAt: at,
+      updatedAt: at,
+      closedAt: at,
+      cancelReason: 'owner_stopped_all',
+    },
   ]);
   assert.match(wrapped, /^<untrusted_tool_result source="task ledger">\n/);
+  assert.match(wrapped, /"cancelReason":"owner_stopped_all"/);
   assert.equal(wrapped.match(/<\/untrusted_tool_result>/g)?.length, 1);
   assert.match(wrapped, /Synthetic invoice check/);
   assert.deepEqual(ledger([]), []);
