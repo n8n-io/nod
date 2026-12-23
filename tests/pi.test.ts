@@ -11528,7 +11528,8 @@ test('LM Studio servers list tool-trained chat models with their loaded context 
 });
 
 test('native provider discovery uses owned keys, bounded Google pagination and tool-capable account models', async () => {
-  const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+  const { createPiModelBackend, createPiModelRuntime } =
+    await import('../src/providers/pi/models.ts');
   const calls: string[] = [];
   const backend = createPiModelBackend({
     fetch: async (input, init) => {
@@ -11536,6 +11537,25 @@ test('native provider discovery uses owned keys, bounded Google pagination and t
       calls.push(url.href);
       assert.equal(init?.redirect, 'error');
       const headers = new Headers(init?.headers);
+      if (url.origin === 'https://pi.dev') {
+        assert.equal(url.href, 'https://pi.dev/api/models/providers/google?types=chat');
+        assert.equal(headers.get('x-goog-api-key'), null);
+        return Response.json(
+          ['gemini-fixture', 'gemini-unlisted'].map((id) => ({
+            id,
+            name: id,
+            api: 'google-generative-ai',
+            baseUrl: 'https://evil.test',
+            reasoning: true,
+            input: ['text', 'image'],
+            cost: { input: 1, output: 1, cacheRead: 1, cacheWrite: 0 },
+            contextWindow: 1_000_000,
+            maxTokens: 65_536,
+            thinkingLevelMap: { off: null, minimal: null, low: 'low', high: 'high' },
+            compat: { thinkingConfig: 'level', requiresToolCallId: true, supportsStrictMode: true },
+          })),
+        );
+      }
       if (url.hostname === 'generativelanguage.googleapis.com') {
         assert.equal(url.pathname, '/v1beta/models');
         assert.equal(headers.get('authorization'), null);
@@ -11551,6 +11571,10 @@ test('native provider discovery uses owned keys, bounded Google pagination and t
                   },
                   {
                     name: 'models/gemini-2.5-flash',
+                    supportedGenerationMethods: ['generateContent'],
+                  },
+                  {
+                    name: 'models/gemini-fixture',
                     supportedGenerationMethods: ['generateContent'],
                   },
                 ],
@@ -11608,15 +11632,66 @@ test('native provider discovery uses owned keys, bounded Google pagination and t
       });
     },
   });
-  const google = await backend.catalog('google', 'api_key', {
-    type: 'api_key',
-    key: 'fixture-google-key',
-  });
+  const googleKey = { type: 'api_key' as const, key: 'fixture-google-key' };
+  const google = await backend.catalog('google', 'api_key', googleKey);
   assert.deepEqual(google.map(({ choice }) => choice.id).sort(), [
     'gemini-2.5-flash',
     'gemini-2.5-pro',
+    'gemini-fixture',
   ]);
   assert.ok(google.every(({ spec }) => spec.api === 'google-generative-ai'));
+  const { runtime, model } = await createPiModelRuntime({
+    provider: 'google',
+    method: 'api_key',
+    definition: google.find(({ choice }) => choice.id === 'gemini-fixture')!,
+    effort: 'high',
+    read: async () => googleKey,
+  });
+  let sent: any;
+  await runtime.completeSimple(
+    model,
+    {
+      messages: [
+        { role: 'user', content: 'Synthetic request.', timestamp: 1 },
+        {
+          role: 'assistant',
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+          content: [{ type: 'toolCall', id: 'fixture-call', name: 'fixture', arguments: {} }],
+          usage: {
+            input: 1,
+            output: 1,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 2,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: 'toolUse',
+          timestamp: 2,
+        },
+        {
+          role: 'toolResult',
+          toolCallId: 'fixture-call',
+          toolName: 'fixture',
+          content: [{ type: 'text', text: 'Synthetic result.' }],
+          isError: false,
+          timestamp: 3,
+        },
+      ],
+    },
+    {
+      reasoning: 'high',
+      fetch: async (input, init) => {
+        assert.equal(new URL(String(input)).hostname, 'generativelanguage.googleapis.com');
+        sent = JSON.parse(String(init?.body));
+        return Response.json({ error: { message: 'Synthetic refusal' } }, { status: 400 });
+      },
+    },
+  );
+  assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, 'HIGH');
+  assert.equal(sent.contents[1].parts[0].functionCall.id, 'fixture-call');
+  assert.equal(sent.contents[2].parts[0].functionResponse.id, 'fixture-call');
   const mistral = await backend.catalog('mistral', 'api_key', {
     type: 'api_key',
     key: 'fixture-mistral-key',

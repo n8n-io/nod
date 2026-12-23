@@ -1051,7 +1051,9 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
       const router =
         provider === 'openrouter' || provider === 'hostinger' ? routers[provider] : undefined;
       if (provider !== 'openai' && provider !== 'anthropic' && !router)
-        return (await nativeCatalog(provider, local, credential, request)).map(definition);
+        return (await nativeCatalog(provider, local, credential, previous, request)).map(
+          definition,
+        );
       if (credential.type !== 'api_key' && credential.type !== 'oauth')
         throw new Error('This model connection is unavailable.');
       if (method === 'subscription') chatgptCredential(credential);

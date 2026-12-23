@@ -105,6 +105,7 @@ const newModel = catalogModel.extend({
   compat: z
     .object({
       forceAdaptiveThinking: flag,
+      requiresToolCallId: flag,
       supportsAdditionalTools: flag,
       supportsExplicitPromptCacheMode: flag,
       supportsMidConvoEffort: flag,
@@ -114,6 +115,7 @@ const newModel = catalogModel.extend({
       supportsStrictMode: flag,
       supportsTemperature: flag,
       supportsToolSearch: flag,
+      thinkingConfig: z.enum(['budget', 'level']).optional(),
     })
     .optional(),
 });
@@ -334,6 +336,7 @@ export async function nativeCatalog(
   provider: ModelProvider,
   local: Model<Api>[],
   credential: ModelCredential,
+  saved: Model<Api>[],
   request: typeof fetch,
 ): Promise<Model<Api>[]> {
   const failed = (cause = 'it returned an invalid model list') =>
@@ -450,7 +453,8 @@ export async function nativeCatalog(
           ids.add(model.name.slice('models/'.length));
       }
       token = data.nextPageToken;
-      if (!token) return select(ids);
+      if (!token)
+        return [...select(ids), ...(await newModels(provider, local, ids, saved, request))];
       if (tokens.has(token)) throw failed();
       tokens.add(token);
     }

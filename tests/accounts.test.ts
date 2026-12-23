@@ -6231,6 +6231,7 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
     const key = 'fixture-catalog-outage-key';
     let available = true;
     let offered = ['gpt-6.1-sol', 'gpt-6.3-astra'];
+    let thinkingLevelMap: Record<string, string | null> = {};
     const backend = createPiModelBackend({
       fetch: async (input) => {
         if (!String(input).startsWith('https://pi.dev/'))
@@ -6246,6 +6247,7 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
             cost: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
             contextWindow: 100_000,
             maxTokens: 10_000,
+            thinkingLevelMap,
           },
         ]);
       },
@@ -6267,6 +6269,15 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
     assert.equal((await owner.resolve()).definition.choice.id, 'gpt-6.3-astra');
     const restarted = await f.create('fixture-catalog-server', backend, bootstrap);
     assert.equal((await restarted.resolve()).definition.choice.id, 'gpt-6.3-astra');
+    available = true;
+    thinkingLevelMap = { off: null, minimal: null, high: null };
+    await owner.refreshCatalog(connectionId);
+    assert.deepEqual(owner.view().selection, {
+      connectionId,
+      modelId: 'gpt-6.3-astra',
+      effort: 'low',
+    });
+    assert.equal((await owner.resolve()).effort, 'low');
     offered = ['gpt-6.1-sol'];
     await owner.refreshCatalog(connectionId);
     assert.equal(owner.configured, false);
