@@ -103,7 +103,6 @@ type VersionCheck = { version?: number[]; problem?: string };
 type ClaudeCliCopy = VersionCheck & { path: string };
 
 const versionTimeout = 8000;
-const signInVersionTimeout = 6000;
 const versionOutputLimit = 1024 * 1024;
 const versionCache = new Map<string, VersionCheck>();
 
@@ -118,8 +117,7 @@ function versionProblem(error: unknown, timeout: number) {
     signal?: string | null;
     stderr?: string;
   };
-  if (failure.code === 'ETIMEDOUT')
-    return `it did not answer within ${Math.round(timeout / 100) / 10} seconds`;
+  if (failure.code === 'ETIMEDOUT') return `it did not answer within ${timeout / 1000} seconds`;
   if (typeof failure.code === 'string') return `it could not start (${failure.code})`;
   const ending = failure.signal
     ? `it was stopped by ${failure.signal}`
@@ -211,17 +209,17 @@ function readVersion(command: string, stop: AbortSignal) {
   });
 }
 
-function lastCheck(command: string) {
+function knownUnusable(command: string) {
   const { key } = versionTarget(command);
-  return key === undefined ? undefined : versionCache.get(key);
+  const check = key === undefined ? undefined : versionCache.get(key);
+  return check !== undefined && !current(check);
 }
 
-function freshVersion(
+async function freshVersion(
   command: string,
   timeout: number,
-  stop: AbortSignal,
-  canceled: AbortSignal,
-): VersionCheck | Promise<VersionCheck> {
+  signal: AbortSignal,
+): Promise<VersionCheck> {
   const target = versionTarget(command);
   if (target.key === undefined) return target;
   const { key } = target;
@@ -229,16 +227,16 @@ function freshVersion(
     const check = versionCache.get(key);
     return check && current(check) ? check : undefined;
   };
-  return (
-    known() ??
-    readVersion(command, stop)
-      .then(printedVersion, (error) => ({ problem: versionProblem(error, timeout) }))
-      .then((check: VersionCheck) => {
-        const latest = known() ?? check;
-        if (!canceled.aborted) versionCache.set(key, latest);
-        return latest;
-      })
-  );
+  const cached = known();
+  if (cached) return cached;
+  const stop = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
+  const check = await readVersion(command, stop).then(printedVersion, (error) => ({
+    problem: versionProblem(error, timeout),
+  }));
+  signal.throwIfAborted();
+  const latest = known() ?? check;
+  versionCache.set(key, latest);
+  return latest;
 }
 
 function atLeast(version: number[], floor: readonly number[]) {
@@ -379,45 +377,20 @@ function preferredCopy(copies: ClaudeCliCopy[]) {
   return copies.find(current) ?? copies[0];
 }
 
-async function freshCopies(paths: Iterable<string>, timeout: number, signal: AbortSignal) {
+async function freshCopies(paths: string[], timeout: number, signal: AbortSignal) {
   signal.throwIfAborted();
-  const settled = new AbortController();
-  const deadline = new AbortController();
-  const canceled = AbortSignal.any([signal, settled.signal]);
-  const stop = AbortSignal.any([canceled, deadline.signal]);
-  const started = Date.now();
-  const timer = setTimeout(() => deadline.abort(), timeout);
-  let headStart: NodeJS.Timeout | undefined;
-  const checks: { path: string; check: VersionCheck | Promise<VersionCheck> }[] = [];
-  const copies: ClaudeCliCopy[] = [];
-  try {
-    for (const path of paths) {
-      const alone = !checks.length && !lastCheck(path);
-      const check = freshVersion(path, timeout - (Date.now() - started), stop, canceled);
-      checks.push({ path, check });
-      const answer = alone
-        ? await Promise.race([
-            check,
-            new Promise<VersionCheck>((resolve) => {
-              headStart = setTimeout(() => resolve({}), timeout / 2);
-            }),
-          ])
-        : check;
-      signal.throwIfAborted();
-      if ('version' in answer && current(answer)) break;
-    }
-    for (const { path, check } of checks) {
-      const copy = { path, ...(await check) };
-      signal.throwIfAborted();
-      copies.push(copy);
-      if (current(copy)) break;
-    }
-    return copies;
-  } finally {
-    clearTimeout(timer);
-    clearTimeout(headStart);
-    settled.abort();
+  const failed = paths.filter(knownUnusable);
+  const untried = paths.filter((path) => !failed.includes(path));
+  const checks = new Map<string, VersionCheck>();
+  for (const path of [...untried, ...failed]) {
+    const check = await freshVersion(path, timeout, signal);
+    checks.set(path, check);
+    if (current(check)) break;
   }
+  return paths.flatMap((path) => {
+    const check = checks.get(path);
+    return check ? [{ path, ...check }] : [];
+  });
 }
 
 export function resolveClaudeCli(
@@ -556,10 +529,10 @@ export async function checkClaudeCli(
   signal: AbortSignal,
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
-  timeout = signInVersionTimeout,
+  timeout = versionTimeout,
 ): Promise<string> {
   const override = env.NOD_CLAUDE_PATH?.trim();
-  const paths = override ? [override].filter(executable) : claudeCliPaths(env, platform);
+  const paths = override ? [override].filter(executable) : [...claudeCliPaths(env, platform)];
   const copies = await freshCopies(paths, timeout, signal);
   const preferred = preferredCopy(copies);
   if (!preferred)

@@ -17953,7 +17953,7 @@ test(
       checkClaudeCli(signal, env, 'linux', 300),
       refused(
         'claude_cli_unreadable',
-        /~\/\.claude\/local\/claude, because it did not answer within 0\.\d seconds/,
+        /~\/\.claude\/local\/claude, because it did not answer within 0\.3 seconds/,
       ),
     );
     assert.equal(await checkClaudeCli(signal, env, 'linux', 300), updated);
@@ -18063,7 +18063,7 @@ test(
 );
 
 test(
-  'Claude plan sign-in moves on from a slow first Claude Code copy, checks the rest together under one deadline without blocking Nod, and stops their processes',
+  'Claude plan sign-in stops hung Claude Code copies without blocking Nod, and does not start with them again',
   {
     skip:
       process.platform === 'win32'
@@ -18074,27 +18074,26 @@ test(
     const { home, env, paths } = await claudeCopies(t, {
       first: hungVersion,
       second: hungVersion,
-      third: hungVersion,
+      third: 'echo "2.1.300 (Claude Code)"',
     });
     const { signal } = new AbortController();
     let ticks = 0;
     const timer = setInterval(() => ticks++, 20);
     t.after(() => clearInterval(timer));
-    const started = Date.now();
-    assert.equal(await checkClaudeCli(signal, env, 'linux', 2000), paths.first);
-    assert.ok(Date.now() - started < 3500);
+    assert.equal(await checkClaudeCli(signal, env, 'linux', 1000), paths.third);
     assert.ok(ticks > 5);
     const pids = startedPids(home);
-    assert.equal(pids.length, 6);
+    assert.equal(pids.length, 4);
     await until(() => pids.every(gone), 'A timed-out version check left a process running.');
-    await writeFile(paths.third, '#!/bin/sh\necho "2.1.300 (Claude Code)"\n');
-    assert.equal(await checkClaudeCli(signal, env, 'linux', 2000), paths.third);
     assert.equal(resolveClaudeCli(env, 'linux'), paths.third);
+    await writeFile(paths.third, '#!/bin/sh\necho "2.1.301 (Claude Code)"\n');
+    assert.equal(await checkClaudeCli(signal, env, 'linux', 1000), paths.third);
+    assert.equal(startedPids(home).length, 4);
   },
 );
 
 test(
-  'Claude plan sign-in runs no other Claude Code copy when the first one is current',
+  'Claude plan sign-in runs no other Claude Code copy when the first one is current but slow',
   {
     skip:
       process.platform === 'win32'
@@ -18103,16 +18102,19 @@ test(
   },
   async (t) => {
     const { home, env, paths } = await claudeCopies(t, {
-      first: 'sleep 0.3; echo "2.1.300 (Claude Code)"',
+      first: 'sleep 1.5; echo "2.1.300 (Claude Code)"',
       second: ': > "$HOME_DIR/second-ran"; echo "2.1.300 (Claude Code)"',
     });
-    assert.equal(await checkClaudeCli(new AbortController().signal, env, 'linux'), paths.first);
+    assert.equal(
+      await checkClaudeCli(new AbortController().signal, env, 'linux', 2800),
+      paths.first,
+    );
     assert.equal(existsSync(join(home, 'second-ran')), false);
   },
 );
 
 test(
-  'Claude plan sign-in gives a slow current Claude Code copy the full time once the first copy is known to be old',
+  'Claude plan sign-in gives a slow current Claude Code copy its full time after a slow old one',
   {
     skip:
       process.platform === 'win32'
@@ -18121,15 +18123,13 @@ test(
   },
   async (t) => {
     const { env, paths } = await claudeCopies(t, {
-      first: 'sleep 1.9; echo "2.1.100 (Claude Code)"',
-      second: 'sleep 1.9; echo "2.1.300 (Claude Code)"',
+      first: 'sleep 1.5; echo "2.1.100 (Claude Code)"',
+      second: 'sleep 1.5; echo "2.1.300 (Claude Code)"',
     });
-    const { signal } = new AbortController();
-    await assert.rejects(
-      checkClaudeCli(signal, env, 'linux', 3000),
-      /second\/claude, because it did not answer within 1\.\d seconds/,
+    assert.equal(
+      await checkClaudeCli(new AbortController().signal, env, 'linux', 2800),
+      paths.second,
     );
-    assert.equal(await checkClaudeCli(signal, env, 'linux', 3000), paths.second);
   },
 );
 
