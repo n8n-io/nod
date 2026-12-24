@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { mapLocationUrl, type Presentation } from '../../shared/presentation';
-import { ArrowSquareOutIcon, MapPinIcon } from '../ui/icons';
+import { ArrowSquareOutIcon } from '../ui/icons';
 import { Button, Toggle, ToggleGroup } from '../ui/ui';
 import { Tooltip } from '../ui/tooltip';
 import './presentation-places.css';
@@ -129,7 +129,6 @@ export function Places({ visual }: { visual: PlacesVisual }) {
     <>
       <div className="places-toolbar">
         <span>
-          <MapPinIcon aria-hidden="true" />
           {visual.places.length} {visual.places.length === 1 ? 'place' : 'places'}
         </span>
         <ToggleGroup

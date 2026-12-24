@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { CaretRightIcon, CircleNotchIcon } from '../ui/icons';
+import { CaretRightIcon } from '../ui/icons';
 import type { WorkspaceCommand } from '../../shared/contracts';
 import type { TrustStep } from '../../shared/trust';
 import { usePageData } from '../hooks/use-page-data';
@@ -25,12 +25,7 @@ export function WorkspaceCommandLine({ command, onOpen }: { command: Command; on
       data-analytics-private
     >
       <code title={command.command}>{command.command}</code>
-      <span className="workspace-command-status">
-        {command.state === 'running' && (
-          <CircleNotchIcon size="xs" className="spin" aria-hidden="true" />
-        )}
-        {commandStatus(command)}
-      </span>
+      <span className="workspace-command-status">{commandStatus(command)}</span>
       <CaretRightIcon size="xs" aria-hidden="true" />
     </button>
   );

@@ -456,17 +456,8 @@ const turnStatuses: TurnStatus[] = [
 ];
 const taskStatuses = Object.keys(taskLabels) as TaskStatus[];
 const files = [
-  ['notes.txt', 'text/plain'],
-  ['photo.jpg', 'image/jpeg'],
-  ['voice.mp3', 'audio/mpeg'],
-  ['clip.mp4', 'video/mp4'],
-  ['backup.zip', 'application/zip'],
-  ['budget.csv', 'text/csv'],
-  ['deck.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
-  ['script.ts', 'text/typescript'],
-  ['data.json', 'application/json'],
   ['report.pdf', 'application/pdf'],
-  ['unknown.bin', 'application/octet-stream'],
+  ['workflow.n8n.json', 'application/json'],
 ] as const;
 const pickerOptions = [
   { value: 'europe/helsinki', label: 'Helsinki', keywords: 'finland' },

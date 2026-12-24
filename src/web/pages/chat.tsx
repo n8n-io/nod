@@ -24,7 +24,6 @@ import {
   CheckIcon,
   ArrowBendUpLeftIcon,
   CircleNotchIcon,
-  RepeatIcon,
   PathIcon,
 } from '../ui/common-icons';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
@@ -513,23 +512,16 @@ function TaskCards({
               {task.source !== 'web' && task.kind === 'ongoing' && (
                 <span className="task-dot" aria-hidden="true" />
               )}
-              {task.kind === 'ongoing' && (
-                <>
-                  <RepeatIcon size="xs" aria-hidden="true" />
-                  Repeats
-                </>
-              )}
+              {task.kind === 'ongoing' && 'Repeats'}
               {state !== 'idle' && (
                 <>
                   {(task.source !== 'web' || task.kind === 'ongoing') && (
                     <span className="task-dot" aria-hidden="true" />
                   )}
                   <span className="task-state">
-                    {state === 'working' ? (
-                      <CircleNotchIcon size="xs" className="spin" aria-hidden="true" />
-                    ) : state === 'done' || state === 'sent' ? (
+                    {(state === 'done' || state === 'sent') && (
                       <CheckIcon size="xs" aria-hidden="true" />
-                    ) : null}
+                    )}
                     {label}
                   </span>
                 </>

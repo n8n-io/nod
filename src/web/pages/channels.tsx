@@ -4,7 +4,6 @@ import { Collapsible } from '@base-ui/react/collapsible';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CheckCircleIcon,
   ArrowSquareOutIcon,
   GearIcon,
   LinkBreakIcon,
@@ -707,10 +706,7 @@ export function Channels() {
                     {selected?.setup?.accountName && selected.setup.accountHandle && (
                       <span className="compact-account-email">{selected.setup.accountHandle}</span>
                     )}
-                    <span className="app-account-status">
-                      <CheckCircleIcon size="xs" aria-hidden="true" />
-                      Connected
-                    </span>
+                    <span className="app-account-status">Connected</span>
                   </div>
                   <div className="app-account-actions">
                     <Button

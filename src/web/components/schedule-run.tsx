@@ -11,7 +11,7 @@ import {
 import { api, errorMessage } from '../lib/api';
 import { browserDateFormat, formatDateTime, formatTime, useDateFormat } from '../lib/date-format';
 import { schedulesPath, uncertainScheduleMutation } from '../lib/schedule-reconciliation';
-import { CheckIcon, WarningCircleIcon, PlayIcon, HardDrivesIcon } from '../ui/icons';
+import { CheckIcon, WarningCircleIcon } from '../ui/icons';
 import { ModelFailureFix, modelFailureBlocksRetry, NoticeDetails } from './model-failure';
 import { Button } from '../ui/ui';
 import './schedule-run.css';
@@ -96,7 +96,6 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
         disabled={state === 'busy'}
         onClick={() => void start()}
       >
-        <PlayIcon size="sm" aria-hidden="true" />
         {state === 'busy' ? 'Starting…' : 'Run now'}
       </Button>
       {error && (
@@ -212,7 +211,6 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
               rel="noreferrer"
               onClick={followed('server')}
             >
-              <HardDrivesIcon size="sm" aria-hidden="true" />
               Keep schedules running while this computer sleeps
             </a>
           )}

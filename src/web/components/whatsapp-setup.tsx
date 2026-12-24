@@ -47,10 +47,10 @@ function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) 
   );
 }
 
-function Waiting({ children }: { children: ReactNode }) {
+function Waiting({ spinner = true, children }: { spinner?: boolean; children: ReactNode }) {
   return (
     <p className="whatsapp-pill" role="status">
-      <CircleNotchIcon className="whatsapp-spinner" aria-hidden="true" />
+      {spinner && <CircleNotchIcon className="whatsapp-spinner" aria-hidden="true" />}
       {children}
     </p>
   );
@@ -394,7 +394,7 @@ export function WhatsAppSetup({
                 WhatsApp asked to scan again. Scan this new code.
               </p>
             ) : (
-              <Waiting>
+              <Waiting spinner={Boolean(qr && state === 'awaiting_scan')}>
                 {qr && state === 'awaiting_scan'
                   ? 'Waiting for you to scan…'
                   : sawCode.current
@@ -488,7 +488,7 @@ export function WhatsAppSetup({
                     The code expired
                   </p>
                 ) : (
-                  <Waiting>
+                  <Waiting spinner={Boolean(pairing ? phoneUrl : chatUrl)}>
                     {pairing ? 'Waiting for your phone…' : 'Waiting for your message…'}
                   </Waiting>
                 )}

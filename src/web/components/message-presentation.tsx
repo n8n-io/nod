@@ -9,7 +9,6 @@ import {
   CheckIcon,
   CaretDownIcon,
   ArrowSquareOutIcon,
-  CircleNotchIcon,
   ArrowsOutSimpleIcon,
 } from '../ui/icons';
 import { useArtifactDrawer } from './artifact-context';
@@ -169,14 +168,7 @@ function PassCard({
               <Suspense fallback={null}>
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
-              {sending ? (
-                <>
-                  <CircleNotchIcon size="sm" className="spin" aria-hidden="true" />
-                  Sending…
-                </>
-              ) : (
-                `Send to ${bot.name}`
-              )}
+              {sending ? 'Sending…' : `Send to ${bot.name}`}
             </button>
           </div>
         ) : null

@@ -8,7 +8,6 @@ import {
   DownloadSimpleIcon,
   CircleNotchIcon,
   PlayFillIcon,
-  ArrowsClockwiseIcon,
   SquareFillIcon,
 } from '../ui/icons';
 import { ActionMenuItem, ActionMenuPopup, useActionMenu } from '../ui/action-menu';
@@ -398,10 +397,6 @@ export function VoicePicker({
           disabled={refreshing || disabled}
           onClick={onRefresh}
         >
-          <ArrowsClockwiseIcon
-            size="sm"
-            className={refreshing ? 'voice-preview-loading' : undefined}
-          />
           {refreshing ? 'Refreshing voices…' : 'Refresh voices'}
         </ActionMenuItem>
         {error && (

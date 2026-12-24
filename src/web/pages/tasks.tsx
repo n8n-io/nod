@@ -6,7 +6,6 @@ import {
   CircleIcon,
   WarningCircleIcon,
   CheckCircleIcon,
-  ProhibitIcon,
   GlobeIcon,
   CircleNotchIcon,
   LockKeyIcon,
@@ -42,12 +41,12 @@ import './tasks.css';
 const icons = {
   queued: null,
   failed: WarningCircleIcon,
-  working: CircleNotchIcon,
+  working: null,
   needs_you: ChatCircleIcon,
   waiting: null,
   scheduled: CalendarDotsIcon,
-  done: CheckCircleIcon,
-  cancelled: ProhibitIcon,
+  done: null,
+  cancelled: null,
 };
 const closed = (task: Task) => task.status === 'done' || task.status === 'cancelled';
 
@@ -193,12 +192,7 @@ export function TaskCard({
               {task.title}
             </span>
             <span className="task-status" data-status={task.status}>
-              {Icon && (
-                <Icon
-                  aria-hidden="true"
-                  className={task.status === 'working' ? 'spin' : undefined}
-                />
-              )}
+              {Icon && <Icon aria-hidden="true" />}
               {taskLabels[task.status]}
             </span>
             {!open && chevron}
@@ -254,7 +248,11 @@ export function TaskCard({
                   const StepIcon =
                     progress === 'done'
                       ? CheckCircleIcon
-                      : (progress === 'current' && Icon) || CircleIcon;
+                      : progress !== 'current'
+                        ? CircleIcon
+                        : task.status === 'working'
+                          ? CircleNotchIcon
+                          : (Icon ?? CircleIcon);
                   return (
                     <li
                       key={index}

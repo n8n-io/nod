@@ -29,6 +29,7 @@ const workflowOnlyIcons = new Set<IconComponent>([
   icons.ClockIcon,
   icons.DatabaseIcon,
   icons.HourglassIcon,
+  icons.RepeatIcon,
   icons.RobotIcon,
   icons.ScanIcon,
   icons.TreeStructureIcon,

@@ -267,7 +267,6 @@ function ConnectButton({
 }) {
   return (
     <Button type="submit" variant="outline" disabled={checking || disabled}>
-      {checking && <CircleNotchIcon className="spin" aria-hidden="true" />}
       {checking ? (saved ? 'Saving' : 'Connecting') : saved ? 'Save key' : 'Connect'}
     </Button>
   );
@@ -621,7 +620,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
       {source.status === 'connected' && (c.ready || choosing) && (
         <div className="ob-brain-model" data-analytics-private>
           <span className="ob-brain-model-label">{choosing ? 'Model' : 'Using'}</span>
-          <ModelPicker manageConnections={false} surface="onboarding" />
+          <ModelPicker surface="onboarding" />
           {c.data?.selection?.connectionId === source.id &&
             c.data.selection.modelId === c.recommendation?.id && (
               <span className="model-option-recommended">Recommended</span>

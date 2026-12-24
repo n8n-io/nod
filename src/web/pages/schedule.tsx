@@ -4,8 +4,7 @@ import {
   CaretRightIcon,
   CircleNotchIcon,
   ChatCircleIcon,
-  PlayIcon,
-  SquareIcon,
+  PlayFillIcon,
 } from '../ui/icons';
 import type {
   Activity,
@@ -332,12 +331,12 @@ export function ScheduleRow({
             else void runNow();
           }}
         >
-          {starting ? (
+          {starting || (activeStatus && activeStatus !== 'waiting') ? (
             <CircleNotchIcon className="spin" aria-hidden="true" />
           ) : activeStatus ? (
             <StatusIcon status={activeStatus} />
           ) : (
-            <PlayIcon aria-hidden="true" />
+            <PlayFillIcon aria-hidden="true" />
           )}
         </Button>
         {onOpen ? (
@@ -381,11 +380,6 @@ export function ScheduleRow({
                     aria-busy={stopping}
                     onClick={() => void stopRun()}
                   >
-                    {stopping ? (
-                      <CircleNotchIcon className="spin" aria-hidden="true" />
-                    ) : (
-                      <SquareIcon aria-hidden="true" />
-                    )}
                     {stopping ? 'Stopping…' : 'Stop this run'}
                   </Button>
                 )}
@@ -464,11 +458,6 @@ export function ScheduleDetail({
             aria-busy={stopping}
             onClick={() => void stopRun()}
           >
-            {stopping ? (
-              <CircleNotchIcon className="spin" aria-hidden="true" />
-            ) : (
-              <SquareIcon aria-hidden="true" />
-            )}
             {stopping ? 'Stopping…' : 'Stop this run'}
           </Button>
         ) : (
@@ -486,11 +475,6 @@ export function ScheduleDetail({
               else void runNow();
             }}
           >
-            {starting ? (
-              <CircleNotchIcon className="spin" aria-hidden="true" />
-            ) : (
-              <PlayIcon aria-hidden="true" />
-            )}
             {questionMessageId ? 'Answer the question' : runLabel}
           </Button>
         )}

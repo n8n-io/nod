@@ -769,7 +769,7 @@ function Statement({
             {items.map((row) => (
               <li key={row.key}>
                 {row.use ? (
-                  <VaultUse entry={row.use} open={opener(row.use)} format={format} glyph={false} />
+                  <VaultUse entry={row.use} open={opener(row.use)} format={format} />
                 ) : (
                   <TrustRow entry={row.trust!} showCosts={showCosts} format={format} />
                 )}

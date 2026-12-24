@@ -16,12 +16,10 @@ import {
   CaretLeftIcon,
   CaretRightIcon,
   CopyIcon,
-  FileArchiveIcon,
   TrayArrowDownIcon,
   ChatCircleIcon,
   PencilSimpleIcon,
   PlusIcon,
-  ArrowsClockwiseIcon,
   TrashIcon,
   ArrowUUpLeftIcon,
   XIcon,
@@ -994,7 +992,6 @@ function AddedSkillDetail({
               disabled={busy}
               onClick={() => void run(async () => setUpdate(await check()))}
             >
-              <ArrowsClockwiseIcon aria-hidden="true" />
               Check for update
             </Button>
           )}
@@ -2329,7 +2326,6 @@ export function Memory({
           disabled={locked}
           onClick={() => filter('archive')}
         >
-          <FileArchiveIcon aria-hidden="true" className="memory-row-chevron" />
           <span>Archived</span>
           <span className="memory-row-meta">{formatNumber(counts.archive)}</span>
           <CaretRightIcon aria-hidden="true" className="memory-row-chevron" />

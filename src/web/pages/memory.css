@@ -734,7 +734,7 @@ textarea.memory-skill-body {
 }
 .memory-archive-link {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto 20px;
+  grid-template-columns: minmax(0, 1fr) auto 20px;
   align-items: center;
   gap: 12px;
   width: 100%;

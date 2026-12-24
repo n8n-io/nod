@@ -3,13 +3,7 @@ import type { ApprovalState, MessageApproval } from '../../shared/contracts';
 import type { AskReason } from '../../shared/trust';
 import { errorMessage } from '../lib/api';
 import { ChoiceBadge, ChoiceCopy } from './choice';
-import {
-  WarningCircleIcon,
-  ArrowDownIcon,
-  CheckIcon,
-  CircleNotchIcon,
-  XIcon,
-} from '../ui/common-icons';
+import { WarningCircleIcon, ArrowDownIcon, CheckIcon, XIcon } from '../ui/common-icons';
 import { ServiceLogo } from './service-logo';
 import { Button } from '../ui/ui';
 import './action-card.css';
@@ -168,7 +162,6 @@ function ApprovalStatus({
 }) {
   return (
     <span className="action-card-status" data-state={state} role="status">
-      {state === 'working' && <CircleNotchIcon className="spin" aria-hidden="true" />}
       {state === 'done' && <CheckIcon aria-hidden="true" />}
       {state === 'declined' && <XIcon aria-hidden="true" />}
       {state === 'working'

@@ -8,11 +8,10 @@ import {
   WarningCircleIcon,
   DotsThreeIcon,
   ArrowSquareOutIcon,
-  FileAudioIcon,
-  FileImageIcon,
+  EyeIcon,
+  MicrophoneIcon,
   KeyIcon,
   PlusIcon,
-  SlidersHorizontalIcon,
 } from '../ui/icons';
 import { iconSizes, type IconSize } from '../ui/core-icons';
 import type {
@@ -623,7 +622,7 @@ function ModelChoices() {
             : 'When you talk to Nod'
         }
       >
-        <ModelPicker manageConnections={false} usage={work?.lanes.chat} />
+        <ModelPicker usage={work?.lanes.chat} />
       </SettingRow>
       {chat &&
         backupLabels.slice(0, Math.min(backups.length + 1, 3)).map((label, index) => {
@@ -640,7 +639,6 @@ function ModelChoices() {
               }
             >
               <ModelPicker
-                manageConnections={false}
                 target={backupTarget(data, index)}
                 value={
                   !choice
@@ -663,7 +661,6 @@ function ModelChoices() {
         }
       >
         <ModelPicker
-          manageConnections={false}
           target={laneTarget(
             data,
             'schedule',
@@ -1380,7 +1377,6 @@ export function workPrice(usage: WorkUsage | undefined, model: ModelChoice | und
 }
 
 export function ModelPicker({
-  manageConnections = true,
   surface = 'settings',
   label,
   target,
@@ -1388,7 +1384,6 @@ export function ModelPicker({
   appearance = 'button',
   value,
 }: {
-  manageConnections?: boolean;
   surface?: 'settings' | 'onboarding';
   label?: string;
   target?: ModelTarget;
@@ -1767,14 +1762,14 @@ export function ModelPicker({
                               {item.images && (
                                 <Tooltip content="Reads images">
                                   <span role="img" aria-label="Reads images">
-                                    <FileImageIcon size="sm" />
+                                    <EyeIcon size="sm" />
                                   </span>
                                 </Tooltip>
                               )}
                               {item.audio && (
                                 <Tooltip content="Audio input">
                                   <span role="img" aria-label="Audio input">
-                                    <FileAudioIcon size="sm" />
+                                    <MicrophoneIcon size="sm" />
                                   </span>
                                 </Tooltip>
                               )}
@@ -1838,20 +1833,6 @@ export function ModelPicker({
                     ? ' · Router prices in USD; rates can vary.'
                     : ''}
             </span>
-            {manageConnections && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setOpen(false);
-                  setManage(true);
-                }}
-              >
-                <SlidersHorizontalIcon />
-                Manage connections
-              </Button>
-            )}
           </div>
           {(targetError || models.error) && <Notice>{targetError || models.error}</Notice>}
         </DialogContent>

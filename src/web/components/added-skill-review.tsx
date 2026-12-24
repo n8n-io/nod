@@ -6,7 +6,7 @@ import {
   type AddedSkillPreview,
 } from '../../shared/memory';
 import { clsx as cn } from 'clsx';
-import { CaretDownIcon, FileCodeIcon } from '../ui/icons';
+import { CaretDownIcon } from '../ui/icons';
 import { Notice } from '../ui/ui';
 
 const skillSource = (source: string) => (/^(~\/|https?:)/.test(source) ? `From ${source}` : source);
@@ -72,7 +72,6 @@ export function SkillBody({
     <details className="memory-skill-file" open={open}>
       <summary>
         <span className="memory-skill-file-name">
-          <FileCodeIcon size="sm" aria-hidden="true" />
           <span translate="no">{label}</span> · {text.length.toLocaleString()}
           {'\u00a0'}characters
         </span>

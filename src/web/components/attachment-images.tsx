@@ -1,4 +1,4 @@
-import { ArrowsOutSimpleIcon, PlayIcon } from '../ui/icons';
+import { ArrowsOutSimpleIcon } from '../ui/icons';
 import { useEffect, useRef } from 'react';
 import { FileActions, fileDrag, prepareFile } from './file-actions';
 import type { Artifact } from '../../shared/contracts';
@@ -42,16 +42,6 @@ function AttachmentThumbnail({ image }: { image: ImagePreview }) {
         loading="lazy"
         className={vectorImage(image.mimeType ?? '', image.name) ? 'is-vector' : undefined}
       />
-    );
-  if (kind === 'video')
-    return (
-      <>
-        <AttachmentVideo item={image} preview />
-        <span className="attachment-media-label" aria-hidden="true">
-          <PlayIcon size="lg" />
-          Video
-        </span>
-      </>
     );
   return (
     <span className="attachment-media-thumbnail" aria-hidden="true">

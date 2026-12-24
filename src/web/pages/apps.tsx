@@ -1,13 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  WarningCircleIcon,
-  FilterIcon,
-  ChatCircleIcon,
-  PlusIcon,
-  UsersIcon,
-  XIcon,
-} from '../ui/icons';
+import { WarningCircleIcon, FilterIcon, ChatCircleIcon, PlusIcon, XIcon } from '../ui/icons';
 import type { Configuration, Connection } from '../../shared/contracts';
 import { SetupNotice } from '../components/setup-notice';
 import { ServiceLogo } from '../components/service-logo';
@@ -581,7 +574,7 @@ export function Apps({
                 accounts.length ? (
                   <Button
                     variant="ghost"
-                    size="icon"
+                    size="sm"
                     className="app-manage"
                     data-manage-service={key}
                     data-pointer-restored={pointerRestoredService === key || undefined}
@@ -597,10 +590,7 @@ export function Apps({
                       setManageService(key);
                     }}
                   >
-                    <UsersIcon aria-hidden="true" />
-                    <span className="app-account-count" aria-hidden="true">
-                      {accounts.length > 99 ? '99+' : accounts.length}
-                    </span>
+                    {accounts.length} {accounts.length === 1 ? 'account' : 'accounts'}
                     {issue && <span className="app-account-attention" aria-hidden="true" />}
                   </Button>
                 ) : (

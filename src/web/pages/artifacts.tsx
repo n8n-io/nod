@@ -14,21 +14,7 @@ import { AttachTargets } from '../components/file-actions';
 import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
-import {
-  DotsThreeIcon,
-  FileIcon,
-  FileImageIcon,
-  TableIcon,
-  FileTextIcon,
-  FolderIcon,
-  GridFourIcon,
-  ListBulletsIcon,
-  FilterIcon,
-  PresentationIcon,
-  MagnifyingGlassIcon,
-  TrashIcon,
-  type IconComponent,
-} from '../ui/icons';
+import { DotsThreeIcon, GridFourIcon, ListBulletsIcon, FilterIcon, TrashIcon } from '../ui/icons';
 import { PageHeader } from '../components/page-title';
 import {
   AlertDialog,
@@ -59,18 +45,9 @@ const typeLabels: Record<ArtifactType, string> = {
   images: 'Images',
   files: 'Files',
 };
-const typeIcons: Record<ArtifactType, IconComponent> = {
-  docs: FileTextIcon,
-  slides: PresentationIcon,
-  data: TableIcon,
-  images: FileImageIcon,
-  files: FileIcon,
-};
-
-function EmptyState({ icon: Icon, children }: { icon: IconComponent; children: string }) {
+function EmptyState({ children }: { children: string }) {
   return (
     <div className="artifacts-empty">
-      <Icon size="xl" />
       <p>{children}</p>
     </div>
   );
@@ -155,7 +132,12 @@ function ArtifactCards({
                 <span className="artifacts-card-details">
                   <span className="artifacts-card-title">{entry.title}</span>
                   <span className="artifacts-card-meta">
-                    {typeLabels[entry.type]} · Version {entry.version} ·{' '}
+                    {kind === 'audio'
+                      ? 'Audio'
+                      : kind === 'video'
+                        ? 'Video'
+                        : typeLabels[entry.type]}{' '}
+                    · Version {entry.version} ·{' '}
                     <time dateTime={entry.createdAt}>
                       {formatDateTime(entry.createdAt, format)}
                     </time>
@@ -425,13 +407,11 @@ export function Artifacts({
                 <Loading label="Loading artifacts" />
               </div>
             ) : !shown.length && search ? (
-              <EmptyState icon={MagnifyingGlassIcon}>{`Nothing matches “${search}”.`}</EmptyState>
+              <EmptyState>{`Nothing matches “${search}”.`}</EmptyState>
             ) : !shown.length && type ? (
-              <EmptyState
-                icon={typeIcons[type]}
-              >{`Nothing in ${typeLabels[type]} yet.`}</EmptyState>
+              <EmptyState>{`Nothing in ${typeLabels[type]} yet.`}</EmptyState>
             ) : !shown.length ? (
-              <EmptyState icon={FolderIcon}>
+              <EmptyState>
                 No artifacts yet. Every file Nod shares is kept here, with every version.
               </EmptyState>
             ) : (

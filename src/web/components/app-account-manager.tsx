@@ -4,7 +4,6 @@ import { errorMessage } from '../lib/api';
 import { connectionIdentity, connectionIssue } from '../lib/secondary-pages';
 import {
   WarningCircleIcon,
-  CheckCircleIcon,
   CircleNotchIcon,
   PencilSimpleIcon,
   PlusIcon,
@@ -219,11 +218,7 @@ export function AppAccountManager({
                       className="app-account-status"
                       data-attention={Boolean(issue) || undefined}
                     >
-                      {issue ? (
-                        <WarningCircleIcon size="xs" aria-hidden="true" />
-                      ) : (
-                        <CheckCircleIcon size="xs" aria-hidden="true" />
-                      )}
+                      {issue && <WarningCircleIcon size="xs" aria-hidden="true" />}
                       {issue ?? 'Connected'}
                     </span>
                   </div>

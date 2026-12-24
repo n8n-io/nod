@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import type { SpeechVoice } from '../../shared/speech';
 import { useModelSignIn, useModels } from '../hooks/use-models';
-import { CheckIcon, ArrowSquareOutIcon, CircleNotchIcon, ArrowsClockwiseIcon } from '../ui/icons';
+import { CheckIcon, ArrowSquareOutIcon } from '../ui/icons';
 import { modelProviderNames } from '../../shared/models';
 import { ModelKeyHelp } from './models';
 import { useSettingsDraft } from './settings-drafts';
@@ -166,11 +166,7 @@ export function VoiceConnections({
                         void onRefresh().finally(() => setRefreshing(false));
                       }}
                     >
-                      <ArrowsClockwiseIcon
-                        size="sm"
-                        className={refreshing ? 'voice-preview-loading' : undefined}
-                      />
-                      Refresh voices
+                      {refreshing ? 'Refreshing voices…' : 'Refresh voices'}
                     </Button>
                   </div>
                 )}
@@ -190,16 +186,11 @@ export function VoiceConnections({
                       void flow.connect('openrouter');
                     }}
                   >
-                    {flow.pending && !flow.signIn ? (
-                      <>
-                        <CircleNotchIcon size="sm" className="voice-preview-loading" />
-                        Opening sign-in…
-                      </>
-                    ) : connected ? (
-                      'Connect another account'
-                    ) : (
-                      'Sign in with OpenRouter'
-                    )}
+                    {flow.pending && !flow.signIn
+                      ? 'Opening sign-in…'
+                      : connected
+                        ? 'Connect another account'
+                        : 'Sign in with OpenRouter'}
                   </Button>
                 )}
                 <Button

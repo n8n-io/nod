@@ -81,10 +81,8 @@
 }
 .app-account-status > svg {
   flex: none;
-  color: var(--success);
 }
-.app-account-status[data-attention],
-.app-account-status[data-attention] > svg {
+.app-account-status[data-attention] {
   color: var(--warning);
 }
 .app-account-actions {

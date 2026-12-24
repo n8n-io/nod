@@ -9,8 +9,6 @@ import {
   type PointerEvent,
 } from 'react';
 import {
-  FileCodeIcon,
-  TableIcon,
   FileTextIcon,
   HandIcon,
   HighlighterIcon,
@@ -1722,14 +1720,13 @@ function DocumentPreview({ file }: { file: File }) {
         : file.type === 'text/csv'
           ? 'CSV'
           : 'Text';
-  const Icon = type === 'JSON' ? FileCodeIcon : type === 'CSV' ? TableIcon : FileTextIcon;
   const size =
     file.size >= 1024 * 1024
       ? `${(file.size / 1024 / 1024).toFixed(1)} MB`
       : `${Math.max(1, Math.round(file.size / 1024))} KB`;
   return (
     <div className="feedback-document">
-      <Icon size="lg" aria-hidden="true" />
+      <FileTextIcon size="lg" aria-hidden="true" />
       <Tooltip content={file.name}>
         <span className="feedback-document-name">{file.name}</span>
       </Tooltip>

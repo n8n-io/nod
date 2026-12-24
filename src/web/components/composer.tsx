@@ -19,7 +19,6 @@ import {
   ArrowUpIcon,
   PaperclipIcon,
   XIcon,
-  ArrowCounterClockwiseIcon,
   ArrowBendUpLeftIcon,
   SquareFillIcon,
   MicrophoneIcon,
@@ -1198,7 +1197,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                         onClick={() => retryAttachment(item)}
                         aria-label={`Retry ${item.artifact ? 'checking' : 'uploading'} ${item.name}`}
                       >
-                        <ArrowCounterClockwiseIcon size="xs" />
                         Retry
                       </button>
                     </Tooltip>

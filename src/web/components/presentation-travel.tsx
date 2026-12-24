@@ -130,13 +130,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
           >
             <div className="flight-overview">
               <div className="flight-topline">
-                <span className="flight-airline">
-                  <span className="flight-airline-symbol">
-                    <AirplaneTiltIcon aria-hidden="true" />
-                    {!hasDetails && optionIndex === 0 && action}
-                  </span>
-                  <span>{airlines}</span>
-                </span>
+                <span className="flight-airline">{airlines}</span>
                 <div className="flight-summary-meta">
                   {booked || bookingUnknown ? (
                     <span className="flight-status">
@@ -149,7 +143,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                   {flight.price && <span className="flight-price">{flight.price}</span>}
                 </div>
               </div>
-              {flight.journeys.map((journey) => {
+              {flight.journeys.map((journey, journeyIndex) => {
                 const departure = journey.segments[0]!.departure;
                 const arrival = journey.segments.at(-1)!.arrival;
                 const duration =
@@ -179,6 +173,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                           <AirplaneTiltIcon />
                           <i />
                         </span>
+                        {!hasDetails && optionIndex === 0 && journeyIndex === 0 && action}
                         {duration && <span>{duration}</span>}
                         {nonstop && <span>Nonstop</span>}
                       </div>
@@ -443,10 +438,7 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
   return (
     <>
       <div className="seat-context">
-        <div>
-          <AirplaneTiltIcon aria-hidden="true" />
-          <strong>{visual.aircraft || 'Seat plan'}</strong>
-        </div>
+        <strong>{visual.aircraft || 'Seat plan'}</strong>
         {visual.flight && <p>{visual.flight}</p>}
       </div>
       <p className="seat-coverage">
