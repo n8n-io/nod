@@ -15212,7 +15212,7 @@ test('Anthropic workspace connections keep discovery and inference bound to the 
     const headers = new Headers(init?.headers);
     if (url.origin === 'https://pi.dev') {
       assert.equal(headers.get('x-api-key') ?? headers.get('anthropic-workspace-id'), null);
-      return Response.json([catalogEntry('anthropic', 'claude-sonnet-5-6', 1)]);
+      return Response.json([catalogEntry('anthropic', 'claude-sonnet-5-7', 1)]);
     }
     assert.equal(url.origin, 'https://api.anthropic.com');
     const key = headers.get('x-api-key')!;
@@ -15246,11 +15246,11 @@ test('Anthropic workspace connections keep discovery and inference bound to the 
       );
     if (url.pathname === '/v1/models') {
       assert.equal(init?.redirect, 'error');
-      return Response.json({ data: [{ id: 'claude-sonnet-5-5' }, { id: 'claude-sonnet-5-6' }] });
+      return Response.json({ data: [{ id: 'claude-sonnet-5-5' }, { id: 'claude-sonnet-5-7' }] });
     }
     assert.equal(url.pathname, '/v1/messages');
     const body = JSON.parse(String(init?.body));
-    assert.equal(body.model, 'claude-sonnet-5-6');
+    assert.equal(body.model, 'claude-sonnet-5-7');
     assert.equal(body.metadata, undefined);
     const tool = body.tools.find(({ name }: { name: string }) => name === 'fixture_read');
     assert.ok(tool);
@@ -15262,7 +15262,7 @@ test('Anthropic workspace connections keep discovery and inference bound to the 
           id: 'msg_fixture',
           type: 'message',
           role: 'assistant',
-          model: 'claude-sonnet-5-6',
+          model: 'claude-sonnet-5-7',
           content: [],
           stop_reason: null,
           stop_sequence: null,
@@ -15287,7 +15287,7 @@ test('Anthropic workspace connections keep discovery and inference bound to the 
   const backend = createPiModelBackend({ fetch: transport });
   let credential = modelKeyCredential('anthropic', 'sk-ant-api-fixture-scoped', {});
   const definition = (await backend.catalog('anthropic', 'api_key', credential)).find(
-    ({ choice }) => choice.id === 'claude-sonnet-5-6',
+    ({ choice }) => choice.id === 'claude-sonnet-5-7',
   );
   assert.ok(definition);
   const { runtime, model } = await createPiModelRuntime({
@@ -15327,7 +15327,7 @@ test('Anthropic workspace connections keep discovery and inference bound to the 
     );
     assert.deepEqual(
       models.map(({ choice }) => choice.id),
-      ['claude-sonnet-5-5', 'claude-sonnet-5-6'],
+      ['claude-sonnet-5-5', 'claude-sonnet-5-7'],
     );
     assert.ok(!JSON.stringify(models).includes('wrkspc_'));
     const result = await runtime.completeSimple(
@@ -17695,10 +17695,10 @@ test(
     const directory = await mkdtemp(join(tmpdir(), 'nod-claude-picker-'));
     const command = join(directory, 'claude');
     const listed = [
-      { value: 'default', resolvedModel: 'claude-opus-5-6' },
-      { value: 'opus', resolvedModel: 'claude-opus-5-6' },
+      { value: 'default', resolvedModel: 'claude-opus-5-7' },
+      { value: 'opus', resolvedModel: 'claude-opus-5-7' },
       { value: 'fable', resolvedModel: 'claude-fable-5-2' },
-      { value: 'sonnet', resolvedModel: 'claude-sonnet-5-6' },
+      { value: 'sonnet', resolvedModel: 'claude-sonnet-5-7' },
       { value: 'haiku', resolvedModel: 'claude-haiku-5-5' },
     ];
     await writeFile(
@@ -17723,7 +17723,7 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
         assert.equal(String(input), 'https://pi.dev/api/models/providers/anthropic?types=chat');
         return available
           ? Response.json(
-              ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-7'].map((id) =>
+              ['claude-opus-5-7', 'claude-sonnet-5-7', 'claude-opus-5-8'].map((id) =>
                 catalogEntry('anthropic', id, 1),
               ),
             )
@@ -17741,10 +17741,10 @@ process.stdin.once('data', () => console.log(${JSON.stringify(
     assert.deepEqual(loaded.map(({ id }) => id).sort(), [
       'claude-fable-5-2',
       'claude-haiku-5-5',
-      'claude-opus-5-6',
-      'claude-sonnet-5-6',
+      'claude-opus-5-7',
+      'claude-sonnet-5-7',
     ]);
-    assert.equal(defaultModel('anthropic', loaded, 'subscription')?.id, 'claude-opus-5-6');
+    assert.equal(defaultModel('anthropic', loaded, 'subscription')?.id, 'claude-opus-5-7');
     available = false;
     assert.deepEqual((await choices()).map(({ id }) => id).sort(), [
       'claude-fable-5-2',
