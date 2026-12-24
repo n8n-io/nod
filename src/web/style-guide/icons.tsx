@@ -16,7 +16,7 @@ import {
 const iconSet = Object.entries(icons)
   .filter((entry): entry is [string, IconComponent] => /^[A-Z]\w*Icon$/.test(entry[0]))
   .map(([label, Icon]) => ({ label: label.replace(/Icon$/, ''), Icon }));
-const isNod = (Icon: IconComponent) => Icon({}).type === 'svg';
+const isNod = (Icon: IconComponent) => Icon({}).props.viewBox === '0 0 16 16';
 const workflowIcons = new Set<IconComponent>([
   ...Object.values(nodeIcons),
   ...nodeFamilies.map(([, Icon]) => Icon),
@@ -25,12 +25,8 @@ const workflowIcons = new Set<IconComponent>([
 ]);
 const groups = [
   { title: 'Nod', icons: iconSet.filter(({ Icon }) => isNod(Icon)) },
-  {
-    title: 'Legacy',
-    icons: iconSet.filter(({ Icon }) => !isNod(Icon) && !workflowIcons.has(Icon)),
-  },
   { title: 'n8n workflows', icons: iconSet.filter(({ Icon }) => workflowIcons.has(Icon)) },
-].filter((group) => group.icons.length);
+];
 const sizeNames = new Map<number, string>(
   Object.entries(iconSizes).map(([name, pixels]) => [pixels, name]),
 );

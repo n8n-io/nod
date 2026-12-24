@@ -114,13 +114,13 @@ Leave 8 px before a file preview that follows reply text or an action card in th
 
 ## Icons and brand details
 
-| Item               | Rule                                                                                                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Icon set           | Nod's own icons. Only some n8n workflow icons still come from [Phosphor](https://phosphoricons.com). All come from `src/web/ui/icons.tsx` with Phosphor's names, such as `TrashIcon` |
-| Icon sizes         | Only the named sizes below. Page titles have no icon                                                                                                                                 |
-| Icon style         | Outline, with no fills; neutral color, pink for selected navigation, state colors on status icons                                                                                    |
-| Connected services | Logos keep their official colors                                                                                                                                                     |
-| Dot grid           | 24 px, only on the sign-in story and the empty conversation. Never in messages, tables, forms, app lists or Settings.                                                                |
+| Item               | Rule                                                                                                                                                                            |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Icon set           | Nod's own icons, and a few copied from [Phosphor](https://phosphoricons.com) for n8n workflows. All come from `src/web/ui/icons.tsx` with Phosphor's names, such as `TrashIcon` |
+| Icon sizes         | Only the named sizes below. Page titles have no icon                                                                                                                            |
+| Icon style         | Outline, with no fills; neutral color, pink for selected navigation, state colors on status icons                                                                               |
+| Connected services | Logos keep their official colors                                                                                                                                                |
+| Dot grid           | 24 px, only on the sign-in story and the empty conversation. Never in messages, tables, forms, app lists or Settings.                                                           |
 
 An icon's `size` takes a name, not a number. The names live in `src/web/ui/icon-scale.ts`, and service and model logos use them too.
 
@@ -134,11 +134,11 @@ An icon's `size` takes a name, not a number. The names live in `src/web/ui/icon-
 | `xl`  | 32     | Empty states and file previews                                           |
 | `2xl` | 48     | One large mark, such as a finished setup                                 |
 
-An icon's `weight` is separate from its size. It is `regular` unless you set `weight="bold"`, and every size takes both. `defaultIconWeight` in the same file sets the default. The weights live in `iconWeights`, also there. A Nod icon is a line, and `nodIconStrokes` in `src/web/ui/nod-icons.ts` sets how thick each weight is. Phosphor draws each weight as its own shape, and the build ships only those in `iconWeights`, so add a weight in both places before you use it.
+An icon's `weight` is separate from its size. It is `regular` unless you set `weight="bold"`, and every size takes both. `defaultIconWeight` in the same file sets the default. The weights live in `iconWeights`, also there. A Nod icon is a line, and `nodIconStrokes` in `src/web/ui/nod-icons.ts` sets how thick each weight is. A Phosphor icon has its own drawing for each weight, in `src/web/ui/phosphor-icons.ts`. Add a weight in all of these places before you use it.
 
 Leave an icon out when the words beside it say the same thing, such as **Run now**, **Connected** or **Sending…**. Keep one on a button without text, on a warning, on the steps of a task and while a page loads. Files share one icon, because their name or type is shown next to it; only n8n workflows have their own.
 
-Don't set an icon's width, height or stroke in CSS. To add a Nod icon, put its path, drawn in a 16 by 16 box, in `src/web/ui/nod-icons.ts` and wrap it with `nodIcon` in `src/web/ui/icons.tsx`. Until it is drawn, import the Phosphor icon there and wrap it with `phosphorIcon`; `pnpm lint` fails when another file imports Phosphor directly. The Icons page of the style guide, opened with `pnpm style-guide`, shows every icon in both weights, with a slider for the size and each name on hover. It lists the drawn icons under Nod. The n8n workflows group lists every icon the workflow preview and workflow files use, and an icon that is also used elsewhere appears under Nod too. A Phosphor icon used anywhere else appears under Legacy until it is drawn. Icons for workflow nodes are set in `src/web/components/n8n-node-icons.ts`.
+Don't set an icon's width, height or stroke in CSS. To add a Nod icon, put its path, drawn in a 16 by 16 box, in `src/web/ui/nod-icons.ts` and wrap it with `nodIcon` in `src/web/ui/icons.tsx`. Don't install an icon package; `pnpm lint` fails when a file imports Phosphor or Lucide. The Icons page of the style guide, opened with `pnpm style-guide`, shows every icon in both weights, with a slider for the size and each name on hover. It lists the drawn icons under Nod. The n8n workflows group lists every icon the workflow preview and workflow files use, and an icon that is also used elsewhere appears under Nod too. The logo shown for a model provider without its own is `public/logos/server.svg`. Icons for workflow nodes are set in `src/web/components/n8n-node-icons.ts`.
 
 The website has its own icons, one SVG file each in `docs/src/assets/icons`, shown with `docs/src/components/icon.astro`. Changing an app icon doesn't change them, so update the website's file too if both should match.
 

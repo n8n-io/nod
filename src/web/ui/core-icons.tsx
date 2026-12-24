@@ -1,4 +1,3 @@
-import type { Icon as PhosphorIcon } from '@phosphor-icons/react/dist/lib/types';
 import { clsx as cn } from 'clsx';
 import type { JSX, SVGProps } from 'react';
 import { defaultIconWeight, iconSizes, type IconSize, type IconWeight } from './icon-scale';
@@ -16,22 +15,11 @@ export type IconProps = Pick<
 
 export type IconComponent = (props: IconProps) => JSX.Element;
 
-export function phosphorIcon(Component: PhosphorIcon): IconComponent {
-  return function Icon({ size = 'md', weight = defaultIconWeight, className, ...props }) {
-    return (
-      <Component
-        aria-hidden={props['aria-label'] ? undefined : true}
-        {...props}
-        className={cn('icon', className)}
-        size={iconSizes[size]}
-        weight={weight}
-      />
-    );
-  };
-}
+type Drawing = SVGProps<SVGSVGElement> & { d: string };
 
-export function nodIcon(path: string): IconComponent {
+function svgIcon(draw: (weight: IconWeight) => Drawing): IconComponent {
   return function Icon({ size = 'md', weight = defaultIconWeight, className, ...props }) {
+    const { d, ...drawing } = draw(weight);
     return (
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -40,17 +28,32 @@ export function nodIcon(path: string): IconComponent {
         className={cn('icon', className)}
         width={iconSizes[size]}
         height={iconSizes[size]}
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={nodIconStrokes[weight]}
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        {...drawing}
       >
-        <path d={path} />
+        <path d={d} />
       </svg>
     );
   };
+}
+
+export function nodIcon(path: string): IconComponent {
+  return svgIcon((weight) => ({
+    d: path,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: nodIconStrokes[weight],
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  }));
+}
+
+export function phosphorIcon(paths: Record<IconWeight, string>): IconComponent {
+  return svgIcon((weight) => ({
+    d: paths[weight],
+    viewBox: '0 0 256 256',
+    fill: 'currentColor',
+  }));
 }
 
 export const ArrowUpIcon = nodIcon(arrowUpPath);

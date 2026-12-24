@@ -8,30 +8,8 @@ import { brotliCompress } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import './scripts/css-imports.mjs';
-import { iconWeights } from './src/web/ui/icon-scale.ts';
 
 const brotli = promisify(brotliCompress);
-
-function unusedIconWeights(): Plugin {
-  return {
-    name: 'nod-icon-weights',
-    apply: 'build',
-    transform: {
-      filter: { id: /@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/]/ },
-      handler(code, id) {
-        const name = /(\w+)\.es\.js$/.exec(id)?.[1] ?? '';
-        const keep: readonly string[] = iconWeights;
-        let weights = 0;
-        const kept = code.replace(/\n {2}\[\n {4}"(\w+)",[\s\S]*?\n {2}\],?/g, (entry, weight) => {
-          weights += 1;
-          return keep.includes(weight) ? entry : '';
-        });
-        if (weights !== 6) this.error(`Phosphor changed the format of its ${name} icon.`);
-        return { code: kept, map: null };
-      },
-    },
-  };
-}
 
 function startupAssets(): Plugin {
   return {
@@ -175,7 +153,7 @@ function startupAssets(): Plugin {
 export default defineConfig(({ mode }) => {
   const desktop = mode === 'desktop';
   return {
-    plugins: [react(), unusedIconWeights(), !desktop && startupAssets()],
+    plugins: [react(), !desktop && startupAssets()],
     worker: { format: 'es' },
     server: { host: '127.0.0.1', port: 4310, strictPort: true },
     build: {

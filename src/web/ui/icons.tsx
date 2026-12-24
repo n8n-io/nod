@@ -1,13 +1,3 @@
-import { ArrowsMergeIcon as ArrowsMerge } from '@phosphor-icons/react/ArrowsMerge';
-import { ArrowsSplitIcon as ArrowsSplit } from '@phosphor-icons/react/ArrowsSplit';
-import { ClockIcon as Clock } from '@phosphor-icons/react/Clock';
-import { DatabaseIcon as Database } from '@phosphor-icons/react/Database';
-import { HourglassIcon as Hourglass } from '@phosphor-icons/react/Hourglass';
-import { RepeatIcon as Repeat } from '@phosphor-icons/react/Repeat';
-import { RobotIcon as Robot } from '@phosphor-icons/react/Robot';
-import { ScanIcon as Scan } from '@phosphor-icons/react/Scan';
-import { WebhooksLogoIcon as WebhooksLogo } from '@phosphor-icons/react/WebhooksLogo';
-import { WrenchIcon as Wrench } from '@phosphor-icons/react/Wrench';
 import { nodIcon, phosphorIcon } from './core-icons';
 import {
   arrowRightPath,
@@ -45,6 +35,18 @@ import {
   sunPath,
   undoPath,
 } from './nod-icons';
+import {
+  arrowsMergePaths,
+  arrowsSplitPaths,
+  clockPaths,
+  databasePaths,
+  hourglassPaths,
+  repeatPaths,
+  robotPaths,
+  scanPaths,
+  webhooksLogoPaths,
+  wrenchPaths,
+} from './phosphor-icons';
 
 export * from './common-icons';
 
@@ -55,18 +57,18 @@ export const ArrowUUpLeftIcon = nodIcon(undoPath);
 export const ArrowUUpRightIcon = nodIcon(redoPath);
 export const ArrowsClockwiseIcon = nodIcon(refreshPath);
 export const ArrowsInSimpleIcon = nodIcon(collapsePath);
-export const ArrowsMergeIcon = phosphorIcon(ArrowsMerge);
+export const ArrowsMergeIcon = phosphorIcon(arrowsMergePaths);
 export const ArrowsOutSimpleIcon = nodIcon(expandPath);
-export const ArrowsSplitIcon = phosphorIcon(ArrowsSplit);
+export const ArrowsSplitIcon = phosphorIcon(arrowsSplitPaths);
 export const CaretLeftIcon = nodIcon(chevronLeftPath);
 export const ChatCircleIcon = nodIcon(chatPath);
 export const CheckCircleIcon = nodIcon(checkCirclePath);
 export const CircleIcon = nodIcon(circlePath);
-export const ClockIcon = phosphorIcon(Clock);
+export const ClockIcon = phosphorIcon(clockPaths);
 export const CodeIcon = nodIcon(codePath);
 export const CreditCardIcon = nodIcon(cardPath);
 export const CursorIcon = nodIcon(cursorPath);
-export const DatabaseIcon = phosphorIcon(Database);
+export const DatabaseIcon = phosphorIcon(databasePaths);
 export const FilterIcon = nodIcon(filterPath);
 export const FlagIcon = nodIcon(flagPath);
 export const FolderIcon = nodIcon(folderPath);
@@ -77,7 +79,7 @@ export const GridFourIcon = nodIcon(gridPath);
 export const HandIcon = nodIcon(handPath);
 export const HeartIcon = nodIcon(heartPath);
 export const HighlighterIcon = nodIcon(highlighterPath);
-export const HourglassIcon = phosphorIcon(Hourglass);
+export const HourglassIcon = phosphorIcon(hourglassPaths);
 export const KeyboardIcon = nodIcon(keyboardPath);
 export const LeafIcon = nodIcon(leafPath);
 export const LightbulbIcon = nodIcon(bulbPath);
@@ -85,10 +87,10 @@ export const LockKeyIcon = nodIcon(lockPath);
 export const MapPinIcon = nodIcon(pinPath);
 export const MinusIcon = nodIcon(minusPath);
 export const MoonIcon = nodIcon(moonPath);
-export const RepeatIcon = phosphorIcon(Repeat);
-export const RobotIcon = phosphorIcon(Robot);
-export const ScanIcon = phosphorIcon(Scan);
+export const RepeatIcon = phosphorIcon(repeatPaths);
+export const RobotIcon = phosphorIcon(robotPaths);
+export const ScanIcon = phosphorIcon(scanPaths);
 export const SunIcon = nodIcon(sunPath);
 export const TrayArrowDownIcon = nodIcon(importPath);
-export const WebhooksLogoIcon = phosphorIcon(WebhooksLogo);
-export const WrenchIcon = phosphorIcon(Wrench);
+export const WebhooksLogoIcon = phosphorIcon(webhooksLogoPaths);
+export const WrenchIcon = phosphorIcon(wrenchPaths);
