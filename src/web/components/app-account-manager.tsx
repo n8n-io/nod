@@ -10,7 +10,6 @@ import {
   PlusIcon,
   ArrowsClockwiseIcon,
   LinkBreakIcon,
-  UserIcon,
 } from '../ui/icons';
 import { ServiceLogo } from './service-logo';
 import {
@@ -211,9 +210,6 @@ export function AppAccountManager({
               const label = accountLabel(account);
               return (
                 <div className="compact-account" key={account.connectionId} role="listitem">
-                  <span className="app-account-avatar" aria-hidden="true">
-                    <UserIcon />
-                  </span>
                   <div className="compact-account-details" data-analytics-private>
                     <span className="compact-account-name">{identity.primary}</span>
                     {identity.secondary && (

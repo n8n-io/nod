@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DownloadSimpleIcon, ArrowSquareOutIcon, MapPinIcon, UserIcon } from '../ui/icons';
+import { DownloadSimpleIcon, ArrowSquareOutIcon, MapPinIcon } from '../ui/icons';
 import type { contactCards, SharedLocation } from '../../shared/channel-content';
 import { textPreviewBytes } from '../lib/attachment-kind';
 import { apiBytes } from '../lib/api';
@@ -95,26 +95,21 @@ export function SharedMessageCard({
       ) : content && 'contacts' in content ? (
         content.contacts.slice(0, 3).map((contact, index) => (
           <div className="shared-contact" key={index}>
-            <span className="shared-contact-avatar" aria-hidden="true">
-              <UserIcon />
-            </span>
-            <div>
-              <strong>{contact.name}</strong>
-              {contact.organization && <span>{contact.organization}</span>}
-              {contact.title && <span>{contact.title}</span>}
-              {contact.phones.map((phone, index) => (
-                <span key={index}>{phone}</span>
-              ))}
-              {contact.emails.map((email, index) => (
-                <span key={index}>{email}</span>
-              ))}
-              {contact.addresses.map((address, index) => (
-                <span key={index}>{address}</span>
-              ))}
-              {contact.urls.map((url, index) => (
-                <span key={index}>{url}</span>
-              ))}
-            </div>
+            <strong>{contact.name}</strong>
+            {contact.organization && <span>{contact.organization}</span>}
+            {contact.title && <span>{contact.title}</span>}
+            {contact.phones.map((phone, index) => (
+              <span key={index}>{phone}</span>
+            ))}
+            {contact.emails.map((email, index) => (
+              <span key={index}>{email}</span>
+            ))}
+            {contact.addresses.map((address, index) => (
+              <span key={index}>{address}</span>
+            ))}
+            {contact.urls.map((url, index) => (
+              <span key={index}>{url}</span>
+            ))}
           </div>
         ))
       ) : (

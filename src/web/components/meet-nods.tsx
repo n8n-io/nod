@@ -3,7 +3,7 @@ import type { ClayAvatarConfig } from '../../shared/clay-avatar';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { useClayAvailable } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
-import { CalendarDotsIcon, ChatCircleIcon, UsersIcon } from '../ui/icons';
+import { BrainIcon, CalendarDotsIcon, ChatCircleIcon } from '../ui/icons';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/ui';
 import './meet-nods.css';
 
@@ -28,7 +28,7 @@ const features = [
     text: 'It runs its own tasks and schedules. You see them in its panel.',
   },
   {
-    icon: UsersIcon,
+    icon: BrainIcon,
     title: 'One shared memory',
     text: 'Every Nod knows what you’ve told the others, and keeps its own work notes and files.',
   },

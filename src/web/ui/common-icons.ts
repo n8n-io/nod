@@ -7,14 +7,12 @@ import { FileCodeIcon as FileCode } from '@phosphor-icons/react/FileCode';
 import { FileImageIcon as FileImage } from '@phosphor-icons/react/FileImage';
 import { FileVideoIcon as FileVideo } from '@phosphor-icons/react/FileVideo';
 import { LinkBreakIcon as LinkBreak } from '@phosphor-icons/react/LinkBreak';
-import { ListBulletsIcon as ListBullets } from '@phosphor-icons/react/ListBullets';
 import { ListNumbersIcon as ListNumbers } from '@phosphor-icons/react/ListNumbers';
 import { PathIcon as Path } from '@phosphor-icons/react/Path';
 import { PauseIcon as Pause } from '@phosphor-icons/react/Pause';
 import { PlayIcon as Play } from '@phosphor-icons/react/Play';
 import { PresentationIcon as Presentation } from '@phosphor-icons/react/Presentation';
 import { RepeatIcon as Repeat } from '@phosphor-icons/react/Repeat';
-import { SmileyIcon as Smiley } from '@phosphor-icons/react/Smiley';
 import { SquareIcon as Square } from '@phosphor-icons/react/Square';
 import { TableIcon as Table } from '@phosphor-icons/react/Table';
 import { TextBIcon as TextB } from '@phosphor-icons/react/TextB';
@@ -41,6 +39,7 @@ import {
   gaugePath,
   keyPath,
   linkPath,
+  listPath,
   micPath,
   monitorPath,
   morePath,
@@ -53,6 +52,7 @@ import {
   settingsPath,
   sheetPath,
   shieldCheckPath,
+  smileyPath,
   trashPath,
   vaultPath,
   warningPath,
@@ -89,7 +89,7 @@ export const GearIcon = nodIcon(settingsPath);
 export const KeyIcon = nodIcon(keyPath);
 export const LinkIcon = nodIcon(linkPath);
 export const LinkBreakIcon = phosphorIcon(LinkBreak);
-export const ListBulletsIcon = phosphorIcon(ListBullets);
+export const ListBulletsIcon = nodIcon(listPath);
 export const ListChecksIcon = nodIcon(checklistPath);
 export const ListNumbersIcon = phosphorIcon(ListNumbers);
 export const MagnifyingGlassIcon = nodIcon(searchPath);
@@ -107,7 +107,7 @@ export const PlusIcon = nodIcon(plusPath);
 export const PresentationIcon = phosphorIcon(Presentation);
 export const RepeatIcon = phosphorIcon(Repeat);
 export const ShieldCheckIcon = nodIcon(shieldCheckPath);
-export const SmileyIcon = phosphorIcon(Smiley);
+export const SmileyIcon = nodIcon(smileyPath);
 export const SquareIcon = phosphorIcon(Square);
 export const SquareFillIcon = filledIcon(Square);
 export const SquaresFourIcon = nodIcon(appsPath);

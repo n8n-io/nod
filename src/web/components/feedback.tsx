@@ -8,16 +8,7 @@ import {
   type FormEvent,
 } from 'react';
 import { Toast } from '@base-ui/react/toast';
-import {
-  BugIcon,
-  CheckIcon,
-  CopyIcon,
-  LightbulbIcon,
-  ChatCircleIcon,
-  PaperclipIcon,
-  PaperPlaneTiltIcon,
-  XIcon,
-} from '../ui/icons';
+import { CheckIcon, CopyIcon, PaperclipIcon, PaperPlaneTiltIcon, XIcon } from '../ui/icons';
 import {
   feedbackAttachmentAccept,
   feedbackAttachmentMimeType,
@@ -52,9 +43,9 @@ import './feedback.css';
 import './editor-formatting.css';
 
 const categories = [
-  { id: 'bug', title: 'Bug', icon: BugIcon },
-  { id: 'feature', title: 'Idea', icon: LightbulbIcon },
-  { id: 'other', title: 'Other', icon: ChatCircleIcon },
+  { id: 'bug', title: 'Bug' },
+  { id: 'feature', title: 'Idea' },
+  { id: 'other', title: 'Other' },
 ] as const;
 
 async function encodeAttachment(file: File): Promise<SubmittedAttachment> {
@@ -827,7 +818,6 @@ function FeedbackDraftDialog({
                           setPreview(false);
                         }}
                       >
-                        <item.icon aria-hidden="true" />
                         {item.title}
                       </button>
                     ))}

@@ -1413,7 +1413,7 @@ export const MessageBubble = memo(function MessageBubble({
                         aria-label="Reply to message"
                         onClick={() => reply('button')}
                       >
-                        <ArrowBendUpLeftIcon aria-hidden="true" />
+                        <ArrowBendUpLeftIcon size="nav" aria-hidden="true" />
                       </button>
                     </TooltipTrigger>
                   )}
@@ -1445,7 +1445,7 @@ export const MessageBubble = memo(function MessageBubble({
                             />
                           }
                         >
-                          <SmileyIcon aria-hidden="true" />
+                          <SmileyIcon size="nav" aria-hidden="true" />
                         </Popover.Trigger>
                       </TooltipTrigger>
                       <Popover.Portal>
@@ -1498,9 +1498,9 @@ export const MessageBubble = memo(function MessageBubble({
                         onClick={() => void copy('button')}
                       >
                         {copied ? (
-                          <CheckIcon aria-hidden="true" />
+                          <CheckIcon size="nav" aria-hidden="true" />
                         ) : (
-                          <CopyIcon aria-hidden="true" />
+                          <CopyIcon size="nav" aria-hidden="true" />
                         )}
                       </button>
                     </TooltipTrigger>

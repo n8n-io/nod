@@ -8,7 +8,6 @@ import {
   ArrowSquareOutIcon,
   GearIcon,
   LinkBreakIcon,
-  UserIcon,
 } from '../ui/icons';
 import { NodAvatar } from '../components/bot-avatar';
 import { IntegrationCard } from '../components/integration-card';
@@ -694,9 +693,11 @@ export function Channels() {
                   </DialogTitle>
                 </div>
                 <div className="compact-account" data-analytics-private>
-                  <span className="app-account-avatar" aria-hidden="true">
-                    {editing === 'telegram' ? <NodAvatar size="sm" paused /> : <UserIcon />}
-                  </span>
+                  {editing === 'telegram' && (
+                    <span className="app-account-avatar" aria-hidden="true">
+                      <NodAvatar size="sm" paused />
+                    </span>
+                  )}
                   <div className="compact-account-details">
                     <span className="compact-account-name">
                       {selected?.setup?.accountName ||
@@ -728,20 +729,15 @@ export function Channels() {
                 </div>
                 {editing === 'telegram' && (
                   <div className="channel-authorized-account" data-analytics-private>
-                    <span className="app-account-avatar" aria-hidden="true">
-                      <UserIcon />
+                    <span className="channel-identity-label">Allowed account</span>
+                    <span className="compact-account-name">
+                      {telegramSetup?.pairedUser || 'Your Telegram account'}
                     </span>
-                    <div className="compact-account-details">
-                      <span className="channel-identity-label">Allowed account</span>
-                      <span className="compact-account-name">
-                        {telegramSetup?.pairedUser || 'Your Telegram account'}
+                    {telegramSetup?.pairedUsername && (
+                      <span className="compact-account-email">
+                        @{telegramSetup.pairedUsername.replace(/^@/, '')}
                       </span>
-                      {telegramSetup?.pairedUsername && (
-                        <span className="compact-account-email">
-                          @{telegramSetup.pairedUsername.replace(/^@/, '')}
-                        </span>
-                      )}
-                    </div>
+                    )}
                   </div>
                 )}
                 {editing === 'telegram' &&

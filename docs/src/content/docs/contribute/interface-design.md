@@ -128,7 +128,7 @@ An icon's `size` takes a name, not a number. The names live in `src/web/ui/icon-
 | ----- | ------ | ------------------------------------------------------------------------ |
 | `xs`  | 12     | Marks inside a small control or a line of small text                     |
 | `sm`  | 14     | Carets, inline details and compact rows                                  |
-| `nav` | 16     | Links in the app sidebar and the Settings sidebar                        |
+| `nav` | 16     | Links in the app sidebar and the Settings sidebar, and message buttons   |
 | `md`  | 20     | Buttons, menus, rows and card headings. The default, so leave `size` out |
 | `lg`  | 24     | Service logos and attachments                                            |
 | `xl`  | 32     | Empty states and file previews                                           |
@@ -142,7 +142,7 @@ The website has its own icons, one SVG file each in `docs/src/assets/icons`, sho
 
 Don't show a construction grid. Keep the existing reduced-motion behaviour. The brand guide doesn't define motion for product interfaces yet.
 
-The sidebar is 96 px wide when collapsed and 224 px when expanded. Keep its 44 px Nod mark and navigation icons the same size and position through the width transition. Chat message actions and composer controls share 32 px targets and 4 px gaps.
+The sidebar is 96 px wide when collapsed and 224 px when expanded. Keep its 44 px Nod mark and navigation icons the same size and position through the width transition. Composer and chat header controls have 32 px targets, and the buttons shown when you point at a message have 28 px targets. All use 4 px gaps.
 
 The sidebar toggle sits at the middle of its divider. Its rounded panel outline has a wider sidebar pane when open and a narrow inset when closed. Keep a 44 × 44 px target around the 32 × 32 px circular face. Reveal it near the edge after 120 ms, wait 300 ms before hiding it, and keep it visible through the sidebar transition. Keyboard focus and touch keep it available; reduced motion removes the animation and delays.
 
