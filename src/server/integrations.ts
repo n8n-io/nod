@@ -1576,7 +1576,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         'This action matches no connected app. To find the exact action name, call apps with action SEARCH_TOOLS and args {"query":"what you need"}.',
         403,
       );
-    if (!/^[A-Z][A-Z0-9_]*_[A-Z0-9_]+$/.test(action)) throw unmatched();
+    if (!/^[A-Z][A-Z0-9_]*_[A-Z0-9_.]+$/.test(action)) throw unmatched();
     const rows = await connectionRows(ownerId, client);
     const selected = connectionId ? rows.find((row) => row.id === connectionId) : undefined;
     if (connectionId && !selected)

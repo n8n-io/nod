@@ -13157,6 +13157,42 @@ test('large Gmail searches hydrate visible schemas and exact names without loadi
   assert.deepEqual(requests, []);
 });
 
+test('one tool name with dots does not lose the other apps in a search', async (t) => {
+  const client = new Composio({
+    apiKey: 'fixture-key-never-live',
+    baseURL: 'https://proxy.fixture.invalid',
+    allowTracking: false,
+    disableVersionCheck: true,
+  });
+  const dotted = 'NOTES_MCP_NOTES.PAGES.GET';
+  const tool = (slug: string, toolkit: string) => ({
+    toolSlug: slug,
+    toolkit,
+    description: `Run ${slug}`,
+    inputSchema: { type: 'object' },
+    hasFullSchema: true,
+  });
+  t.mock.method(client.sessions, 'create', async () => ({
+    sessionId: 'fixture-session',
+    search: async () => ({
+      success: true,
+      error: null,
+      toolSchemas: {
+        GMAIL_FETCH_EMAILS: tool('GMAIL_FETCH_EMAILS', 'gmail'),
+        [dotted]: tool(dotted, 'notes_mcp'),
+      },
+      results: [],
+    }),
+  }));
+  const provider = createComposioProvider({ proxy: composioProxyFixture(client) });
+  const session = await provider.createSession('fixture-owner', {
+    gmail: ['owned-gmail-account'],
+    notes_mcp: ['owned-notes-account'],
+  });
+  const { tools } = await session.search('Find recent messages and notes');
+  assert.deepEqual(Object.keys(tools as object), ['GMAIL_FETCH_EMAILS', dotted]);
+});
+
 test('mixed built-in app searches hydrate visible schemas and dynamic apps keep full hydration', async (t) => {
   const client = new Composio({
     apiKey: 'fixture-key-never-live',
