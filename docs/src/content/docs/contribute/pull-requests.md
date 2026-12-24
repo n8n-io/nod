@@ -112,8 +112,8 @@ Dependabot doesn't update Python packages installed inline in Dockerfiles, tools
 
 Update Pi by hand. Dependabot can move one Pi package without the other, which leaves two copies of `@earendil-works/pi-ai` whose types don't match. It also can't move Nod's patches to Pi, which `patches/` keeps per Pi version.
 
-1. Set `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` to the same version in `package.json`, then run `pnpm install`.
-2. Move each Pi patch to the new version. Run `pnpm patch <package>@<version> --edit-dir <folder>`, apply the old patch file inside that folder, port any part that no longer applies, then run `pnpm patch-commit <folder>`. Delete the old patch file and point `patchedDependencies` in `pnpm-workspace.yaml` at the new one.
+1. Set `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` to the same version in `package.json`. Remove both Pi entries from `patchedDependencies` in `pnpm-workspace.yaml`, but keep the patch files, then run `pnpm install`. pnpm stops on a patch for a version that is no longer installed.
+2. Move each Pi patch to the new version. Run `pnpm patch <package>@<version> --edit-dir <folder>`, apply the old patch file inside that folder, port any part that no longer applies, then run `pnpm patch-commit <folder>`. It adds the new entry to `patchedDependencies`. Delete the old patch file.
 3. Check that every default model in `src/shared/model-defaults.ts` is still in Pi's model list, and update [Models](/connect/models/) if a default or listed model changes.
 4. Run `pnpm run check` and `pnpm test`.
 
