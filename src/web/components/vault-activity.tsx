@@ -1,6 +1,6 @@
 import { Tooltip } from '../ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
-import { CircleHelp, CreditCard, Hash, KeyRound, Pause } from '../ui/icons';
+import { QuestionIcon, CreditCardIcon, HashIcon, KeyIcon, PauseIcon } from '../ui/icons';
 import type { VaultActivity, VaultActivityEntry } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
 import { formatDayLabel, formatTime, useDateFormat, type DateFormat } from '../lib/date-format';
@@ -10,15 +10,15 @@ import { vaultActivityTitle, vaultReasons as reasons } from '../../shared/vault-
 import './vault-details.css';
 
 const icons = {
-  sign_in: KeyRound,
-  session: KeyRound,
-  code: Hash,
-  held: Pause,
-  asked: CircleHelp,
-  card: CreditCard,
-  uncertain: Pause,
-  permission: KeyRound,
-  reveal: KeyRound,
+  sign_in: KeyIcon,
+  session: KeyIcon,
+  code: HashIcon,
+  held: PauseIcon,
+  asked: QuestionIcon,
+  card: CreditCardIcon,
+  uncertain: PauseIcon,
+  permission: KeyIcon,
+  reveal: KeyIcon,
 };
 
 function pill(entry: VaultActivityEntry): [string, string] {
@@ -34,10 +34,12 @@ export function VaultUse({
   entry,
   open,
   format,
+  glyph = true,
 }: {
   entry: VaultActivityEntry;
   open?(): void;
   format?: DateFormat;
+  glyph?: boolean;
 }) {
   const savedFormat = useDateFormat();
   const displayFormat = format ?? savedFormat;
@@ -45,9 +47,11 @@ export function VaultUse({
   const [text, tone] = pill(entry);
   const content = (
     <>
-      <span className={`vault-glyph is-${entry.action}`} aria-hidden="true">
-        <Icon size={14} />
-      </span>
+      {glyph && (
+        <span className={`vault-glyph is-${entry.action}`} aria-hidden="true">
+          <Icon size="sm" />
+        </span>
+      )}
       <span className="vault-use-text">
         <b>{vaultActivityTitle(entry, displayFormat.locale)}</b>
         <span>{[formatTime(entry.at, displayFormat), entry.task].filter(Boolean).join(' · ')}</span>

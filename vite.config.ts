@@ -8,8 +8,37 @@ import { brotliCompress } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import './scripts/css-imports.mjs';
+import { iconWeights } from './src/web/ui/icon-scale.ts';
 
 const brotli = promisify(brotliCompress);
+
+function unusedIconWeights(): Plugin {
+  const filled = new Set<string>();
+  return {
+    name: 'nod-icon-weights',
+    apply: 'build',
+    async buildStart() {
+      for (const file of ['core-icons.tsx', 'common-icons.ts', 'icons.tsx']) {
+        const source = await readFile(join(import.meta.dirname, 'src/web/ui', file), 'utf8');
+        for (const [, name] of source.matchAll(/filledIcon\((\w+)\)/g)) filled.add(name);
+      }
+    },
+    transform: {
+      filter: { id: /@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/]/ },
+      handler(code, id) {
+        const name = /(\w+)\.es\.js$/.exec(id)?.[1] ?? '';
+        const keep: string[] = filled.has(name) ? [...iconWeights, 'fill'] : [...iconWeights];
+        let weights = 0;
+        const kept = code.replace(/\n {2}\[\n {4}"(\w+)",[\s\S]*?\n {2}\],?/g, (entry, weight) => {
+          weights += 1;
+          return keep.includes(weight) ? entry : '';
+        });
+        if (weights !== 6) this.error(`Phosphor changed the format of its ${name} icon.`);
+        return { code: kept, map: null };
+      },
+    },
+  };
+}
 
 function startupAssets(): Plugin {
   return {
@@ -153,7 +182,7 @@ function startupAssets(): Plugin {
 export default defineConfig(({ mode }) => {
   const desktop = mode === 'desktop';
   return {
-    plugins: [react(), !desktop && startupAssets()],
+    plugins: [react(), unusedIconWeights(), !desktop && startupAssets()],
     worker: { format: 'es' },
     server: { host: '127.0.0.1', port: 4310, strictPort: true },
     build: {
@@ -194,7 +223,7 @@ export default defineConfig(({ mode }) => {
                   { name: 'editor', test: /[\\/]web[\\/]lib[\\/]composer-editor\.ts$/ },
                   {
                     name: 'controls',
-                    test: /[\\/]web[\\/]ui[\\/](?:ui\.tsx|icon-drawings\.ts)$/,
+                    test: /[\\/]web[\\/]ui[\\/]ui\.tsx$/,
                   },
                   {
                     name: 'file-controls',
@@ -222,7 +251,7 @@ export default defineConfig(({ mode }) => {
                 ],
               },
             },
-        treeshake: { manualPureFunctions: ['n8nIcon', 'lucideIcon'] },
+        treeshake: { manualPureFunctions: ['phosphorIcon', 'filledIcon', 'nodIcon'] },
       },
     },
   };

@@ -15,18 +15,18 @@ import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
 import {
-  Ellipsis,
-  File,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  Folder,
-  LayoutGrid,
-  List,
-  ListSort,
-  Presentation,
-  Search,
-  Trash2,
+  DotsThreeIcon,
+  FileIcon,
+  FileImageIcon,
+  TableIcon,
+  FileTextIcon,
+  FolderIcon,
+  GridFourIcon,
+  ListBulletsIcon,
+  FilterIcon,
+  PresentationIcon,
+  MagnifyingGlassIcon,
+  TrashIcon,
   type IconComponent,
 } from '../ui/icons';
 import { PageHeader } from '../components/page-title';
@@ -60,17 +60,17 @@ const typeLabels: Record<ArtifactType, string> = {
   files: 'Files',
 };
 const typeIcons: Record<ArtifactType, IconComponent> = {
-  docs: FileText,
-  slides: Presentation,
-  data: FileSpreadsheet,
-  images: FileImage,
-  files: File,
+  docs: FileTextIcon,
+  slides: PresentationIcon,
+  data: TableIcon,
+  images: FileImageIcon,
+  files: FileIcon,
 };
 
 function EmptyState({ icon: Icon, children }: { icon: IconComponent; children: string }) {
   return (
     <div className="artifacts-empty">
-      <Icon size={32} />
+      <Icon size="xl" />
       <p>{children}</p>
     </div>
   );
@@ -134,7 +134,7 @@ function ArtifactCards({
                     <FileGlyph
                       name={entry.artifact.name}
                       mimeType={entry.artifact.mimeType}
-                      size={20}
+                      size="md"
                     />
                   </span>
                 ) : kind === 'image' ? (
@@ -148,7 +148,7 @@ function ArtifactCards({
                     <FileGlyph
                       name={entry.artifact.name}
                       mimeType={entry.artifact.mimeType}
-                      size={32}
+                      size="xl"
                     />
                   </span>
                 )}
@@ -167,7 +167,7 @@ function ArtifactCards({
                 className="artifacts-card-menu"
                 trigger={
                   <Button variant="ghost" size="icon" title="Options">
-                    <Ellipsis size={18} aria-hidden="true" />
+                    <DotsThreeIcon aria-hidden="true" />
                   </Button>
                 }
               >
@@ -179,7 +179,7 @@ function ArtifactCards({
                       onDelete(entry);
                     }}
                   >
-                    <Trash2 size={16} aria-hidden="true" />
+                    <TrashIcon aria-hidden="true" />
                     Delete
                   </ActionMenuItem>
                 )}
@@ -373,7 +373,7 @@ export function Artifacts({
               label="Sort"
               trigger={
                 <Button variant="ghost" size="icon" title={`Sort: ${sortLabels[sort]}`}>
-                  <ListSort size={18} />
+                  <FilterIcon />
                 </Button>
               }
             >
@@ -405,10 +405,10 @@ export function Artifacts({
               }}
             >
               <Toggle value="grid" className="artifacts-view" aria-label="Grid" title="Grid">
-                <LayoutGrid size={18} />
+                <GridFourIcon />
               </Toggle>
               <Toggle value="list" className="artifacts-view" aria-label="List" title="List">
-                <List size={18} />
+                <ListBulletsIcon />
               </Toggle>
             </ToggleGroup>
           </div>
@@ -425,13 +425,13 @@ export function Artifacts({
                 <Loading label="Loading artifacts" />
               </div>
             ) : !shown.length && search ? (
-              <EmptyState icon={Search}>{`Nothing matches “${search}”.`}</EmptyState>
+              <EmptyState icon={MagnifyingGlassIcon}>{`Nothing matches “${search}”.`}</EmptyState>
             ) : !shown.length && type ? (
               <EmptyState
                 icon={typeIcons[type]}
               >{`Nothing in ${typeLabels[type]} yet.`}</EmptyState>
             ) : !shown.length ? (
-              <EmptyState icon={Folder}>
+              <EmptyState icon={FolderIcon}>
                 No artifacts yet. Every file Nod shares is kept here, with every version.
               </EmptyState>
             ) : (

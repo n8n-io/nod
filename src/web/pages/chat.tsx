@@ -19,7 +19,14 @@ import {
   type SetStateAction,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { ArrowDown, Check, CornerUpLeft, LoaderCircle, Repeat, Route } from '../ui/common-icons';
+import {
+  ArrowDownIcon,
+  CheckIcon,
+  ArrowBendUpLeftIcon,
+  CircleNotchIcon,
+  RepeatIcon,
+  PathIcon,
+} from '../ui/common-icons';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 
 const TraceDrawer = lazy(() =>
@@ -348,7 +355,7 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
               <ServiceLogo
                 slug={slug}
                 logoUrl={catalog.data?.find((entry) => entry.slug === slug)?.logoUrl}
-                size={14}
+                size="sm"
               />
               {senderApps[slug]!.name}
             </button>
@@ -493,7 +500,7 @@ function TaskCards({
                         task.source === 'telegram' ? '/logos/telegram.svg' : connection?.logoUrl
                       }
                       connectionId={connection?.connectionId}
-                      size={16}
+                      size="md"
                     />
                     <span className="sr-only">
                       {task.source === 'telegram'
@@ -508,7 +515,7 @@ function TaskCards({
               )}
               {task.kind === 'ongoing' && (
                 <>
-                  <Repeat size={12} aria-hidden="true" />
+                  <RepeatIcon size="xs" aria-hidden="true" />
                   Repeats
                 </>
               )}
@@ -519,9 +526,9 @@ function TaskCards({
                   )}
                   <span className="task-state">
                     {state === 'working' ? (
-                      <LoaderCircle size={12} className="spin" aria-hidden="true" />
+                      <CircleNotchIcon size="xs" className="spin" aria-hidden="true" />
                     ) : state === 'done' || state === 'sent' ? (
-                      <Check size={12} aria-hidden="true" />
+                      <CheckIcon size="xs" aria-hidden="true" />
                     ) : null}
                     {label}
                   </span>
@@ -3189,7 +3196,7 @@ export function Chat({
             aria-pressed={tracing}
             onClick={() => toggleTrace(!tracing)}
           >
-            <Route size={16} />
+            <PathIcon />
           </Button>
         </Tooltip>
       )}
@@ -3295,7 +3302,7 @@ export function Chat({
             )}
             {unreadPending && !unreadError && readCursor && (
               <div className="history-control" role="status">
-                <LoaderCircle size={16} className="spin" aria-hidden="true" />
+                <CircleNotchIcon className="spin" aria-hidden="true" />
                 Finding new messages
               </div>
             )}
@@ -3314,7 +3321,7 @@ export function Chat({
                   </>
                 ) : loadingHistory ? (
                   <span className="history-loading" role="status">
-                    <LoaderCircle size={16} className="spin" aria-hidden="true" />
+                    <CircleNotchIcon className="spin" aria-hidden="true" />
                     Loading earlier messages
                   </span>
                 ) : null}
@@ -3401,7 +3408,7 @@ export function Chat({
                     onReturnToMemory();
                   }}
                 >
-                  <CornerUpLeft size={16} />
+                  <ArrowBendUpLeftIcon />
                   Back to Memory
                 </Button>
               )}
@@ -3418,7 +3425,7 @@ export function Chat({
                     cancelFocusedMessage();
                   }}
                 >
-                  <CornerUpLeft size={16} />
+                  <ArrowBendUpLeftIcon />
                   Return to previous position
                 </Button>
               )}
@@ -3441,7 +3448,7 @@ export function Chat({
                     bottom.current?.scrollIntoView({ block: 'end', behavior: scrollBehavior() });
                   }}
                 >
-                  <ArrowDown size={16} />
+                  <ArrowDownIcon />
                   {unseen
                     ? `${unseen > 99 ? '99+' : unseen} new ${unseen === 1 ? 'reply' : 'replies'}`
                     : 'Back to latest'}
@@ -3504,7 +3511,7 @@ export function Chat({
             state.configuration.modelChecking &&
             !state.configuration.modelIssue && (
               <div className="chat-model-check" role="status">
-                <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                <CircleNotchIcon size="sm" className="spin" aria-hidden="true" />
                 Checking your model connection…
               </div>
             )}

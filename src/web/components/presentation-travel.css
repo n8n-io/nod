@@ -39,14 +39,10 @@
   position: relative;
   display: grid;
   place-items: center;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
   color: var(--color-text-tertiary);
-}
-.flight-airline-symbol > svg {
-  width: 16px;
-  height: 16px;
 }
 .flight-summary-meta {
   display: flex;
@@ -321,7 +317,7 @@
 }
 .flight-segment-route {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr);
   gap: 12px;
   align-items: center;
   margin-top: 10px;

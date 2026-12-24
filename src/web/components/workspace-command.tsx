@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { ChevronRight, LoaderCircle } from '../ui/icons';
+import { CaretRightIcon, CircleNotchIcon } from '../ui/icons';
 import type { WorkspaceCommand } from '../../shared/contracts';
 import type { TrustStep } from '../../shared/trust';
 import { usePageData } from '../hooks/use-page-data';
@@ -27,11 +27,11 @@ export function WorkspaceCommandLine({ command, onOpen }: { command: Command; on
       <code title={command.command}>{command.command}</code>
       <span className="workspace-command-status">
         {command.state === 'running' && (
-          <LoaderCircle size={12} className="spin" aria-hidden="true" />
+          <CircleNotchIcon size="xs" className="spin" aria-hidden="true" />
         )}
         {commandStatus(command)}
       </span>
-      <ChevronRight size={12} aria-hidden="true" />
+      <CaretRightIcon size="xs" aria-hidden="true" />
     </button>
   );
 }

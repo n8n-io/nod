@@ -4,7 +4,15 @@ import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { Meter } from '@base-ui/react/meter';
 import type { useVoiceRecorder } from '../hooks/use-voice-recorder';
-import { Check, LoaderCircle, Mic, Pause, Play, Trash2, X } from '../ui/common-icons';
+import {
+  CheckIcon,
+  CircleNotchIcon,
+  MicrophoneIcon,
+  PauseFillIcon,
+  PlayFillIcon,
+  TrashIcon,
+  XIcon,
+} from '../ui/common-icons';
 import { Button, keepFocusInside, PopoverPositioner, PopoverRoot } from '../ui/ui';
 import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from '../ui/action-menu';
 import './audio-player.css';
@@ -151,7 +159,9 @@ export function MicrophonePicker({
               }}
             >
               <span>{choice.label}</span>
-              {choice.id === (selected?.deviceId ?? '') && <Check size={14} aria-hidden="true" />}
+              {choice.id === (selected?.deviceId ?? '') && (
+                <CheckIcon size="sm" aria-hidden="true" />
+              )}
             </ActionMenuItem>
           ))}
           {!microphoneAccess && (
@@ -164,9 +174,9 @@ export function MicrophonePicker({
               }}
             >
               {recorder.discovering ? (
-                <LoaderCircle size={14} className="spin" />
+                <CircleNotchIcon size="sm" className="spin" />
               ) : (
-                <Mic size={14} />
+                <MicrophoneIcon size="sm" />
               )}
               {recorder.discovering ? 'Waiting for permission…' : 'Allow microphone access'}
             </ActionMenuItem>
@@ -336,11 +346,11 @@ function RecordingPreview({
         }}
       >
         {waiting ? (
-          <LoaderCircle size={20} className="spin" />
+          <CircleNotchIcon className="spin" />
         ) : playing ? (
-          <Pause size={20} fill="currentColor" />
+          <PauseFillIcon />
         ) : (
-          <Play size={20} solid />
+          <PlayFillIcon />
         )}
       </button>
       <Tooltip
@@ -438,7 +448,7 @@ export function VoiceRecorder({
           </div>
         ) : (
           <div className="voice-recorder-status" role="status">
-            <LoaderCircle size={16} className="spin" />
+            <CircleNotchIcon className="spin" />
             <span>
               {phase === 'requesting'
                 ? 'Waiting for microphone…'
@@ -473,7 +483,7 @@ export function VoiceRecorder({
             onClick={preparing ? onCancel : onDiscard}
             disabled={sending && !preparing}
           >
-            {preparing ? <X size={16} /> : <Trash2 size={16} />}
+            {preparing ? <XIcon /> : <TrashIcon />}
           </Button>
         </div>
       </div>

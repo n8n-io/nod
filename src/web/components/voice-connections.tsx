@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import type { SpeechVoice } from '../../shared/speech';
 import { useModelSignIn, useModels } from '../hooks/use-models';
-import { Check, ExternalLink, LoaderCircle, RefreshCw } from '../ui/icons';
+import { CheckIcon, ArrowSquareOutIcon, CircleNotchIcon, ArrowsClockwiseIcon } from '../ui/icons';
 import { modelProviderNames } from '../../shared/models';
 import { ModelKeyHelp } from './models';
 import { useSettingsDraft } from './settings-drafts';
@@ -139,7 +139,7 @@ export function VoiceConnections({
             {connected && keyProvider !== provider && (
               <>
                 <p className="voice-connection-status">
-                  {available && <Check size={14} aria-hidden="true" />}
+                  {available && <CheckIcon size="sm" aria-hidden="true" />}
                   {available
                     ? `Uses your ${modelProviderNames[provider]} connection`
                     : `No voices are available from your ${modelProviderNames[provider]} connection.`}
@@ -152,7 +152,7 @@ export function VoiceConnections({
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Browse voices <ExternalLink size={13} />
+                      Browse voices <ArrowSquareOutIcon size="sm" />
                     </a>
                     <Button
                       type="button"
@@ -166,8 +166,8 @@ export function VoiceConnections({
                         void onRefresh().finally(() => setRefreshing(false));
                       }}
                     >
-                      <RefreshCw
-                        size={14}
+                      <ArrowsClockwiseIcon
+                        size="sm"
                         className={refreshing ? 'voice-preview-loading' : undefined}
                       />
                       Refresh voices
@@ -192,7 +192,7 @@ export function VoiceConnections({
                   >
                     {flow.pending && !flow.signIn ? (
                       <>
-                        <LoaderCircle size={14} className="voice-preview-loading" />
+                        <CircleNotchIcon size="sm" className="voice-preview-loading" />
                         Opening sign-in…
                       </>
                     ) : connected ? (
@@ -361,7 +361,7 @@ export function VoiceConnections({
                     disabled={disabled || flow.pending || models.busy}
                     onClick={flow.reopen}
                   >
-                    Open sign-in <ExternalLink size={14} />
+                    Open sign-in <ArrowSquareOutIcon size="sm" />
                   </Button>
                   <Button
                     type="button"

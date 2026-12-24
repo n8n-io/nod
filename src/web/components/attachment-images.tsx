@@ -1,4 +1,4 @@
-import { Maximize2, Play } from '../ui/icons';
+import { ArrowsOutSimpleIcon, PlayIcon } from '../ui/icons';
 import { useEffect, useRef } from 'react';
 import { FileActions, fileDrag, prepareFile } from './file-actions';
 import type { Artifact } from '../../shared/contracts';
@@ -48,14 +48,14 @@ function AttachmentThumbnail({ image }: { image: ImagePreview }) {
       <>
         <AttachmentVideo item={image} preview />
         <span className="attachment-media-label" aria-hidden="true">
-          <Play size={24} />
+          <PlayIcon size="lg" />
           Video
         </span>
       </>
     );
   return (
     <span className="attachment-media-thumbnail" aria-hidden="true">
-      <FileGlyph name={image.name} mimeType={image.mimeType ?? ''} size={24} />
+      <FileGlyph name={image.name} mimeType={image.mimeType ?? ''} size="lg" />
       <span className="attachment-document-name">{image.name}</span>
     </span>
   );
@@ -143,7 +143,7 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                     })
                   }
                 >
-                  <Maximize2 size={16} />
+                  <ArrowsOutSimpleIcon />
                 </Button>
               </div>
               {index === 3 && images.length > visible.length && (

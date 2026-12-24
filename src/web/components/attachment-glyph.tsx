@@ -1,48 +1,49 @@
 import {
-  File,
-  FileArchive,
-  FileAudio,
-  FileCode,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  FileVideo,
-  Presentation,
-  Workflow,
+  FileIcon,
+  FileArchiveIcon,
+  FileAudioIcon,
+  FileCodeIcon,
+  FileImageIcon,
+  TableIcon,
+  FileTextIcon,
+  FileVideoIcon,
+  PresentationIcon,
+  TreeStructureIcon,
 } from '../ui/common-icons';
+import type { IconSize } from '../ui/core-icons';
 import { attachmentKind } from '../lib/attachment-kind';
 
 export function FileGlyph({
   name,
   mimeType,
-  size = 16,
+  size,
   className,
 }: {
   name: string;
   mimeType: string;
-  size?: number;
+  size?: IconSize;
   className?: string;
 }) {
   const kind = attachmentKind(mimeType, name);
   const Icon =
     kind === 'image'
-      ? FileImage
+      ? FileImageIcon
       : kind === 'audio'
-        ? FileAudio
+        ? FileAudioIcon
         : kind === 'video'
-          ? FileVideo
+          ? FileVideoIcon
           : kind === 'archive'
-            ? FileArchive
+            ? FileArchiveIcon
             : kind === 'csv' || kind === 'spreadsheet'
-              ? FileSpreadsheet
+              ? TableIcon
               : kind === 'presentation'
-                ? Presentation
+                ? PresentationIcon
                 : kind === 'n8n-workflow'
-                  ? Workflow
+                  ? TreeStructureIcon
                   : kind === 'html' || (kind === 'text' && /\.(?!txt$|log$)[a-z0-9]+$/i.test(name))
-                    ? FileCode
+                    ? FileCodeIcon
                     : kind
-                      ? FileText
-                      : File;
+                      ? FileTextIcon
+                      : FileIcon;
   return <Icon className={className} size={size} aria-hidden="true" />;
 }

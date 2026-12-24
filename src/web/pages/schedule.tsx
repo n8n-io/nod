@@ -1,12 +1,11 @@
 import { Fragment, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import {
-  ChevronDown,
-  ChevronRight,
-  LoaderCircle,
-  MessageCircle,
-  Play,
-  Sparkles,
-  Square,
+  CaretDownIcon,
+  CaretRightIcon,
+  CircleNotchIcon,
+  ChatCircleIcon,
+  PlayIcon,
+  SquareIcon,
 } from '../ui/icons';
 import type {
   Activity,
@@ -298,7 +297,7 @@ export function ScheduleRow({
                 aria-label={`Open the question for ${schedule.title}`}
                 onClick={() => focusMessage(questionMessageId)}
               >
-                <MessageCircle size={12} aria-hidden="true" />
+                <ChatCircleIcon size="xs" aria-hidden="true" />
                 Needs your input
               </button>
             ) : (
@@ -334,17 +333,17 @@ export function ScheduleRow({
           }}
         >
           {starting ? (
-            <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            <CircleNotchIcon className="spin" aria-hidden="true" />
           ) : activeStatus ? (
             <StatusIcon status={activeStatus} />
           ) : (
-            <Play size={16} aria-hidden="true" />
+            <PlayIcon aria-hidden="true" />
           )}
         </Button>
         {onOpen ? (
-          <ChevronRight size={16} className="schedule-row-chevron" aria-hidden="true" />
+          <CaretRightIcon className="schedule-row-chevron" aria-hidden="true" />
         ) : (
-          <ChevronDown size={16} className="schedule-row-chevron" aria-hidden="true" />
+          <CaretDownIcon className="schedule-row-chevron" aria-hidden="true" />
         )}
       </div>
       {live && (
@@ -383,9 +382,9 @@ export function ScheduleRow({
                     onClick={() => void stopRun()}
                   >
                     {stopping ? (
-                      <LoaderCircle size={16} className="spin" aria-hidden="true" />
+                      <CircleNotchIcon className="spin" aria-hidden="true" />
                     ) : (
-                      <Square size={16} aria-hidden="true" />
+                      <SquareIcon aria-hidden="true" />
                     )}
                     {stopping ? 'Stopping…' : 'Stop this run'}
                   </Button>
@@ -405,7 +404,6 @@ export function ScheduleRow({
                     )
                   }
                 >
-                  <Sparkles size={16} aria-hidden="true" />
                   Ask Nod
                 </Button>
                 <DeletePlan id={schedule.id} title={schedule.title} />
@@ -467,9 +465,9 @@ export function ScheduleDetail({
             onClick={() => void stopRun()}
           >
             {stopping ? (
-              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+              <CircleNotchIcon className="spin" aria-hidden="true" />
             ) : (
-              <Square size={16} aria-hidden="true" />
+              <SquareIcon aria-hidden="true" />
             )}
             {stopping ? 'Stopping…' : 'Stop this run'}
           </Button>
@@ -489,9 +487,9 @@ export function ScheduleDetail({
             }}
           >
             {starting ? (
-              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+              <CircleNotchIcon className="spin" aria-hidden="true" />
             ) : (
-              <Play size={16} aria-hidden="true" />
+              <PlayIcon aria-hidden="true" />
             )}
             {questionMessageId ? 'Answer the question' : runLabel}
           </Button>
@@ -504,7 +502,6 @@ export function ScheduleDetail({
             onAsk(scheduleAskText(schedule, date, scheduleLabel(schedule.cron ?? '', dateFormat)))
           }
         >
-          <Sparkles size={16} aria-hidden="true" />
           {askLabel}
         </Button>
         <span className="schedule-detail-gap" />

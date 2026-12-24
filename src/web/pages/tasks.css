@@ -67,7 +67,7 @@
 }
 .schedule-row-main {
   display: grid;
-  grid-template-columns: minmax(44px, auto) minmax(160px, 1fr) fit-content(220px) auto 16px;
+  grid-template-columns: minmax(44px, auto) minmax(160px, 1fr) fit-content(220px) auto 20px;
   align-items: center;
   gap: 12px;
   min-height: 72px;
@@ -337,6 +337,9 @@
   font-size: var(--text-control);
   font-weight: 500;
 }
+.task-preview-top > .task-status:not(:has(svg)) {
+  padding-left: 12px;
+}
 button.task-status {
   border: 0;
   font-family: inherit;
@@ -544,9 +547,6 @@ button.task-status[data-status='needs_you']:hover,
   color: var(--task-tone);
 }
 .task-preview-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin: 0;
   color: var(--color-text-tertiary);
   font-size: var(--text-control);
@@ -566,7 +566,6 @@ button.task-status[data-status='needs_you']:hover,
   padding: 20px 24px 24px;
 }
 
-.task-preview-meta > svg,
 .task-preview-steps svg {
   flex-shrink: 0;
 }

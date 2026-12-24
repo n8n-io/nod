@@ -114,13 +114,31 @@ Leave 8 px before a file preview that follows reply text or an action card in th
 
 ## Icons and brand details
 
-| Item               | Rule                                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Icon set           | [n8n icons](https://n8n-icons.vercel.app/) from `src/web/ui/icons.tsx`; Lucide only where the set has no icon yet                     |
-| Icon sizes         | The 12 px drawing at 14 px and below, the 16 px drawing up to 18 px, scaled to 28 px for sidebar navigation; page titles have no icon |
-| Icon style         | Outline by default, Solid for the selected navigation item; neutral color, pink for selected navigation, state colors on status icons |
-| Connected services | Logos keep their official colors                                                                                                      |
-| Dot grid           | 24 px, only on the sign-in story and the empty conversation. Never in messages, tables, forms, app lists or Settings.                 |
+| Item               | Rule                                                                                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Icon set           | Nod's own icons, and [Phosphor](https://phosphoricons.com) for those not drawn yet. Both come from `src/web/ui/icons.tsx` with Phosphor's names, such as `TrashIcon` |
+| Icon sizes         | Only the named sizes below. Page titles have no icon                                                                                                                 |
+| Icon style         | Outline by default. Play, pause and stop have filled versions, such as `PlayFillIcon`; neutral color, pink for selected navigation, state colors on status icons     |
+| Connected services | Logos keep their official colors                                                                                                                                     |
+| Dot grid           | 24 px, only on the sign-in story and the empty conversation. Never in messages, tables, forms, app lists or Settings.                                                |
+
+An icon's `size` takes a name, not a number. The names live in `src/web/ui/icon-scale.ts`, and service and model logos use them too.
+
+| Size  | Pixels | Use for                                                                  |
+| ----- | ------ | ------------------------------------------------------------------------ |
+| `xs`  | 12     | Marks inside a small control or a line of small text                     |
+| `sm`  | 14     | Carets, inline details and compact rows                                  |
+| `nav` | 16     | Links in the app sidebar and the Settings sidebar                        |
+| `md`  | 20     | Buttons, menus, rows and card headings. The default, so leave `size` out |
+| `lg`  | 24     | Service logos and attachments                                            |
+| `xl`  | 32     | Empty states and file previews                                           |
+| `2xl` | 48     | One large mark, such as a finished setup                                 |
+
+An icon's `weight` is separate from its size. It is `regular` unless you set `weight="bold"`, and every size takes both. `defaultIconWeight` in the same file sets the default. The weights live in `iconWeights`, also there. A Nod icon is a line, and `nodIconStrokes` in `src/web/ui/nod-icons.ts` sets how thick each weight is. Phosphor draws each weight as its own shape, and the build ships only those in `iconWeights`, so add a weight in both places before you use it.
+
+Don't set an icon's width, height or stroke in CSS. To add a Nod icon, put its path, drawn in a 16 by 16 box, in `src/web/ui/nod-icons.ts` and wrap it with `nodIcon` in `src/web/ui/icons.tsx`. Until it is drawn, import the Phosphor icon there and wrap it with `phosphorIcon`, or `filledIcon` for a filled version; `pnpm lint` fails when another file imports Phosphor directly. The Icons page of the style guide, opened with `pnpm style-guide`, shows every icon in both weights, with a slider for the size and each name on hover. It lists the drawn icons under Nod and the Phosphor ones still to be drawn under Legacy. The n8n workflows group lists every icon the workflow preview and workflow files use. An icon that is also used elsewhere appears under Nod or Legacy too; Phosphor icons used only for workflows appear just in this group. Icons for workflow nodes are set in `src/web/components/n8n-node-icons.ts`.
+
+The website has its own icons, one SVG file each in `docs/src/assets/icons`, shown with `docs/src/components/icon.astro`. Changing an app icon doesn't change them, so update the website's file too if both should match.
 
 Don't show a construction grid. Keep the existing reduced-motion behaviour. The brand guide doesn't define motion for product interfaces yet.
 

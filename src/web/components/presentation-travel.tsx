@@ -1,6 +1,13 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Presentation } from '../../shared/presentation';
-import { AlertCircle, ArrowRight, Check, ChevronDown, ExternalLink, Plane } from '../ui/icons';
+import {
+  WarningCircleIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  CaretDownIcon,
+  ArrowSquareOutIcon,
+  AirplaneTiltIcon,
+} from '../ui/icons';
 import { Tooltip } from '../ui/tooltip';
 import { Toggle, ToggleGroup } from '../ui/ui';
 import './presentation-travel.css';
@@ -125,7 +132,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
               <div className="flight-topline">
                 <span className="flight-airline">
                   <span className="flight-airline-symbol">
-                    <Plane size={16} aria-hidden="true" />
+                    <AirplaneTiltIcon aria-hidden="true" />
                     {!hasDetails && optionIndex === 0 && action}
                   </span>
                   <span>{airlines}</span>
@@ -133,7 +140,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                 <div className="flight-summary-meta">
                   {booked || bookingUnknown ? (
                     <span className="flight-status">
-                      {booked && <Check size={12} aria-hidden="true" />}
+                      {booked && <CheckIcon size="xs" aria-hidden="true" />}
                       {booked ? 'Booked' : 'Booking status unknown'}
                     </span>
                   ) : (
@@ -169,7 +176,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                       <div className="flight-journey">
                         <span className="flight-track" aria-hidden="true">
                           <i />
-                          <Plane size={16} />
+                          <AirplaneTiltIcon />
                           <i />
                         </span>
                         {duration && <span>{duration}</span>}
@@ -187,7 +194,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
               })}
               {warnings.length > 0 && (
                 <div className="flight-warnings">
-                  <AlertCircle size={15} aria-hidden="true" />
+                  <WarningCircleIcon aria-hidden="true" />
                   <span>{warnings.join(' · ')}</span>
                 </div>
               )}
@@ -198,7 +205,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                   <summary className="flight-details-toggle">
                     <span className="flight-toggle-closed">Details</span>
                     <span className="flight-toggle-open">Hide details</span>
-                    <ChevronDown size={16} aria-hidden="true" />
+                    <CaretDownIcon aria-hidden="true" />
                   </summary>
                   <div className="flight-details">
                     {flight.label && <p className="flight-description">{flight.label}</p>}
@@ -262,7 +269,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                 {journey.segments.length > 1 ? (
                                   <div className="flight-segment-route">
                                     <FlightAirport point={segment.departure} />
-                                    <ArrowRight size={16} aria-hidden="true" />
+                                    <ArrowRightIcon aria-hidden="true" />
                                     <FlightAirport point={segment.arrival} />
                                   </div>
                                 ) : (
@@ -338,7 +345,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                         referrerPolicy="no-referrer"
                       >
                         {booked ? 'View booking' : 'View flight'}{' '}
-                        <ExternalLink size={14} aria-hidden="true" />
+                        <ArrowSquareOutIcon size="sm" aria-hidden="true" />
                       </a>
                     )}
                     {(visual.asOf || visual.sources.length > 0) && (
@@ -354,7 +361,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                 rel="noopener noreferrer"
                                 referrerPolicy="no-referrer"
                               >
-                                {source.label} <ExternalLink size={12} aria-hidden="true" />
+                                {source.label} <ArrowSquareOutIcon size="xs" aria-hidden="true" />
                               </a>
                             ))}
                           </div>
@@ -437,7 +444,7 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
     <>
       <div className="seat-context">
         <div>
-          <Plane size={18} aria-hidden="true" />
+          <AirplaneTiltIcon aria-hidden="true" />
           <strong>{visual.aircraft || 'Seat plan'}</strong>
         </div>
         {visual.flight && <p>{visual.flight}</p>}
@@ -552,9 +559,9 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
                                   >
                                     <span className="seat-label">{item.label}</span>
                                     {active && (
-                                      <Check
+                                      <CheckIcon
                                         className="seat-selection-check"
-                                        size={10}
+                                        size="xs"
                                         aria-hidden="true"
                                       />
                                     )}
