@@ -1,17 +1,9 @@
 import { useState, type CSSProperties } from 'react';
 import { Slider } from '@base-ui/react/slider';
-import { Toggle } from '@base-ui/react/toggle';
-import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { nodeFamilies, nodeIcons } from '../components/n8n-node-icons';
 import * as icons from '../ui/icons';
 import { Tooltip } from '../ui/tooltip';
-import {
-  defaultIconWeight,
-  iconSizes,
-  iconWeights,
-  type IconComponent,
-  type IconWeight,
-} from '../ui/core-icons';
+import { iconSizes, type IconComponent } from '../ui/core-icons';
 
 const iconSet = Object.entries(icons)
   .filter((entry): entry is [string, IconComponent] => /^[A-Z]\w*Icon$/.test(entry[0]))
@@ -33,24 +25,11 @@ const sizeNames = new Map<number, string>(
 
 export function IconsPage() {
   const [size, setSize] = useState<number>(iconSizes.lg);
-  const [weight, setWeight] = useState<IconWeight>(defaultIconWeight);
   const name = sizeNames.get(size);
   return (
     <main id="icons" className="gallery-icons">
       <header className="gallery-icons-header">
         <h1>Icons</h1>
-        <ToggleGroup
-          aria-label="Weight"
-          className="gallery-toggle"
-          value={[weight]}
-          onValueChange={([next]) => next && setWeight(next as IconWeight)}
-        >
-          {iconWeights.map((item) => (
-            <Toggle key={item} value={item}>
-              {item === 'bold' ? 'Bold' : 'Regular'}
-            </Toggle>
-          ))}
-        </ToggleGroup>
         <Slider.Root
           className="gallery-slider"
           min={12}
@@ -79,7 +58,7 @@ export function IconsPage() {
               {group.icons.map(({ label, Icon }) => (
                 <Tooltip key={label} content={label} delay={0}>
                   <li>
-                    <Icon aria-label={label} weight={weight} />
+                    <Icon aria-label={label} />
                   </li>
                 </Tooltip>
               ))}

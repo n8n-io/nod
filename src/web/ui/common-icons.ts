@@ -47,7 +47,7 @@ import {
   vaultPath,
   warningPath,
 } from './nod-icons';
-import { treeStructurePaths } from './phosphor-icons';
+import { treeStructurePath } from './phosphor-icons';
 
 export * from './core-icons';
 
@@ -95,6 +95,6 @@ export const TextBIcon = nodIcon(boldPath);
 export const TextItalicIcon = nodIcon(italicPath);
 export const TextUnderlineIcon = nodIcon(underlinePath);
 export const TrashIcon = nodIcon(trashPath);
-export const TreeStructureIcon = phosphorIcon(treeStructurePaths);
+export const TreeStructureIcon = phosphorIcon(treeStructurePath);
 export const VaultIcon = nodIcon(vaultPath);
 export const WarningCircleIcon = nodIcon(warningPath);
