@@ -11,6 +11,8 @@ Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](ht
 
 ### Fixes
 
+- **schedules:** Skip recurring runs while their model connection needs reconnecting. [#2507](https://github.com/n8n-io/nod/pull/2507) (e29fd9d)
+- **web:** Let the phone Nod list scroll to every Nod. [#2508](https://github.com/n8n-io/nod/pull/2508) (073bd6c)
 - **models:** Send the effort level a compatible server publishes when effort is off. [#2501](https://github.com/n8n-io/nod/pull/2501) (752503e)
 - **models:** Stop reporting an updated Claude Code as too old. [#2499](https://github.com/n8n-io/nod/pull/2499) (a070f87)
 - **channels:** Update Baileys to 7.0.2 for status acks and security fixes. [#2226](https://github.com/n8n-io/nod/pull/2226) (2785407)
@@ -26,12 +28,20 @@ Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](ht
 - **desktop:** Ship the Chrome extension inside the app. [#2491](https://github.com/n8n-io/nod/pull/2491) (e83a6ad)
 - **models:** Load new Claude, Gemini and OpenAI models from pi.dev. [#2492](https://github.com/n8n-io/nod/pull/2492) (455c533)
 
-[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.11.3...752503e0920302ff0aab93285847093224538679)
+<details>
+<summary>Maintenance (2 changes)</summary>
+
+- **deps:** Update Pi to 1.11.0. [#2509](https://github.com/n8n-io/nod/pull/2509) (9c19f60)
+- **desktop:** Wait for the Chrome hello before checking the profile name. [#2510](https://github.com/n8n-io/nod/pull/2510) (d1947f4)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.11.3...e29fd9dbc0dfc6da39341431887ec3ba00422f09)
 
 <details>
 <summary>Build details</summary>
 
-Source: `752503e0920302ff0aab93285847093224538679`
+Source: `e29fd9dbc0dfc6da39341431887ec3ba00422f09`
 Previous release: `nod-v0.11.3`
 
 </details>
