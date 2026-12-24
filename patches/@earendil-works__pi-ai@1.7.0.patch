@@ -1,3 +1,55 @@
+diff --git a/dist/api/google-shared.js b/dist/api/google-shared.js
+index c57270a63395d958f292c2a88e9707b77f2d81bc..1766234f5b1fe75eed4a3f3bb1848c5c87f57ced 100644
+--- a/dist/api/google-shared.js
++++ b/dist/api/google-shared.js
+@@ -37,6 +37,8 @@ export function resolveGoogleThinkingLevel(model, level) {
+  * model's `thinkingLevelMap`; this only selects the Google wire format.
+  */
+ export function usesGoogleThinkingLevel(model) {
++    if (model.compat?.thinkingConfig !== undefined)
++        return model.compat.thinkingConfig === "level";
+     const id = model.id.toLowerCase();
+     return (
+     // Match Gemini 3 Pro/Flash IDs with or without a minor version, such as
+@@ -162,7 +164,10 @@ function resolveThoughtSignature(isSameProviderAndModel, signature) {
+ /**
+  * Models via Google APIs that require explicit tool call IDs in function calls/responses.
+  */
+-export function requiresToolCallId(modelId) {
++export function requiresToolCallId(model) {
++    if (model.compat?.requiresToolCallId !== undefined)
++        return model.compat.requiresToolCallId;
++    const modelId = model.id;
+     const geminiMajorVersion = getGeminiMajorVersion(modelId);
+     return (modelId.startsWith("claude-") ||
+         modelId.startsWith("gpt-oss-") ||
+@@ -190,7 +195,7 @@ export function convertMessages(model, context) {
+     const conversation = withoutInitialSystemMessage(collapseSystemMessages(context).messages);
+     const contents = [];
+     const normalizeToolCallId = (id) => {
+-        if (!requiresToolCallId(model.id))
++        if (!requiresToolCallId(model))
+             return id;
+         return id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+     };
+@@ -273,7 +278,7 @@ export function convertMessages(model, context) {
+                         functionCall: {
+                             name: block.name,
+                             args: block.arguments ?? {},
+-                            ...(requiresToolCallId(model.id) ? { id: block.id } : {}),
++                            ...(requiresToolCallId(model) ? { id: block.id } : {}),
+                         },
+                         ...(thoughtSignature && { thoughtSignature }),
+                     };
+@@ -308,7 +313,7 @@ export function convertMessages(model, context) {
+                     data: imageBlock.data,
+                 },
+             }));
+-            const includeId = requiresToolCallId(model.id);
++            const includeId = requiresToolCallId(model);
+             const functionResponsePart = {
+                 functionResponse: {
+                     name: msg.toolName,
 diff --git a/dist/utils/overflow.js b/dist/utils/overflow.js
 index 9b7e262c77adb763db5b6c24a65b72c7b3b4653e..69e98350d7b44d39c07404c75abed2617788f1bb 100644
 --- a/dist/utils/overflow.js

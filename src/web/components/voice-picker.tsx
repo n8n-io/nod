@@ -2,10 +2,10 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { Progress } from '@base-ui/react/progress';
 import type { SpeechVoice } from '../../shared/speech';
-import { Check, ChevronDown, Download, LoaderCircle, Play, RefreshCw, Square } from './icons';
-import { ActionMenuItem, ActionMenuPopup, useActionMenu } from './action-menu';
+import { Check, ChevronDown, Download, LoaderCircle, Play, RefreshCw, Square } from '../ui/icons';
+import { ActionMenuItem, ActionMenuPopup, useActionMenu } from '../ui/action-menu';
 import { ModelProviderLogo } from './models';
-import { Button, SearchField } from './ui';
+import { Button, SearchField } from '../ui/ui';
 
 export const voiceProviderNames = {
   local: 'Free voices',
@@ -68,7 +68,8 @@ export function VoiceSample({
     className: 'voice-sample',
     'aria-label': label,
     title: label,
-    'aria-pressed': loading || playing,
+    'aria-pressed': menu ? undefined : loading || playing,
+    'data-active': loading || playing,
     onClick: onPlay,
   } as const;
   return menu ? (
@@ -172,6 +173,7 @@ export function VoicePicker({
   return (
     <Menu.Root {...menu.root} highlightItemOnHover={false}>
       <Menu.Trigger
+        aria-haspopup="dialog"
         render={
           <Button
             ref={trigger}
@@ -209,29 +211,35 @@ export function VoicePicker({
         </span>
         <ChevronDown size={12} />
       </Menu.Trigger>
-      <ActionMenuPopup menu={menu} label="Choose voice" className="voice-choice-menu">
-        <SearchField
-          inputRef={search}
-          aria-label="Search voices"
-          placeholder="Search voices or languages"
-          value={query}
-          autoComplete="off"
-          spellCheck={false}
-          onKeyDown={(event) => {
-            if (event.key.length === 1 || event.key === 'Home' || event.key === 'End')
-              event.stopPropagation();
-          }}
-          onChange={(event) => {
-            onStop();
-            setQuery(event.target.value);
-          }}
-          onClear={() => {
-            onStop();
-            setQuery('');
-            search.current?.focus();
-          }}
-          clearLabel="Clear voice search"
-        />
+      <ActionMenuPopup
+        menu={menu}
+        label="Choose voice"
+        className="voice-choice-menu"
+        search={
+          <SearchField
+            inputRef={search}
+            aria-label="Search voices"
+            placeholder="Search voices or languages"
+            value={query}
+            autoComplete="off"
+            spellCheck={false}
+            onKeyDown={(event) => {
+              if (event.key.length === 1 || event.key === 'Home' || event.key === 'End')
+                event.stopPropagation();
+            }}
+            onChange={(event) => {
+              onStop();
+              setQuery(event.target.value);
+            }}
+            onClear={() => {
+              onStop();
+              setQuery('');
+              search.current?.focus();
+            }}
+            clearLabel="Clear voice search"
+          />
+        }
+      >
         {showAutomatic && (
           <ActionMenuItem
             className="voice-choice"

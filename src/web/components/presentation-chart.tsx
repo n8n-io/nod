@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Presentation } from '../../shared/presentation';
 import { shorten } from '../../shared/text.ts';
-import { Toggle, ToggleGroup } from './ui';
+import { Toggle, ToggleGroup } from '../ui/ui';
+import './presentation-chart.css';
 
 type ChartVisual = Extract<Presentation, { type: 'chart' }>;
 type Series = ChartVisual['series'][number];
@@ -276,7 +277,7 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
                           cy={y(point.value)}
                           r={active && point.label === labels[selected] ? 5 : 3}
                           fill="currentColor"
-                          stroke="var(--surface)"
+                          stroke="var(--color-bg-raised)"
                           strokeWidth="2"
                         ></circle>
                       ))}
@@ -497,7 +498,7 @@ function RadialChart({ visual }: { visual: ChartVisual }) {
                     d={slicePath(start, angle, visual.chart === 'donut' ? 64 : 0)}
                     fill={colours[index]}
                     fillRule="evenodd"
-                    stroke="var(--surface)"
+                    stroke="var(--color-bg-raised)"
                     strokeWidth="2"
                     className={selected === index ? 'is-selected' : ''}
                     onPointerEnter={(event) => {

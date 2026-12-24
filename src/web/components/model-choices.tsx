@@ -13,6 +13,8 @@ import {
   taskTarget,
   workUsagePath,
 } from './model-targets';
+import './model-choices.css';
+import './models.css';
 
 export function WorkModel({ task }: { task: Task }) {
   const models = useModels();
@@ -102,10 +104,4 @@ export function BotModel({ bot }: { bot: Bot }) {
   const data = useModels().data;
   if (!data) return null;
   return <ModelPicker manageConnections={false} target={botTarget(data, bot)} />;
-}
-
-export function NodModelName() {
-  const models = useModels();
-  const data = models.data;
-  return <>{data ? (modelOf(data, data.selection)?.name ?? 'Model unavailable') : '…'}</>;
 }

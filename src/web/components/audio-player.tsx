@@ -1,30 +1,26 @@
-import { Tooltip } from './tooltip';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Tooltip } from '../ui/tooltip';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Slider } from '@base-ui/react/slider';
-import { Download, LoaderCircle, Pause, Play, RotateCcw } from './icons';
+import { Download, LoaderCircle, Pause, Play, RotateCcw } from '../ui/icons';
 import { loadAudioWaveform } from '../lib/audio-waveform';
-import { localPreviewUrl, ownedArtifactUrl } from '../lib/attachment-url';
 import type { ImagePreview } from './attachment-images';
-import { Button } from './ui';
+import { Button } from '../ui/ui';
+import './audio-player.css';
 
 function audioTime(seconds: number) {
   const value = Math.max(0, Math.floor(seconds));
   return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
 }
 
-type AudioPlayerProps = {
+export function AudioControls({
+  item,
+  onDuration,
+  container,
+}: {
   item: ImagePreview;
-  selected?: boolean;
   onDuration?(duration: number): void;
-};
-
-export function AudioPlayer(props: AudioPlayerProps) {
-  if (!ownedArtifactUrl(props.item.url) && !localPreviewUrl(props.item.url)) return null;
-  return <Player key={props.item.url} {...props} />;
-}
-
-function Player({ item, selected = false, onDuration }: AudioPlayerProps) {
-  const container = useRef<HTMLDivElement>(null);
+  container: RefObject<HTMLDivElement | null>;
+}) {
   const audio = useRef<HTMLAudioElement>(null);
   const frame = useRef(0);
   const clip = useId();
@@ -106,13 +102,7 @@ function Player({ item, selected = false, onDuration }: AudioPlayerProps) {
     <rect y="22.5" width="320" height="3" rx="1.5" />
   );
   return (
-    <div
-      className="audio-player"
-      ref={container}
-      role="group"
-      aria-label={item.name}
-      aria-current={selected || undefined}
-    >
+    <>
       <audio
         ref={audio}
         src={visible ? item.url : undefined}
@@ -250,6 +240,6 @@ function Player({ item, selected = false, onDuration }: AudioPlayerProps) {
           Audio unavailable. Retry or download the file.
         </p>
       )}
-    </div>
+    </>
   );
 }

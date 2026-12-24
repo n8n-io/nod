@@ -7,9 +7,9 @@ sidebar:
 
 import { Steps } from '@astrojs/starlight/components';
 
-**Vault** in the sidebar keeps your website logins and cards. Nod can sign in with a saved login, but the model never receives the password: the Nod server types it into the website for you.
+**Settings > Vault** keeps your website logins and cards. Nod can sign in with a saved login, but the model never receives the password: the Nod server types it into the website for you.
 
-While Vault is empty, it lists the ways to fill it: import passwords, add a login or a card, or sign in to a website.
+Select **Add** to import passwords or add a login or a card. Once Vault has items, filter the list by **All**, **Logins** or **Payments**. To change or remove an item, open it and select **Edit** or **Delete**.
 
 If you stop the task while Nod enters a saved login or card, Nod stops the private entry too. **Stopped before entry** means that no values were entered in that step. An interrupted private operation may have reached the website. Nod does not repeat it. Check the result on the website before you start a new attempt.
 
@@ -17,7 +17,7 @@ If you stop the task while Nod enters a saved login or card, Nod stops the priva
 
 <Steps>
 
-1. Open **Vault**, select **Add**, then **Login**.
+1. Open **Settings > Vault**, select **Add**, then **Login**.
 2. Enter a **Name** you'll recognize, such as "Work reports", and the **Website domain**.
 3. Enter the username or email and the **Password**.
 4. If the website asks for a code from an authenticator app, paste its setup key or `otpauth://` link into **Authenticator key**. Websites show it next to the QR code when you turn on two-step sign-in, and password managers keep it with the login.
@@ -126,7 +126,7 @@ A chat app can't show the page, so Nod asks you to open Nod on your computer or 
 
 ## Review and change access
 
-**Usage** lists every sign-in, code, question, held attempt, reveal and permission change, with the task and the reason, next to what Nod did in your apps.
+**Spending history** in **Usage** lists every sign-in, code, question, held attempt, reveal and permission change, with the task and the reason, next to what Nod did in your apps.
 
 **Vault** lists your logins and cards. Open one to edit, reveal, copy or delete it. Every reveal is recorded.
 
@@ -153,7 +153,7 @@ Vault fails closed. Nod checks the key against your existing data before it uses
 A connected desktop client uses the server's Vault and key. Its operating system protects only the client's saved server token.
 
 :::caution[Back up NOD_VAULT_KEY]
-If you set the key yourself, keep a copy somewhere safe. Saved logins can't be read without it.
+If you set the key yourself, keep a copy somewhere safe. Saved logins can't be read without it. To rotate `NOD_VAULT_KEY` on a self-hosted server, follow [Rotate the Vault key](/deploy/server-operations/#rotate-the-vault-key).
 :::
 
 ## Where this is enforced

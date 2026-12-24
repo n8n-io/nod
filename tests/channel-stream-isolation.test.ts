@@ -8,8 +8,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import pg from 'pg';
 import type { RuntimeContext, RuntimeResult } from '../src/ports/agent.ts';
+import type { AppState } from '../src/shared/contracts.ts';
 import {
   initialStreamState,
+  persistedStreams,
   streamReducer,
   streamsForChat,
   type StreamAction,
@@ -17,7 +19,7 @@ import {
 import { accessCookie, accessKey } from '../src/server/access.ts';
 
 test(
-  'web SSE excludes external-channel and background deltas while the shared thread retains every reply',
+  'web SSE excludes external-channel and background deltas, and a deleted bot leaves nothing in the chat after /clear',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async (t) => {
     const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
@@ -35,11 +37,15 @@ test(
     const thread = await import('../src/server/thread.ts');
     const { createApp } = await import('../src/server/app.ts');
     const { createPersonalService } = await import('../src/server/personal.ts');
-    const { port } = await import('../src/server/config.ts');
+    const { createTasks } = await import('../src/server/tasks.ts');
+    const { ownerId, port } = await import('../src/server/config.ts');
     const { events } = await import('../src/server/events.ts');
+    const { createBots } = await import('../src/server/bots.ts');
     const contexts = new Map<string, RuntimeContext>();
     const releases = new Map<string, (value: RuntimeResult) => void>();
-    const app = await createApp();
+    const bots = createBots({ pool: db.pool, ownerId });
+    const app = await createApp({ bots });
+    bots.registerRoutes(app);
     const controller = new AbortController();
     const wire: Array<Record<string, unknown>> = [];
     const visible: string[] = [];
@@ -67,6 +73,7 @@ test(
         refresh() {},
       });
       await personal.initialize({ workers: false });
+      await createTasks({ pool: db.pool, ownerId }).initialize();
       await thread.startThreadWorkers({
         browserStep: async () => 'run',
         async runTurn(context) {
@@ -89,6 +96,15 @@ test(
         },
       });
       const origin = await app.listen({ host: '127.0.0.1', port: 0 });
+      const stateRevision = async () => {
+        const result = await app.inject({ url: '/api/state', headers });
+        assert.equal(result.statusCode, 200);
+        return result.json().eventRevision;
+      };
+      const initial = await stateRevision();
+      events.emit('event', { type: 'refresh' });
+      const changed = await stateRevision();
+      assert.ok(changed && changed !== initial);
       const response = await new Promise<IncomingMessage>((resolve, reject) => {
         get(`${origin}/api/events`, { headers, signal: controller.signal }, resolve).on(
           'error',
@@ -119,6 +135,11 @@ test(
         if (!controller.signal.aborted) throw error;
       });
       await waitFor(() => wire.some((event) => event.type === 'refresh'));
+      assert.equal(wire.find((event) => event.type === 'refresh')?.eventRevision, changed);
+      events.emit('event', { type: 'activity', ownerId: 'another-owner', items: [] });
+      assert.equal(await stateRevision(), changed);
+      events.emit('event', { type: 'activity', ownerId, items: [] });
+      assert.notEqual(await stateRevision(), changed);
       const modes = [
         { channel: 'telegram:account_one:sender_one', source: 'user', marker: 'telegram-one' },
         { channel: 'telegram:account_two:sender_two', source: 'user', marker: 'telegram-two' },
@@ -216,14 +237,90 @@ test(
       assert.deepEqual(streamsForChat(botStreamState.active, botId), {
         [botStreamId]: 'Bot-only reply',
       });
-      botStreamState = streamReducer(botStreamState, {
+      const openedBotChat = streamReducer(botStreamState, {
         type: 'persisted',
         botId,
         streamIds: [botStreamId],
         discardedTurnIds: [botTurnId],
       });
-      assert.deepEqual(streamsForChat(botStreamState.active, null), {});
-      assert.deepEqual(streamsForChat(botStreamState.active, botId), {});
+      assert.deepEqual(streamsForChat(openedBotChat.active, null), {});
+      assert.deepEqual(streamsForChat(openedBotChat.active, botId), {});
+      const mainThreadId = String(botWire?.threadId ?? '');
+      await db.pool.query(
+        `INSERT INTO messages(id,owner_id,thread_id,role,text,speaker_bot_id) VALUES($1,$2,$3,'assistant','Delegated bot result',$4)`,
+        [randomUUID(), ownerId, mainThreadId, botId],
+      );
+      const readState = async () => {
+        const result = await app.inject({ url: '/api/state', headers });
+        assert.equal(result.statusCode, 200);
+        return result.json() as AppState;
+      };
+      const fromBot = (state: AppState) =>
+        state.messages.filter(
+          (message) => message.botId === botId || message.speakerBotId === botId,
+        );
+      const beforeClear = await readState();
+      assert.equal(fromBot(beforeClear).length, 1);
+      const lostStreamId = randomUUID();
+      botStreamState = streamReducer(botStreamState, {
+        type: 'delta',
+        threadId: mainThreadId,
+        turnId: ids.get('web-reply')!,
+        botId: null,
+        streamId: lostStreamId,
+        text: 'Reply whose done event was lost',
+      });
+      botStreamState = streamReducer(botStreamState, persistedStreams(beforeClear));
+      assert.deepEqual(streamsForChat(botStreamState.active, null), {
+        [lostStreamId]: 'Reply whose done event was lost',
+      });
+      const deleted = await app.inject({ method: 'DELETE', url: `/api/bots/${botId}`, headers });
+      assert.equal(deleted.statusCode, 200, deleted.body);
+      const cleared = await app.inject({
+        method: 'POST',
+        url: '/api/messages',
+        headers,
+        payload: { threadId: mainThreadId, text: '/clear', clientMessageId: randomUUID() },
+      });
+      assert.equal(cleared.statusCode, 200, cleared.body);
+      const liveTurnId = (
+        await thread.submitUserMessage('Synthetic reply after clear', [], { channel: 'web' })
+      ).turnId;
+      const afterClear = await readState();
+      assert.equal(typeof afterClear.chatClearedAt, 'string');
+      assert.ok(!afterClear.bots?.some((bot) => bot.id === botId));
+      assert.deepEqual(fromBot(afterClear), []);
+      assert.ok(
+        afterClear.turns.some(
+          (turn) => turn.id === liveTurnId && ['queued', 'running'].includes(turn.status),
+        ),
+      );
+      const liveStreamId = randomUUID();
+      const unseenTurnId = randomUUID();
+      const unseenStreamId = randomUUID();
+      const mainDelta = (turnId: string, streamId: string, text: string) => {
+        botStreamState = streamReducer(botStreamState, {
+          type: 'delta',
+          threadId: mainThreadId,
+          turnId,
+          botId: null,
+          streamId,
+          text,
+        });
+      };
+      mainDelta(liveTurnId, liveStreamId, 'Live ');
+      mainDelta(unseenTurnId, unseenStreamId, 'Unseen ');
+      botStreamState = streamReducer(botStreamState, persistedStreams(afterClear));
+      assert.deepEqual(
+        Object.values(botStreamState.active).filter((stream) => stream.botId === botId),
+        [],
+      );
+      mainDelta(liveTurnId, liveStreamId, 'reply');
+      mainDelta(unseenTurnId, unseenStreamId, 'reply');
+      assert.deepEqual(streamsForChat(botStreamState.active, null), {
+        [liveStreamId]: 'Live reply',
+        [unseenStreamId]: 'Unseen reply',
+      });
     } finally {
       controller.abort();
       try {

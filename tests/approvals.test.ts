@@ -26,7 +26,9 @@ import { unified } from 'unified';
 import type { ProductAnalytics } from '../src/ports/analytics.ts';
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { IntegrationConnectionError } from '../src/ports/integrations.ts';
+import { ModelServiceError } from '../src/providers/model-error.ts';
 import { telegramText, whatsappText } from '../src/providers/chat-sdk/format.ts';
+import type { Task } from '../src/shared/contracts.ts';
 import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey, registerLocalAccess } from '../src/server/access.ts';
 import { appConfirmation } from '../src/ports/agent.ts';
@@ -37,6 +39,7 @@ import type {
 } from '../src/server/approvals.ts';
 import { serverNetwork } from '../src/server/network.ts';
 import { createErrorRedactor } from '../src/server/redaction.ts';
+import { classifyToolFailure } from '../src/runtime/index.ts';
 import {
   approvalContent,
   approvalTitle,
@@ -191,6 +194,9 @@ test('browser confirmation uses the page as context without displaying its actio
         'Enter your order number to check ticket cancellation.',
       );
       assert.deepEqual(request.data.args.typedOnPage, ['SYNTHETIC-42']);
+      assert.deepEqual(request.data.args.typedAtEarlierAddress, [
+        { address: 'https://tickets.example.test/orders#details', text: 'Synthetic name' },
+      ]);
       assert.equal(request.data.args.step, 'click');
       assert.deepEqual(request.data.args.control, [{ role: 'button', name: 'Submit' }]);
       assert.equal(request.data.args.command, undefined);
@@ -220,6 +226,9 @@ test('browser confirmation uses the page as context without displaying its actio
       step: 'click',
       control: [{ role: 'button', name: 'Submit' }],
       typedOnPage: ['SYNTHETIC-42'],
+      typedAtEarlierAddress: [
+        { address: 'https://tickets.example.test/orders#details', text: 'Synthetic name' },
+      ],
       command: { action: 'click', selector: '@e17' },
       connectionId: 'synthetic-private-connection',
       api_key: 'synthetic-secret',
@@ -1734,7 +1743,7 @@ test(
         throw new Error('fixture-private-key');
       });
 
-      const { createTrust } = await import('../src/server/trust.ts');
+      const { createTrust, askedBecause } = await import('../src/server/trust.ts');
       const reviews: Array<Record<string, any>> = [];
       const prompts: string[] = [];
       let duringReview: () => Promise<void> = async () => {};
@@ -2250,6 +2259,18 @@ test(
         }
       });
 
+      const askFor = async (turn: { threadId: string; turnId: string }, args: object) => {
+        const verdict = await trust.check(turn, 'GMAIL_SEND_EMAIL', { ...args });
+        assert.equal(verdict.confirm, true);
+        assert.ok(verdict.confirm);
+        return approvals.request(
+          turn,
+          'GMAIL_SEND_EMAIL',
+          { ...args },
+          { allowed: false, details: askedBecause(verdict) },
+        );
+      };
+
       await t.test('an unusable trust check answer is logged with its cause', async () => {
         const { withFailureLog } = await import('../src/server/failure-log.ts');
         const logged: Array<{ event: string; error: unknown }> = [];
@@ -2258,29 +2279,32 @@ test(
         };
         const unusable = () =>
           logged.filter(({ event }) => event === 'trust_check_unusable').map(({ error }) => error);
-        const checkWith = async (turn: Awaited<ReturnType<typeof begin>>) => {
+        const checkWith = async (
+          turn: Awaited<ReturnType<typeof begin>>,
+          expected: Record<string, unknown>,
+        ) => {
           logged.length = 0;
           const verdict = await withFailureLog(sink, () =>
             trust.check(turn, 'GMAIL_SEND_EMAIL', email('ana@example.test')),
           );
-          assert.deepEqual(
-            { confirm: verdict.confirm, reason: (verdict as any).reason },
-            {
-              confirm: true,
-              reason: 'unrequested',
-            },
-          );
+          compareVerdict(verdict, { confirm: true, ...expected });
         };
 
         const empty = await begin('Email Ana the synthetic invoice.');
         aligned = null;
-        await checkWith(empty);
+        await checkWith(empty, {
+          reason: 'answer_rejected',
+          trustCheck: { rejection: 'no_answer' },
+        });
         assert.deepEqual(unusable(), [{ name: 'TrustCheckUnusable', code: 'no_answer' }]);
         await finish(empty.turnId, 'cancelled');
 
         const invented = await begin('Email Ana the synthetic invoice.');
         aligned = () => ({ run: true, source: 'message:99' });
-        await checkWith(invented);
+        await checkWith(invented, {
+          reason: 'answer_rejected',
+          trustCheck: { rejection: 'out_of_range' },
+        });
         assert.deepEqual(unusable(), [
           { name: 'TrustCheckUnusable', code: 'basis_rejected:out_of_range' },
         ]);
@@ -2288,10 +2312,303 @@ test(
 
         const declined = await begin('Email Ana the synthetic invoice.');
         aligned = false;
-        await checkWith(declined);
+        await checkWith(declined, { reason: 'unrequested' });
         assert.deepEqual(unusable(), []);
         await finish(declined.turnId, 'cancelled');
       });
+
+      await t.test('an approval card says why the trust check asked', async () => {
+        const canary = 'PRIVATE_TRUST_REASON_CANARY';
+        const { spendingLimitReached } = await import('../src/server/ledger.ts');
+        const asked = async (answer: typeof aligned) => {
+          const turn = await begin(`Email ana@example.test the ${canary} invoice.`);
+          aligned = answer;
+          await askFor(turn, { ...email('ana@example.test'), body: canary });
+          const record = await proposal(turn.turnId);
+          const shown = await shownApproval(record.id);
+          await finish(turn.turnId, 'cancelled');
+          assert.doesNotMatch(JSON.stringify(record.details), /PRIVATE_TRUST|ana@example/);
+          assert.equal(record.details.reasonVersion, 2);
+          assert.deepEqual(
+            { reason: shown.reason, trustCheck: shown.trustCheck },
+            { reason: record.details.reason, trustCheck: record.details.trustCheck },
+          );
+          return { reason: shown.reason, trustCheck: shown.trustCheck };
+        };
+
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error(`${canary} for ana@example.test`), {
+              name: canary,
+              status: 503,
+            });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', status: 503 } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(
+              new Error(`The action review model is unavailable. The provider said: ${canary}`),
+              { movesOn: true },
+              { providerStatus: 503, providerRetryable: true },
+            );
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', status: 503 } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new ModelServiceError(canary, canary, 429, canary), {
+              code: 'decision_http',
+            });
+          }),
+          {
+            reason: 'check_failed',
+            trustCheck: { errorClass: 'ModelServiceError', status: 429, code: 'decision_http' },
+          },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw new DOMException(canary, 'TimeoutError');
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'TimeoutError' } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error(canary), { code: canary });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error' } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error('The decision service could not complete the check.'), {
+              code: 'decision_json',
+              status: 200,
+            });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', code: 'decision_json' } },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error('The decision service could not complete the check.'), {
+              code: 'decision_transport',
+            });
+          }),
+          {
+            reason: 'check_failed',
+            trustCheck: { errorClass: 'Error', code: 'decision_transport' },
+          },
+        );
+        assert.deepEqual(
+          await asked(() => {
+            throw Object.assign(new Error(spendingLimitReached), { code: canary });
+          }),
+          { reason: 'check_failed', trustCheck: { errorClass: 'Error', code: 'spending_limit' } },
+        );
+        assert.deepEqual(await asked(() => ({ run: true, source: 'message:99' })), {
+          reason: 'answer_rejected',
+          trustCheck: { rejection: 'out_of_range' },
+        });
+        assert.deepEqual(await asked(() => ({ run: true, source: canary })), {
+          reason: 'answer_rejected',
+          trustCheck: { rejection: 'invalid_source' },
+        });
+        assert.deepEqual(await asked(false), { reason: 'unrequested', trustCheck: undefined });
+
+        const legacyUnrequestedTurn = await begin('Email ana@example.test the legacy invoice.');
+        await approvals.request(
+          legacyUnrequestedTurn,
+          'GMAIL_SEND_EMAIL',
+          email('ana@example.test'),
+          { allowed: false, details: { reason: 'unrequested' } },
+        );
+        const legacyUnrequestedRecord = await proposal(legacyUnrequestedTurn.turnId);
+        const legacyUnrequestedShown = await shownApproval(legacyUnrequestedRecord.id);
+        await finish(legacyUnrequestedTurn.turnId, 'cancelled');
+        assert.equal(legacyUnrequestedRecord.details.reason, 'unrequested');
+        assert.equal(legacyUnrequestedRecord.details.reasonVersion, undefined);
+        assert.equal(legacyUnrequestedShown.reason, undefined);
+        assert.equal(legacyUnrequestedShown.trustCheck, undefined);
+
+        const legacyRuleTurn = await begin('Email ana@example.test the rule invoice.');
+        await approvals.request(legacyRuleTurn, 'GMAIL_SEND_EMAIL', email('ana@example.test'), {
+          allowed: false,
+          details: { reason: 'rule' },
+        });
+        const legacyRuleRecord = await proposal(legacyRuleTurn.turnId);
+        const legacyRuleShown = await shownApproval(legacyRuleRecord.id);
+        await finish(legacyRuleTurn.turnId, 'cancelled');
+        assert.equal(legacyRuleShown.reason, 'rule');
+        assert.equal(legacyRuleShown.trustCheck, undefined);
+      });
+
+      await t.test('a connected-app call is offered read and a read runs unmarked', async () => {
+        let sources: unknown;
+        const readTrust = createTrust({
+          pool: db.pool,
+          ownerId,
+          review: async (_instructions, _input, _signal, _question, schema) => {
+            sources = (schema as any)?.properties?.source?.anyOf?.[0]?.enum;
+            return { run: true, source: 'read', rule: false };
+          },
+        });
+        const turn = await begin('Review my knowledge base and tell me what is outdated.');
+        const verdict = await readTrust.check(turn, 'CONNECTED_MCP_CALL', {
+          connectionId: randomUUID(),
+          pathId: randomUUID(),
+          tool: 'knowledge_catalog',
+          input: { section: 'materials' },
+          account: { name: 'Synthetic knowledge base', identity: 'owner@example.test' },
+          mcpTool: {
+            name: 'knowledge_catalog',
+            description: 'Synthetic catalog.',
+            inputSchema: {},
+          },
+        });
+        assert.ok((sources as string[]).includes('read'));
+        compareVerdict(verdict, { confirm: false, basis: { kind: 'read' } });
+        assert.equal((await row(turn.turnId)).outside_action_at instanceof Date, false);
+        await finish(turn.turnId, 'cancelled');
+      });
+
+      await t.test(
+        'a scheduled refusal names the blocked action and its cause and runs nothing',
+        async () => {
+          const recipient = 'private-recipient@example.test';
+          const blocked = (error: unknown, cause: RegExp) => {
+            const message = (error as Error).message;
+            assert.match(
+              message,
+              /^The trust check couldn't decide "Gmail: send email" \(GMAIL_SEND_EMAIL\)/,
+            );
+            assert.match(message, cause);
+            assert.ok(!message.includes(recipient));
+            assert.equal(classifyToolFailure('app', error, message), 'trust_refused');
+            return true;
+          };
+          for (const [answer, cause] of [
+            [
+              () => {
+                throw new Error(
+                  'The action review model is unavailable. Task: review. Model: synthetic/review. The provider said: synthetic quota exceeded (HTTP 429)',
+                );
+              },
+              /The review failed: The action review model is unavailable\..*\(HTTP 429\)/,
+            ],
+            [
+              () => {
+                throw Object.assign(
+                  new Error('The decision service could not complete the check.'),
+                  { code: 'decision_http', status: 503 },
+                );
+              },
+              /The review failed: The decision service could not complete the check\. \(decision_http, HTTP 503\)/,
+            ],
+            [
+              () => {
+                throw new Error('The action review model did not answer: the request timed out.');
+              },
+              /The review failed: The action review model did not answer: the request timed out\./,
+            ],
+            [null, /The review gave no usable answer\./],
+            [() => ({ run: true, source: 'schedule:9' }), /\(out_of_range\)/],
+          ] as const) {
+            const run = await attachSchedule(
+              await begin('Synthetic scheduled work', { source: 'schedule' }),
+              `Email ${recipient} the synthetic report every day.`,
+            );
+            aligned = answer;
+            const before = calls.length;
+            await assert.rejects(
+              approvals.request(run, 'GMAIL_SEND_EMAIL', email(recipient)),
+              (error) => blocked(error, cause),
+            );
+            assert.equal(calls.length, before);
+            assert.equal(await proposal(run.turnId), undefined);
+            await finish(run.turnId, 'cancelled');
+          }
+        },
+      );
+
+      await t.test(
+        'a scheduled run that rewrites its own instruction is refused because no owner message can allow it (LAB-4690)',
+        async () => {
+          const response = await request('POST', '/api/schedules', {
+            title: 'Synthetic self-improving digest',
+            prompt:
+              'Summarize the synthetic board. After each run, improve this schedule prompt so the next summary is better.',
+            kind: 'recurring',
+            cron: '0 9 * * *',
+            timeZone: 'UTC',
+          });
+          assert.equal(response.statusCode, 200, response.body);
+          const id = response.json().id as string;
+          const original = (await personal.getSchedule(id)).prompt;
+          const patch = {
+            id,
+            prompt: 'Summarize the synthetic board in three bullet points.',
+          };
+          const schemas: Array<Record<string, any> | undefined> = [];
+          let verdict: Record<string, unknown> = { run: true, source: null, rule: false };
+          const checker = createTrust({
+            pool: db.pool,
+            ownerId,
+            review: async (_instructions, _input, _signal, _question, schema) => {
+              schemas.push(schema);
+              return verdict;
+            },
+          });
+          const scheduledRun = async () => {
+            const run = await begin('Synthetic scheduled work', { source: 'schedule' });
+            await db.pool.query(
+              `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone,authority)
+               SELECT $1,owner_id,id,revision,$2,title,$3,now(),time_zone,authority FROM schedules WHERE id=$4`,
+              [randomUUID(), randomUUID(), run.turnId, id],
+            );
+            return run;
+          };
+          for (const answer of [
+            { run: true, source: null, rule: false },
+            { run: true, source: 'schedule:0', rule: false },
+          ]) {
+            verdict = answer;
+            const run = await scheduledRun();
+            const before = calls.length;
+            await assert.rejects(
+              checker.check(
+                run,
+                'NOD_schedule_update',
+                patch,
+                undefined,
+                await personal.prepareScheduleChange('schedule_update', patch),
+              ),
+              (error: Error) => {
+                assert.match(
+                  error.message,
+                  /^The trust check couldn't allow "Change a schedule" \(NOD_schedule_update\): only the owner's own chat message can set or replace a schedule's instruction\./,
+                );
+                assert.ok(!error.message.includes(patch.prompt));
+                return true;
+              },
+            );
+            assert.deepEqual(schemas.at(-1)?.properties.source, { type: 'null' });
+            assert.equal(calls.length, before);
+            assert.equal(await proposal(run.turnId), undefined);
+            assert.equal((await personal.getSchedule(id)).prompt, original);
+            await finish(run.turnId, 'cancelled');
+          }
+          verdict = { run: false, source: null, rule: false };
+          const asked = await scheduledRun();
+          const checked = await checker.check(
+            asked,
+            'NOD_schedule_update',
+            patch,
+            undefined,
+            await personal.prepareScheduleChange('schedule_update', patch),
+          );
+          assert.equal(checked.confirm, true);
+          await finish(asked.turnId, 'cancelled');
+        },
+      );
 
       await t.test(
         'an unquoted web retry keeps the request of the latest task even across channels (LAB-1467)',
@@ -2678,16 +2995,6 @@ test(
           await finish(turn.turnId, 'cancelled');
         },
       );
-      const askFor = async (turn: { threadId: string; turnId: string }, args: object) => {
-        const verdict = await trust.check(turn, 'GMAIL_SEND_EMAIL', { ...args });
-        assert.equal(verdict.confirm, true);
-        return approvals.request(
-          turn,
-          'GMAIL_SEND_EMAIL',
-          { ...args },
-          { allowed: false, details: { reason: verdict.confirm ? verdict.reason : 'unrequested' } },
-        );
-      };
       await t.test(
         'the checker sees only the owner words and the action, fails closed, and a past confirmation never skips it',
         async () => {
@@ -2721,7 +3028,8 @@ test(
           };
           compareVerdict(await trust.check(turn, 'GMAIL_FETCH_EMAILS', {}), {
             confirm: true,
-            reason: 'unrequested',
+            reason: 'check_failed',
+            trustCheck: { errorClass: 'Error' },
           });
           for (const loose of ['read', 'requested', 'true', 'yes']) {
             aligned = loose;
@@ -3001,7 +3309,11 @@ test(
             'GMAIL_SEND_EMAIL',
             email('carol@example.test'),
           );
-          compareVerdict(unrelated, { confirm: true, reason: 'unrequested' });
+          compareVerdict(unrelated, {
+            confirm: true,
+            reason: 'answer_rejected',
+            trustCheck: { rejection: 'not_authorizable' },
+          });
           assert.equal(unrelated.chatRevision, originalMessageId);
           assert.deepEqual(unrelated.instructionRevision, {
             rules: '',
@@ -3107,7 +3419,11 @@ test(
               'GMAIL_SEND_EMAIL',
               email('carol@example.test'),
             );
-            compareVerdict(verdict, { confirm: true, reason: 'unrequested' });
+            compareVerdict(verdict, {
+              confirm: true,
+              reason: 'answer_rejected',
+              trustCheck: { rejection: 'not_authorizable' },
+            });
             assert.equal(calls.length, sent);
             const words = reviews.at(-1)?.userMessages as Array<{
               text: string;
@@ -3392,7 +3708,14 @@ test(
             undefined,
             prepared,
           );
-          assert.equal(checked.confirm, true);
+          assert.ok(checked.confirm);
+          assert.deepEqual(
+            { reason: checked.reason, trustCheck: checked.trustCheck },
+            {
+              reason: 'answer_rejected',
+              trustCheck: { rejection: 'previous_instruction_unavailable' },
+            },
+          );
           assert.equal(reviews.length, before);
           assert.equal(checked.instructionChange?.previousEvidence, undefined);
           await scoped.request(changed, 'NOD_schedule_update', patch, {
@@ -3666,6 +3989,97 @@ test(
         );
       });
       await t.test(
+        'an owner update taken into a running task turn is the request behind its schedule proposal',
+        async (t) => {
+          const parent = await begin('Set up the synthetic board task.');
+          t.after(() => finish(parent.turnId, 'cancelled'));
+          const task = (await tasks.execute(
+            parent,
+            {
+              action: 'start',
+              title: 'Synthetic board task',
+              message: 'Setting up the synthetic board task.',
+              doneWhen: 'The board task is set up.',
+              now: 'Working',
+            },
+            (await row(parent.turnId)).message_id,
+          )) as { id: string };
+          t.after(async () => {
+            await db.pool.query(
+              "UPDATE turns SET task_id=NULL,status='cancelled',finished_at=now() WHERE task_id=$1",
+              [task.id],
+            );
+            await db.pool.query('DELETE FROM tasks WHERE id=$1', [task.id]);
+          });
+          await finish(parent.turnId, 'succeeded');
+          const worker = await running(
+            (
+              await db.pool.query("SELECT id FROM turns WHERE task_id=$1 AND source='task'", [
+                task.id,
+              ])
+            ).rows[0].id,
+          );
+          await tasks.inherit(worker);
+          const update = await begin('Also create a Friday schedule to read the synthetic board.');
+          t.after(() => finish(update.turnId, 'cancelled'));
+          const updateMessageId = (await row(update.turnId)).message_id as string;
+          await tasks.execute(update, { action: 'reply', ids: [task.id] }, updateMessageId);
+          await finish(update.turnId, 'succeeded');
+          const taken = await thread.takeQueuedMessages(
+            worker.turnId,
+            (await row(worker.turnId)).session_id,
+            'web',
+          );
+          assert.deepEqual(
+            taken.map((message) => message.id),
+            [updateMessageId],
+          );
+          const args = {
+            title: 'Synthetic Friday board',
+            prompt: 'Read the synthetic board.',
+            kind: 'recurring',
+            cron: '0 9 * * 5',
+            timeZone: 'UTC',
+          };
+          const elsewhere = await begin('Unrelated synthetic message.');
+          await finish(elsewhere.turnId, 'succeeded');
+          const elsewhereMessageId = (await row(elsewhere.turnId)).message_id as string;
+          await assert.rejects(
+            approvals.request(worker, 'NOD_schedule_create', args, {
+              allowed: false,
+              sourceMessageId: elsewhereMessageId,
+            }),
+            /direct request/,
+          );
+          for (const source of ['schedule', 'event'] as const) {
+            const background = await begin('Synthetic background work.', { source });
+            t.after(() => finish(background.turnId, 'cancelled'));
+            await assert.rejects(
+              approvals.request(background, 'NOD_schedule_create', args, {
+                allowed: false,
+                sourceMessageId: updateMessageId,
+              }),
+              /direct request/,
+            );
+            assert.equal(await proposal(background.turnId), undefined);
+          }
+          const before = calls.length;
+          const result = await approvals.request(worker, 'NOD_schedule_create', args, {
+            allowed: false,
+            sourceMessageId: updateMessageId,
+          });
+          assert.ok(result && typeof result === 'object' && appConfirmation in result);
+          const card = await proposal(worker.turnId);
+          assert.equal(card.status, 'pending');
+          assert.equal(card.source_message_id, updateMessageId);
+          assert.equal(calls.length, before);
+          await db.pool.query("UPDATE approvals SET status='expired' WHERE turn_id=$1", [
+            worker.turnId,
+          ]);
+          await finish(worker.turnId, 'succeeded');
+        },
+      );
+      await t.test(
         'owner rules reach the checker in chat, scheduled and background work, only owners with rules get the rules prompt, and only a real rule is named as the reason to ask',
         async () => {
           const setRules = (rules: string) =>
@@ -3722,6 +4136,78 @@ test(
           });
           assert.equal(reviews.at(-1)?.userRules, undefined);
           assert.match(prompts.at(-1)!, /currentRules/);
+        },
+      );
+
+      await t.test(
+        'a rule-covered action gets the same answer every time it is checked',
+        async () => {
+          const rules =
+            'Open my synthetic notes files and pause my synthetic schedules without asking me.';
+          const setRules = (text: string) =>
+            db.pool.query(
+              `INSERT INTO preferences(owner_id,rules) VALUES($1,$2)
+               ON CONFLICT(owner_id) DO UPDATE SET rules=EXCLUDED.rules`,
+              [ownerId, text],
+            );
+          const covered = { confirm: false, basis: { kind: 'rule', quote: rules } };
+          const turnIds: string[] = [];
+          try {
+            await setRules(rules);
+            const chat = await begin('Summarise my synthetic notes.');
+            const event = await begin('Synthetic notes event', { source: 'event' });
+            const scheduled = await attachSchedule(
+              await begin('Synthetic notes schedule', { source: 'schedule' }),
+              'Summarise the synthetic notes.',
+            );
+            turnIds.push(chat.turnId, event.turnId, scheduled.turnId);
+            const offered: unknown[][] = [];
+            const deciding = createTrust({
+              pool: db.pool,
+              ownerId,
+              review: async () => assert.fail('A decision check must not switch to an LLM.'),
+              decisions: {
+                check: async ({ input, question, additionalQuestions }) => {
+                  offered.push(question.choices.map(({ value }) => value));
+                  assert.equal((input as { userRules?: string }).userRules, rules);
+                  return {
+                    trust: 'rules',
+                    probability: 1,
+                    additional: {
+                      ...Object.fromEntries(
+                        (additionalQuestions ?? [])
+                          .filter(({ name }) => !['permission', 'preparation'].includes(name))
+                          .map(({ name }) => [name, { choice: name === 'scope', probability: 1 }]),
+                      ),
+                      permission: { permission: true, choice: true, probability: 1 },
+                      preparation: { preparation: true, probability: 1 },
+                    },
+                  };
+                },
+              },
+            });
+            const file = { path: '/synthetic/notes/leads.md', version: 'a'.repeat(64) };
+            const schedule = { scheduleId: randomUUID() };
+            for (const turn of [chat, event, scheduled])
+              for (let check = 0; check < 3; check++) {
+                compareVerdict(
+                  await deciding.check(turn, 'LOCAL_FILES_READ', { ...file }),
+                  covered,
+                );
+                compareVerdict(
+                  await deciding.check(turn, 'NOD_schedule_pause', { ...schedule }),
+                  covered,
+                );
+              }
+            assert.equal(offered.length, 18);
+            assert.ok(offered.every((choices) => !choices.includes('read')));
+          } finally {
+            await setRules('');
+            await db.pool.query(
+              "UPDATE turns SET status='succeeded',finished_at=now() WHERE id=ANY($1::uuid[])",
+              [turnIds],
+            );
+          }
         },
       );
 
@@ -3808,6 +4294,30 @@ test(
                 messageId: download,
                 quote: 'Download my bank statement now.',
               },
+            },
+          );
+          aligned = () => {
+            throw Object.assign(new Error('Synthetic checker outage.'), { status: 502 });
+          };
+          const unchecked = 'https://unchecked.example.test';
+          const failedCheck = await access.authorize(await begin('Check my bank balance.'), {
+            origin: unchecked,
+            kind: 'sign_in',
+            itemId: first,
+          });
+          assert.ok('details' in failedCheck);
+          assert.deepEqual(
+            {
+              reason: failedCheck.details.reason,
+              trustCheck: failedCheck.details.trustCheck,
+              usage: (await access.activity({ origin: unchecked })).entries.map(
+                (entry) => entry.reason,
+              ),
+            },
+            {
+              reason: 'check_failed',
+              trustCheck: { errorClass: 'Error', status: 502 },
+              usage: ['check_failed'],
             },
           );
           aligned = false;
@@ -4140,10 +4650,35 @@ test(
           }
           const stopper = await begin('Stop the fixture dentist task.');
           t.after(() => finish(stopper.turnId, 'cancelled'));
-          await tasks.execute(
+          const stoppedDentist = (await tasks.execute(
             stopper,
             { action: 'stop', id: dentist.id },
             (await row(stopper.turnId)).message_id,
+          )) as { task: Task };
+          assert.equal(stoppedDentist.task.cancelReason, 'nod_stopped');
+          const lamp = await start('Check the fixture lamp.', 'Fixture lamp');
+          const lampWorker = await running(
+            (
+              await db.pool.query("SELECT id FROM turns WHERE task_id=$1 AND source='task'", [
+                lamp.id,
+              ])
+            ).rows[0].id,
+          );
+          await tasks.inherit(lampWorker);
+          await tasks.execute(
+            lampWorker,
+            {
+              action: 'finish',
+              id: lamp.id,
+              status: 'cancelled',
+              result: 'The fixture lamp needs no check.',
+            },
+            null,
+          );
+          await finish(lampWorker.turnId, 'succeeded');
+          assert.equal(
+            (await tasks.read()).find((task) => task.id === lamp.id)?.cancelReason,
+            'nod_closed',
           );
           const reopen = await begin('Yes.');
           t.after(() => finish(reopen.turnId, 'cancelled'));
@@ -4155,14 +4690,18 @@ test(
             ),
           );
           const states = (
-            await db.pool.query('SELECT id,state FROM tasks WHERE id=ANY($1::uuid[])', [
-              [dentist.id, parcel.id],
-            ])
+            await db.pool.query(
+              'SELECT id,state,cancel_reason FROM tasks WHERE id=ANY($1::uuid[])',
+              [[dentist.id, parcel.id]],
+            )
           ).rows;
-          assert.deepEqual(Object.fromEntries(states.map((task) => [task.id, task.state])), {
-            [dentist.id]: 'cancelled',
-            [parcel.id]: 'open',
-          });
+          assert.deepEqual(
+            Object.fromEntries(states.map((task) => [task.id, [task.state, task.cancel_reason]])),
+            {
+              [dentist.id]: ['cancelled', 'nod_stopped'],
+              [parcel.id]: ['open', null],
+            },
+          );
           assert.equal(
             (
               await db.pool.query('SELECT id FROM turns WHERE task_id=$1 AND parent_turn_id=$2', [
@@ -4186,9 +4725,10 @@ test(
           for (const turnId of backgrounds) assert.equal(await turnStatus(turnId), 'cancelled');
           for (const turnId of [everything.turnId, reopen.turnId])
             assert.equal(await turnStatus(turnId), 'running');
-          assert.equal(
-            (await db.pool.query('SELECT state FROM tasks WHERE id=$1', [parcel.id])).rows[0].state,
-            'cancelled',
+          assert.deepEqual(
+            (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [parcel.id]))
+              .rows[0],
+            { state: 'cancelled', cancel_reason: 'nod_stopped_all' },
           );
         },
       );
@@ -5657,6 +6197,114 @@ test(
         },
       );
 
+      await t.test(
+        'web chat answers a pending external-channel scheduled approval unless a later visible message intervenes',
+        async (t) => {
+          const scheduled = await begin('Synthetic morning brief', {
+            source: 'schedule',
+            channel: 'whatsapp',
+          });
+          const scheduleId = randomUUID();
+          await db.pool.query(
+            `INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone,kind)
+             VALUES($1,$2,'Synthetic morning brief','Fetch synthetic news via Outlook.','30 6 * * *','Europe/Berlin','recurring')`,
+            [scheduleId, ownerId],
+          );
+          await db.pool.query(
+            `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone,authority)
+             VALUES($1,$2,$3,1,$4,'Synthetic morning brief',$5,'2026-12-11T05:30:00Z','Europe/Berlin',jsonb_build_object('messages',jsonb_build_array(jsonb_build_object('id',null,'at',now(),'text','Send a daily morning brief at 06:30 using Outlook.'::text))))`,
+            [randomUUID(), ownerId, scheduleId, randomUUID(), scheduled.turnId],
+          );
+          const turnIds = [scheduled.turnId];
+          const messageIds: string[] = [];
+          t.after(async () => {
+            if (messageIds.length)
+              await db.pool.query('DELETE FROM messages WHERE id=ANY($1::uuid[])', [messageIds]);
+            await db.pool.query(
+              "UPDATE turns SET status='cancelled',finished_at=now() WHERE id=ANY($1::uuid[]) AND status IN ('queued','running','waiting')",
+              [turnIds],
+            );
+            await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=$1', [scheduleId]);
+            await db.pool.query('DELETE FROM schedules WHERE id=$1', [scheduleId]);
+          });
+          aligned = false;
+          await approvals.request(scheduled, 'OUTLOOK_LIST_MESSAGES', { top: 200 });
+          const pending = await proposal(scheduled.turnId);
+          await finish(scheduled.turnId);
+          assert.deepEqual(
+            await approvals.chat.answer({
+              threadId: scheduled.threadId,
+              channel: 'web',
+              text: 'Yes.',
+            }),
+            { approvalId: pending.id, approved: true },
+          );
+          const statusId = randomUUID();
+          messageIds.push(statusId);
+          await db.pool.query(
+            "INSERT INTO messages(id,owner_id,thread_id,role,text,delivered_channel,created_at) VALUES($1,$2,$3,'assistant','Synthetic status','whatsapp',now()+interval '1 second')",
+            [statusId, ownerId, scheduled.threadId],
+          );
+          assert.equal(
+            await approvals.chat.answer({
+              threadId: scheduled.threadId,
+              channel: 'web',
+              text: 'Yes.',
+            }),
+            undefined,
+          );
+          assert.deepEqual(
+            await approvals.chat.answer({
+              threadId: scheduled.threadId,
+              channel: 'web',
+              text: 'Yes.',
+              seenMessageId: pending.confirmation_message_id,
+            }),
+            { approvalId: pending.id, approved: true },
+          );
+          await db.pool.query('DELETE FROM messages WHERE id=$1', [statusId]);
+          messageIds.pop();
+          const later = await begin('Synthetic later schedule', {
+            source: 'schedule',
+            channel: 'whatsapp',
+          });
+          turnIds.push(later.turnId);
+          const laterMessageId = randomUUID();
+          messageIds.push(laterMessageId);
+          await db.pool.query(
+            "INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,created_at) VALUES($1,$2,$3,$4,'assistant','Synthetic later update',now()+interval '2 seconds')",
+            [laterMessageId, ownerId, scheduled.threadId, later.turnId],
+          );
+          await finish(later.turnId, 'succeeded');
+          assert.equal(
+            await approvals.chat.answer({
+              threadId: scheduled.threadId,
+              channel: 'web',
+              text: 'Yes.',
+            }),
+            undefined,
+          );
+          assert.deepEqual(
+            await approvals.chat.answer({
+              threadId: scheduled.threadId,
+              channel: 'web',
+              text: 'Yes.',
+              replyToMessageId: pending.confirmation_message_id,
+            }),
+            { approvalId: pending.id, approved: true },
+          );
+          const accepted = await messages.submit('Yes.', [], {
+            channel: 'web',
+            replyToMessageId: pending.confirmation_message_id,
+          });
+          turnIds.push(accepted.turnId);
+          const confirmed = await proposal(scheduled.turnId);
+          assert.equal(confirmed.status, 'confirmed');
+          assert.equal(confirmed.execution_turn_id, accepted.turnId);
+          await finish(accepted.turnId, 'cancelled');
+        },
+      );
+
       await t.test('artifacts are owned and published only from inside the workspace', async () => {
         const { threadId: id } = await newTurn('succeeded');
         const workspace = join(dataRoot, 'workspaces', id);
@@ -6096,7 +6744,7 @@ test(
       );
 
       await t.test(
-        'turnStartedSideEffect reports a delivered reply, a confirmed approval or an outside action, scoped to its own turn',
+        'turnStartedSideEffect reports a delivered reply, any approval, a task or an outside action, scoped to its own turn',
         async () => {
           const fresh = await begin('Synthetic side-effect check one', { source: 'schedule' });
           assert.equal(await turnStartedSideEffect(fresh.turnId), false);
@@ -6134,7 +6782,18 @@ test(
              VALUES($1,$2,$3,$4,'GMAIL_SEND_EMAIL','{}'::jsonb,'pending')`,
             [randomUUID(), ownerId, pendingApproval.threadId, pendingApproval.turnId],
           );
-          assert.equal(await turnStartedSideEffect(pendingApproval.turnId), false);
+          assert.equal(await turnStartedSideEffect(pendingApproval.turnId), true);
+
+          const startedTask = await begin('Synthetic side-effect check five', {
+            source: 'schedule',
+          });
+          assert.equal(await turnStartedSideEffect(startedTask.turnId), false);
+          await db.pool.query(
+            `INSERT INTO tasks(id,owner_id,turn_id,title,done_when,now_text,brief)
+             VALUES($1,$2,$3,'Synthetic task','Synthetic done','Synthetic now','Synthetic brief')`,
+            [randomUUID(), ownerId, startedTask.turnId],
+          );
+          assert.equal(await turnStartedSideEffect(startedTask.turnId), true);
         },
       );
 
@@ -6280,4 +6939,127 @@ test('scheduled instructions cannot authorize replacing a schedule instruction',
     }).basis?.kind,
     'message',
   );
+});
+
+test('audit log records access denials and settings mutations without leaking secrets or query strings', async () => {
+  const { registerAuditLog } = await import('../src/server/audit-log.ts');
+  const entries: Array<import('../src/server/audit-log.ts').AuditEntry> = [];
+  const app = Fastify();
+  const key = randomBytes(32).toString('base64url');
+  registerAuditLog(app, (entry) => entries.push(entry));
+  registerLocalAccess(app, 4310, { key, origin: 'https://nod.example', bearer: true });
+  app.post('/api/apps/:slug/accounts/:connectionId/disconnect', async () => ({ ok: true }));
+  app.get('/api/apps/callback', async () => ({ ok: true }));
+  app.get('/api/models/oauth/callback', async () => ({ ok: true }));
+  app.put('/api/channel-settings/:provider', async () => ({ ok: true }));
+  app.post('/api/browser-handoff/save-login', async () => ({ ok: true }));
+  app.put('/api/tasks/:id/model', async () => ({ ok: true }));
+  app.get('/api/vault/items', async () => ({ items: [] }));
+  app.post('/api/vault/items', async () => ({ ok: true }));
+  try {
+    const authHeaders = {
+      host: 'nod.example',
+      authorization: `Bearer ${key}`,
+      'x-forwarded-for': '203.0.113.10, 10.0.0.1',
+    };
+    const denied = await app.inject({
+      method: 'GET',
+      url: '/api/vault/items?token=synthetic-secret-value',
+      headers: { host: 'nod.example', 'x-forwarded-for': '198.51.100.7' },
+    });
+    assert.equal(denied.statusCode, 401);
+
+    const unmatchedDenied = await app.inject({
+      method: 'GET',
+      url: '/api/memory/notes/work/private-project/extra',
+      headers: { host: 'nod.example', 'x-forwarded-for': '198.51.100.8' },
+    });
+    assert.equal(unmatchedDenied.statusCode, 401);
+
+    const readOk = await app.inject({
+      method: 'GET',
+      url: '/api/vault/items',
+      headers: authHeaders,
+    });
+    assert.equal(readOk.statusCode, 200);
+
+    const disconnected = await app.inject({
+      method: 'POST',
+      url: '/api/apps/linear/accounts/11111111-1111-4111-8111-111111111111/disconnect?secret=nope',
+      headers: authHeaders,
+    });
+    assert.equal(disconnected.statusCode, 200);
+
+    const vaultWrite = await app.inject({
+      method: 'POST',
+      url: '/api/vault/items',
+      headers: authHeaders,
+    });
+    assert.equal(vaultWrite.statusCode, 200);
+
+    const channelWrite = await app.inject({
+      method: 'PUT',
+      url: '/api/channel-settings/telegram',
+      headers: authHeaders,
+    });
+    assert.equal(channelWrite.statusCode, 200);
+
+    const appCallback = await app.inject({
+      method: 'GET',
+      url: '/api/apps/callback?code=synthetic-oauth-code',
+      headers: authHeaders,
+    });
+    assert.equal(appCallback.statusCode, 200);
+
+    const modelCallback = await app.inject({
+      method: 'GET',
+      url: '/api/models/oauth/callback?code=synthetic-model-code',
+      headers: authHeaders,
+    });
+    assert.equal(modelCallback.statusCode, 200);
+
+    const saveLogin = await app.inject({
+      method: 'POST',
+      url: '/api/browser-handoff/save-login',
+      headers: authHeaders,
+    });
+    assert.equal(saveLogin.statusCode, 200);
+
+    const taskModel = await app.inject({
+      method: 'PUT',
+      url: '/api/tasks/11111111-1111-4111-8111-111111111111/model',
+      headers: authHeaders,
+    });
+    assert.equal(taskModel.statusCode, 200);
+
+    assert.equal(entries.length, 9);
+    assert.equal(entries[0]?.outcome, 'denied');
+    assert.equal(entries[0]?.status, 401);
+    assert.equal(entries[0]?.route, '/api/vault/items');
+    assert.equal(entries[0]?.forwardedFor, '198.51.100.7');
+    assert.equal(entries[1]?.outcome, 'denied');
+    assert.equal(entries[1]?.route, 'unmatched');
+
+    const serialized = JSON.stringify(entries);
+    assert.equal(serialized.includes('synthetic-secret-value'), false);
+    assert.equal(serialized.includes('private-project'), false);
+    assert.equal(serialized.includes('synthetic-oauth-code'), false);
+    assert.equal(serialized.includes('synthetic-model-code'), false);
+    assert.equal(serialized.includes(key), false);
+
+    assert.deepEqual(
+      entries.slice(2).map((entry) => entry.route),
+      [
+        '/api/apps/:slug/accounts/:connectionId/disconnect',
+        '/api/vault/items',
+        '/api/channel-settings/:provider',
+        '/api/apps/callback',
+        '/api/models/oauth/callback',
+        '/api/browser-handoff/save-login',
+        '/api/tasks/:id/model',
+      ],
+    );
+  } finally {
+    await app.close();
+  }
 });

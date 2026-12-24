@@ -9,7 +9,7 @@ The proactivity engine reads your connected apps on its own and helps with concr
 
 Ideas, backlog entries, general opportunities and routine updates alone start no plan, draft, task or nudge, including private work. Nod can still use a model to check for an open need. A possible improvement or missing information in a backlog is not evidence of a present problem or obligation. Saving an idea is not a commitment. Nod does not turn it into an impact review because that review might be useful.
 
-Saved work starts observation when at least one saved task exists. An empty local task list needs no model read. Task changes still use the existing change token and normal observation checks.
+Saved work starts observation when at least one saved task exists. An empty local task list needs no model read. Routine saved-work updates (tasks whose run status is `queued`, `working`, `scheduled`, `done`, or `cancelled`, that are not waiting on anyone, carry no events, fit within the completed page scan, and do not touch an open or offered prepared matter) skip the observer without a model call. Tasks that failed, need you, or wait on someone—as well as unavailable records, incomplete multi-page scans, events, or changes to tracked matters—still reach the normal observation checks.
 
 ## From a change to a nudge
 
@@ -19,9 +19,11 @@ For app events with enough detail, one small model checks the whole batch before
 
 For sources with native readers, the server reads a bounded batch through the normal Trust check. It collects source pages before the model assessment, within 12 page reads and a 96 KB soft input bound. Each source gets a share of the read allowance. Saved cursors keep the remaining pages for later checks. It compares record versions with the last successful assessment. One small model checks the changed records together. It skips only clearly routine activity. Possible needs and uncertain cases reach the observer. There is no separate model assessment for each record. Source content stays untrusted data. Failed reads remain unknown and do not start a larger model. A later check can retry them.
 
-The observer reads current facts and relevant memory, then saves useful work. It keeps its context while the provider cache is warm. Saved matters carry the state between sessions. Events that arrive during a read stay pending for the next check.
+Each page gives the source ID, label and check time once. These details apply to every record on that page. The last page gives the number of reads still available across all sources.
 
-The observer uses the model for schedules and work Nod starts on its own, which is your selected model unless you choose another. See [Models for each kind of work](/connect/models/#models-for-each-kind-of-work). The batch check uses the existing small classification model. It returns only whether the observer must inspect the batch. It cannot prepare work or grant permission. Due matters and changes to cited records bypass this check. Without that model, changed batches reach the observer directly. An invalid decision reaches the observer. A failed request leaves the batch pending. Oversized or incomplete batches reach the observer directly. Work that needs normal tools starts a separate task. Both stages share the preparation allowance. Server code controls permission, freshness, and delivery.
+The observer checks current records and recent messages. It can keep recent checks in context while the cache is warm. After a large check, it starts the next check with fresh reads and the saved matters. If it resumes a check, it keeps the current pages. Events that arrive during a read stay pending for the next check.
+
+The observer uses the model for schedules and work Nod starts on its own, which is your selected model unless you choose another. See [Models for each kind of work](/connect/models/#models-for-each-kind-of-work). The batch check uses the existing small classification model. It returns only whether the observer must inspect the batch. It cannot prepare work or grant permission. Due matters and changes to cited records bypass this check. Without that model, changed batches reach the observer directly. An invalid decision reaches the observer. A failed request leaves the batch pending. Oversized or incomplete batches reach the observer directly. Work that needs normal tools starts a separate task. Both stages share the proactive work limit. Server code controls permission, freshness, and delivery.
 
 ```mermaid
 flowchart TD
@@ -39,7 +41,7 @@ If nothing useful remains, Nod stays quiet. It never reports routine checks or r
 
 ## What it reads
 
-Turn on **Automatic preparation** in **Settings → Notifications**. New profiles start with it off. Existing saved choices stay unchanged.
+Turn on **Proactive work** in **Settings → Notifications**. New profiles start with it off. Existing saved choices stay unchanged.
 
 | Source                                                               | How Nod reads it                                                     | When it looks                                                       |
 | -------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -48,7 +50,7 @@ Turn on **Automatic preparation** in **Settings → Notifications**. New profile
 | Work Nod saved for you                                               | Task state, results and waiting conditions                           | When a task changes                                                 |
 | Every other app, including MCP and HTTP connections you added to Nod | The account's own read tools, the same ones Nod uses in chat         | On a supported app event; no periodic model check                   |
 
-The saved-work change check covers a task's title, completion condition, state, result, waiting condition and next check, so step-by-step progress doesn't start a new assessment.
+The saved-work change check covers a task's title, completion condition, state, run status, result, waiting condition and next check, so step-by-step progress doesn't start a new assessment.
 
 For an app without its own reader, the worker searches that account's tools, picks one and fills its arguments. The server checks the arguments against the tool's schema, then Trust's read-only check must classify the call as a read. Anything that would create, change, send or delete, a draft included, never runs.
 
@@ -70,7 +72,7 @@ If saved evidence cannot support prepared work, the error names the affected rec
 | ---------------------------------- | ------------------------------------------------------------------------------- |
 | Does this help your current goals? | The model, from current facts, relevant memory and your preferences             |
 | What does waiting cost?            | The model names a supported deadline or another concrete consequence            |
-| Can Nod read this?                 | Trust, from your rules; private preparation skips a read instead of asking you  |
+| Can Nod read this?                 | Trust, from your rules; proactive work skips a read instead of asking you       |
 | Are the facts still current?       | The server re-reads cited records, or requires a read from the last two minutes |
 | Can a nudge go out now?            | The server: repeats, snooze, quiet hours and the pause switch                   |
 
@@ -78,7 +80,7 @@ The observer reads sources with `read_source`, saves work and nudges with `proac
 
 The observer's `read_source` and `proactive_issue` tools use the same input rules as the server. Each takes one required `input` object. A source read selects one mode: recent records, record IDs, tool search, or a tool call. A saved matter requires its identity, primary record, draft, evidence, timing, and type of change. The runtime checks these fields before the server reads or saves data.
 
-A separate task sends a draft only when your words permit it, through the [trust check](/trust/approvals/). An observer task keeps only your current notification rule and rules as its authority. Its generated brief grants no permission.
+The observer can list tasks and start a task. It checks which work Nod already has. For an existing task, it looks for a new risk, a problem or a decision that you need to make. It must not start a copy. It uses the same key for the same source record and change. A separate task sends a draft only when your words permit it, through the [trust check](/trust/approvals/). An observer task keeps only your current notification rule and rules as its authority. Its generated brief grants no permission.
 
 ## Prepare the full result
 
@@ -95,7 +97,7 @@ There's no message count. The worker offers a new change your notification rule 
 - **One saved identity.** Related reports reuse the same primary source record and matter key. The model must recognize that they describe the same matter. Different keys can still cause repeated nudges.
 - **Once per matter.** A matter nudges you again only when its evidence changes and the change matters, such as an earlier deadline or a new option.
 - **Quiet hours.** A nudge that comes up at night goes out when they end, unless it's high impact with strong evidence and its deadline comes first. Routine source assessments wait until quiet hours end. A check already in progress can finish, but its offer must pass these delivery rules. A saved matter that comes due at night waits for the end unless its deadline comes first. A task the observer starts at night begins when they end, so its questions and approvals wait.
-- **Snooze and pause.** A snoozed matter waits until its time. "Pause preparation" stops source checks, nudges, new tasks Nod would start, planned checks of tasks it started, and the email checks on new Gmail mail. Schedules and tasks you started keep running.
+- **Snooze and pause.** A snoozed matter waits until its time. "Pause proactive work" stops source checks, nudges, new tasks Nod would start, planned checks of tasks it started, and the email checks on new Gmail mail. Schedules and tasks you started keep running.
 
 "Fewer of these" or "that wasn't useful" becomes feedback the worker uses next time.
 
@@ -107,13 +109,15 @@ Channel delivery claims a saved message before it sends. If the channel reply is
 
 Prepared work is saved per matter, identified by a stable key and its main record, so a repeated signal never opens a second matter. A resolved matter stays closed until its condition really changes. A dismissed one comes back only for a changed condition or a new option, never just because a deadline moved. Closed drafts are deleted after 30 days; their closed state stays so dismissed work doesn't come back. Removing an account deletes everything prepared from it.
 
+A completed task can report that it saved a schedule for the next check. The schedule can run after the task closes. Nod looks for new evidence of a problem before it starts the same work again or warns you about a missed step.
+
 You answer in chat. `prepared_list` shows a draft, and reading it in a turn you started counts as review. `prepared_update` snoozes, closes, dismisses or rates a matter, and runs only in a turn started by your own message.
 
 ## Cost
 
-Automatic preparation has a $5 monthly allowance by default. Change it in **Usage**, or ask Nod to change it. It covers source reviews, email privacy checks, observer requests, and tasks the observer starts. Plan usage counts at its API-price estimate. Your own chat requests, schedules, and tasks have their normal limits.
+Proactive work has its own $5 monthly limit by default. Change it in **Usage**, or ask Nod to change it. It covers source reviews, email privacy checks, observer requests, and tasks the observer starts. Plan usage counts at its API-price estimate. Your own chat requests, schedules, and tasks have their normal limits.
 
-Before a model request, Nod reserves its estimated maximum cost under one owner lock. Parallel requests cannot spend the same remaining allowance. The final cost replaces the reservation. Pausing preparation blocks each new paid request, including in a check already running. If a request has no price, or does not fit, it does not run. While the model for Nod's own work, or the smaller model on your chat connection, has no price, the observer, background inbox polling and background email checks don't start at all. An unfinished request keeps its reservation until its recorded cost covers it. Speech generation waits for a request from you because it has no advance cost bound.
+Before a model request, Nod reserves its estimated maximum cost under one owner lock. Parallel requests cannot spend the same remaining amount. The final cost replaces the reservation. Pausing proactive work blocks each new paid request, including in a check already running. If a request has no price, or does not fit, it does not run. While the model for Nod's own work, or the smaller model on your chat connection, has no price, the observer, background inbox polling and background email checks don't start at all. An unfinished request keeps its reservation until its recorded cost covers it. Speech generation waits for a request from you because it has no advance cost bound.
 
 A reservation uses conservative input and output bounds. The output bound is the request's output limit, including a thinking budget that the model adds to it. Observer requests set an output limit of 16,000 tokens. Nod can stop before the displayed spending reaches the allowance. After an observer request does not fit, the observer doesn't start again until a request of that size fits, next month or after you raise the allowance. Provider pricing errors can still affect the final bill. This allowance is not a billing guarantee.
 

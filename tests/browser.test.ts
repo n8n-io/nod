@@ -28,6 +28,7 @@ import {
   BrowserActionError,
   type BrowserAction,
   type BrowserViewFrame,
+  type BrowserPage,
   type Computer,
   type TypedLogin,
 } from '../src/ports/computer.ts';
@@ -63,7 +64,7 @@ import {
   type DevtoolsModel,
 } from './browser-fixture.ts';
 import { ownerBrowserCommand, stagedLoginBrowser } from './login-fixture.ts';
-import { fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
+import { componentProcess, fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
 import { withFailureLog } from '../src/ports/failure-log.ts';
 
@@ -78,7 +79,6 @@ function deferred<T = void>() {
 }
 
 const interfaceLanes = Math.max(1, Math.min(3, Math.floor(availableParallelism() / 2)));
-
 // Core browser API: ownership and private-capture locks
 
 test(
@@ -890,6 +890,7 @@ async function transportFixture() {
   let failedAction: string | undefined;
   let failedMessage = 'Navigation failed: net::ERR_HTTP_RESPONSE_CODE_FAILURE PRIVATE-UPSTREAM';
   let streamPort: number | undefined;
+  let dialog: { type: string; message: string } | undefined;
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.on('error', () => {});
@@ -914,6 +915,12 @@ async function transportFixture() {
       const page = pages.pages.get('fixture')!;
       let data: Record<string, unknown> = {};
       if (command.action === 'url') data = { url: page.location.href };
+      if (command.action === 'tab_list')
+        data = {
+          tabs: [{ tabId: 't1', targetId: 'target-1', active: true, url: page.location.href }],
+        };
+      if (command.action === 'dialog' && command.response === 'status')
+        data = dialog ? { hasDialog: true, ...dialog } : { hasDialog: false };
       if (command.action === 'evaluate') data = { result: await page.evaluate(command.script) };
       if (command.action === 'snapshot') data = { snapshot: page.text() };
       if (command.action === 'navigate') page.location.href = command.url;
@@ -972,6 +979,9 @@ async function transportFixture() {
     setStreamPort(port: number | undefined) {
       streamPort = port;
     },
+    setDialog(value: { type: string; message: string } | undefined) {
+      dialog = value;
+    },
     async cleanup() {
       before = async () => {};
       after = async () => {};
@@ -982,6 +992,34 @@ async function transportFixture() {
     },
   };
 }
+
+test('every page detail for the trust check crosses the browser bridge', async () => {
+  const controls = Array.from({ length: 6 }, (_, index) => ({
+    role: index ? 'group' : 'link',
+    name: `Synthetic control ${index}`,
+  }));
+  const page: Required<BrowserPage> = {
+    origin: 'https://example.test',
+    url: 'https://example.test/compose?draft=1',
+    target: 'a'.repeat(64),
+    document: 'loader-1',
+    controls,
+    navigates: true,
+    submits: { method: 'POST', to: 'https://example.test/send' },
+    dropTarget: controls,
+    dialog: 'Send now?',
+  };
+  const fixture = await harness({ computer: fakeComputer({ currentPage: async () => page }) });
+  try {
+    const computer = fixture.client('/synthetic/page-details');
+    assert.deepEqual(
+      await computer.currentPage('task', { action: 'click', selector: '#send' }),
+      page,
+    );
+  } finally {
+    await fixture.close();
+  }
+});
 
 test('browser files larger than one protocol message stream through the bridge both ways', async () => {
   const file = Buffer.alloc(13 * 1024 * 1024 + 7);
@@ -1064,6 +1102,35 @@ for (const action of ['snapshot', 'click'] as const)
       await browser.cleanup();
     }
   });
+
+test('dialog observations return the full redacted page URL matching currentPage', async () => {
+  const browser = await transportFixture();
+  const fullUrl = 'https://1.1.1.1/checkout?cart=9&token=secret#confirm';
+  const expectedUrl = 'https://1.1.1.1/checkout?cart=9&token=%5Bredacted%5D#confirm';
+  try {
+    await browser.computer.act('fixture', { action: 'open', url: fullUrl });
+    browser.after(async (current) => {
+      if (current === 'click') browser.setDialog({ type: 'confirm', message: 'Place order?' });
+    });
+    const observed = await browser.computer.act('fixture', {
+      action: 'click',
+      selector: 'button',
+    });
+    const quiet = await browser.computer.act('fixture', {
+      action: 'click',
+      selector: 'button',
+      observe: false,
+    });
+    const page = await browser.computer.currentPage('fixture', { action: 'accept_dialog' });
+    assert.equal(observed.url, expectedUrl);
+    assert.equal(quiet.url, expectedUrl);
+    assert.equal(page.url, expectedUrl);
+    assert.match(observed.text, /Place order?/);
+    assert.match(quiet.text, /Place order?/);
+  } finally {
+    await browser.cleanup();
+  }
+});
 
 test('a card goes only into the approved fields on the approved sites and stays out of what the model sees', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-browser-card-'));
@@ -1864,6 +1931,12 @@ test('an aborted or offline reopen during handoff view does not fence or poison 
       },
     });
     try {
+      await assert.rejects(
+        reopened.control('fixture', { type: 'text', text: 'stale input' }),
+        (error: unknown) =>
+          error instanceof BrowserActionError && error.code === 'browser_not_open',
+      );
+      assert.equal(reopenedFixture.pages.size, 0);
       mode = 'abort';
       const controller = new AbortController();
       const pending = reopened.view!('fixture', controller.signal)[Symbol.asyncIterator]().next();
@@ -1980,6 +2053,17 @@ test('an aborted live handoff url poll does not kill or fence the browser', asyn
     assert.equal(snapshot.url, 'https://1.1.1.1/login');
     assert.ok((await browser.computer.screenshot('fixture'))?.length);
     assert.equal(browser.computer.screenStatus!('fixture').state, 'live');
+    releaseUrlPoll.resolve();
+    const active = new AbortController();
+    const stream = browser.computer.view('fixture', active.signal)[Symbol.asyncIterator]();
+    try {
+      assert.equal((await stream.next()).done, false);
+      assert.equal(browser.computer.canCheckpoint(), false);
+    } finally {
+      active.abort();
+      await stream.return?.();
+    }
+    assert.equal(browser.computer.canCheckpoint(), true);
   } finally {
     releaseUrlPoll.resolve();
     for (const socket of sockets) socket.destroy();
@@ -2316,15 +2400,57 @@ test('a browser that fails to start reports why through the workspace browser', 
           'The workspace browser could not start, so no page opened. The browser said: Chrome exited early (exit code: 21) for [browser data] and [browser data]',
       },
     );
-    failure = () => 'Navigation failed: net::ERR_NAME_NOT_RESOLVED';
+    failure = () => 'Navigation failed: net::ERR_NAME_NOT_RESOLVED https://private.example.test/';
     ownerStarts = true;
     await assert.rejects(
       fixture.client(directory).act('fixture', { action: 'open', url: 'https://example.com/' }),
-      { message: new BrowserActionError('browser_navigation_failed').message },
+      (error: unknown) => {
+        assert.ok(error instanceof BrowserActionError);
+        assert.equal(error.code, 'browser_navigation_failed');
+        assert.equal(error.detail, 'net::ERR_NAME_NOT_RESOLVED');
+        assert.doesNotMatch(error.message, /private.example.test/);
+        return true;
+      },
     );
   } finally {
     await fixture.close();
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('navigation reports only known network errors and sends the request once', async () => {
+  for (const [message, detail] of [
+    ['Navigation failed: net::ERR_CONNECTION_REFUSED', 'net::ERR_CONNECTION_REFUSED'],
+    ['Navigation failed: net::ERR_PRIVATE_SITE', undefined],
+    ['Navigation timed out', 'Navigation timed out.'],
+  ] as const) {
+    const browser = await transportFixture();
+    const bridge = await harness({ computer: browser.computer });
+    try {
+      const client = bridge.client('/synthetic/failed-navigation');
+      await client.act('fixture', { action: 'open', url: 'https://prior.example.test/' });
+      const before = browser.actions.length;
+      browser.fail('navigate', message + ' https://private.example.test/');
+      await assert.rejects(
+        client.act('fixture', { action: 'open', url: 'https://example.test/' }),
+        (error: unknown) => {
+          assert.ok(error instanceof BrowserActionError);
+          assert.equal(error.code, 'browser_navigation_failed');
+          assert.equal(error.detail, detail);
+          assert.doesNotMatch(error.message, /private.example.test|ERR_PRIVATE_SITE/);
+          return true;
+        },
+      );
+      assert.equal(
+        browser.actions.slice(before).filter((action) => action === 'navigate').length,
+        1,
+      );
+      await assert.rejects(client.screenshot('fixture'), { code: 'browser_navigation_failed' });
+    } finally {
+      browser.fail();
+      await bridge.close();
+      await browser.cleanup();
+    }
   }
 });
 
@@ -2817,11 +2943,15 @@ describe('native browser controls', { concurrency: 3 }, () => {
       try {
         const url = `http://127.0.0.1:${address.port}/`;
         await computer.act('fixture', { action: 'open', url });
-        for (const args of [{ waitMs: 3000 }, { text: 'Results ready', load: 'load' as const }])
+        for (const args of [{}, { waitMs: 0 }, { text: 'Results ready', load: 'load' as const }])
           await assert.rejects(computer.act('fixture', { action: 'wait', ...args }), {
             name: 'BrowserActionError',
             code: 'browser_wait_condition_required',
           });
+        const paused = await computer.act('fixture', { action: 'wait', waitMs: 25 });
+        assert.equal(paused.url, url);
+        assert.match(paused.text, /Results ready/);
+        assert.doesNotMatch(paused.text, /condition was not met/);
         const ready = await computer.act('fixture', { action: 'wait', text: 'Results ready' });
         assert.equal(ready.url, url);
         assert.match(ready.text, /Results ready/);
@@ -3319,16 +3449,31 @@ describe('native browser controls', { concurrency: 3 }, () => {
       const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
       let oauthStep2User = '';
       let oauthCompleted = '';
+      let starts = 0;
+      let imageTimedOut = false;
       const directory = await mkdtemp(join(tmpdir(), 'nod-one-browser-native-'));
       const server = createHttpServer((request, response) => {
         const signedIn = /(?:^|; )account=owner(?:;|$)/.test(request.headers.cookie ?? '');
         response.setHeader('content-type', 'text/html');
+        if (request.url === '/redirect') {
+          starts++;
+          response.writeHead(302, { location: '/sign-in' });
+          return response.end();
+        }
+        if (request.url === '/slow-image') {
+          const timer = setTimeout(() => {
+            imageTimedOut = true;
+            response.end();
+          }, 5000);
+          response.once('close', () => clearTimeout(timer));
+          return;
+        }
         if (request.url === '/sign-in') {
           response.setHeader(
             'set-cookie',
             'account=owner; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax',
           );
-          return response.end('<h1>Welcome</h1>');
+          return response.end('<h1>Welcome</h1><img src="/slow-image">');
         }
         if (request.url === '/login')
           return response.end(
@@ -3438,7 +3583,11 @@ describe('native browser controls', { concurrency: 3 }, () => {
         assert.fail('The browser did not reach the expected state.');
       };
       try {
-        await computer.act('a', { action: 'open', url: `${origin}/sign-in` });
+        const signIn = await computer.act('a', { action: 'open', url: `${origin}/redirect` });
+        assert.equal(signIn.url, `${origin}/sign-in`);
+        assert.match(signIn.text, /Welcome/);
+        assert.equal(imageTimedOut, false);
+        assert.equal(starts, 1);
         for (const id of ids) await computer.act(id, { action: 'open', url: `${origin}/${id}` });
         for (const id of ids) assert.match((await page(id)).text, new RegExp(`${id} signed in`));
         const opened = await browserPages();
@@ -4672,6 +4821,132 @@ describe('native browser controls', { concurrency: 3 }, () => {
           (error) => error instanceof BrowserActionError && error.code === 'browser_target_changed',
         );
         assert.deepEqual(sent, []);
+      } finally {
+        await computer.dispose();
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test(
+    'a click reports whether its link leads to another address and every named control around it',
+    { timeout: 60_000 },
+    async (t) => {
+      const server = createHttpServer((request, response) => {
+        response.setHeader('content-type', 'text/html');
+        response.end(
+          request.url === '/frame'
+            ? '<a href="/inner">Framed page</a><a href="#">Framed script</a>'
+            : `<title>Synthetic links</title><style>a{display:inline-block}</style>
+              <a id="page" href="/page">Page</a><a id="card" href="/card"><h3>Card</h3></a><a id="part" href="#notes">Part</a>
+              <a id="bare" role="link" tabindex="0">Bare</a><a id="hash" href="#">Hash</a><a id="empty" href="">Empty</a>
+              <a id="script" href="javascript:void 0">Script</a><a id="mail" href="mailto:sam@example.test">Mail</a>
+              <a id="route" href="#/inbox">Route</a><a id="nested" href="/nested"><button>Nested</button></a>
+              <table><tr aria-label="Invoice 7"><td><section aria-label="Details"><div role="group" aria-label="Actions"><a id="delete" role="link" tabindex="0">Delete</a></div></section></td></tr></table>
+              <iframe src="/frame"></iframe>`,
+        );
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      const directory = await mkdtemp(join(tmpdir(), 'nod-links-'));
+      const computer = createAgentBrowserComputer({
+        dataRoot: directory,
+        browserExecutable: process.env.NOD_TEST_BROWSER_EXECUTABLE,
+        privateNetwork: true,
+        headless: true,
+      });
+      try {
+        try {
+          await computer.act('links', { action: 'open', url: origin });
+        } catch {
+          t.skip('Chrome is not available here.');
+          return;
+        }
+        const reported = async (names: string[]) => {
+          const snapshot = (await computer.act('links', { action: 'snapshot' })).text;
+          const found: string[] = [];
+          for (const name of names) {
+            const ref = new RegExp(`link "${name}" \\[ref=(e\\d+)`).exec(snapshot)?.[1];
+            assert.ok(ref, `No ${name} link in the snapshot.`);
+            const css = `#${name.toLowerCase()}`;
+            for (const selector of name.startsWith('Framed') ? [`@${ref}`] : [css, `@${ref}`]) {
+              const page = await computer.currentPage('links', { action: 'click', selector });
+              assert.equal(page.controls?.[0]?.role, 'link');
+              assert.ok(page.document);
+              if (page.navigates) found.push(`${name} ${selector === css ? 'css' : 'ref'}`);
+            }
+          }
+          return found;
+        };
+        assert.deepEqual(
+          await reported([
+            'Page',
+            'Card',
+            'Part',
+            'Route',
+            'Bare',
+            'Hash',
+            'Empty',
+            'Script',
+            'Mail',
+            'Delete',
+            'Framed page',
+            'Framed script',
+          ]),
+          [
+            'Page css',
+            'Page ref',
+            'Card css',
+            'Card ref',
+            'Part css',
+            'Part ref',
+            'Route css',
+            'Route ref',
+            'Framed page ref',
+          ],
+        );
+        const nested = /link "Nested" \[ref=(e\d+)/.exec(
+          (await computer.act('links', { action: 'snapshot' })).text,
+        )?.[1];
+        assert.ok(nested);
+        const inner = await computer.currentPage('links', {
+          action: 'click',
+          selector: `@${nested}`,
+        });
+        assert.equal(inner.navigates, undefined);
+        for (const [id, away] of [
+          ['page', true],
+          ['delete', undefined],
+        ] as const) {
+          await computer.act('links', {
+            action: 'evaluate',
+            script: `document.querySelector('#${id}').focus()`,
+          });
+          const pressed = await computer.currentPage('links', { action: 'press', key: 'Space' });
+          assert.equal(pressed.controls?.[0]?.role, 'link');
+          assert.equal(pressed.navigates, away);
+        }
+        const row = await computer.currentPage('links', { action: 'click', selector: '#delete' });
+        assert.deepEqual(row.controls?.slice(0, 3), [
+          { role: 'link', name: 'Delete' },
+          { role: 'group', name: 'Actions' },
+          { role: 'region', name: 'Details' },
+        ]);
+        assert.ok(row.controls?.slice(3).some(({ name }) => name === 'Invoice 7'));
+        await computer.act('links', {
+          action: 'evaluate',
+          script: "history.pushState(null, '', '#/inbox')",
+        });
+        assert.deepEqual(await reported(['Route', 'Hash', 'Empty', 'Part']), [
+          'Part css',
+          'Part ref',
+        ]);
+        const routed = await computer.currentPage('links');
+        assert.equal(routed.document, row.document);
+        await computer.act('links', { action: 'reload' });
+        assert.notEqual((await computer.currentPage('links')).document, row.document);
       } finally {
         await computer.dispose();
         server.closeAllConnections();
@@ -6128,7 +6403,7 @@ test('a checked browser step is described from its snapshot and runs only on tha
 
 describe('interface components', { concurrency: interfaceLanes }, () => {
   test('browser handoff preserves platform editing chords, text input and paste', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -6147,7 +6422,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         'Event', 'KeyboardEvent', 'CustomEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
         globalThis[name] = dom.window[name];
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
-      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      window.matchMedia = query => ({ matches: query === '(any-pointer: coarse)', addEventListener() {}, removeEventListener() {} });
       HTMLElement.prototype.scrollIntoView = () => {};
       URL.createObjectURL = () => 'blob:synthetic-browser-frame';
       URL.revokeObjectURL = () => {};
@@ -6160,6 +6435,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       let delayedCopySignal;
       let nextInputReceived;
       let closeHandoffStream;
+      const connected = Promise.withResolvers();
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: { writeText: async text => { clipboardText = text; clipboardWrites.push(text); } },
@@ -6171,7 +6447,10 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
             closeHandoffStream = () => controller.error(new DOMException('Handoff ended.', 'AbortError'));
             options.signal.addEventListener('abort', () => controller.error(options.signal.reason), { once: true });
           } }));
-        if (path === '/api/browser-handoff/frame-ack') return Response.json({ ok: true });
+        if (path === '/api/browser-handoff/frame-ack') {
+          await connected.promise;
+          return Response.json({ ok: true });
+        }
         assert.equal(path, '/api/browser-handoff');
         const inputs = JSON.parse(options.body).inputs;
         received.push(...inputs);
@@ -6205,6 +6484,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
         await act(async () => frame.dispatchEvent(new Event('load')));
         let screen = document.querySelector('.browser-handoff-screen');
+        await act(async () => screen.dispatchEvent(new KeyboardEvent('keydown', {key: 'x', bubbles: true})));
+        assert.deepEqual(received, []);
+        await act(async () => connected.resolve());
         assert.equal(screen.getAttribute('aria-disabled'), 'false');
         const press = async (type, button, clientX = 50) => {
           let allowed;
@@ -6232,6 +6514,73 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           { type: 'mouse', event: 'down', x: 0.5, y: 0.5, button: 'left' },
           { type: 'mouse', event: 'up', x: 0.5, y: 0.5, button: 'left' },
         ]);
+        received.length = 0;
+        frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100 });
+        await press('mousedown', 0, 100);
+        await press('mouseup', 0, 185);
+        assert.deepEqual(received, [
+          { type: 'mouse', event: 'down', x: 0.5, y: 0.5, button: 'left' },
+          { type: 'mouse', event: 'up', x: 1, y: 0.5, button: 'left' },
+        ]);
+        assert.equal(document.activeElement, screen);
+        received.length = 0;
+        await press('mousedown', 0, 185);
+        await press('mouseup', 0, 100);
+        assert.deepEqual(received, []);
+        const click = (pointerType, clientX) => act(async () => frame.dispatchEvent(new dom.window.PointerEvent('click', {
+          pointerType, bubbles: true, clientX, clientY: 50,
+        })));
+        await click('touch', 185);
+        assert.equal(document.activeElement, screen);
+        frame.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+        await click('mouse', 50);
+        assert.equal(document.activeElement, screen);
+        const input = screen.querySelector('textarea');
+        await press('mousedown', 0);
+        await press('mouseup', 0);
+        await click('touch', 50);
+        assert.equal(document.activeElement === input, true);
+        await act(async () => {
+          input.value = 'fixture';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        assert.deepEqual(received, [
+          { type: 'mouse', event: 'down', x: 0.5, y: 0.5, button: 'left' },
+          { type: 'mouse', event: 'up', x: 0.5, y: 0.5, button: 'left' },
+          { type: 'text', text: 'fixture' },
+        ]);
+        received.length = 0;
+        await act(async () => {
+          input.value = 'fixtureni';
+          input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true, isComposing: true }));
+        });
+        assert.deepEqual(received, []);
+        await act(async () => {
+          input.value = 'fixture你';
+          input.dispatchEvent(new dom.window.CompositionEvent('compositionend', { bubbles: true, data: '你' }));
+          input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true }));
+        });
+        assert.deepEqual(received, [{ type: 'text', text: '你' }]);
+        received.length = 0;
+        await act(async () => {
+          input.value += 'hello';
+          input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true, isComposing: true }));
+        });
+        assert.deepEqual(received, []);
+        await press('mousedown', 0);
+        await press('mouseup', 0);
+        await click('touch', 50);
+        assert.deepEqual(received.map(item => item.text || item.event), ['hello', 'down', 'up']);
+        assert.equal(input.value, '');
+        received.length = 0;
+        const primary = /Mac|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+        await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true, ...primary })));
+        assert.deepEqual(received, [{ type: 'key', key: 'Control+a' }]);
+        await press('mousedown', 0);
+        await press('mouseup', 0);
+        await click('mouse', 50);
+        assert.equal(document.activeElement === screen, true);
+        received.length = 0;
         let dispatchingKey = false;
         const key = async (key, options = {}, sameTask) => {
           const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
@@ -6420,6 +6769,35 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.deepEqual(clipboardWrites, []);
         assert.equal(clipboardText, 'Existing clipboard');
         copyRequestFails = false;
+        window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+        await act(async () => root.render(createElement(BrowserHandoff, { key: 'desktop', turnId: 'desktop' })));
+        const desktopFrame = document.querySelector('.browser-handoff-screen img');
+        Object.defineProperty(desktopFrame, 'naturalWidth', { value: 100 });
+        Object.defineProperty(desktopFrame, 'naturalHeight', { value: 100 });
+        desktopFrame.getBoundingClientRect = frame.getBoundingClientRect;
+        await act(async () => desktopFrame.dispatchEvent(new Event('load')));
+        received.length = 0;
+        await act(async () => desktopFrame.dispatchEvent(new dom.window.PointerEvent('click', {
+          pointerType: 'mouse', bubbles: true, clientX: 50, clientY: 50,
+        })));
+        const field = document.activeElement;
+        assert.equal(field.tagName, 'TEXTAREA');
+        await act(async () => {
+          field.value = '你';
+          field.dispatchEvent(new dom.window.CompositionEvent('compositionend', { bubbles: true, data: '你' }));
+          field.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true }));
+        });
+        assert.deepEqual(received, [{ type: 'text', text: '你' }]);
+        assert.equal(field.value, '');
+        received.length = 0;
+        await act(async () => {
+          for (const init of [
+            { key: 'Enter', keyCode: 229 }, { key: 'Enter', ctrlKey: true },
+            { key: 'ArrowLeft', metaKey: true }, { key: 'Enter', altKey: true },
+            { key: 'Backspace', isComposing: true }, { key: 'Backspace' },
+          ]) field.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+        });
+        assert.deepEqual(received, [{ type: 'key', key: 'Backspace' }]);
         copiedText = 'Stale selected text';
         let releaseClosedCopy;
         copyResponseGate = new Promise(resolve => { releaseClosedCopy = resolve; });
@@ -6492,7 +6870,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('voice previews sample unsaved voices and cancel stale playback on selection and close', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -6596,7 +6974,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const trigger = () => document.querySelector('.voice-picker-trigger');
       const dialog = label => [...document.querySelectorAll('[role="dialog"]')].find(element =>
         element.getAttribute('aria-labelledby')?.split(/\s+/).some(id => document.getElementById(id)?.textContent === label));
-      const picker = () => document.querySelector('[role="menu"][aria-label="Choose voice"]');
+      const picker = () => document.querySelector('[role="dialog"][aria-label="Choose voice"]');
       const close = async () => {
         await act(async () => picker().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
         await settle(() => !picker());
@@ -6833,7 +7211,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         const beforeCatalogLoss = writes.length;
         settings = { ...settings, speechVoice: 'elevenlabs-direct:saved' };
         await act(async () => window.dispatchEvent(new Event('focus')));
-        await settle(() => document.querySelector('.voice-settings > .field-hint[role="status"]'));
+        await settle(() => document.querySelector('.voice-settings .setting-row-description[role="status"]'));
         assert.equal(document.querySelector('.voice-settings-choice .voice-sample').disabled, true);
         assert.equal(writes.length, beforeCatalogLoss);
         await open();
@@ -6926,7 +7304,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('UI analytics keep answer choices, the survey card and survey flag requests within their consent and account', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -7076,10 +7454,10 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       consent(true);
       assert.equal(viewed().length, 3);
       const count = pending.length;
+      assert.equal(document.querySelector('.answer-choices-done'), null);
       await click('.answer-choice');
-      assert.equal(pending.length, count);
-      await click('.answer-choices-done');
-      await click('.answer-choices-done');
+      assert.deepEqual(pending.at(-1).selection, { choiceIds: ['PRIVATE_OPTION_0'] });
+      await click('.answer-choice:nth-child(2)');
       assert.equal(pending.length, count + 1);
       assert.equal(selected().length, 0);
       await finish(true);
@@ -7115,8 +7493,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       assert.equal(selected().at(-1).properties.option_count, 6);
       assert.equal(selected().at(-1).properties.selected_count, 1);
       await mount('typed');
-      assert.equal(document.querySelector('.answer-choices-done').getAttribute('aria-disabled'), 'true');
-      await click('.answer-choice');
       await type(' PRIVATE_TYPED ');
       await click('.answer-choices-done');
       assert.deepEqual(pending.at(-1).selection, { custom: true });
@@ -7127,13 +7503,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       for (const [index, outcome] of ['unavailable', false, new Error('Synthetic rejection')].entries()) {
         await mount('rejected-' + index);
         await click('.answer-choice');
-        await click('.answer-choices-done');
         await finish(outcome);
         assert.equal(selected().length, 2);
       }
       await mount('late-consent');
       await click('.answer-choice');
-      await click('.answer-choices-done');
       consent(false);
       consent(true);
       await finish(true);
@@ -7141,7 +7515,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       await mount('late-account');
       await intersect(true);
       await click('.answer-choice');
-      await click('.answer-choices-done');
       const oldViews = viewed().length;
       setRequestAccount('synthetic-owner-two');
       await intersect(true);
@@ -7150,7 +7523,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       assert.equal(selected().length, 2);
       await mount('accepted-after-unmount');
       await click('.answer-choice');
-      await click('.answer-choices-done');
       const observer = observations.at(-1);
       await act(() => root.render(null));
       observer.intersect(true);
@@ -7394,7 +7766,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('composer preserves keyboard shortcuts, upload retries, previews and failed-send recovery', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -7637,6 +8009,30 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       renewable.push(artifact);
       let closed = false;
       try {
+        const { createChatEditor } = await import('./src/web/lib/composer-editor.ts');
+        const { showOpening } = await import('./src/web/lib/opening.ts');
+        for (const key of ['other-owner.thread', 'owner.other-thread', 'owner.thread']) {
+          const actions = { submit() {}, upload() {}, placeholder: () => '' };
+          const editor = createChatEditor('Nod', parseComposerMarkdown('Synthetic draft'), actions);
+          const field = editor.view.dom;
+          const host = document.body.appendChild(document.createElement('div'));
+          host.append(field);
+          showOpening({ key, editor, actions, files: [], queued: true, close: () => host.remove() });
+          result = { sent: true };
+          await act(async () => root.render(createElement(Fixture, { draftKey: 'owner.thread' })));
+          await settle(() => document.querySelector('[contenteditable]'));
+          if (key === 'owner.thread') {
+            assert.equal(document.querySelector('[contenteditable]'), field);
+            assert.equal(sends.length, 1);
+            assert.equal(sends.pop().text, 'Synthetic draft');
+          } else {
+            assert.equal(editor.isDestroyed, true);
+            assert.equal(sends.length, 0);
+          }
+          assert.equal(currentText, '');
+          await act(async () => root.render(null));
+        }
+        result = { sent: false, restoreText: true };
         localStorage.setItem('nod.send-with-enter', 'false');
         await act(async () => root.render(createElement(StrictMode, null, createElement(Fixture))));
         await settle(() => document.querySelector('[contenteditable]'));
@@ -7812,8 +8208,93 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         }
         const { Editor } = await import('@tiptap/core');
         const { createComposerExtensions } = await import('./src/web/lib/composer-editor.ts');
-        const { composerMarkdown } = await import('./src/web/lib/composer-markdown.ts');
+        const { composerMarkdown, composerDisplayMarkdown } = await import('./src/web/lib/composer-markdown.ts');
         const serializer = new Editor({ extensions: createComposerExtensions({ submit() {}, upload() {} }) });
+        const { resolveMentions } = await import('./src/shared/bot-mentions.ts');
+        const { ChatBots } = await import('./src/web/lib/bots.ts');
+        const botId = crypto.randomUUID();
+        for (const name of ['Scout', 'Ops & Legal', 'Sales [EU]', 'Bot*1', 'Tax_Bot_', 'Dev~1']) {
+          serializer.commands.setContent({
+            type: 'doc', content: [{ type: 'paragraph', content: [
+              { type: 'text', text: '  pasted', marks: [{ type: 'rawPaste' }] },
+              { type: 'hardBreak', marks: [{ type: 'rawPaste' }] },
+              { type: 'text', text: 'a * b ' },
+              { type: 'botMention', attrs: { botId, name } },
+              { type: 'text', text: ' c * d ' },
+              { type: 'botMention', attrs: { botId, name } },
+            ] }],
+          });
+          const pins = [];
+          const text = composerMarkdown(serializer.state.doc, pins);
+          const displayText = composerDisplayMarkdown(serializer.state.doc, pins);
+          assert.notEqual(text, displayText);
+          assert.equal(pins.length, 2);
+          assert.ok(pins[0].offset < pins[1].offset);
+          for (const pin of pins) assert.ok(text.startsWith('@' + name, pin.offset));
+          const mentions = resolveMentions(text, [{ id: botId, name: 'Renamed' }], pins);
+          assert.deepEqual(mentions, pins);
+          await act(async () => displayRoot.render(createElement(ChatBots.Provider, {
+            value: [{ id: botId, name }],
+          }, createElement(MessageBubble, {
+            message: { id: 'mentioned', role: 'user', text, displayText, mentions, attachments: [], createdAt: '2026-11-10T12:00:00Z' },
+          }))));
+          assert.equal(displayHost.querySelectorAll('a[href="/bot/' + botId + '"]').length, 2);
+        }
+        const typed = 'Sales [EU]';
+        serializer.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [
+          { type: 'text', text: '  Ask @' + typed, marks: [{ type: 'rawPaste' }] },
+        ] }] });
+        const pastedText = composerMarkdown(serializer.state.doc);
+        const pastedDisplay = composerDisplayMarkdown(serializer.state.doc);
+        const bots = [{ id: botId, name: typed }];
+        await act(async () => displayRoot.render(createElement(ChatBots.Provider, { value: bots },
+          createElement(MessageBubble, { message: {
+            id: 'pasted', role: 'user', text: pastedText, displayText: pastedDisplay,
+            mentions: resolveMentions(pastedText, bots), attachments: [], createdAt: '2026-11-10T12:00:00Z',
+          } }))));
+        assert.equal(displayHost.querySelector('a[href="/bot/' + botId + '"]')?.textContent, '@' + typed, pastedDisplay);
+        const tick = String.fromCharCode(96);
+        const matches = resolveMentions('a@Tax.test ' + tick + '@Tax' + tick + ' @tax helper @Tax!', [
+          { id: 'one', name: 'Tax' }, { id: 'two', name: 'Tax Helper' },
+        ]);
+        assert.deepEqual(matches.map(m => m.botId), ['two', 'one']);
+        const pinnedAfterCjkAndSlash = resolveMentions(
+          '请@Scout a/@Scout',
+          [{ id: botId, name: 'Scout' }],
+          [
+            { botId, name: 'Scout', offset: 1 },
+            { botId, name: 'Scout', offset: 10 },
+          ],
+        );
+        assert.deepEqual(pinnedAfterCjkAndSlash, [
+          { botId, name: 'Scout', offset: 1 },
+          { botId, name: 'Scout', offset: 10 },
+        ]);
+        const bangText = 'Hi!@Scout';
+        await act(async () => displayRoot.render(createElement(ChatBots.Provider, {
+          value: [{ id: botId, name: 'Scout' }],
+        }, createElement(MessageBubble, { message: {
+          id: 'bang', role: 'user', text: bangText,
+          mentions: resolveMentions(bangText, [{ id: botId, name: 'Scout' }]),
+          attachments: [], createdAt: '2026-11-10T12:00:00Z',
+        } }))));
+        assert.equal(displayHost.querySelector('img'), null);
+        assert.equal(displayHost.querySelector('a[href="/bot/' + botId + '"]')?.textContent, '@Scout');
+        const emailAndMention = 'Email ada@example.test and ask @Scout';
+        await act(async () => displayRoot.render(createElement(ChatBots.Provider, {
+          value: [{ id: botId, name: 'Scout' }],
+        }, createElement(MessageBubble, { message: {
+          id: 'email-mention', role: 'user', text: emailAndMention,
+          displayText: 'Email [ada@example.test](mailto:ada@example.test) and ask @Scout',
+          mentions: resolveMentions(emailAndMention, [{ id: botId, name: 'Scout' }]),
+          attachments: [], createdAt: '2026-11-10T12:00:00Z',
+        } }))));
+        assert.ok(displayHost.textContent?.includes('ada@example.test'));
+        assert.equal(displayHost.querySelector('a[href="/bot/' + botId + '"]')?.textContent, '@Scout');
+        assert.deepEqual(
+          resolveMentions('[@Scout](https://example.test) ' + tick + '@Scout' + tick, [{ id: botId, name: 'Scout' }]),
+          [],
+        );
         for (const [address, href] of [
           ['https://example.test', 'https://example.test'],
           ['ada@example.test', 'mailto:ada@example.test'],
@@ -7969,6 +8450,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(requests.length, 0);
         assert.equal(sends.length, 0);
         await settle(() => document.querySelector('[aria-label="Underline"]'));
+        await act(async () => new Promise((resolve) => requestAnimationFrame(() => resolve())));
         const underline = document.querySelector('[aria-label="Underline"]');
         assert.ok(underline);
         assert.equal(document.querySelector('form').contains(underline), false);
@@ -8085,7 +8567,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await settle(() => drafts[0]?.downloadUrl === artifact.url);
         const native = [];
         window.nodDesktop = { fileAction: async (...args) => { native.push(args); } };
-        const { prepareFile, reuseFile } = await import('./src/web/components/file-actions.tsx');
+        const { prepareFile } = await import('./src/web/components/file-actions.tsx');
+        const { reuseFile } = await import('./src/web/components/attachment-files.ts');
         prepareFile(drafts[0]);
         assert.deepEqual(native, [[artifact.id, 'prepare']]);
         await act(async () => reuseFile(drafts[0]));
@@ -8818,7 +9301,6 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await mountQuestion(true, { text: 'Unrelated draft stays here', attachments: [artifact] });
         choiceOutcome = 'question_unavailable';
         await act(async () => document.querySelector('.answer-choice').click());
-        await act(async () => document.querySelector('.answer-choices-done').click());
         await settle(() => choiceRequests.length === 4 && !document.querySelector('.answer-choices'));
         assert.equal(document.querySelector('[role="alert"]'), null);
         assert.equal(document.querySelector('[contenteditable]').textContent, 'Unrelated draft stays here');
@@ -8852,7 +9334,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('chat retires reply targets without losing drafts or duplicating ambiguous sends', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -9020,7 +9502,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('chat reloads older history after hidden confirmations exceed the ID window', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -9217,8 +9699,130 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
+  test('chat keeps each chat draft when switching between the main chat and a bot chat', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      const rect = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      HTMLElement.prototype.getBoundingClientRect = () => rect;
+      HTMLElement.prototype.getClientRects = () => [rect];
+      dom.window.Range.prototype.getBoundingClientRect = () => rect;
+      dom.window.Range.prototype.getClientRects = () => [rect];
+      document.hasFocus = () => true;
+      const threadId = '00000000-0000-4000-8000-000000000911';
+      const bot = { id: '00000000-0000-4000-8000-000000000912', name: 'Synthetic helper', avatar: '' };
+      const mainKey = 'nod.chat-draft.synthetic-owner.' + threadId;
+      const botKey = mainKey + '.' + bot.id;
+      const artifact = {
+        id: '00000000-0000-4000-8000-000000000913', name: 'Synthetic helper notes.txt',
+        mimeType: 'text/plain', size: 12, url: '/api/artifacts/00000000-0000-4000-8000-000000000913',
+      };
+      const mainDraft = 'Synthetic main draft';
+      const botDraft = 'Synthetic helper draft';
+      localStorage.setItem(mainKey,
+        JSON.stringify({ version: 1, text: mainDraft, reply: null, attachments: [], missing: [] }));
+      localStorage.setItem(botKey,
+        JSON.stringify({ version: 1, text: botDraft, reply: null, attachments: [artifact], missing: [] }));
+      const sends = [];
+      globalThis.fetch = async (path, options = {}) => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        if (path === '/api/uploads/renew') {
+          const { ids } = JSON.parse(options.body);
+          return Response.json(ids.includes(artifact.id) ? [artifact] : []);
+        }
+        if (path === '/api/messages' && options.method === 'POST') {
+          const body = JSON.parse(options.body);
+          sends.push(body);
+          return Response.json({ messageId: body.clientMessageId, turnId: 'synthetic-sent-turn' });
+        }
+        return Response.json({ messages: [], hasMore: false });
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      const state = {
+        threadId, turns: [], activity: [], tasks: [], verificationRequests: [],
+        configuration: { llmReady: true }, hasEarlierMessages: false,
+        messages: [{ id: '00000000-0000-4000-8000-000000000914', role: 'assistant',
+          text: 'Synthetic conversation', attachments: [], turnId: null, createdAt: '2026-10-26T12:00:00Z' }],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const open = (chat) => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, chat,
+      })));
+      const settle = async check => {
+        for (let i = 0; i < 100 && !check(); i++)
+          await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
+        assert.ok(check(), 'Expected chat switch to settle');
+      };
+      const field = () => document.querySelector('[contenteditable]');
+      const shown = () => field()?.textContent;
+      const attached = () => document.querySelector('.composer')?.textContent.includes(artifact.name);
+      const saved = key => JSON.parse(localStorage.getItem(key) ?? 'null')?.text;
+      const type = text => act(async () => {
+        field().editor.commands.focus('end');
+        field().editor.commands.insertContent(text);
+      });
+      try {
+        await open(undefined);
+        await settle(() => shown() === mainDraft);
+        assert.equal(attached(), false);
+        await open(bot);
+        await settle(() => shown() === botDraft && attached());
+        await type(' with an edit');
+        await open(undefined);
+        assert.equal(saved(botKey), botDraft + ' with an edit');
+        await settle(() => shown() === mainDraft);
+        assert.equal(attached(), false);
+        await type(' and a question');
+        await open(bot);
+        assert.equal(saved(mainKey), mainDraft + ' and a question');
+        await settle(() => shown() === botDraft + ' with an edit' && attached());
+        await act(async () => new Promise(resolve => setTimeout(resolve, 450)));
+        assert.equal(saved(mainKey), mainDraft + ' and a question');
+        assert.equal(saved(botKey), botDraft + ' with an edit');
+        await open(undefined);
+        await settle(() => shown() === mainDraft + ' and a question');
+        await act(async () => document.querySelector('form').dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true })));
+        await settle(() => sends.length === 1);
+        assert.equal(sends[0].text, mainDraft + ' and a question');
+        assert.deepEqual(sends[0].attachments ?? [], []);
+        await settle(() => saved(mainKey) === undefined);
+        assert.equal(saved(botKey), botDraft + ' with an edit');
+        assert.equal(JSON.parse(localStorage.getItem(botKey)).attachments[0].id, artifact.id);
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
   test('chat removes a cached older reply quote when its target becomes hidden', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -9309,7 +9913,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('chat resumes history after a failed focus check and cancels pending focus on Return', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -9479,8 +10083,728 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
+  test('chat keeps its place across refocus and hidden-message changes and marks read when a dialog closes', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      let dividerJumps = 0;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = function () {
+        if (this.classList.contains('unread-divider')) dividerJumps++;
+      };
+      const rect = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      HTMLElement.prototype.getBoundingClientRect = () => rect;
+      HTMLElement.prototype.getClientRects = () => [rect];
+      dom.window.Range.prototype.getBoundingClientRect = () => rect;
+      dom.window.Range.prototype.getClientRects = () => [rect];
+      let focused = true, shown = 'visible';
+      document.hasFocus = () => focused;
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => shown });
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(900 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic reply ' + index, attachments: [],
+        turnId: 'synthetic-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const opened = [message(0), message(1), message(2)];
+      const cursorAt = item => ({ createdAt: item.createdAt, messageIds: [item.id] });
+      let readCursor = cursorAt(opened[2]);
+      globalThis.fetch = async path => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000990', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true }, messages: opened,
+        hasEarlierMessages: false, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      let visible = true, reads = 0;
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible,
+        readCursor, onReadLatest: () => { reads++; readCursor = cursorAt(state.messages.at(-1)); },
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      const firstUnread = () =>
+        document.querySelector('.unread-divider')?.nextElementSibling?.getAttribute('data-message-id') ?? null;
+      try {
+        await render();
+        await wait();
+        const scroll = document.querySelector('.conversation-scroll');
+        Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 100 });
+        let height = 100, top = 0;
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => height });
+        Object.defineProperty(scroll, 'scrollTop', {
+          configurable: true, get: () => top, set: value => { top = Math.max(0, Math.min(value, height - 100)); },
+        });
+        const away = async (change, back) => {
+          focused = false;
+          await act(async () => window.dispatchEvent(new Event('blur')));
+          state = { ...state, messages: [...state.messages, change] };
+          await render();
+          focused = true;
+          await act(async () => window.dispatchEvent(new Event('focus')));
+          await wait();
+          assert.equal(firstUnread(), back);
+        };
+        assert.equal(firstUnread(), null);
+        const seen = reads;
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        state = { ...state, messages: [...opened, message(3)] };
+        await render();
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await wait();
+        assert.equal(firstUnread(), message(3).id);
+        assert.equal(reads, seen, 'Expected replies from the background to stay unread on refocus');
+
+        shown = 'hidden';
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+        state = { ...state, messages: [...state.messages, message(4)] };
+        await render();
+        shown = 'visible';
+        await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+        await wait();
+        assert.equal(firstUnread(), message(3).id);
+        assert.equal(reads, seen);
+
+        state = { ...state, hiddenMessageCount: 1, hiddenMessageIds: [message(9).id] };
+        await render();
+        await wait();
+        assert.equal(firstUnread(), message(3).id);
+        assert.equal(dividerJumps, 0);
+        assert.equal(reads, seen);
+
+        await act(async () => scroll.dispatchEvent(new Event('wheel', { bubbles: true })));
+        await wait();
+        assert.ok(reads > seen, 'Expected a wheel that moves nothing after refocus to mark the chat read');
+        await render();
+
+        let held = reads;
+        await away(message(5), message(5).id);
+        assert.equal(reads, held);
+        height = 300;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        top = 0;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        await act(async () => document.querySelector('.jump-latest').click());
+        top = 200;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        assert.ok(reads > held, 'Expected Back to latest after refocus to mark the chat read');
+        await render();
+
+        visible = false;
+        await render();
+        state = { ...state, messages: [...state.messages, message(6)] };
+        visible = true;
+        await render();
+        await wait();
+        assert.equal(firstUnread(), message(6).id);
+        assert.equal(dividerJumps, 1);
+        await render();
+
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        document.body.append(dialog);
+        state = { ...state, messages: [...state.messages, message(7)] };
+        await render();
+        await wait();
+        const before = reads;
+        dialog.remove();
+        await wait();
+        assert.ok(reads > before, 'Expected closing a dialog at the bottom to mark the chat read');
+        await render();
+
+        held = reads;
+        await away(message(8), message(8).id);
+        assert.equal(reads, held);
+        for (const target of ['.composer-wrap', '.conversation-scroll'])
+          await act(async () => document.querySelector(target)
+            .dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Meta', metaKey: true })));
+        await wait();
+        assert.equal(reads, held, 'Expected a bare modifier key to keep background replies unread');
+        await act(async () => document.querySelector('.composer-wrap')
+          .dispatchEvent(new Event('input', { bubbles: true })));
+        await wait();
+        assert.ok(reads > held, 'Expected typing after refocus to mark the chat read');
+        await render();
+
+        for (const [index, target] of [[10, '.composer-wrap'], [11, '.conversation-scroll']]) {
+          held = reads;
+          await away(message(index), message(index).id);
+          assert.equal(reads, held);
+          await act(async () => document.querySelector(target)
+            .dispatchEvent(new Event('pointerdown', { bubbles: true })));
+          await wait();
+          assert.ok(reads > held, 'Expected a click after refocus to mark the chat read');
+          await render();
+        }
+
+        for (const [index, eventInit] of [
+          [12, { key: 'ArrowDown', metaKey: true }],
+          [13, { key: 'End', ctrlKey: true }],
+          [14, { key: 'PageDown' }],
+        ]) {
+          held = reads;
+          await away(message(index), message(index).id);
+          assert.equal(reads, held);
+          for (const ignored of [
+            { key: 'c', ctrlKey: true },
+            { key: 'Tab', metaKey: true },
+          ]) {
+            await act(async () => scroll.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...ignored })));
+          }
+          await wait();
+          assert.equal(reads, held, 'Expected non-reading shortcuts to keep background replies unread');
+          await act(async () => scroll.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...eventInit })));
+          await wait();
+          assert.ok(reads > held, 'Expected scroll key ' + eventInit.key + ' after refocus to mark the chat read');
+          await render();
+        }
+
+        visible = false;
+        await render();
+        const firstVisitUnread = message(15);
+        const secondVisitUnread = message(16);
+        state = { ...state, messages: [...state.messages, firstVisitUnread, secondVisitUnread] };
+        visible = true;
+        await render();
+        await wait();
+        assert.equal(firstUnread(), firstVisitUnread.id);
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        await render();
+
+        state = {
+          ...state,
+          hiddenMessageCount: state.hiddenMessageCount + 1,
+          hiddenMessageIds: [...state.hiddenMessageIds, firstVisitUnread.id],
+        };
+        await render();
+        await wait();
+        assert.equal(
+          firstUnread(),
+          secondVisitUnread.id,
+          'Expected hiding the boundary to move to the next unread message from the visit',
+        );
+
+        state = {
+          ...state,
+          hiddenMessageCount: state.hiddenMessageCount + 1,
+          hiddenMessageIds: [...state.hiddenMessageIds, secondVisitUnread.id],
+        };
+        await render();
+        await wait();
+        assert.equal(firstUnread(), null);
+
+        state = { ...state, messages: [...state.messages, message(17)] };
+        await render();
+        await wait();
+        assert.equal(
+          firstUnread(),
+          null,
+          'Expected hiding the unread boundary not to move the divider to new live replies',
+        );
+
+        const firstReturnReply = message(18);
+        const secondReturnReply = message(19);
+        held = reads;
+        await away(firstReturnReply, firstReturnReply.id);
+        assert.equal(reads, held);
+        await away(secondReturnReply, firstReturnReply.id);
+        assert.equal(reads, held);
+
+        state = {
+          ...state,
+          hiddenMessageCount: state.hiddenMessageCount + 1,
+          hiddenMessageIds: [...state.hiddenMessageIds, firstReturnReply.id],
+        };
+        await render();
+        await wait();
+        assert.equal(
+          firstUnread(),
+          secondReturnReply.id,
+          'Expected hiding the first background reply after two returns to keep the divider on the second unread reply',
+        );
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
+  test('chat keeps the reading position when refocus moves the New messages line', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      let focused = true;
+      document.hasFocus = () => focused;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      let top = 0;
+      const rows = () => Array.from(document.querySelectorAll(
+        '.conversation-scroll [data-message-id], .conversation-scroll .unread-divider'));
+      const size = row => row.classList.contains('unread-divider') ? 50 : 100;
+      const box = y => ({ x: 0, y, left: 0, top: y, right: 100, bottom: y + 100, width: 100, height: 100 });
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        const all = rows();
+        const index = all.indexOf(this);
+        if (index < 0) return box(0);
+        const y = all.slice(0, index).reduce((sum, row) => sum + size(row), 0) - top;
+        return { ...box(y), bottom: y + size(this), height: size(this) };
+      };
+      HTMLElement.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
+      dom.window.Range.prototype.getBoundingClientRect = () => box(0);
+      dom.window.Range.prototype.getClientRects = () => [box(0)];
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(600 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic line ' + index, attachments: [],
+        turnId: 'synthetic-line-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const cursorAt = item => ({ createdAt: item.createdAt, messageIds: [item.id] });
+      let readCursor = cursorAt(message(1));
+      globalThis.fetch = async path => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000690', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true },
+        messages: Array.from({ length: 6 }, (_, index) => message(index)),
+        hasEarlierMessages: false, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible: true,
+        readCursor, onReadLatest: () => { readCursor = cursorAt(state.messages.at(-1)); },
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      const firstUnread = () =>
+        document.querySelector('.unread-divider')?.nextElementSibling?.getAttribute('data-message-id') ?? null;
+      const offsetOf = index =>
+        document.querySelector('[data-message-id="' + message(index).id + '"]').getBoundingClientRect().top;
+      try {
+        await render();
+        await wait();
+        const scroll = document.querySelector('.conversation-scroll');
+        const height = () => rows().reduce((sum, row) => sum + size(row), 0);
+        Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 100 });
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: height });
+        Object.defineProperty(scroll, 'scrollTop', {
+          configurable: true, get: () => top, set: value => { top = Math.max(0, Math.min(value, height() - 100)); },
+        });
+        assert.equal(firstUnread(), message(2).id);
+        await act(async () => scroll.dispatchEvent(new Event('wheel', { bubbles: true })));
+        top = height() - 100;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        assert.equal(readCursor.messageIds[0], message(5).id);
+        await render();
+        top = 400;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        await wait();
+        await render();
+        const before = offsetOf(3);
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        state = { ...state, messages: [...state.messages, message(6)] };
+        await render();
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await wait();
+        assert.equal(firstUnread(), message(6).id);
+        assert.equal(offsetOf(3), before, 'Expected the reading position to stay when the line moves');
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
+  test('chat does not restore cleared messages from a pending unread lookup after refocus', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      let focused = true;
+      document.hasFocus = () => focused;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      const box = { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+      HTMLElement.prototype.getBoundingClientRect = () => box;
+      HTMLElement.prototype.getClientRects = () => [box];
+      dom.window.Range.prototype.getBoundingClientRect = () => box;
+      dom.window.Range.prototype.getClientRects = () => [box];
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(900 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic cleared ' + index, attachments: [],
+        turnId: 'synthetic-cleared-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const older = message(0);
+      const initial = [message(2), message(3)];
+      const readCursor = { createdAt: older.createdAt, messageIds: [older.id] };
+      const pendingFetches = [];
+      let historyFetches = 0;
+      globalThis.fetch = async (path, options = {}) => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        if (String(path).startsWith('/api/messages?')) {
+          historyFetches++;
+          if (historyFetches === 1) {
+            return new Promise((resolve, reject) => {
+              options.signal?.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+              pendingFetches.push(resolve);
+            });
+          }
+          return Response.json({ messages: [], hasMore: false });
+        }
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000990', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true },
+        messages: initial, hasEarlierMessages: true, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible: true,
+        readCursor,
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      const renderedIds = () => Array.from(document.querySelectorAll('[data-message-id]'))
+        .map(node => node.getAttribute('data-message-id'));
+      try {
+        await render();
+        for (let attempt = 0; attempt < 50 && historyFetches < 1; attempt++) await wait();
+        assert.equal(historyFetches, 1, 'Expected initial unread lookup to start');
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        await wait();
+
+        state = {
+          ...state,
+          messages: [],
+          hasEarlierMessages: false,
+          chatClearedAt: '2026-10-26T12:10:00.000000Z',
+        };
+        await render();
+        await wait();
+
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await wait();
+
+        pendingFetches[0]?.(Response.json({ messages: [older], hasMore: false }));
+        await wait();
+
+        assert.deepEqual(
+          renderedIds(),
+          [],
+          'Expected cleared messages not to reappear after refocusing',
+        );
+        assert.equal(document.querySelector('.unread-divider'), null);
+        assert.equal(historyFetches, 1, 'Expected no stale unread lookup after chatClearedAt changed');
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
+  test('chat keeps a short reply unread on refocus after a remote clear while blurred', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      let focused = true;
+      document.hasFocus = () => focused;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      const box = { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+      HTMLElement.prototype.getBoundingClientRect = () => box;
+      HTMLElement.prototype.getClientRects = () => [box];
+      dom.window.Range.prototype.getBoundingClientRect = () => box;
+      dom.window.Range.prototype.getClientRects = () => [box];
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(950 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic post-clear ' + index, attachments: [],
+        turnId: 'synthetic-post-clear-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const initial = message(0);
+      const reply = message(1);
+      let readCursor = { createdAt: initial.createdAt, messageIds: [initial.id] };
+      let reads = 0;
+      globalThis.fetch = async path => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000991', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true },
+        messages: [initial], hasEarlierMessages: false, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible: true,
+        readCursor,
+        onReadLatest: () => {
+          reads++;
+          const last = state.messages.at(-1);
+          if (last) readCursor = { createdAt: last.createdAt, messageIds: [last.id] };
+        },
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      try {
+        await render();
+        await wait();
+        const scroll = document.querySelector('.conversation-scroll');
+        Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 400 });
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 200 });
+        const baselineReads = reads;
+
+        focused = false;
+        await act(async () => window.dispatchEvent(new Event('blur')));
+        await wait();
+
+        state = {
+          ...state,
+          messages: [],
+          hasEarlierMessages: false,
+          chatClearedAt: '2026-10-26T12:10:00.000000Z',
+        };
+        await render();
+        await wait();
+
+        state = { ...state, messages: [reply] };
+        await render();
+        await wait();
+
+        focused = true;
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        await wait();
+
+        assert.ok(document.querySelector('[data-message-id="' + reply.id + '"]'));
+        assert.equal(
+          reads,
+          baselineReads,
+          'Expected a short reply after a remote clear while blurred to stay unread on refocus',
+        );
+
+        await act(async () => scroll.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+        await wait();
+        assert.ok(reads > baselineReads, 'Expected interaction after refocus to mark the post-clear reply read');
+        assert.equal(readCursor.messageIds[0], reply.id);
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
+  test('chat keeps the reading position when a hidden-history reload adds older messages', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent', 'CustomEvent', 'DOMParser'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      document.hasFocus = () => true;
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      const rows = () => Array.from(document.querySelectorAll('.conversation-scroll [data-message-id]'));
+      const box = top => ({ x: 0, y: top, left: 0, top, right: 100, bottom: top + 100, width: 100, height: 100 });
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        const index = rows().indexOf(this);
+        if (index < 0) return box(0);
+        return box(index * 100 - document.querySelector('.conversation-scroll').scrollTop);
+      };
+      HTMLElement.prototype.getClientRects = function () { return [this.getBoundingClientRect()]; };
+      dom.window.Range.prototype.getBoundingClientRect = () => box(0);
+      dom.window.Range.prototype.getClientRects = () => [box(0)];
+      const message = index => ({
+        id: '00000000-0000-4000-8000-' + String(700 + index).padStart(12, '0'),
+        role: 'assistant', text: 'Synthetic history ' + index, attachments: [],
+        turnId: 'synthetic-history-turn-' + index,
+        createdAt: new Date(Date.parse('2026-10-26T12:00:00Z') + index * 60_000).toISOString(),
+      });
+      const latest = Array.from({ length: 10 }, (_, index) => message(index + 2));
+      const older = [message(0), message(1)];
+      const readCursor = { createdAt: latest[9].createdAt, messageIds: [latest[9].id] };
+      let reloads = 0;
+      globalThis.fetch = async path => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: true });
+        if (String(path).startsWith('/api/messages?')) {
+          reloads++;
+          return Response.json({ messages: older, hasMore: false });
+        }
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      let state = {
+        threadId: '00000000-0000-4000-8000-000000000790', turns: [], activity: [], tasks: [],
+        verificationRequests: [], configuration: { llmReady: true }, messages: latest,
+        hasEarlierMessages: true, hiddenMessageCount: 0, hiddenMessageIds: [],
+      };
+      const root = createRoot(document.getElementById('root'));
+      const render = () => act(async () => root.render(createElement(Chat, {
+        ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {}, visible: true,
+        readCursor,
+      })));
+      const wait = () => act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      const topRow = () => rows().find(row => row.getBoundingClientRect().bottom > 0)?.getAttribute('data-message-id');
+      try {
+        await render();
+        await wait();
+        const scroll = document.querySelector('.conversation-scroll');
+        Object.defineProperty(scroll, 'clientHeight', { configurable: true, value: 100 });
+        Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => rows().length * 100 });
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        assert.equal(rows().length, 10);
+        await act(async () => {
+          scroll.scrollTop = 300;
+          scroll.dispatchEvent(new Event('scroll'));
+        });
+        await wait();
+        assert.equal(topRow(), latest[3].id);
+
+        state = { ...state, messages: latest.filter(item => item !== latest[8]),
+          hiddenMessageCount: 2, hiddenMessageIds: [latest[8].id] };
+        await render();
+        for (let attempt = 0; attempt < 50 && rows().length < 11; attempt++) await wait();
+        assert.equal(reloads, 1);
+        assert.equal(rows().length, 11);
+        assert.equal(topRow(), latest[3].id);
+      } finally {
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  });
+
   test('chat state reads make progress during refresh events and reject late replies after reset', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -9528,6 +10852,9 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       });
       globalThis.fetch = async (path, options = {}) => {
         if (path === '/api/session') return Response.json({
+          ...(options.headers.get('X-Nod-Initial-State') === 'chat' && {
+            initialState: { ...state([message('startup-' + ownerId, 'Synthetic initial reply')]), eventRevision: 'startup' },
+          }),
           user: { id: ownerId, name: 'Synthetic', email: null, avatarUrl: null },
           settings: { theme: 'system', onboardingCompleted: true, usageData: false, traces: false },
           capabilities: { developer: false, turnTraces: false, traces: false },
@@ -9561,16 +10888,34 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const complete = (read, value) => act(async () => read.resolve(Response.json(value)));
       try {
         await act(async () => root.render(createElement(Screen)));
-        const first = reads[0];
         await act(async () => sources[0].onopen());
+        await act(async () => event({ type: 'refresh', eventRevision: 'same' }));
+        await complete(reads[0], {
+          ...state([message('initial', 'Synthetic initial reply')]), eventRevision: 'same',
+        });
+        assert.ok(document.querySelector('[data-message-id="initial"]'));
+        assert.equal(reads.length, 1);
+        await act(async () => sources[0].onopen());
+        await act(async () => event({ type: 'refresh', eventRevision: 'same' }));
+        assert.equal(reads.length, 2);
+        await act(async () => root.unmount());
+        root = createRoot(document.getElementById('root'));
+        reads.length = 0;
+        await act(async () => root.render(createElement(Screen)));
+        const first = reads[0];
+        await act(async () => sources.at(-1).onopen());
+        await act(async () => event({ type: 'refresh', eventRevision: 'newer' }));
+        await complete(first, { ...state([]), eventRevision: 'older' });
+        assert.equal(reads.length, 2);
+        const duringRefresh = reads.at(-1);
         for (let index = 0; index < 20; index++)
           await act(async () => event({ type: 'refresh' }));
         const saved = message('saved-reply', 'Synthetic saved reply');
-        await complete(first, state([saved]));
+        await complete(duringRefresh, state([saved]));
         assert.ok(document.querySelector('[data-message-id="saved-reply"]'),
           'The completed state read must show its saved reply during repeated updates.');
-        assert.equal(first.signal.aborted, false);
-        assert.equal(reads.length, 2);
+        assert.equal(duringRefresh.signal.aborted, false);
+        assert.equal(reads.length, 3);
         let refreshed = false;
         const awaitedRefresh = app.refresh().then(() => { refreshed = true; });
         assert.equal(refreshed, false);
@@ -9579,7 +10924,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => event({ type: 'activity', items: activity }));
         const approval = { ...message('pending-approval', 'Synthetic pending change'),
           approval: { id: 'synthetic-approval', state: 'pending', title: 'Save change', app: 'Nod', slug: 'nod' } };
-        await complete(reads[1], state([saved, message('newer-reply', 'Synthetic newer reply'), approval]));
+        await complete(reads.at(-1), state([saved, message('newer-reply', 'Synthetic newer reply'), approval]));
         assert.ok(document.querySelector('[data-message-id="newer-reply"]'));
         assert.ok(document.querySelector('[data-message-id="pending-approval"] button'));
         assert.deepEqual(app.state.activity, activity);
@@ -9637,7 +10982,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => root.unmount());
         assert.equal(unmounted.signal.aborted, true);
         const count = reads.length;
-        const retiredSource = sources[0];
+        const retiredSource = sources.at(-1);
+        await sessionStore.refresh({ chat: true });
         sessionStore.invalidate();
         ownerId = 'other-synthetic-owner';
         await sessionStore.refresh();
@@ -9656,6 +11002,25 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(document.querySelector('[data-message-id="abandoned-reply"]'), null);
         assert.equal(document.querySelector('[data-message-id="unmounted-reply"]'), null);
         assert.equal(document.querySelector('[data-message-id="saved-reply"]'), null);
+        assert.equal(document.querySelector('[data-message-id="startup-synthetic-owner"]'), null);
+        await act(async () => root.unmount());
+        await sessionStore.refresh({ chat: true });
+        assert.equal(sessionStore.getSnapshot().session.initialState, undefined);
+        root = createRoot(document.getElementById('root'));
+        await act(async () => root.render(createElement(Screen)));
+        assert.ok(document.querySelector('[data-message-id="startup-other-synthetic-owner"]'));
+        const beforeChange = reads.length;
+        await act(async () => event({ type: 'refresh', eventRevision: 'changed-during-startup' }));
+        assert.equal(reads.length, beforeChange + 1);
+        await complete(reads.at(-1), state([message('current-reply', 'Current synthetic reply')], nextThreadId));
+        assert.equal(app.state.threadId, nextThreadId);
+        assert.ok(document.querySelector('[data-message-id="current-reply"]'));
+        assert.ok(!document.querySelector('[data-message-id="startup-other-synthetic-owner"]'));
+        await act(async () => root.unmount());
+        root = createRoot(document.getElementById('root'));
+        await act(async () => root.render(createElement(Screen)));
+        assert.equal(reads.length, beforeChange + 2);
+        assert.ok(!document.querySelector('[data-message-id="startup-other-synthetic-owner"]'));
       } finally {
         await act(async () => root.unmount());
         dom.window.close();
@@ -9666,7 +11031,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('chat shows pending sends and active work before a model step', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -9827,6 +11192,23 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => releaseMessage(Response.json({
           messageId: messageRequest.clientMessageId, turnId: 'synthetic-restored-turn',
         })));
+        const { ChatBots } = await import('./src/web/lib/bots.ts');
+        const bots = ['Scout', 'Penny'].map(name => ({ id: crypto.randomUUID(), name, avatar: '' }));
+        const parent = { id: 'combined', messageId: 'synthetic-message', title: 'Compare', status: 'queued', waitingFor: [] };
+        const assignments = bots.map(bot => ({
+          ...parent, id: bot.id, botId: bot.id, status: 'needs_you', questionMessageId: 'question-' + bot.id,
+          delegation: { parentId: parent.id, messageId: parent.messageId, name: bot.name },
+        }));
+        state = { ...state, bots, tasks: [...assignments, parent] };
+        await act(async () => root.render(createElement(ChatBots.Provider, { value: bots }, createElement(Chat, {
+          ownerId: 'synthetic-owner', state, streams: {}, refresh: async () => {},
+        }))));
+        const opened = [];
+        window.addEventListener('nod:focus-message', event => opened.push(event.detail));
+        const ack = document.querySelector('[data-message-id="synthetic-message"]');
+        for (const link of ack.querySelectorAll('button[data-status="needs_you"]'))
+          await act(async () => link.click());
+        assert.deepEqual(opened, assignments.map(task => ({ messageId: task.questionMessageId, botId: task.botId })));
       } finally {
         await act(async () => root.unmount());
         dom.window.close();
@@ -9837,7 +11219,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('analytics follow visible Settings sections, Apps tabs and the Scheduled page', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -9895,9 +11277,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       setAnalyticsClient(client);
       const consent = enabled => configureAnalytics({ enabled, distinctId: 'synthetic-installation', environment: 'development' }, 'web');
       consent(true);
+      const retentionUpdates = [];
       const account = { user: { id: 'synthetic-owner', email: null, name: 'PRIVATE_OWNER', avatarUrl: null },
-        theme: 'system', usageData: true, saving: false, onSettings() {}, async onTheme() {},
-        async onUsageData() {}, async onTraces() {} };
+        theme: 'system', usageData: true, toolOutputRetentionDays: 0, saving: false, onSettings() {}, async onTheme() {},
+        async onUsageData() {}, async onTraces() {},
+        async onToolOutputRetention(days) { retentionUpdates.push(days); account.toolOutputRetentionDays = days; } };
       const root = createRoot(document.querySelector('#root'));
       const settle = async check => {
         for (let i = 0; i < 100 && !check(); i++)
@@ -9927,16 +11311,21 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await show('Privacy & data', true);
         await frames();
         assert.equal(settings().length, 8);
-        const scroller = document.querySelector('.settings-scroll');
-        Object.defineProperties(scroller, { scrollHeight: { value: 2000 }, clientHeight: { value: 400 } });
-        document.querySelectorAll('.settings-category > h2').forEach((heading, index) => {
-          heading.getBoundingClientRect = () => ({ top: index * 100 });
-        });
-        await act(async () => {
-          scroller.dispatchEvent(new Event('wheel'));
-          scroller.dispatchEvent(new Event('scroll'));
-        });
-        assert.equal(settings().at(-1), 'notifications');
+        assert.deepEqual([...document.querySelectorAll('.settings-category:not([hidden]) > h2')].map(heading => heading.textContent), ['Privacy & data']);
+        const retentionTrigger = document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]');
+        assert.ok(retentionTrigger, 'Expected Saved tool outputs dropdown');
+        assert.match(retentionTrigger.textContent ?? '', /Never/);
+        await act(async () => retentionTrigger.click());
+        await frames();
+        const retentionOptions = [...document.querySelectorAll('.select-option')].map(el => el.textContent?.trim());
+        assert.deepEqual(retentionOptions, ['Never', '7 days', '30 days', '90 days']);
+        const thirtyDays = [...document.querySelectorAll('.select-option')].find(el => el.textContent?.trim() === '30 days');
+        assert.ok(thirtyDays);
+        await act(async () => thirtyDays.click());
+        await show('Privacy & data', true);
+        await frames();
+        assert.deepEqual(retentionUpdates, [30]);
+        assert.match(document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]')?.textContent ?? '', /30 days/);
         const beforeDisabled = sent.length;
         consent(false);
         await show('Models');
@@ -9986,7 +11375,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('a verified app connection opens chat only on request and keeps private details out of analytics', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -10014,13 +11403,18 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const hash = await setupLinkHash(url);
       const attempt = 'A'.repeat(43);
       let connected = false, statusReads = 0, failure;
-      const requests = [], captured = [];
+      const requests = [], captured = [], restarts = [];
       const app = { slug: 'gmail', name: privateName, status: 'disconnected', triggersEnabled: false, direct: true };
       globalThis.fetch = async (path, options = {}) => {
         requests.push([path, options.method ?? 'GET']);
         if (path === '/api/apps') return Response.json(connected ? [{ ...app, status: 'connected', connectionId: 'private-connection' }] : []);
         if (path === '/api/apps/catalog') return Response.json([app]);
-        if (path === '/api/apps/gmail/connect') return Response.json({ url, attempt });
+        if (path === '/api/apps/gmail/connect') {
+          const { restartAttempt } = JSON.parse(options.body);
+          if (!restartAttempt) return Response.json({ url, attempt });
+          restarts.push(restartAttempt);
+          return Response.json({ error: 'The first sign-in is still open.' }, { status: 409 });
+        }
         if (path === '/api/apps/setup-status') { statusReads++; return Response.json({ completed: connected ? [hash] : [], apps: [{ hash, slug: 'gmail', name: privateName, available: !failure, ...(failure ? { error: failure } : {}) }] }); }
         throw new Error('Unexpected fixture request: ' + path);
       };
@@ -10066,6 +11460,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(handoff(), null);
         await act(async () => document.querySelector('[data-connect-service="gmail"]').click());
         await settle(() => statusReads > 0);
+        const restart = () => document.querySelector('.app-connect-actions button + button');
+        await settle(restart);
+        await act(async () => restart().click());
+        await settle(() => restarts.length && restart());
+        assert.deepEqual(restarts, [attempt]);
         connected = true;
         await act(async () => window.dispatchEvent(new Event('focus')));
         await settle(() => handoff());
@@ -10100,7 +11499,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('the first idea cards offer only unconnected catalog apps that email the owner and finish their sign-in', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -10200,7 +11599,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('Quiet hours follow the clock preference and preserve canonical values', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -10262,7 +11661,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => pageDataCache.update('/api/preferences', () => preferences));
         await settle();
       };
-      const save = () => click(button('Save changes', document.querySelector('.settings-save-bar')));
+      const save = async () => {
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+        await settle();
+        assert.equal(document.querySelector('.settings-save-bar'), null);
+      };
       const step = async (input, key) => {
         assert.ok(input);
         await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', {
@@ -10276,16 +11679,12 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         })));
         await settle();
         const preparation = () => [...document.querySelectorAll('[role="switch"]')]
-          .find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Automatic preparation');
+          .find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Proactive work');
         assert.equal(preparation().getAttribute('aria-checked'), 'false');
         await click(preparation());
-        assert.equal(preferences.proactivePaused, true);
         await save();
         assert.equal(preferences.proactivePaused, false);
-        await click(preparation());
-        await click(button('Discard', document.querySelector('.settings-save-bar')));
         assert.equal(preparation().getAttribute('aria-checked'), 'true');
-        assert.equal(preferences.proactivePaused, false);
         assert.equal(field('From hours')?.value, '22');
         await click(button('12-hour'));
         assert.equal(preferences.hourCycle, 'h12');
@@ -10336,8 +11735,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stderr || result.stdout);
   });
 
-  test('Settings saves only reviewed draft revisions and retains failed edits', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+  test('Settings keeps failed draft edits and restores the view after leaving', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -10353,15 +11752,17 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
       });
       for (const name of ['Node', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement',
-        'HTMLButtonElement', 'Event', 'CustomEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
+        'HTMLButtonElement', 'Event', 'CustomEvent', 'PopStateEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
         globalThis[name] = dom.window[name];
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
       window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
       window.HTMLElement.prototype.getClientRects = function() { return [{ top: 0, bottom: 40, left: 0, right: 640 }]; };
       window.HTMLElement.prototype.scrollTo = function() {};
+      document.head.innerHTML = '<style>.settings-scroll { overflow-y: auto; }</style>';
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { navigate } = await import('./src/web/lib/navigation.ts');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       let preferences = { quietHoursEnabled: true, quietStart: '22:00', quietEnd: '08:00',
         locale: 'en-GB', timeZone: 'Europe/Lisbon', hourCycle: 'h23', speechReply: 'auto', speechVoice: null };
@@ -10369,30 +11770,20 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         area: 'preferences', text: 'Synthetic original note', status: 'stated', updated: '2026-10-30',
         edited: null, expires: null, learnedFrom: null, sources: [] }], skills: [], archive: [], skillArchive: [], addedSkills: [] };
       const writes = [];
-      let holdPreferences = false, releasePreferences, failMemory = false, failPreferences = false;
+      let failMemory = false, replays = 0;
       globalThis.fetch = async (path, options = {}) => {
         const method = options.method ?? 'GET';
         const body = options.body ? JSON.parse(options.body) : null;
         if (method !== 'GET') writes.push({ path, body });
         if (path === '/api/preferences') {
-          if (method === 'PATCH') {
-            if (failPreferences) {
-              failPreferences = false;
-              return Response.json({ error: 'Synthetic preference failure' }, { status: 500 });
-            }
-            if (holdPreferences) {
-              holdPreferences = false;
-              await new Promise(resolve => { releasePreferences = resolve; });
-            }
-            preferences = { ...preferences, ...body };
-          }
+          if (method === 'PATCH') preferences = { ...preferences, ...body };
           return Response.json(preferences);
         }
         if (path === '/api/models') return Response.json({ connections: [], selection: null });
         if (path === '/api/speech') return Response.json({ transcription: false, synthesis: false,
           voices: [], speechVoice: null, speechReply: 'auto' });
         if (path === '/api/memory') return Response.json(memory);
-        if (path === '/api/memory/notes/preferences/synthetic-note' && method === 'PATCH') {
+        if (path.startsWith('/api/memory/notes/') && method === 'PATCH') {
           if (failMemory) {
             failMemory = false;
             return Response.json({ error: 'Synthetic note failure' }, { status: 500 });
@@ -10423,50 +11814,41 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         });
         await settle();
       };
-      const startDrafts = async text => {
-        const nextHour = preferences.quietStart.startsWith('21') ? '20' : '21';
-        await input(document.querySelector('[aria-label="From hours"]'), nextHour);
-        await click(document.querySelector('[aria-label="Note options"]'));
-        await click(button('Edit note'));
+      const editNote = async text => {
+        await click(button('Edit', document.querySelector('.memory-detail')));
         await input(document.querySelector('.memory-detail textarea'), text);
-        return nextHour + ':00';
       };
       const save = () => click(button('Save changes', document.querySelector('.settings-save-bar')));
       const discard = () => click(button('Discard', document.querySelector('.settings-save-bar')));
       try {
         await act(async () => root.render(createElement(AccountSettings, {
           account, open: true, initialTab: 'General', openRequest: 0, onOpenChange() {},
+          onReplayOnboarding() { replays += 1; },
         })));
         await settle();
-        const firstQuietTime = await startDrafts('Synthetic first edit');
+        await click(button('Open', document.querySelector('.settings-memory')));
+        await click(document.querySelector('.memory-row'));
+        await editNote('Synthetic first edit');
         failMemory = true;
         await save();
-        assert.equal(preferences.quietStart, firstQuietTime);
         assert.equal(memory.notes[0].text, 'Synthetic original note');
         assert.equal(document.querySelector('.memory-detail textarea').value, 'Synthetic first edit');
         assert.ok(document.querySelector('.settings-save-bar button:not(:disabled)'));
-        await discard();
-        await startDrafts('Synthetic reviewed revision');
-        holdPreferences = true;
-        await save();
-        const edited = document.querySelector('.memory-detail textarea');
-        assert.equal(edited.disabled, false);
-        await input(edited, 'Synthetic later revision');
-        await act(async () => releasePreferences());
-        await settle();
-        assert.equal(memory.notes[0].text, 'Synthetic original note');
-        assert.equal(edited.value, 'Synthetic later revision');
-        assert.ok(document.querySelector('.settings-save-bar'));
-        assert.equal(writes.filter(write => write.path.startsWith('/api/memory/notes/')).length, 1);
-        await discard();
-        await startDrafts('Synthetic pending revision');
-        holdPreferences = true;
-        await save();
-        await input(document.querySelector('.memory-detail textarea'), memory.notes[0].text);
-        await act(async () => releasePreferences());
-        await settle();
-        assert.equal(writes.filter(write => write.path.startsWith('/api/memory/notes/')).length, 1);
+        await click(button('Replay onboarding'));
+        await click(button('Keep editing', document.querySelector('.settings-review-dialog')));
+        assert.equal(replays, 0);
+        assert.equal(document.querySelector('.memory-detail textarea').value, 'Synthetic first edit');
+        await click(button('Replay onboarding'));
+        failMemory = true;
+        await click(button('Save and continue', document.querySelector('.settings-review-dialog')));
+        assert.equal(replays, 0);
+        assert.equal(document.querySelector('.memory-detail textarea').value, 'Synthetic first edit');
+        await click(button('Discard', document.querySelector('.settings-review-dialog')));
+        assert.equal(replays, 1);
+        assert.equal(document.querySelector('.memory-detail textarea'), null);
         assert.equal(document.querySelector('.settings-save-bar'), null);
+        assert.equal(memory.notes[0].text, 'Synthetic original note');
+        assert.equal(writes.filter(write => write.path.startsWith('/api/memory/notes/')).length, 2);
         const source = { id: 'synthetic-source-message', text: 'Synthetic source text', at: '2026-10-30',
           channel: 'web', canOpenInCurrentChat: true };
         memory = { ...memory, notes: [...memory.notes,
@@ -10482,34 +11864,71 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         }));
         await act(async () => renderSettings());
         await settle();
-        await click([...document.querySelectorAll('.memory-stage')].find(item => item.textContent.startsWith('Learned')));
+        await click(document.querySelector('.memory-detail .memory-back'));
+        const scroll = document.querySelector('.settings-scroll');
+        const lastRow = () => [...document.querySelectorAll('.memory-row')].at(-1);
+        const traverse = async action => {
+          await act(async () => {
+            const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
+            action();
+            await popped;
+          });
+          await settle();
+        };
+        const assertReturned = () => {
+          assert.equal(document.querySelector('.memory-detail'), null);
+          assert.equal(scroll.scrollTop, 400);
+          assert.equal(document.activeElement, lastRow());
+        };
+        scroll.scrollTop = 400;
+        await act(async () => scroll.dispatchEvent(new Event('scroll')));
+        for (const leave of [() => document.querySelector('.memory-detail .memory-back').click(),
+          () => window.history.back()]) {
+          await click(lastRow());
+          assert.equal(scroll.scrollTop, 0);
+          await traverse(leave);
+          assertReturned();
+          await traverse(() => window.history.forward());
+          assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
+          await traverse(() => window.history.back());
+          assertReturned();
+        }
+        const visit = async path => {
+          await act(async () => navigate(path));
+          await settle();
+        };
+        await click(lastRow());
+        const path = window.location.pathname;
+        await visit('/settings/general');
+        await visit(path);
+        await traverse(() => window.history.back());
+        assertReturned();
+        await traverse(() => window.history.back());
+        assert.equal(window.location.pathname, '/settings/general');
+        await traverse(() => window.history.back());
+        assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
+        await traverse(() => window.history.back());
+        assertReturned();
+        await click(lastRow());
+        await editNote('Synthetic edit before Back');
+        await traverse(() => window.history.back());
+        assert.equal(document.querySelector('.memory-detail textarea').value, 'Synthetic edit before Back');
+        await traverse(() => button('Discard', document.querySelector('.settings-review-dialog')).click());
+        assertReturned();
         await input(document.querySelector('.memory-search input'), 'Source');
         await click([...document.querySelectorAll('.memory-row')].at(-1));
-        await click(document.querySelector('.memory-provenance summary'));
-        assert.equal(document.querySelector('.memory-provenance').open, true);
-        await input(document.querySelector('[aria-label="From hours"]'), '19');
         await click(button('View message'));
-        assert.deepEqual(opened, []);
-        await click(button('Keep editing', document.querySelector('[role="dialog"]')));
-        assert.equal(open, true);
-        assert.equal(document.querySelector('.memory-search input').value, 'Source');
-        await click(button('View message'));
-        failPreferences = true;
-        await click(button('Save and continue', document.querySelector('[role="dialog"]')));
-        assert.deepEqual(opened, []);
-        assert.equal(open, true);
-        assert.equal(document.querySelector('[aria-label="From hours"]').value, '19');
-        await click(button('Discard', document.querySelector('[role="dialog"]')));
         assert.deepEqual(opened, ['synthetic-source-message']);
         assert.equal(document.querySelector('.memory-panel'), null);
         open = true;
+        const entered = window.history.length;
         await act(async () => renderSettings());
         await settle();
+        assert.equal(window.history.length, entered);
+        assert.equal(document.querySelector('.memory-detail .memory-text').textContent, 'Source second note');
+        await click(document.querySelector('.memory-detail .memory-back'));
         assert.equal(document.querySelector('.memory-search input').value, 'Source');
-        assert.ok(document.querySelector('.memory-stage[aria-pressed="true"]').textContent.startsWith('Learned'));
-        assert.ok(document.querySelector('.memory-row[aria-current="true"]').textContent.includes('Source second note'));
-        assert.equal(document.querySelector('.memory-provenance').open, true);
-        assert.equal(document.querySelector('[aria-label="From hours"]').value, preferences.quietStart.slice(0, 2));
+        await click([...document.querySelectorAll('.memory-row')].at(-1));
         await click(button('View message'));
         assert.equal(open, false);
         activeAccount = { ...account, user: { ...account.user, id: 'another-owner' } };
@@ -10517,9 +11936,10 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         open = true;
         await act(async () => renderSettings());
         await settle();
-        assert.equal(document.querySelector('.memory-search input').value, '');
-        assert.ok(document.querySelector('.memory-stage[aria-pressed="true"]').textContent.startsWith('All'));
-        assert.equal(document.querySelector('.memory-provenance').open, false);
+        const notes = document.querySelector('.settings-memory');
+        assert.ok(!notes.querySelector('.memory-search'));
+        assert.ok(!notes.querySelector('.memory-detail'));
+        assert.ok(button('Open', notes));
         assert.ok(!JSON.stringify(localStorage).includes('Source'));
       } finally {
         await act(async () => root.unmount());
@@ -10532,7 +11952,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('SearchPicker selects empty-string options with keyboard navigation and filtering', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -10552,7 +11972,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { SearchPicker } = await import('./src/web/components/search-picker.tsx');
+      const { SearchPicker } = await import('./src/web/ui/search-picker.tsx');
       const selected = [];
       const root = createRoot(document.getElementById('root'));
       const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
@@ -10627,7 +12047,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('shared controls retain disabled explanations', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -10658,7 +12078,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       globalThis.fetch = async path => { throw new Error('Unexpected request: ' + path); };
       const { createElement: h, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { Button } = await import('./src/web/components/ui.tsx');
+      const { Button } = await import('./src/web/ui/ui.tsx');
       const root = createRoot(document.querySelector('#root'));
       const render = content => act(async () => root.render(content));
       const key = (node, key) => act(async () => node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
@@ -10689,7 +12109,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
   });
 
   test('navigation guards restore raw app history entries before leaving unsaved settings', async () => {
-    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+    const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
       import assert from 'node:assert/strict';
@@ -10733,6 +12153,1183 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       } finally {
         clearGuard();
         unsubscribe();
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stderr || result.stdout);
+  });
+
+  test('mention parser, serializer and renderer preserve invariants across fuzzed documents', async () => {
+    const fuzzSeed = Number(process.env.MENTION_FUZZ_SEED ?? 0x5eed2365) >>> 0;
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 120_000,
+      env: { ...process.env, MENTION_FUZZ_SEED: String(fuzzSeed) },
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid',
+        pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window,
+        document: dom.window.document,
+        localStorage: dom.window.localStorage,
+        IS_REACT_ACT_ENVIRONMENT: true,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of [
+        'Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent',
+        'CustomEvent', 'DOMParser', 'DocumentFragment',
+      ])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      const rect = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      HTMLElement.prototype.getBoundingClientRect = () => rect;
+      HTMLElement.prototype.getClientRects = () => [];
+      HTMLElement.prototype.scrollIntoView = () => {};
+      dom.window.Range.prototype.getBoundingClientRect = () => rect;
+      dom.window.Range.prototype.getClientRects = () => [];
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Editor } = await import('@tiptap/core');
+      const { createComposerExtensions } = await import('./src/web/lib/composer-editor.ts');
+      const { composerMarkdown, composerDisplayMarkdown } = await import('./src/web/lib/composer-markdown.ts');
+      const { resolveMentions } = await import('./src/shared/bot-mentions.ts');
+      const { ChatBots } = await import('./src/web/lib/bots.ts');
+      const { MessageBubble } = await import('./src/web/components/message.tsx');
+      const seed = Number(process.env.MENTION_FUZZ_SEED ?? 0x5eed2365) >>> 0;
+      function mulberry32(a) {
+        return () => {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      const rand = mulberry32(seed);
+      const pick = (items) => items[Math.floor(rand() * items.length)];
+      const randInt = (min, max) => min + Math.floor(rand() * (max - min + 1));
+      const pool = [
+        'Tax', 'Tax Helper', 'Tax Helper [EU]',
+        'Ops & Legal', 'Sales [EU]', 'Bot*1', 'Tax_Bot_', 'Dev~1', 'A|B', 'C<D>', 'Back\\Slash',
+        'İzmir', 'Scout 🚀', '助手', 'Café',
+      ];
+      const tick = String.fromCharCode(96);
+      const fence3 = tick + tick + tick;
+      const serializer = new Editor({ extensions: createComposerExtensions({ submit() {}, upload() {} }) });
+      const displayHost = document.getElementById('root');
+      const displayRoot = createRoot(displayHost);
+      const settle = async (check) => {
+        for (let i = 0; i < 80 && !check(); i++)
+          await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
+        assert.ok(check(), 'Expected MessageBubble render to settle');
+      };
+      const buildInline = (bots) => {
+        const count = randInt(2, 6);
+        const nodes = [];
+        for (let i = 0; i < count; i++) {
+          const kind = randInt(0, 9);
+          const bot = pick(bots);
+          if (kind <= 2) {
+            const fragments = [
+              'hello ', 'note ', '请', '!', '\\!', '\\\\!', '/', '(', ')', '[', ']',
+              tick, tick + 'code' + tick, tick + '@' + bot.name + tick,
+              fence3 + ' ', '~~~ ', 'ada@example.test', 'https://user@example.test/a',
+              '[see @' + bot.name + '](https://example.test)',
+            ];
+            nodes.push({ type: 'text', text: pick(fragments) });
+          } else if (kind === 3) {
+            nodes.push({ type: 'text', text: '  pasted ' + pick(['a * b', 'ada@example.test', '@' + bot.name]), marks: [{ type: 'rawPaste' }] });
+            if (rand() < 0.6) nodes.push({ type: 'hardBreak', marks: [{ type: 'rawPaste' }] });
+          } else if (kind <= 6) {
+            const markRoll = rand();
+            const mentionNode = { type: 'botMention', attrs: { botId: bot.id, name: bot.name } };
+            if (markRoll < 0.12) mentionNode.marks = [{ type: 'bold' }];
+            else if (markRoll < 0.24) mentionNode.marks = [{ type: 'italic' }];
+            else if (markRoll < 0.36) mentionNode.marks = [{ type: 'strike' }];
+            else if (markRoll < 0.48) mentionNode.marks = [{ type: 'code' }];
+            else if (markRoll < 0.60) mentionNode.marks = [{ type: 'link', attrs: { href: 'https://example.test/ref' } }];
+            if (rand() < 0.5) nodes.push({ type: 'text', text: pick([' ', '!', '\\!', '\\\\!', '请', '(']) });
+            nodes.push(mentionNode);
+            if (rand() < 0.5) nodes.push({ type: 'text', text: pick([' ', '!', '.', ')']) });
+          } else {
+            const prefix = pick([' ', '', '请', '!', '\\!', '(', '/']);
+            const suffix = pick([' ', '!', '.', ')', '']);
+            nodes.push({ type: 'text', text: prefix + '@' + bot.name + suffix });
+          }
+        }
+        return nodes;
+      };
+      const buildDoc = (bots) => {
+        const blocks = [];
+        const paragraphs = randInt(1, 3);
+        for (let p = 0; p < paragraphs; p++)
+          blocks.push({ type: 'paragraph', content: buildInline(bots) });
+        if (rand() < 0.25)
+          blocks.push({ type: 'blockquote', content: [{ type: 'paragraph', content: buildInline(bots) }] });
+        if (rand() < 0.25)
+          blocks.push({ type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: buildInline(bots) }] }] });
+        if (rand() < 0.25)
+          blocks.push({ type: 'codeBlock', content: [{ type: 'text', text: 'const x = "@' + pick(bots).name + '";' }] });
+        return { type: 'doc', content: blocks };
+      };
+      const excludedRanges = (source, pins) => {
+        const ranges = [];
+        const re = new RegExp(
+          '(?:^|\\n)[ \\t>]*(' + tick + '{3,})[^\\n' + tick + ']*(?:\\n[\\s\\S]*?)?(?:\\n[ \\t>]*\\1' + tick + '*[ \\t\\r]*(?=\\n|$)|$)|' +
+          '(?:^|\\n)[ \\t>]*(~{3,})[^\\n]*(?:\\n[\\s\\S]*?)?(?:\\n[ \\t>]*\\2~*[ \\t\\r]*(?=\\n|$)|$)|' +
+          '\\\\\\\\|\\\\[' + tick + '\\[]|(?<!' + tick + ')(' + tick + '+)(?!' + tick + ')[^\\n]*?(?<!' + tick + ')\\3(?!' + tick + ')|\\[(?:\\\\.|[^\\]\\n])*\\]\\([^)\\s\\n]*\\)',
+          'gu',
+        );
+        for (let m = re.exec(source); m; m = re.exec(source)) {
+          if (m[0].startsWith('\\')) continue;
+          const start = m.index;
+          const end = start + m[0].length;
+          if (m[0].startsWith('[') && pins.some((p) => p.offset < end && p.offset + 1 + p.name.length > start))
+            continue;
+          ranges.push([start, end]);
+        }
+        return ranges;
+      };
+      try {
+        for (let caseIndex = 0; caseIndex < 250; caseIndex++) {
+          const shuffled = [...pool].sort(() => rand() - 0.5);
+          const botCount = randInt(2, 5);
+          const bots = shuffled.slice(0, botCount).map((name) => ({ id: crypto.randomUUID(), name }));
+          const doc = buildDoc(bots);
+          let text = '', displayText = '', pins = [];
+          try {
+            serializer.commands.setContent(doc);
+            pins = [];
+            text = composerMarkdown(serializer.state.doc, pins);
+            displayText = composerDisplayMarkdown(serializer.state.doc, pins);
+            for (let i = 0; i < pins.length; i++) {
+              assert.ok(text.startsWith('@' + pins[i].name, pins[i].offset), 'Pin offset mismatch at ' + i);
+              if (i > 0) assert.ok(pins[i - 1].offset < pins[i].offset, 'Pins not strictly sorted');
+            }
+            if (displayText !== text) {
+              for (const pin of pins) {
+                if (pin.displayOffset !== undefined)
+                  assert.equal(displayText[pin.displayOffset], '@', 'Display offset does not point to @');
+              }
+            }
+            const resolved = resolveMentions(text, bots, pins);
+            assert.ok(resolved.length <= 100, 'Too many resolved mentions');
+            for (let i = 0; i < resolved.length; i++) {
+              const m = resolved[i];
+              assert.equal(text[m.offset], '@', 'Resolved offset does not point to @');
+              assert.ok(text.startsWith('@' + m.name, m.offset), 'Resolved name mismatch');
+              if (i > 0) {
+                const prev = resolved[i - 1];
+                assert.ok(prev.offset + 1 + prev.name.length <= m.offset, 'Overlapping mentions');
+              }
+            }
+            const pinnedOffsets = new Set(pins.map((p) => p.offset));
+            const excluded = excludedRanges(text, pins);
+            for (const m of resolved) {
+              if (pinnedOffsets.has(m.offset)) continue;
+              for (const [start, end] of excluded)
+                assert.ok(m.offset < start || m.offset >= end, 'Free-text mention resolved inside code/link range');
+            }
+            if (caseIndex % 5 === 0) {
+              const botMap = new Map(bots.map((b) => [b.id, b]));
+              const message = {
+                id: 'fuzz-' + caseIndex,
+                role: 'user',
+                text,
+                ...(displayText !== text ? { displayText } : {}),
+                mentions: resolved,
+                attachments: [],
+                createdAt: '2026-11-10T12:00:00Z',
+              };
+              const renderWith = async (list) => {
+                await act(async () => displayRoot.render(createElement(
+                  ChatBots.Provider,
+                  { value: list },
+                  createElement(MessageBubble, { message }),
+                )));
+                await settle(() => !displayHost.querySelector('[aria-busy="true"]'));
+              };
+              await renderWith(bots);
+              assert.equal(displayHost.querySelector('img'), null, 'Unexpected img element');
+              assert.equal(displayHost.querySelector('a a'), null, 'Nested anchor element');
+              assert.equal(displayHost.textContent.includes('](/bot/'), false, 'Raw mention markdown leaked');
+              const anchors = [...displayHost.querySelectorAll('a.bot-mention')];
+              for (const anchor of anchors) {
+                const href = anchor.getAttribute('href');
+                assert.ok(href?.startsWith('/bot/'), 'Invalid bot-mention href: ' + href);
+                const id = href.slice('/bot/'.length);
+                const bot = botMap.get(id);
+                assert.ok(bot, 'Unknown bot id in href: ' + id);
+                assert.equal(anchor.textContent, '@' + bot.name, 'Bot mention text mismatch');
+              }
+              if (text.includes('ada@example.test')) {
+                assert.ok(displayHost.textContent.includes('ada@example.test'), 'Email missing from textContent');
+                for (const mail of displayHost.querySelectorAll('a[href^="mailto:ada@example.test"]'))
+                  assert.equal(mail.getAttribute('href'), 'mailto:ada@example.test', 'Corrupted mailto href');
+              }
+              if (anchors.length > 0) {
+                const targetId = anchors[0].getAttribute('href').slice('/bot/'.length);
+                const renamed = bots.map((b) => b.id === targetId ? { ...b, name: 'Renamed Nod' } : b);
+                await renderWith(renamed);
+                const renamedAnchors = [...displayHost.querySelectorAll('a.bot-mention[href="/bot/' + targetId + '"]')];
+                assert.ok(renamedAnchors.length > 0, 'Renamed bot mention anchor missing');
+                for (const a of renamedAnchors)
+                  assert.equal(a.textContent, '@Renamed Nod', 'Renamed bot mention text did not update');
+                const removed = bots.filter((b) => b.id !== targetId);
+                await renderWith(removed);
+                assert.equal(displayHost.querySelector('a[href="/bot/' + targetId + '"]'), null, 'Removed bot still rendered as link');
+                assert.ok(displayHost.querySelectorAll('span.bot-mention').length > 0, 'Removed bot did not render span.bot-mention');
+              }
+            }
+          } catch (cause) {
+            const context = JSON.stringify({ seed, caseIndex, bots, text, displayText, pins });
+            throw new Error((cause instanceof Error ? cause.message : String(cause)) + '\nFuzz case: ' + context, { cause });
+          }
+        }
+        const fenceBot = [{ id: '11111111-1111-1111-1111-111111111111', name: 'Bot' }];
+        assert.equal(resolveMentions(fence3 + '\n' + fence3 + '\n@Bot hi', fenceBot).length, 1);
+        assert.equal(resolveMentions(fence3 + tick + '\ncode\n' + fence3 + tick + '\n@Bot', fenceBot).length, 1);
+        assert.equal(resolveMentions('~~~\n~~~\n@Bot hi', fenceBot).length, 1);
+        assert.equal(resolveMentions('~~~~\ncode\n~~~~\n@Bot', fenceBot).length, 1);
+        assert.equal(resolveMentions('> ' + fence3 + '\n> @Bot\n> ' + fence3 + '\n@Bot', fenceBot).length, 1);
+        assert.equal(resolveMentions('    ' + fence3 + '\n    @Bot\n    ' + fence3 + '\n@Bot', fenceBot).length, 1);
+        const startMs = Date.now();
+        assert.equal(resolveMentions('['.repeat(20_000) + '\\'.repeat(20_000) + tick.repeat(20_000) + ' @Bot', fenceBot).length, 1);
+        assert.ok(Date.now() - startMs < 1000, 'resolveMentions took too long on adversarial input');
+      } finally {
+        serializer.destroy();
+        await act(async () => displayRoot.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stderr || result.stdout);
+  });
+
+  test('composer and MentionPicker handle lazy mount, Unicode queries, IME, URL paste and draft recovery', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root" class="chat-page"></div><div id="bubble"></div>', {
+        url: 'https://nod.fixture.invalid',
+        pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window,
+        document: dom.window.document,
+        localStorage: dom.window.localStorage,
+        IS_REACT_ACT_ENVIRONMENT: true,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of [
+        'Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent',
+        'CustomEvent', 'DOMParser', 'DocumentFragment',
+      ])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      Object.defineProperty(navigator, 'platform', { configurable: true, value: 'MacIntel' });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      window.scrollBy = () => {};
+      const rect = { x: 0, y: 0, left: 20, top: 40, right: 200, bottom: 60, width: 180, height: 20 };
+      HTMLElement.prototype.getBoundingClientRect = () => rect;
+      HTMLElement.prototype.getClientRects = () => [rect];
+      HTMLElement.prototype.scrollIntoView = () => {};
+      dom.window.Range.prototype.getBoundingClientRect = () => rect;
+      dom.window.Range.prototype.getClientRects = () => [rect];
+      globalThis.fetch = async (path) => {
+        if (path === '/api/speech') return Response.json({ transcription: false });
+        if (path === '/api/apps') return Response.json([]);
+        throw new Error('Unexpected fetch: ' + path);
+      };
+      const { createElement, act, lazy, Suspense } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Editor } = await import('@tiptap/core');
+      const { EditorContent } = await import('@tiptap/react');
+      const { createComposerExtensions } = await import('./src/web/lib/composer-editor.ts');
+      const { composerMarkdown, composerDisplayMarkdown } = await import('./src/web/lib/composer-markdown.ts');
+      const { resolveMentions } = await import('./src/shared/bot-mentions.ts');
+      const { ChatBots } = await import('./src/web/lib/bots.ts');
+      const { MessageBubble } = await import('./src/web/components/message.tsx');
+      const { Composer } = await import('./src/web/components/composer.tsx');
+      const scout = { id: crypto.randomUUID(), name: 'Scout', job: 'Research', avatar: '' };
+      const penny = { id: crypto.randomUUID(), name: 'Penny', job: 'Finance', avatar: '' };
+      const izmir = { id: crypto.randomUUID(), name: 'İzmir', job: 'Travel', avatar: '' };
+      const bots = [scout, penny, izmir];
+      const rootEl = document.getElementById('root');
+      const bubbleEl = document.getElementById('bubble');
+      const root = createRoot(rootEl);
+      const bubbleRoot = createRoot(bubbleEl);
+      const settle = async (check) => {
+        for (let i = 0; i < 80 && !check(); i++)
+          await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+        assert.ok(check(), 'Expected condition to settle');
+      };
+      const editor = new Editor({
+        extensions: createComposerExtensions({ submit() {}, upload() {} }),
+      });
+      const LazyMentionPicker = lazy(() =>
+        import('./src/web/components/bot-mentions.tsx').then((m) => ({ default: m.MentionPicker })),
+      );
+      try {
+        await act(async () => root.render(createElement(EditorContent, { editor })));
+        await act(async () => {
+          editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '@Sc' }] }] });
+          editor.commands.focus('end');
+        });
+        await act(async () => root.render(createElement(
+          ChatBots.Provider,
+          { value: bots },
+          createElement(EditorContent, { editor }),
+          createElement(Suspense, { fallback: null }, createElement(LazyMentionPicker, { editor })),
+        )));
+        await settle(() => document.querySelector('[role="listbox"]'));
+        const c1Options = [...document.querySelectorAll('[role="listbox"] [role="option"]')];
+        assert.equal(c1Options.length, 1);
+        assert.equal(c1Options[0].getAttribute('aria-selected'), 'true');
+        assert.ok(c1Options[0].textContent.includes('Scout'));
+
+        await act(async () => {
+          editor.view.dom.dispatchEvent(new Event('compositionstart', { bubbles: true }));
+          editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', keyCode: 229, bubbles: true, cancelable: true, isComposing: true,
+          }));
+          editor.view.dom.dispatchEvent(new Event('compositionend', { bubbles: true }));
+        });
+        assert.ok(document.querySelector('[role="listbox"]'));
+        assert.equal(composerMarkdown(editor.state.doc), '@Sc');
+
+        await act(async () => {
+          editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hi @İz' }] }] });
+          editor.commands.focus('end');
+        });
+        await settle(() => document.querySelector('[role="listbox"]')?.textContent?.includes('İzmir'));
+        await act(async () => {
+          editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', bubbles: true, cancelable: true,
+          }));
+        });
+        assert.equal(document.querySelector('[role="listbox"]'), null);
+        const izPins = [];
+        const izText = composerMarkdown(editor.state.doc, izPins);
+        assert.equal(izText, 'Hi @İzmir ');
+        assert.deepEqual(izPins, [{ botId: izmir.id, name: 'İzmir', offset: 3 }]);
+
+        await act(async () => {
+          editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'foo@bar' }] }] });
+          editor.commands.focus('end');
+        });
+        assert.equal(document.querySelector('[role="listbox"]'), null);
+
+        await act(async () => {
+          editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '@Sc', marks: [{ type: 'code' }] }] }] });
+          editor.commands.focus('end');
+        });
+        assert.equal(document.querySelector('[role="listbox"]'), null);
+
+        await act(async () => {
+          editor.commands.setContent({ type: 'doc', content: [{ type: 'codeBlock', content: [{ type: 'text', text: '@Sc' }] }] });
+          editor.commands.focus('end');
+        });
+        assert.equal(document.querySelector('[role="listbox"]'), null);
+
+        await act(async () => {
+          editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '@' }] }] });
+          editor.commands.focus('end');
+        });
+        await settle(() => document.querySelectorAll('[role="listbox"] [role="option"]').length === 3);
+        const selectedName = () => document.querySelector('[role="listbox"] [aria-selected="true"] strong')?.textContent;
+        assert.equal(selectedName(), 'Scout');
+        await act(async () => editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })));
+        assert.equal(selectedName(), 'İzmir');
+        await act(async () => editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
+        assert.equal(selectedName(), 'Scout');
+        await act(async () => editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
+        assert.equal(selectedName(), 'Penny');
+        await act(async () => editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })));
+        assert.equal(document.querySelector('[role="listbox"]'), null);
+        const tabPins = [];
+        assert.equal(composerMarkdown(editor.state.doc, tabPins), '@Penny ');
+        assert.deepEqual(tabPins, [{ botId: penny.id, name: 'Penny', offset: 0 }]);
+
+        for (const dismiss of [
+          () => editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+          () => window.dispatchEvent(new Event('resize')),
+          () => editor.emit('blur', { editor, event: new Event('blur'), transaction: editor.state.tr }),
+        ]) {
+          await act(async () => {
+            editor.commands.clearContent();
+            editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '@Sc' }] }] });
+            editor.commands.focus('end');
+          });
+          await settle(() => document.querySelector('[role="listbox"]'));
+          await act(async () => dismiss());
+          assert.equal(document.querySelector('[role="listbox"]'), null);
+        }
+
+        await act(async () => {
+          editor.commands.setContent({
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [
+              { type: 'text', text: 'Check ' },
+              { type: 'botMention', attrs: { botId: scout.id, name: scout.name } },
+              { type: 'text', text: ' now' },
+            ] }],
+          });
+          editor.commands.setTextSelection({ from: 7, to: 8 });
+          const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(pasteEvent, 'clipboardData', {
+            value: { files: [], items: [], getData: (type) => type === 'text/plain' ? 'https://example.test/docs' : '' },
+          });
+          editor.view.dom.dispatchEvent(pasteEvent);
+        });
+        const urlPins = [];
+        const urlText = composerMarkdown(editor.state.doc, urlPins);
+        const urlDisplay = composerDisplayMarkdown(editor.state.doc, urlPins);
+        const urlMentions = resolveMentions(urlText, bots, urlPins);
+        await act(async () => bubbleRoot.render(createElement(
+          ChatBots.Provider,
+          { value: bots },
+          createElement(MessageBubble, {
+            message: {
+              id: 'url-over-mention',
+              role: 'user',
+              text: urlText,
+              ...(urlDisplay !== urlText ? { displayText: urlDisplay } : {}),
+              mentions: urlMentions,
+              attachments: [],
+              createdAt: '2026-11-10T12:00:00Z',
+            },
+          }),
+        )));
+        await settle(() => !bubbleEl.querySelector('[aria-busy="true"]'));
+        assert.equal(bubbleEl.querySelector('a a'), null);
+        assert.equal(bubbleEl.textContent.includes('](/bot/'), false);
+
+        await act(async () => {
+          editor.commands.clearContent();
+          editor.commands.focus('end');
+          const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
+          Object.defineProperty(pasteEvent, 'clipboardData', {
+            value: { files: [], items: [], getData: (type) => type === 'text/plain' ? '  Ask @Scout\nand @Penny' : '' },
+          });
+          editor.view.dom.dispatchEvent(pasteEvent);
+        });
+        const pastedText = composerMarkdown(editor.state.doc);
+        const pastedDisplay = composerDisplayMarkdown(editor.state.doc);
+        assert.ok(pastedDisplay.includes('<span>  </span>'));
+        const pastedMentions = resolveMentions(pastedText, bots);
+        assert.deepEqual(pastedMentions.map((m) => m.botId), [scout.id, penny.id]);
+
+        editor.destroy();
+        await act(async () => root.render(null));
+
+        const draftKey = 'synthetic-owner.mention-draft-chaos';
+        const sentPayloads = [];
+        let sendResult = { sent: false, restoreText: true };
+        const renderComposer = async () => {
+          await act(async () => root.render(createElement(
+            ChatBots.Provider,
+            { value: bots },
+            createElement(Composer, {
+              ready: true,
+              enableMentions: true,
+              draftKey,
+              replyTo: null,
+              clearReply() {},
+              onSend: async (text, attachments, _recording, displayText, mentions) => {
+                sentPayloads.push({ text, attachments, displayText, mentions });
+                return sendResult;
+              },
+            }),
+          )));
+          await settle(() => document.querySelector('[contenteditable]'));
+        };
+        await renderComposer();
+        await act(async () => {
+          const field = document.querySelector('[contenteditable]');
+          field.focus();
+          const paragraph = field.querySelector('p');
+          paragraph.textContent = '@Sc';
+          window.getSelection().collapse(paragraph.firstChild, 3);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await settle(() => document.querySelector('[role="listbox"]'));
+        await act(async () => {
+          document.querySelector('[contenteditable]').dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Enter', bubbles: true, cancelable: true,
+          }));
+        });
+        await settle(() => document.querySelector('[contenteditable] .bot-mention'));
+        await act(async () => root.render(null));
+        const storedDraft = JSON.parse(localStorage.getItem(draftKey));
+        assert.ok(storedDraft?.content);
+        await renderComposer();
+        await settle(() => document.querySelector('[contenteditable] .bot-mention'));
+        await act(async () => {
+          document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await settle(() => sentPayloads.length === 1);
+        assert.deepEqual(sentPayloads[0].mentions, [{ botId: scout.id, name: 'Scout', offset: 0 }]);
+        await settle(() => document.querySelector('[contenteditable] .bot-mention'));
+        sendResult = { sent: true };
+        await act(async () => {
+          document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await settle(() => sentPayloads.length === 2);
+        assert.deepEqual(sentPayloads[1].mentions, [{ botId: scout.id, name: 'Scout', offset: 0 }]);
+
+        const bsEditor = new Editor({
+          extensions: createComposerExtensions({ submit() {}, upload() {} }),
+          content: {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [
+              { type: 'text', text: 'Hi ' },
+              { type: 'botMention', attrs: { botId: scout.id, name: scout.name } },
+            ] }],
+          },
+        });
+        bsEditor.commands.setTextSelection(bsEditor.state.doc.content.size - 1);
+        const { $from } = bsEditor.state.selection;
+        assert.equal($from.nodeBefore?.type.name, 'botMention');
+        assert.equal($from.nodeBefore?.isAtom, true);
+        assert.equal($from.nodeBefore?.nodeSize, 1);
+        bsEditor.commands.deleteRange({ from: $from.pos - 1, to: $from.pos });
+        assert.equal(composerMarkdown(bsEditor.state.doc), 'Hi ');
+        bsEditor.destroy();
+      } finally {
+        await act(async () => {
+          root.unmount();
+          bubbleRoot.unmount();
+        });
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stderr || result.stdout);
+  });
+
+  test('Chat delegated TaskChip lifecycle, optimistic mention sends and lazy Suspense boundaries stay consistent', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="toolbar"></div><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid',
+        pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window,
+        document: dom.window.document,
+        localStorage: dom.window.localStorage,
+        IS_REACT_ACT_ENVIRONMENT: true,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of [
+        'Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement',
+        'HTMLButtonElement', 'MutationObserver', 'Event', 'KeyboardEvent',
+        'CustomEvent', 'DOMParser', 'DocumentFragment',
+      ])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      Object.defineProperty(navigator, 'platform', { configurable: true, value: 'MacIntel' });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      window.scrollBy = () => {};
+      const rect = { x: 0, y: 0, left: 20, top: 40, right: 200, bottom: 60, width: 180, height: 20 };
+      HTMLElement.prototype.getBoundingClientRect = () => rect;
+      HTMLElement.prototype.getClientRects = () => [rect];
+      HTMLElement.prototype.scrollTo = () => {};
+      HTMLElement.prototype.scrollIntoView = () => {};
+      dom.window.Range.prototype.getBoundingClientRect = () => rect;
+      dom.window.Range.prototype.getClientRects = () => [rect];
+      const uncaught = [];
+      const onError = (err) => uncaught.push(err);
+      process.on('uncaughtException', onError);
+      process.on('unhandledRejection', onError);
+      let messageRequest, releaseMessage;
+      globalThis.fetch = async (path, options = {}) => {
+        if (path === '/api/apps') return Response.json([]);
+        if (path === '/api/apps/catalog') return Response.json([]);
+        if (path === '/api/trust') return Response.json({});
+        if (path === '/api/speech') return Response.json({ transcription: false });
+        if (path === '/api/messages') {
+          messageRequest = JSON.parse(options.body);
+          return new Promise((resolve) => { releaseMessage = resolve; });
+        }
+        throw new Error('Unexpected fetch: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { ChatBots } = await import('./src/web/lib/bots.ts');
+      const { Chat } = await import('./src/web/pages/chat.tsx');
+      const root = createRoot(document.getElementById('root'));
+      const toolbar = document.getElementById('toolbar');
+      const scout = { id: crypto.randomUUID(), name: 'Scout', job: 'Research', avatar: '' };
+      let activeBots = [scout];
+      let state = {
+        threadId: 'synthetic-thread',
+        turns: [],
+        activity: [],
+        tasks: [],
+        bots: [scout],
+        verificationRequests: [],
+        configuration: { llmReady: true },
+        messages: [{
+          id: 'synthetic-message',
+          role: 'assistant',
+          text: 'Delegating now',
+          attachments: [],
+          turnId: 'turn-0',
+          createdAt: '2026-10-26T12:00:00Z',
+        }],
+      };
+      const renderChat = (props = {}) => act(async () => root.render(createElement(
+        ChatBots.Provider,
+        { value: activeBots },
+        createElement(Chat, {
+          ownerId: 'synthetic-owner',
+          state,
+          streams: {},
+          refresh: async () => {},
+          toolbarActions: toolbar,
+          onReset: async () => {},
+          ...props,
+        }),
+      )));
+      const settle = async (check) => {
+        for (let i = 0; i < 100 && !check(); i++)
+          await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+        assert.ok(check(), 'Expected Chat state to settle');
+      };
+      const focused = [];
+      const openedTasks = [];
+      window.addEventListener('nod:focus-message', (event) => focused.push(event.detail));
+      window.addEventListener('nod:open-task', (event) => {
+        event.preventDefault();
+        openedTasks.push(event.detail);
+      });
+      const parentTask = {
+        id: 'parent-task',
+        messageId: 'synthetic-message',
+        title: 'Compare options',
+        status: 'queued',
+        waitingFor: [],
+      };
+      const delegatedTask = (overrides) => ({
+        id: 'delegated-task',
+        botId: scout.id,
+        messageId: 'synthetic-message',
+        title: 'Research flights',
+        status: 'queued',
+        waitingFor: [],
+        delegation: { parentId: parentTask.id, messageId: parentTask.messageId, name: scout.name },
+        ...overrides,
+      });
+      const delegatedChip = () =>
+        [...document.querySelectorAll('[data-message-id="synthetic-message"] .task-chip')]
+          .find((el) => el.querySelector('.task-chip-assignee'));
+      try {
+        state = { ...state, tasks: [delegatedTask({ status: 'queued' }), parentTask] };
+        await renderChat();
+        await settle(() => delegatedChip());
+        let chip = delegatedChip();
+        assert.equal(chip.getAttribute('data-status'), 'working');
+        await act(async () => chip.click());
+        assert.deepEqual(openedTasks, [{ taskId: 'delegated-task' }]);
+        assert.deepEqual(focused, []);
+
+        openedTasks.length = 0;
+        state = { ...state, tasks: [delegatedTask({ status: 'working', now: 'Scanning fares' }), parentTask] };
+        await renderChat();
+        chip = delegatedChip();
+        assert.equal(chip.getAttribute('data-status'), 'working');
+        assert.ok(chip.textContent.includes('Research flights · Scanning fares'));
+        await act(async () => chip.click());
+        assert.deepEqual(openedTasks, [{ taskId: 'delegated-task' }]);
+        assert.deepEqual(focused, []);
+
+        openedTasks.length = 0;
+        state = { ...state, tasks: [delegatedTask({ status: 'needs_you', questionMessageId: 'q-1' }), parentTask] };
+        await renderChat();
+        chip = delegatedChip();
+        assert.equal(chip.getAttribute('data-status'), 'needs_you');
+        await act(async () => chip.click());
+        assert.deepEqual(openedTasks, [{ taskId: 'delegated-task' }]);
+        assert.deepEqual(focused, []);
+
+        openedTasks.length = 0;
+        state = {
+          ...state,
+          tasks: [delegatedTask({ status: 'needs_you', questionMessageId: 'q-1', browserHandoff: true }), parentTask],
+        };
+        await renderChat();
+        chip = delegatedChip();
+        await act(async () => chip.click());
+        assert.deepEqual(focused, [{ messageId: 'q-1', botId: scout.id }]);
+        assert.deepEqual(openedTasks, []);
+
+        focused.length = 0;
+        state = {
+          ...state,
+          tasks: [delegatedTask({
+            status: 'done',
+            finishMessageId: 'bot-finish-1',
+            delegation: { parentId: parentTask.id, messageId: parentTask.messageId, name: scout.name, resultId: 'main-result-1' },
+          }), parentTask],
+        };
+        await renderChat();
+        chip = delegatedChip();
+        assert.equal(chip.getAttribute('data-status'), 'done');
+        await act(async () => chip.click());
+        assert.deepEqual(focused, [{ messageId: 'main-result-1' }]);
+        assert.deepEqual(openedTasks, []);
+
+        focused.length = 0;
+        state = {
+          ...state,
+          tasks: [delegatedTask({ status: 'done', finishMessageId: 'bot-finish-1' }), parentTask],
+        };
+        await renderChat();
+        chip = delegatedChip();
+        assert.equal(chip.getAttribute('data-status'), 'done');
+        await act(async () => chip.click());
+        assert.deepEqual(focused, [{ messageId: 'bot-finish-1', botId: scout.id }]);
+        assert.deepEqual(openedTasks, []);
+
+        focused.length = 0;
+        state = { ...state, tasks: [delegatedTask({ status: 'cancelled' }), parentTask] };
+        await renderChat();
+        chip = delegatedChip();
+        assert.equal(chip.getAttribute('data-status'), 'idle');
+        await act(async () => chip.click());
+        assert.deepEqual(openedTasks, [{ taskId: 'delegated-task' }]);
+        assert.deepEqual(focused, []);
+
+        openedTasks.length = 0;
+        activeBots = [];
+        state = { ...state, bots: [], tasks: [delegatedTask({ status: 'needs_you', questionMessageId: 'q-1' }), parentTask] };
+        await renderChat();
+        chip = delegatedChip();
+        await act(async () => chip.click());
+        assert.deepEqual(openedTasks, [{ taskId: 'delegated-task' }]);
+        assert.deepEqual(focused, []);
+
+        openedTasks.length = 0;
+        state = { ...state, tasks: [delegatedTask({ status: 'done', finishMessageId: 'bot-finish-1' }), parentTask] };
+        await renderChat();
+        chip = delegatedChip();
+        await act(async () => chip.click());
+        assert.deepEqual(focused, [{ messageId: 'bot-finish-1' }]);
+
+        activeBots = [scout];
+        state = { ...state, bots: [scout], tasks: [] };
+        await renderChat();
+        await settle(() => document.querySelector('[contenteditable]'));
+        const pickScoutMention = async () => {
+          await act(async () => {
+            const field = document.querySelector('[contenteditable]');
+            field.focus();
+            const p = field.querySelector('p');
+            p.textContent = 'Ask @Sc';
+            window.getSelection().collapse(p.firstChild, 7);
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          await settle(() => document.querySelector('[role="listbox"]'));
+          await act(async () => {
+            document.querySelector('[contenteditable]').dispatchEvent(new KeyboardEvent('keydown', {
+              key: 'Enter', bubbles: true, cancelable: true,
+            }));
+          });
+          await settle(() => document.querySelector('[contenteditable] .bot-mention'));
+        };
+        await pickScoutMention();
+        messageRequest = undefined;
+        releaseMessage = undefined;
+        await act(async () => {
+          document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await settle(() => messageRequest && document.querySelector('.message-user a.bot-mention[href="/bot/' + scout.id + '"]'));
+        const optimisticId = messageRequest.clientMessageId;
+        assert.equal(
+          document.querySelector('[data-message-id="' + optimisticId + '"] a.bot-mention[href="/bot/' + scout.id + '"]')?.textContent,
+          '@Scout',
+        );
+        await act(async () => releaseMessage(Response.json({ messageId: optimisticId, turnId: 'turn-1' })));
+        state = {
+          ...state,
+          messages: [
+            ...state.messages,
+            {
+              id: optimisticId,
+              role: 'user',
+              text: messageRequest.text,
+              mentions: messageRequest.mentions,
+              attachments: [],
+              turnId: 'turn-1',
+              createdAt: '2026-10-26T12:01:00Z',
+            },
+          ],
+        };
+        await renderChat();
+        assert.equal(document.querySelectorAll('[data-message-id="' + optimisticId + '"]').length, 1);
+
+        await pickScoutMention();
+        messageRequest = undefined;
+        releaseMessage = undefined;
+        await act(async () => {
+          document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await settle(() => messageRequest && releaseMessage);
+        const failedId = messageRequest.clientMessageId;
+        assert.ok(document.querySelector('[data-message-id="' + failedId + '"]'));
+        await act(async () => releaseMessage(Response.json({ error: 'Conflict: synthetic 409' }, { status: 409 })));
+        await settle(() => !document.querySelector('[data-message-id="' + failedId + '"]') &&
+          document.querySelector('[contenteditable] .bot-mention'));
+        assert.ok(document.body.textContent.includes('Conflict: synthetic 409'));
+        messageRequest = undefined;
+        releaseMessage = undefined;
+        await act(async () => {
+          document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await settle(() => messageRequest && releaseMessage);
+        assert.deepEqual(messageRequest.mentions, [{ botId: scout.id, name: 'Scout', offset: 4 }]);
+        await act(async () => releaseMessage(Response.json({ messageId: messageRequest.clientMessageId, turnId: 'turn-2' })));
+
+        state = {
+          ...state,
+          phoneOffer: { messageId: 'synthetic-message', trigger: 'first_answer', channels: ['telegram'] },
+          tasks: [delegatedTask({ status: 'working', now: 'Step 1' }), parentTask],
+          activity: [{ turnId: 'turn-live', taskId: 'delegated-task', title: 'Research flights', step: 'Step 1', site: null, since: '2026-10-26T12:02:00Z' }],
+        };
+        await renderChat();
+        for (let tick = 2; tick <= 5; tick++) {
+          state = {
+            ...state,
+            tasks: [delegatedTask({ status: tick % 2 === 0 ? 'working' : 'queued', now: 'Step ' + tick }), parentTask],
+            activity: [{ turnId: 'turn-live', taskId: 'delegated-task', title: 'Research flights', step: 'Step ' + tick, site: null, since: '2026-10-26T12:02:00Z' }],
+          };
+          await renderChat();
+        }
+        await settle(() =>
+          document.querySelector('[data-message-id="synthetic-message"] .task-chip') &&
+          document.querySelector('.phone-offer, [aria-label*="phone" i], [aria-label*="Telegram" i], button[aria-label*="Reset" i]') &&
+          toolbar.querySelector('button'),
+        );
+        assert.equal(uncaught.length, 0, 'Uncaught errors during concurrent Suspense updates: ' + uncaught.map(String).join('; '));
+      } finally {
+        process.off('uncaughtException', onError);
+        process.off('unhandledRejection', onError);
+        await act(async () => root.unmount());
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stderr || result.stdout);
+  });
+
+  test('TaskNeedsYou answers delegated questions, approvals and choices inline with explicit botId', async () => {
+    const result = await runProcess(process.execPath, componentProcess, {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { JSDOM } from 'jsdom';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid/', pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document,
+        IS_REACT_ACT_ENVIRONMENT: true, localStorage: dom.window.localStorage,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+        HTMLElement: dom.window.HTMLElement, SVGElement: dom.window.SVGElement,
+        Element: dom.window.Element, Node: dom.window.Node,
+        Event: dom.window.Event, CustomEvent: dom.window.CustomEvent,
+        KeyboardEvent: dom.window.KeyboardEvent, MouseEvent: dom.window.MouseEvent,
+      });
+      Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { TaskNeedsYou } = await import('./src/web/components/task-reply.tsx');
+      const { TaskCard } = await import('./src/web/pages/tasks.tsx');
+
+      const scoutId = '11111111-1111-4111-8111-111111111111';
+      let currentMessage = null;
+      let nextPostError = null;
+      const requests = [];
+      globalThis.fetch = async (url, init = {}) => {
+        const href = String(url);
+        const method = init.method ?? 'GET';
+        const body = init.body ? JSON.parse(String(init.body)) : undefined;
+        requests.push({ method, href, body });
+        if (href.startsWith('/api/messages/around/')) return Response.json(currentMessage ? [currentMessage] : []);
+        if (href === '/api/tasks') return Response.json([]);
+        if (href === '/api/messages' && method === 'POST') {
+          if (nextPostError) {
+            const failure = nextPostError;
+            nextPostError = null;
+            return Response.json(failure.body, { status: failure.status });
+          }
+          return Response.json({ messageId: body.clientMessageId, turnId: 'turn-1' });
+        }
+        if (href.startsWith('/api/interactions/') && href.endsWith('/select')) return Response.json({ ok: true });
+        if (href.startsWith('/api/interactions/') && href.endsWith('/dismiss')) return Response.json({ ok: true });
+        if (href.startsWith('/api/messages/') && href.endsWith('/dismiss')) return Response.json({ ok: true });
+        return Response.json({});
+      };
+
+      const root = createRoot(document.getElementById('root'));
+      const settle = async (check) => {
+        for (let i = 0; i < 80 && !check(); i++)
+          await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+        assert.ok(check(), 'Expected TaskNeedsYou state to settle');
+      };
+
+      try {
+        let answered = 0;
+        const baseTask = (overrides = {}) => ({
+          id: 'task-1',
+          botId: scoutId,
+          messageId: 'm-start',
+          title: 'Book flights',
+          status: 'needs_you',
+          question: 'Which dates work best?',
+          questionMessageId: 'q-text',
+          waitingFor: [],
+          createdAt: '2026-10-26T12:00:00Z',
+          delegation: { parentId: 'parent-1', messageId: 'm-main', name: 'Scout' },
+          ...overrides,
+        });
+
+        currentMessage = {
+          id: 'q-text', role: 'assistant', text: 'Which dates work best?', attachments: [], createdAt: '2026-10-26T12:00:00Z',
+        };
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask(),
+          onAnswered: () => { answered += 1; },
+        })));
+        await settle(() => document.querySelector('textarea.task-reply-input'));
+        assert.ok(requests.some((r) => r.href === '/api/messages/around/q-text?limit=1&botId=' + scoutId));
+        const textarea = document.querySelector('textarea.task-reply-input');
+        const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set;
+        await act(async () => {
+          setter.call(textarea, 'June 10 to June 14');
+          textarea.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        });
+        nextPostError = { status: 503, body: { error: 'Temporary network failure' } };
+        await act(async () => {
+          document.querySelector('form.task-reply-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await settle(() => document.body.textContent.includes('Temporary network failure'));
+        assert.equal(answered, 0);
+        assert.equal(textarea.value, 'June 10 to June 14', 'Failed plain reply must retain draft for retry');
+        await act(async () => {
+          document.querySelector('form.task-reply-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await settle(() => answered === 1);
+        const textPosts = requests.filter((r) => r.method === 'POST' && r.href === '/api/messages');
+        assert.equal(textPosts.length, 2);
+        assert.equal(
+          textPosts[1].body.clientMessageId,
+          textPosts[0].body.clientMessageId,
+          'Retrying an unchanged plain reply must reuse clientMessageId',
+        );
+        assert.equal(textPosts[1].body.text, 'June 10 to June 14');
+        assert.equal(textPosts[1].body.botId, scoutId);
+        assert.equal(textPosts[1].body.replyToMessageId, 'q-text');
+        assert.equal(textPosts[1].body.approvalAnswer, undefined);
+
+        requests.length = 0;
+        currentMessage = {
+          id: 'q-approval',
+          role: 'assistant',
+          text: 'Send email to airline?',
+          attachments: [],
+          createdAt: '2026-10-26T12:01:00Z',
+          approval: {
+            id: '22222222-2222-4222-8222-222222222222',
+            title: 'Send email',
+            state: 'pending',
+            app: 'Gmail',
+            fields: [{ label: 'To', value: 'support@airline.test' }],
+          },
+        };
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask({ questionMessageId: 'q-approval', question: 'Send email to airline?' }),
+          onAnswered: () => { answered += 1; },
+        })));
+        await settle(() => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Send'));
+        assert.equal(document.querySelector('textarea.task-reply-input'), null, 'Approvals must not render a free-text reply box');
+        const confirmBtn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Send');
+        await act(async () => confirmBtn.click());
+        await settle(() => answered === 2);
+        const approvalPost = requests.find((r) => r.method === 'POST' && r.href === '/api/messages');
+        assert.equal(approvalPost.body.botId, scoutId);
+        assert.equal(approvalPost.body.replyToMessageId, 'q-approval');
+        assert.deepEqual(approvalPost.body.approvalAnswer, {
+          approvalId: '22222222-2222-4222-8222-222222222222',
+          approved: true,
+        });
+
+        requests.length = 0;
+        currentMessage = {
+          id: 'q-approval-gone',
+          role: 'assistant',
+          text: 'Send another email?',
+          attachments: [],
+          createdAt: '2026-10-26T12:01:30Z',
+          approval: {
+            id: '33333333-3333-4333-8333-333333333333',
+            title: 'Send email',
+            state: 'pending',
+            app: 'Gmail',
+            fields: [{ label: 'To', value: 'ops@airline.test' }],
+          },
+        };
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask({ questionMessageId: 'q-approval-gone', question: 'Send another email?' }),
+          onAnswered: () => { answered += 1; },
+        })));
+        await settle(() => [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Send'));
+        nextPostError = { status: 409, body: { code: 'question_unavailable', error: 'Already answered' } };
+        const staleConfirm = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Send');
+        await act(async () => staleConfirm.click());
+        await settle(() => requests.some((r) => r.method === 'POST' && r.href === '/api/messages'));
+        assert.equal(answered, 2, 'Unavailable approval must not call onAnswered');
+
+        requests.length = 0;
+        currentMessage = {
+          id: 'q-choice',
+          role: 'assistant',
+          text: 'Pick a cabin class',
+          attachments: [],
+          createdAt: '2026-10-26T12:02:00Z',
+          answerChoicesPending: true,
+          answerChoices: {
+            multiple: false,
+            options: [
+              { id: 'opt-eco', label: 'Economy' },
+              { id: 'opt-biz', label: 'Business' },
+            ],
+          },
+          interaction: { id: 'int-1', status: 'open', selectedOptionIds: null, validUntil: null },
+        };
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask({ questionMessageId: 'q-choice', question: 'Pick a cabin class' }),
+          onAnswered: () => { answered += 1; },
+        })));
+        await settle(() => [...document.querySelectorAll('button')].some((b) => b.textContent.includes('Business')));
+        const bizBtn = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Business'));
+        await act(async () => bizBtn.click());
+        await settle(() => answered === 3);
+        const selectPost = requests.find((r) => r.method === 'POST' && r.href === '/api/interactions/int-1/select');
+        assert.deepEqual(selectPost.body, { optionIds: ['opt-biz'] });
+
+        requests.length = 0;
+        currentMessage = {
+          id: 'q-choice-custom',
+          role: 'assistant',
+          text: 'Pick a seat preference',
+          attachments: [],
+          createdAt: '2026-10-26T12:02:30Z',
+          answerChoicesPending: true,
+          answerChoices: {
+            multiple: false,
+            options: [{ id: 'opt-win', label: 'Window' }],
+          },
+        };
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask({ questionMessageId: 'q-choice-custom', question: 'Pick a seat preference' }),
+          onAnswered: () => { answered += 1; },
+        })));
+        await settle(() => document.querySelector('input.answer-choices-write'));
+        const inputSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+        const customInput = document.querySelector('input.answer-choices-write');
+        await act(async () => {
+          inputSetter.call(customInput, 'Exit row aisle');
+          customInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        });
+        await settle(() => document.querySelector('button.answer-choices-done'));
+        await act(async () => document.querySelector('button.answer-choices-done').click());
+        await settle(() => answered === 4);
+        const customPost = requests.find((r) => r.method === 'POST' && r.href === '/api/messages');
+        assert.equal(customPost.body.text, 'Exit row aisle');
+        assert.equal(customPost.body.botId, scoutId);
+        assert.equal(customPost.body.replyToMessageId, 'q-choice-custom');
+        assert.deepEqual(customPost.body.questionAnswer, { custom: true });
+
+        requests.length = 0;
+        currentMessage = {
+          id: 'q-choice-dismiss',
+          role: 'assistant',
+          text: 'Pick a meal',
+          attachments: [],
+          createdAt: '2026-10-26T12:02:45Z',
+          answerChoicesPending: true,
+          answerChoices: {
+            multiple: false,
+            options: [{ id: 'opt-veg', label: 'Vegetarian' }],
+          },
+          interaction: { id: 'int-2', status: 'open', selectedOptionIds: null, validUntil: null },
+        };
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask({ questionMessageId: 'q-choice-dismiss', question: 'Pick a meal' }),
+          onAnswered: () => { answered += 1; },
+        })));
+        await settle(() => document.querySelector('button.choice-card-skip'));
+        await act(async () => document.querySelector('button.choice-card-skip').click());
+        await settle(() => answered === 5);
+        assert.ok(requests.some((r) => r.method === 'POST' && r.href === '/api/interactions/int-2/dismiss'));
+
+        requests.length = 0;
+        await act(async () => root.render(createElement(TaskNeedsYou, {
+          task: baseTask({ questionMessageId: 'q-handoff', browserHandoff: true, question: 'Sign in on the browser' }),
+          onAnswered: () => { answered += 1; },
+        })));
+        assert.equal(document.querySelector('textarea.task-reply-input'), null);
+        assert.equal(requests.length, 0);
+
+        requests.length = 0;
+        currentMessage = {
+          id: 'q-collapsed', role: 'assistant', text: 'Need confirmation?', attachments: [], createdAt: '2026-10-26T12:03:00Z',
+        };
+        await act(async () => root.render(createElement(TaskCard, {
+          task: baseTask({ id: 'task-collapsed', questionMessageId: 'q-collapsed', question: 'Need confirmation?' }),
+        })));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
+        assert.equal(
+          requests.filter((r) => r.href.startsWith('/api/messages/around/')).length,
+          0,
+          'Collapsed TaskCard must not fetch message history',
+        );
+        const toggleBtn = document.querySelector('button.task-preview-head');
+        await act(async () => toggleBtn.click());
+        await settle(() => requests.some((r) => r.href === '/api/messages/around/q-collapsed?limit=1&botId=' + scoutId));
+        await act(async () => toggleBtn.click());
+        await act(async () => toggleBtn.click());
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
+        assert.equal(
+          requests.filter((r) => r.href.startsWith('/api/messages/around/')).length,
+          1,
+          'Re-expanding TaskCard must not refetch the same question',
+        );
+      } finally {
+        await act(async () => root.unmount());
         dom.window.close();
       }
     `,

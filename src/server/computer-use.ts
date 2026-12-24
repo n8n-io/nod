@@ -186,7 +186,7 @@ const blockedApps: Array<[RegExp, string]> = [
     'a terminal',
   ],
   [
-    /^(com\.apple\.scripteditor2|com\.apple\.automator|com\.apple\.shortcuts|com\.raycast\.macos|com\.runningwithcrayons\.alfred|com\.docker\.docker|docker desktop|wscript|cscript|mshta|rundll32|regsvr32|python[w0-9.]*|node)$/,
+    /^(com\.apple\.scripteditor2|com\.apple\.automator|com\.apple\.shortcuts|com\.raycast\.macos|com\.runningwithcrayons\.alfred|com\.docker\.docker|docker desktop|wscript|cscript|mshta|rundll32|regsvr32|org\.python\..*|python[w0-9.]*|node)$/,
     'an app that runs scripts or commands',
   ],
   [
@@ -548,17 +548,17 @@ export function createComputerUse(
       throw new IntegrationError('This step has no checked window. Take a new snapshot.', 409);
   }
 
-  async function windowsOf(app: App, signal?: AbortSignal): Promise<App> {
+  async function windowsOf(app: App, signal?: AbortSignal, read = true): Promise<App> {
     const { windows } = await ask(
-      { op: 'windows', app: app.name, bundle: app.bundle, pid: app.pid },
+      { op: 'windows', app: app.name, bundle: app.bundle, pid: app.pid, ...(read ? { read } : {}) },
       signal,
     );
     return { ...app, windows: (windows as Window[]) ?? [] };
   }
 
-  async function windowsOrReason(app: App, signal?: AbortSignal): Promise<App> {
+  async function windowsOrReason(app: App, signal?: AbortSignal, read = true): Promise<App> {
     try {
-      return await windowsOf(app, signal);
+      return await windowsOf(app, signal, read);
     } catch (error) {
       signal?.throwIfAborted();
       const message = error instanceof Error ? error.message : String(error);
@@ -600,7 +600,7 @@ export function createComputerUse(
     allowed(app, keptOut, acting);
     granted(root, app);
     unique(apps, app);
-    return windowsOf(app, signal);
+    return app;
   }
 
   function unique(apps: App[], app: Identity) {
@@ -665,7 +665,9 @@ export function createComputerUse(
       const found = targetOf(root, input.ref!, keptOut);
       const node = await live(found, input.ref!, signal);
       const app = await appFor(root, found.pid!, keptOut, true, signal);
-      const chosen = found.menu ? undefined : (found.windowId ?? shownWindow(app)?.id);
+      const chosen = found.menu
+        ? undefined
+        : (found.windowId ?? shownWindow(await windowsOf(app, signal))?.id);
       if (!chosen && !found.menu)
         throw new IntegrationError(`${found.app} has no open window.`, 409);
       return {
@@ -702,9 +704,10 @@ export function createComputerUse(
       };
     }
     if (input.menu) return { ...base, menu: true, windowTitle: 'menu bar' };
+    const listed = await windowsOf(app, signal);
     const chosen = input.window
-      ? app.windows?.find((item) => item.id === input.window)
-      : shownWindow(app);
+      ? listed.windows?.find((item) => item.id === input.window)
+      : shownWindow(listed);
     if (!chosen)
       throw new IntegrationError(
         input.window
@@ -828,7 +831,7 @@ export function createComputerUse(
       const apps = await Promise.all(
         (await running(signal)).map((app) =>
           ruleFor(app, keptOut).kind !== 'blocked' && isGranted(root, app)
-            ? windowsOrReason(app, signal)
+            ? windowsOrReason(app, signal, false)
             : app,
         ),
       );

@@ -2,6 +2,7 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
+import { isQuietReply } from '../shared/quiet-reply.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -20,12 +21,12 @@ import type {
   AgentToolResult,
   BrowserStep,
   Documentation,
-  MessageFailure,
   ModelFailure,
   RuntimeContext,
   RuntimeObservation,
   RuntimeResult,
   SkillLibrary,
+  ToolFailureReason,
 } from '../ports/agent.ts';
 import {
   appConfirmation,
@@ -38,7 +39,7 @@ import {
 } from '../ports/agent.ts';
 import type { Computer, Workspace, WorkspaceSession } from '../ports/computer.ts';
 import { BrowserActionError } from '../ports/computer.ts';
-import { ScheduledAppReadError } from '../ports/integrations.ts';
+import { integrationResultSucceeded, ScheduledAppReadError } from '../ports/integrations.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
 import {
   compactHistory,
@@ -47,8 +48,10 @@ import {
   prepareSentMemory,
   compactOwnerContext,
   firstInstruction,
+  helperPrompt,
   languageInstruction,
   observerInstruction,
+  observerGuide,
   scheduledInstruction,
   ownerContext,
   steeredInstruction,
@@ -57,8 +60,9 @@ import {
 } from './prompt.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { shorten } from '../shared/text.ts';
+import { waitingNotices } from '../shared/waiting-notices.ts';
 import { currentUserTime, localResultTimes } from './time-context.ts';
-import { connectedTools, mcpNamespaces, nodTools, normalizePresentationInput } from './tools.ts';
+import { connectedTools, mcpToolNames, nodTools, normalizePresentationInput } from './tools.ts';
 import type { ReplyDelivery, Turn } from './turn.ts';
 import type { ExecutionScope, WorkspaceCommandRecord } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
@@ -67,15 +71,107 @@ import { delimit } from './untrusted.ts';
 const imageBytes = (5 * 1024 * 1024 * 3) / 4;
 const invalidToolCall =
   /^(?:Validation failed for tool |Invalid (?:arguments for tool |[\w ]+ (?:input[.:]|arguments(?: at|[.:])))|Tool \S+ not found)/;
+const browserRunErrorPrefix =
+  /^(?:Ran \d+ actions?: [^.]+\. )?(?:Action \d+ \([^)]+\) (?:failed and may have taken effect|was still running and may have taken effect|did not run)\. )?/;
 const repeatedToolFailure =
-  /^(?:This source (?:failed during this check|check has reached its read limit)|Nod could not confirm it was still on the page and control it checked|(?:This connected|The selected) account changed\.|The trust check couldn|The action review model is unavailable|Nod could not write an accurate confirmation|The workspace command did not run)/;
+  /^(?:This source (?:failed during this check|check has reached its read limit)|Nod could not confirm it was still on the page and control it checked|(?:This connected|The selected) account changed\.|The trust check couldn|The action review model is unavailable|Nod could not write an accurate confirmation|The workspace command did not run|browser_run timed out|The browser wait needs|The workspace browser (?:is unavailable|stopped answering|could not start|could not complete this action)|Nod’s private computer is unavailable|The website did not load successfully|This action matches no connected app\.|\S+ is not an action the connection service offers|No page is open in the browser|The page did not accept that browser action|The click was not performed because another element covers the target|The click target is not identified|Expected string for |Unknown page method: )/;
+function normalizedToolError(name: string, error: string) {
+  return name === 'browser_run' ? error.replace(browserRunErrorPrefix, '') : error;
+}
+export function classifyToolFailure(
+  name: string,
+  error: unknown,
+  message: string,
+): ToolFailureReason {
+  if (name === 'send_message')
+    return error instanceof MessageRejectedError ? error.reason : 'delivery';
+  const cause = error instanceof Error ? error.cause : undefined;
+  const browser =
+    error instanceof BrowserActionError
+      ? error
+      : cause instanceof BrowserActionError
+        ? cause
+        : undefined;
+  if (browser) {
+    if (browser.code === 'browser_click_intercepted') return 'click_intercepted';
+    if (browser.code === 'browser_target_changed') return 'page_changed';
+    if (browser.code === 'browser_navigation_failed') return 'navigation_failed';
+    if (browser.code === 'browser_action_failed') return 'action_rejected';
+    if (browser.code === 'browser_not_open') return 'no_page';
+    if (browser.code === 'browser_wait_condition_required') return 'wait_condition';
+    if (
+      browser.code === 'browser_start_failed' ||
+      browser.code === 'browser_restarted' ||
+      browser.code === 'browser_sessions_busy'
+    )
+      return 'unavailable';
+  }
+  const text = normalizedToolError(name, message);
+  if (
+    invalidToolCall.test(text) ||
+    /^request must be currentMessageId|^The owner sent several messages during this turn|^Expected string for |^Unknown page method: |^page\.evaluate arguments must be JSON-serializable\.|^\[\{"code":/.test(
+      text,
+    )
+  )
+    return 'invalid_arguments';
+  if (/^The trust check |Trust could not verify|did not run because its Trust check/.test(text))
+    return 'trust_refused';
+  if (
+    /^browser_run timed out|timed out\b/i.test(text) &&
+    (name !== 'browser_run' || /^browser_run timed out/.test(text))
+  )
+    return 'timeout';
+  if (/^That task is closed\./.test(text)) return 'task_closed';
+  if (/^This task is waiting on an open browser handoff\./.test(text)) return 'task_handoff';
+  if (
+    /^Only the task session can change its progress or result\.|^Only a chat can |^This session already has a task\./.test(
+      text,
+    )
+  )
+    return 'wrong_session';
+  if (/^No file exists at |^The artifact is unavailable\.|^Task not found\./.test(text))
+    return 'not_found';
+  if (/^Only files inside this workspace|^Files must stay within/.test(text))
+    return 'outside_workspace';
+  if (/^The click was not performed because another element/.test(text)) return 'click_intercepted';
+  if (/^Nod could not confirm it was still on the page/.test(text)) return 'page_changed';
+  if (/^The website did not load successfully/.test(text)) return 'navigation_failed';
+  if (/^The page did not accept that browser action/.test(text)) return 'action_rejected';
+  if (/^No page is open in the browser/.test(text)) return 'no_page';
+  if (/^The browser wait needs/.test(text)) return 'wait_condition';
+  if (
+    /^Nod[’']s private computer is unavailable|^The workspace browser (?:is unavailable|stopped answering|could not start|could not complete)|^Workspace (?:files|file delivery|file upload) (?:are|is) unavailable|^Local files are unavailable|^Discovered connections are unavailable|^The action review model is unavailable/.test(
+      text,
+    )
+  )
+    return 'unavailable';
+  if (name === 'browser_run') return 'script_error';
+  if (/\brate.?limit|\bHTTP 429\b|\bstatus 429\b/i.test(text)) return 'rate_limited';
+  if (/\bpermission denied\b|\bHTTP 403\b|\bstatus 403\b|\bunauthorized\b|\bHTTP 401\b/i.test(text))
+    return 'permission';
+  if (/\bis unavailable\b/i.test(text)) return 'unavailable';
+  return 'other';
+}
 function toolProgress() {
   const failures = new Map<string, { count: number; error: string }>();
   const failed = () => [...failures].find(([, failure]) => failure.count >= 5);
+  const track = (result: AgentToolOutcome) => {
+    if (result.error === undefined) {
+      failures.delete(result.name);
+      return;
+    }
+    const normalized = normalizedToolError(result.name, result.error);
+    if (invalidToolCall.test(normalized) || repeatedToolFailure.test(normalized)) {
+      failures.set(result.name, {
+        count: (failures.get(result.name)?.count ?? 0) + 1,
+        error: result.error,
+      });
+    }
+  };
   return {
     rejected(name: string) {
       const failure = failures.get(name);
-      return Boolean(failure && invalidToolCall.test(failure.error));
+      return Boolean(failure && invalidToolCall.test(normalizedToolError(name, failure.error)));
     },
     failure(redact: (text: string) => string) {
       const stop = failed();
@@ -84,20 +180,15 @@ function toolProgress() {
       const message = redact(
         `The ${name} tool failed five times without a successful call. Last failure: ${error}`,
       );
-      return invalidToolCall.test(error)
+      return invalidToolCall.test(normalizedToolError(name, error))
         ? new InvalidToolCallsError(message)
         : new ToolFailureError(message);
     },
+    record(result: AgentToolOutcome) {
+      track(result);
+    },
     stopped(results: AgentToolOutcome[] = []) {
-      for (const result of results) {
-        if (result.error === undefined) failures.delete(result.name);
-        else if (invalidToolCall.test(result.error) || repeatedToolFailure.test(result.error)) {
-          failures.set(result.name, {
-            count: (failures.get(result.name)?.count ?? 0) + 1,
-            error: result.error,
-          });
-        }
-      }
+      for (const result of results) track(result);
       return failed() !== undefined;
     },
   };
@@ -138,10 +229,15 @@ function withNote(output: unknown, note: string) {
     ? { ...output, note }
     : { result: output, note };
 }
+const maxChildSteps = 6;
+const childTimeoutMs = 45_000;
 const inlineChars = 40_000;
 const imageBudget = 16 * 1024 * 1024;
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const parentTools = new Set([
+  'react_to_message',
+  'share_file',
+  'bot',
   'computer',
   'sign_in',
   'pay',
@@ -166,6 +262,7 @@ const orderedTools = new Set([
   'apps',
   'files',
   'computer',
+  'chrome',
   'memory',
   'nod',
   'skills',
@@ -178,7 +275,7 @@ const admissions = new AsyncLocalStorage<{
 }>();
 const nestedCalls = new AsyncLocalStorage<boolean>();
 const browserTools = new Set(['browser', 'browser_run', 'sign_in', 'pay']);
-const confirmationNotice = 'The confirmation question is in chat. Wait for the reply.';
+const confirmationNotice = waitingNotices.confirmation;
 const reportingTools = new Set(['ask_user', 'send_message', 'share_file']);
 const reportingTaskActions = new Set(['finish', 'list', 'stop', 'update']);
 const limitActions = new Set(['usage_get', 'limits_update']);
@@ -199,6 +296,7 @@ const delimitedTools = new Set([
   'apps',
   'files',
   'computer',
+  'chrome',
   'delegate',
   'browser',
   'browser_run',
@@ -239,6 +337,11 @@ export function webTarget(
         (input.action === 'read' && !guide(input.name.trim())))
       ? { detail: shorten(redact(input.name.trim()).replaceAll('-', ' '), 64) }
       : {};
+  if (name === 'chrome') {
+    const url = first(input.url, undefined);
+    if (!url || !URL.canParse(url)) return {};
+    return { site: new URL(url).hostname.replace(/^www\./, '') };
+  }
   if (name !== 'fetch_content') return {};
   const url = first(input.url, input.urls);
   if (!url || !URL.canParse(url)) return {};
@@ -389,7 +492,14 @@ export function createAgentRuntime(dependencies: {
     let modelFailure: ModelFailure | undefined;
     let modelIncomplete: 'output' | 'context' | undefined;
     let scheduledReadFailure: string | undefined;
-    let fallbackSucceeded = false;
+    let appReadFailure: string | undefined;
+    let appSearchFailure: string | undefined;
+    let appReadSucceeded = false;
+    let appActed = false;
+    const appOutages = new Map<string, string>();
+    const scheduleBlocked = () =>
+      scheduledReadFailure ?? (appReadSucceeded ? undefined : (appReadFailure ?? appSearchFailure));
+    let otherToolSucceeded = false;
     let scheduleCompleted = false;
     const progress = toolProgress();
     let completed = false;
@@ -404,7 +514,12 @@ export function createAgentRuntime(dependencies: {
     let checkInStopped = false;
     const overBudget = () =>
       context.checkIn !== undefined && checkInSpent >= context.checkIn.budgetUsd;
+    const isProgressEvent = (event: AgentEvent) =>
+      event.type === 'provider_usage'
+        ? event.usage.operation === 'compaction'
+        : event.type !== 'model_usage' && event.type !== 'error';
     const countUsage = (event: AgentEvent) => {
+      if (isProgressEvent(event)) context.progress?.();
       const usage =
         event.type === 'model_usage'
           ? event
@@ -466,16 +581,14 @@ export function createAgentRuntime(dependencies: {
     signal.addEventListener('abort', abort, { once: true });
 
     const coordinator = !context.taskContext && !context.background && !context.proactivity;
-    let taskResult = '';
     let finalText = '';
     let scheduleObserved = false;
     let screened = false;
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
-    const isQuietScheduleSignal = (value: string) =>
-      /^\s*`?NO_REPLY`?(?!@)(?:\b|$)/i.test(value) ||
-      (value.trim().length <= 200 && /\bNO_REPLY\b(?!@)/i.test(value));
+    const isPlaceholder = (value: string) =>
+      Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
     const isQuietNudgeReply = (value: string) => {
-      if (isQuietScheduleSignal(value)) return true;
+      if (isQuietReply(value)) return true;
       const trimmed = value.trim();
       return (
         trimmed.length <= 160 &&
@@ -487,8 +600,10 @@ export function createAgentRuntime(dependencies: {
     };
     const stripToolMarkup = (text: string) =>
       text
-        .replace(/<invoke\b[\s\S]*?(?:<\/invoke>|$)/gi, '')
-        .replace(/<\/?(?:invoke|parameter|function_calls|antml:[a-z_]+)\b[^>]*>/gi, '')
+        .replace(
+          /(`+|~{3,})[\s\S]*?(?:\1|$)|<((?:antml:)?(?:invoke|function_calls))\b[^<>\r\n]*>[\s\S]*?<\/\2>|(?:<(?:antml:)?(?:function_calls|(?:invoke|parameter) name="[^"<>\r\n]+")>\s*)+$/g,
+          (match, code) => (code ? match : ''),
+        )
         .replace(/[\u200b\ufeff]+$/g, '')
         .trim();
     const words = (text: string) => new Set(text.match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -513,6 +628,8 @@ export function createAgentRuntime(dependencies: {
       const visual = presentation ? JSON.stringify(presentation) : '';
       const outcome: ReplyDelivery['presentation'] = presentation ? 'original' : 'none';
       const sameTarget = !replyToMessageId || !lastReplyTo || replyToMessageId === lastReplyTo;
+      if (trimmed && !visual && isPlaceholder(trimmed))
+        return { delivered: false, presentation: outcome, withheld: true };
       if (
         (!trimmed && !visual) ||
         (sameTarget && restates(trimmed, lastReply) && (!visual || visual === lastPresentation))
@@ -620,12 +737,8 @@ export function createAgentRuntime(dependencies: {
       if (stopped || status !== 'succeeded') throw new Error('This execution segment has stopped.');
       if (finalDelivered) throw new Error('The final answer is already delivered.');
     };
-    const servers = new Map(
-      mcpNamespaces(context.mcpServers ?? []).map(({ server, namespace }) => [
-        namespace,
-        server.name,
-      ]),
-    );
+    const catalog = mcpToolNames(context.mcpServers ?? []);
+    const servers = new Map(catalog.map(({ server, namespace }) => [namespace, server.name]));
     const computerApps = new Map<string, string>();
     const refSnapshot = (ref: unknown) => /^@?([^:\s]+):/.exec(String(ref ?? ''))?.[1];
     const learnComputerApps = (params: unknown, output: unknown) => {
@@ -673,7 +786,7 @@ export function createAgentRuntime(dependencies: {
       name: string,
       params: unknown,
       execute: () => Promise<unknown>,
-      { nested = false, execution: source = execution } = {},
+      { nested = false, execution: source = execution, tracker = progress } = {},
     ): Promise<AgentToolResult> => {
       const label = name.replaceAll('_', ' ');
       const pending = (async () => {
@@ -715,7 +828,7 @@ export function createAgentRuntime(dependencies: {
         }
         if (
           coordinator &&
-          !nested &&
+          name !== 'codemode' &&
           taskStartRevision === revision &&
           !owed.length &&
           !handedOffTools.has(name)
@@ -725,6 +838,7 @@ export function createAgentRuntime(dependencies: {
           );
         if (
           context.spendingLimitReached &&
+          name !== 'codemode' &&
           !reportingTools.has(name) &&
           !(name === 'nod' && limitActions.has(String((params as { action?: unknown })?.action)))
         )
@@ -733,6 +847,7 @@ export function createAgentRuntime(dependencies: {
           );
         if (
           overBudget() &&
+          name !== 'codemode' &&
           !reportingTools.has(name) &&
           !(
             name === 'task' &&
@@ -748,7 +863,8 @@ export function createAgentRuntime(dependencies: {
         const started = performance.now();
         const action = (params as { action?: unknown } | null)?.action;
         const eventLabel =
-          ((name === 'browser' || name === 'computer') && typeof action === 'string') ||
+          ((name === 'browser' || name === 'chrome' || name === 'computer') &&
+            typeof action === 'string') ||
           (name === 'skills' && (action === 'save' || action === 'patch'))
             ? `${label} ${String(action)}`
             : label;
@@ -769,9 +885,11 @@ export function createAgentRuntime(dependencies: {
               Boolean(skills?.catalog.some((item) => item.name === skill)),
           );
           const site =
-            browserTools.has(name) && sites.has(source.browserId)
-              ? sites.get(source.browserId)
-              : (appName(name, params) ?? web.site);
+            name === 'chrome'
+              ? (web.site ?? sites.get(`${source.browserId}:chrome`))
+              : browserTools.has(name) && sites.has(source.browserId)
+                ? sites.get(source.browserId)
+                : (appName(name, params) ?? web.site);
           return {
             execution: source,
             callId: id,
@@ -784,7 +902,7 @@ export function createAgentRuntime(dependencies: {
           status: 'succeeded' | 'failed' | 'cancelled';
           output?: unknown;
           error?: string;
-          failure?: MessageFailure;
+          failure?: ToolFailureReason;
         }) =>
           observe({
             execution: source,
@@ -812,7 +930,7 @@ export function createAgentRuntime(dependencies: {
           assertActive();
           await context.emit(
             'tool_start',
-            name === 'skills' ? eventLabel : label,
+            name === 'skills' || name === 'chrome' ? eventLabel : label,
             event({ command }),
           );
           assertActive();
@@ -820,48 +938,46 @@ export function createAgentRuntime(dependencies: {
             name === 'send_message'
               ? (params as { intent?: unknown; scheduleCompleted?: unknown } | null)
               : null;
-          if (
-            reply?.scheduleCompleted &&
-            (!scheduledReadFailure || !fallbackSucceeded || reply.intent !== 'final')
-          )
+          if (reply?.scheduleCompleted && (!otherToolSucceeded || reply.intent !== 'final'))
             throw new Error(
-              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a connection service refusal.',
+              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a failed app read.',
             );
-          if (scheduledReadFailure && reply?.intent === 'final' && !reply.scheduleCompleted)
+          if (scheduleBlocked() && reply?.intent === 'final' && !reply.scheduleCompleted)
             throw new Error(
-              'A connection service refusal blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
+              'A failed app read blocked this scheduled run. Send a final result only with scheduleCompleted true after another tool fulfilled the schedule. Otherwise end without a final reply: Nod reports the failure to the owner.',
             );
-          const output = await untilAborted(nestedCalls.run(nested, execute), signal);
+          const runNested = () => untilAborted(nestedCalls.run(nested, execute), signal);
+          const output =
+            (name === 'bash' || name === 'apps') && context.holdProgress
+              ? await context.holdProgress(runNested)
+              : await runNested();
           signal.throwIfAborted();
-          if (scheduledReadFailure && name !== 'send_message') fallbackSucceeded = true;
+          if (name !== 'send_message') otherToolSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);
-          if (
-            reply?.intent === 'final' &&
-            (output as ReplyDelivery).delivered &&
-            revision === requestRevision
-          ) {
-            finalDelivered = true;
-            scheduleCompleted = reply.scheduleCompleted === true;
+          if (reply?.intent === 'final' && revision === requestRevision) {
+            if ((output as ReplyDelivery).delivered) {
+              finalDelivered = true;
+              scheduleCompleted = reply.scheduleCompleted === true;
+            } else if ((output as ReplyDelivery).withheld && reply.scheduleCompleted === true)
+              scheduleCompleted = true;
           }
+          const taskAction =
+            name === 'task' ? (params as { action?: unknown } | null)?.action : undefined;
           if (
             name === 'share_file' ||
-            (name === 'task' &&
-              ['finish', 'stop', 'update'].includes(
-                String((params as { action?: unknown } | null)?.action),
-              ))
+            taskAction === 'finish' ||
+            taskAction === 'stop' ||
+            taskAction === 'update'
           )
             taskRecorded = true;
           if (
-            name === 'send_message' ||
-            name === 'create_audio' ||
-            (name === 'task' &&
-              ['start', 'reply'].includes(String((params as { action?: unknown } | null)?.action)))
+            (name === 'send_message' && !(output as ReplyDelivery).withheld) ||
+            name === 'create_audio'
           )
             reported = true;
-          if (
-            name === 'task' &&
-            ['start', 'reply'].includes(String((params as { action?: unknown } | null)?.action))
-          ) {
+          if (name === 'send_message' && (output as ReplyDelivery).withheld) lastNote = '';
+          if (taskAction === 'start' || taskAction === 'reply') {
+            if (taskAction === 'reply' || !context.scheduledRun) reported = true;
             taskStartRevision = revision;
             const request = (params as { request?: unknown }).request;
             owed = owed.filter((owedId) => owedId !== request);
@@ -869,6 +985,16 @@ export function createAgentRuntime(dependencies: {
           const { commandOutput: fullOutput, ...toolResult } = isToolResult(output)
             ? output
             : textResult(output);
+          if (name === 'chrome' && typeof output === 'object' && output !== null) {
+            const record = output as { url?: unknown; host?: unknown };
+            const chromeHost =
+              typeof record.host === 'string' && record.host
+                ? record.host.replace(/^www\./, '')
+                : typeof record.url === 'string' && URL.canParse(record.url)
+                  ? new URL(record.url).hostname.replace(/^www\./, '')
+                  : undefined;
+            if (chromeHost) sites.set(`${source.browserId}:chrome`, chromeHost);
+          }
           result = toolResult;
           const notSaved =
             name === 'skills' &&
@@ -913,7 +1039,7 @@ export function createAgentRuntime(dependencies: {
               result,
               name === 'apps' ||
                 name === 'computer' ||
-                name === 'read_source' ||
+                name === 'chrome' ||
                 name === 'proactive_issue' ||
                 name === 'codemode' ||
                 name.startsWith('mcp__')
@@ -928,6 +1054,7 @@ export function createAgentRuntime(dependencies: {
             if (times)
               result = { ...result, content: [{ type: 'text', text: times }, ...result.content] };
           }
+          if (nested) tracker.record({ name });
           end({ status: 'succeeded', output: fullOutput === undefined ? output : toolResult });
         } catch (error) {
           if (!stopped)
@@ -953,17 +1080,28 @@ export function createAgentRuntime(dependencies: {
                   browserFailure ?? (error instanceof Error ? error.message : String(error)),
                 ),
               );
+          if (nested && !signal.aborted) tracker.record({ name, error: failure });
           end({
             status: signal.aborted ? 'cancelled' : 'failed',
             error: failure,
-            ...(name === 'send_message' && !signal.aborted
-              ? { failure: error instanceof MessageRejectedError ? error.reason : 'delivery' }
-              : {}),
+            ...(!signal.aborted ? { failure: classifyToolFailure(name, error, failure) } : {}),
           });
-          if (!signal.aborted && error instanceof ScheduledAppReadError) {
-            scheduledReadFailure ??= failure;
+          if (
+            !signal.aborted &&
+            error instanceof ScheduledAppReadError &&
+            (error.refused || context.scheduledRun)
+          ) {
+            if (error.refused) {
+              scheduledReadFailure = failure;
+              otherToolSucceeded = false;
+              scheduleCompleted = false;
+            } else if ((params as { action?: unknown } | null)?.action === 'SEARCH_TOOLS') {
+              appSearchFailure = failure;
+            } else {
+              appReadFailure ??= failure;
+            }
             throw new Error(
-              `${failure}\nContinue with any available fallback. If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this refusal still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
+              `${failure}\n${error.refused ? 'Continue with any available fallback.' : 'Correct the call or read another source; the run fails if no app read succeeds, or if an app that is down stays unread and the owner gets no message.'} If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this failure still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
             );
           }
           if (
@@ -1007,7 +1145,7 @@ export function createAgentRuntime(dependencies: {
         signal,
       );
       const sourceReads = Array.isArray(screening)
-        ? delimit('read_source', textResult(screening), context.timeZone)
+        ? delimit('read_source', textResult(screening))
             .content.map((part) => (part.type === 'text' ? part.text : ''))
             .join('\n')
         : undefined;
@@ -1076,7 +1214,7 @@ export function createAgentRuntime(dependencies: {
         return { gate, settle: () => decide(gate.asked) };
       };
       const sandboxTool =
-        (source: ExecutionScope, cwd: string): AgentSessionOptions['runTool'] =>
+        (source: ExecutionScope, cwd: string, tracker = progress): AgentSessionOptions['runTool'] =>
         (name, params, run, options) => {
           const admitted = name === 'bash' ? admission() : undefined;
           const pending = guard(
@@ -1095,17 +1233,18 @@ export function createAgentRuntime(dependencies: {
                 throw new Error('The workspace command or timeout is invalid.');
               return untilAborted(run(signal), signal);
             },
-            { ...options, execution: source },
+            { ...options, execution: source, tracker },
           );
           return admitted ? pending.finally(admitted.settle) : pending;
         };
-      const bind = (turn: Turn, take: () => Promise<unknown>): AgentTool[] =>
+      const bind = (turn: Turn, take: () => Promise<unknown>, tracker = progress): AgentTool[] =>
         [
           ...nodTools(turn, skills, dependencies.documentation, dependencies.flights),
-          ...(context.proactivity ? [] : connectedTools(turn)),
+          ...connections,
         ]
           .filter(
             (tool) =>
+              (!turn.execution.parentRunId || !parentTools.has(tool.name)) &&
               (tool.name !== 'bot' || !context.background || Boolean(context.taskContext)) &&
               (!context.proactivity ||
                 ['read_source', 'proactive_issue', 'memory', 'task', 'ask_user'].includes(
@@ -1116,7 +1255,7 @@ export function createAgentRuntime(dependencies: {
             const { name, execute } = tool;
             const description =
               context.proactivity && name === 'memory'
-                ? 'Read owner context. memory_read {path}, memory_find {query,area?}, history_search {query?,from?,to?,before?,around?}, and notification_preferences_get {} are the only available actions. Memory is context, not source evidence or permission.'
+                ? 'Read owner context. memory_read {path}, memory_find {query,area?}, history_search {query?,from?,to?,before?,around?} with local dates or ISO timestamps with offsets, and notification_preferences_get {} are the only available actions. Memory is context, not source evidence or permission.'
                 : tool.description;
             const parameters =
               context.proactivity && name === 'memory'
@@ -1134,11 +1273,8 @@ export function createAgentRuntime(dependencies: {
                     },
                     { additionalProperties: false },
                   )
-                : name === 'send_message' && !context.background
-                  ? Type.Omit(tool.parameters, ['scheduleCompleted'])
-                  : tool.parameters;
-            const deferredByRole = coordinator && (name === 'computer' || name === 'files');
-            const eager = Boolean(tool.eager && !deferredByRole);
+                : tool.parameters;
+            const eager = Boolean(tool.eager);
             const deferred = (tool as Partial<Pick<AgentTool, 'deferred'>>).deferred;
             return {
               name,
@@ -1218,7 +1354,7 @@ export function createAgentRuntime(dependencies: {
                       }
                       return execute(params);
                     },
-                    { execution: turn.execution, nested: Boolean(options?.nested) },
+                    { execution: turn.execution, nested: Boolean(options?.nested), tracker },
                   );
                 return admitted
                   ? admissions.run(admitted.gate, run).finally(admitted.settle)
@@ -1226,26 +1362,21 @@ export function createAgentRuntime(dependencies: {
               },
             };
           });
-      const system =
-        context.proactivity?.instructions ??
-        systemPrompt(
-          workspace,
-          dependencies.skills,
-          context.taskContext,
-          context.background,
-          false,
-        );
+      const instructions = (compact: boolean) =>
+        context.proactivity
+          ? { systemPrompt: context.proactivity.instructions + '\n' + observerGuide }
+          : systemPrompt(
+              workspace,
+              dependencies.skills,
+              context.taskContext,
+              context.background,
+              compact,
+            );
+      const system = instructions(false);
+      const owner = ownerContext(context, catalog);
       const compactInstructions = {
-        systemPrompt:
-          context.proactivity?.instructions ??
-          systemPrompt(
-            workspace,
-            dependencies.skills,
-            context.taskContext,
-            context.background,
-            true,
-          ),
-        ownerContext: compactOwnerContext(context),
+        ...instructions(true),
+        ownerContext: compactOwnerContext(context, catalog),
       };
       const ownerGate = () =>
         admissions.getStore()?.admit ??
@@ -1264,25 +1395,43 @@ export function createAgentRuntime(dependencies: {
                 requestPayment: (input: unknown) => context.requestPayment!(input, ownerGate()),
               }
             : {}),
-          integration: (
+          integration: async (
             action: string,
             args: Record<string, unknown>,
             callSignal?: AbortSignal,
             admit?: (asks: boolean, read?: boolean) => Promise<void>,
           ) => {
             const gate = admissions.getStore()?.admit;
-            return context.integration(
-              action,
-              args,
-              callSignal,
-              admit
-                ? async (asks: boolean, read?: boolean) => {
-                    await admit(asks, read);
-                    await gate?.(asks, read);
-                  }
-                : gate,
-              nestedCalls.getStore(),
-            );
+            let ranAsRead = false;
+            let reportedReadResult: boolean | undefined;
+            const source = JSON.stringify([action, args.connectionId, args.tool]);
+            const result = await context
+              .integration(
+                action,
+                args,
+                callSignal,
+                async (asks: boolean, read?: boolean) => {
+                  if (read && !asks && action !== 'SEARCH_TOOLS') ranAsRead = true;
+                  await admit?.(asks, read);
+                  await gate?.(asks, read);
+                },
+                nestedCalls.getStore(),
+                (succeeded: boolean) => {
+                  reportedReadResult = succeeded;
+                },
+              )
+              .catch((error: unknown) => {
+                if (error instanceof ScheduledAppReadError && error.outage)
+                  appOutages.set(source, (dependencies.redactError ?? String)(error.message));
+                throw error;
+              });
+            if (reportedReadResult ?? integrationResultSucceeded(action, result)) {
+              appOutages.delete(source);
+              if (action === 'SEARCH_TOOLS') appSearchFailure = undefined;
+              else if (ranAsRead) appReadSucceeded = true;
+              else appActed = true;
+            }
+            return result;
           },
           manage: async (action: string, args: Record<string, unknown>) => {
             const result = await context.manage(action, args, admissions.getStore()?.admit);
@@ -1334,6 +1483,15 @@ export function createAgentRuntime(dependencies: {
           if (host) sites.set(browserId, host);
         },
       };
+      const connections = context.proactivity ? [] : connectedTools(shared, catalog);
+      const helper = {
+        systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000),
+        ownerContext: owner,
+        compactInstructions: {
+          systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000, true),
+          ownerContext: compactInstructions.ownerContext,
+        },
+      };
       const delegate = async (title: string, instruction: string) => {
         assertActive();
         const runId = randomUUID();
@@ -1359,21 +1517,21 @@ export function createAgentRuntime(dependencies: {
         const childProgress = toolProgress();
         let childSteps = 0;
         let capped = false;
-        const maxChildSteps = 6;
-        const spent = () =>
-          Promise.reject(new Error('No tool steps are left. Answer now with what you found.'));
-        const recordFinding = (name: string, output: unknown) => {
-          partialFresh = false;
-          draftFresh = false;
-          const text = isToolResult(output)
-            ? output.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
-            : typeof output === 'string'
-              ? output
-              : JSON.stringify(output);
-          const compact = text.trim();
-          if (!compact) return;
-          childFindings.push(`${name}: ${shorten(compact, 1_500)}`);
-          if (childFindings.length > maxChildSteps) childFindings.shift();
+        let childTimedOut = false;
+        const runChildTool = async (name: string, run: () => Promise<AgentToolResult>) => {
+          if (childTimedOut) throw new Error('The helper reached its time limit.');
+          if (capped) throw new Error('No tool steps are left. Answer now with what you found.');
+          partialFresh = draftFresh = false;
+          const result = await run();
+          const text = result.content
+            .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+            .join('\n')
+            .trim();
+          if (text) {
+            childFindings.push(`${name}: ${shorten(text, 1_500)}`);
+            if (childFindings.length > maxChildSteps) childFindings.shift();
+          }
+          return result;
         };
         const collectedAnswer = () =>
           answer.trim() ||
@@ -1384,9 +1542,10 @@ export function createAgentRuntime(dependencies: {
             : '') ||
           partialAnswer.trim() ||
           draftText.trim();
-        const childTool = sandboxTool(source, childPath);
-        const childTimeoutMs = 45_000;
-        let childTimedOut = false;
+        const childTool = sandboxTool(source, childPath, childProgress);
+        let child: AgentSession | undefined;
+        await context.emit('agent_start', title, { execution: source });
+        assertActive();
         const childTimer = setTimeout(() => {
           childTimedOut = true;
           void Promise.resolve()
@@ -1394,8 +1553,6 @@ export function createAgentRuntime(dependencies: {
             .catch(() => {});
         }, childTimeoutMs);
         childTimer.unref?.();
-        await context.emit('agent_start', title, { execution: source });
-        let child: AgentSession | undefined;
         try {
           child = await agent.open({
             ...source,
@@ -1405,39 +1562,43 @@ export function createAgentRuntime(dependencies: {
             ...(context.modelChosen ? {} : { lighterEffort: true }),
             automatic: Boolean(context.automatic),
             ephemeral: true,
-            systemPrompt: system,
-            ownerContext: ownerContext(context),
-            compactInstructions,
-            tools: bind({ ...shared, execution: source }, async () => {
-              browsed = true;
-            })
-              .filter((tool) => !parentTools.has(tool.name))
-              .map((tool) => ({
-                ...tool,
-                execute: async (params, options) => {
-                  if (capped) return spent();
-                  partialFresh = false;
-                  draftFresh = false;
-                  const result = await tool.execute(params, options);
-                  recordFinding(tool.name, result);
-                  return result;
-                },
-              })),
+            ...helper,
+            tools: bind(
+              { ...shared, execution: source },
+              async () => {
+                browsed = true;
+              },
+              childProgress,
+            ).map((tool) => ({
+              ...tool,
+              execute: (params, options) =>
+                runChildTool(tool.name, () => tool.execute(params, options)),
+            })),
             workspace: { ...childWorkspace, path: childPath },
             timeZone: context.timeZone,
-            runTool: async (name, params, run, options) => {
-              if (capped) return spent();
-              partialFresh = false;
-              draftFresh = false;
-              const result = await childTool(name, params, run, options);
-              recordFinding(name, result);
-              return result;
-            },
+            runTool: (name, params, run, options) =>
+              runChildTool(name, () => childTool(name, params, run, options)),
             shouldStop: (results) => {
-              if (stopped || overBudget() || childProgress.stopped(results) || capped) return true;
-              capped = ++childSteps >= maxChildSteps;
+              if (
+                stopped ||
+                childTimedOut ||
+                overBudget() ||
+                childProgress.stopped(results) ||
+                capped
+              )
+                return true;
+              if (results?.length) capped = ++childSteps >= maxChildSteps;
               return false;
             },
+            nextMessages: async () =>
+              capped
+                ? [
+                    {
+                      text: 'This is your final call. Report the findings and limits now. No tool steps remain.',
+                      images: [],
+                    },
+                  ]
+                : [],
             onEvent: (event) => {
               countUsage(event);
               if (event.type === 'message_start') {
@@ -1470,10 +1631,11 @@ export function createAgentRuntime(dependencies: {
           });
           children.add(child);
           assertActive();
-          await child.prompt(
-            `${currentUserTime(context.timeZone)}\nYou are a subagent doing one part of the owner's request: ${title}\n${instruction}\nBe fast and focused: you have at most ${maxChildSteps} tool steps and ${Math.round(childTimeoutMs / 1000)} seconds. Use web_search, fetch_content or a few targeted browser steps. When fetch_content cannot read a site the task names, open it in the browser before you report; if a site blocks you or takes more than 2–3 tries, report what you found so far instead of looping. Your working directory is ${childPath}. Write new files there. The shared workspace is ${workspace.path}. Give complete file paths in your answer. Return any question or browser blocker to the parent agent. Do not hand your browser to the owner. Your final answer goes back to the parent agent, so include every result it needs.`,
-            [],
-          );
+          if (!childTimedOut)
+            await child.prompt(
+              `${currentUserTime(context.timeZone)}\nYour directory is ${childPath}.\n${title}\n${instruction}`,
+              [],
+            );
           const childFailure = childProgress.failure(dependencies.redactError ?? String);
           if (childFailure) throw childFailure;
           if (childTimedOut && !stopped) {
@@ -1613,7 +1775,7 @@ export function createAgentRuntime(dependencies: {
       const opening = agent.open({
         ...execution,
         ...(context.model ? { model: context.model } : {}),
-        ...(!context.modelChosen && (context.taskContext || coordinator)
+        ...(!context.modelChosen && (context.taskContext || coordinator || context.proactivity)
           ? { lighterEffort: true }
           : {}),
         automatic: Boolean(context.automatic),
@@ -1624,8 +1786,8 @@ export function createAgentRuntime(dependencies: {
         ...(sessionId === threadId && !context.proactivity && dependencies.keepWarm
           ? { keepWarm: () => dependencies.keepWarm!(threadId) }
           : {}),
-        systemPrompt: system,
-        ownerContext: ownerContext(context),
+        ...system,
+        ownerContext: owner,
         compactInstructions,
         tools,
         workspace,
@@ -1776,9 +1938,8 @@ export function createAgentRuntime(dependencies: {
           if (event.type === 'final') {
             modelError = undefined;
             modelIncomplete = undefined;
-            if (context.taskContext) taskResult = event.text;
-            finalText = event.text;
-            answered ||= Boolean(event.text.trim());
+            finalText = context.taskContext ? stripToolMarkup(event.text) : event.text.trim();
+            answered ||= Boolean(finalText);
           }
           if (stopped || !speaks) return;
           if (event.type === 'text_delta') {
@@ -1809,7 +1970,13 @@ export function createAgentRuntime(dependencies: {
       if (compact || !resumed) forgetSentMemory(sessionId, sentMemory);
       const preparedMemory =
         !compact && context.memoryBrief
-          ? prepareSentMemory(sessionId, context.memoryBrief, memoryMode, sentMemory)
+          ? prepareSentMemory(
+              sessionId,
+              context.memoryBrief,
+              memoryMode,
+              sentMemory,
+              context.history,
+            )
           : undefined;
       const requestContext = compact
         ? {
@@ -1893,6 +2060,9 @@ export function createAgentRuntime(dependencies: {
         audio ? undefined : (observer?.stable ?? scheduled?.stable),
       );
       await settlePrompt();
+      let silentSchedule = false;
+      let nudgeFailure: string | undefined;
+      let nudgeError: unknown;
       if (
         context.scheduledRun &&
         !context.proactivity &&
@@ -1902,15 +2072,16 @@ export function createAgentRuntime(dependencies: {
         !reported &&
         !scheduleObserved
       ) {
-        const undelivered = finalText.trim();
-        if (undelivered && !isQuietScheduleSignal(undelivered)) {
+        const undelivered = stripToolMarkup(finalText);
+        const quietEnding = Boolean(undelivered) && isQuietReply(undelivered);
+        if (!quietEnding && (undelivered || (!taskRecorded && !scheduleBlocked()))) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
           try {
             await session!.prompt(
               instruct(
-                'You ended this scheduled run with plain text instead of calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—reply with NO_REPLY and call no tools.',
+                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.',
               ),
               [],
               undefined,
@@ -1920,16 +2091,27 @@ export function createAgentRuntime(dependencies: {
             nudgeSucceeded = true;
           } catch (error) {
             if (stopped || signal.aborted) throw error;
+            nudgeError = error;
+            nudgeFailure = (dependencies.redactError ?? String)(
+              error instanceof Error ? error.message : String(error),
+            ).slice(0, 1000);
             modelError = undefined;
+            modelFailure = undefined;
             modelIncomplete = undefined;
             contextExhausted = false;
           }
-          if (status === 'succeeded' && !stopped && !reported && !scheduleObserved) {
-            if (!nudgeSucceeded) await deliverReply(undelivered);
-            else {
-              const retryText = finalText.trim();
-              if (retryText && !isQuietNudgeReply(retryText)) await deliverReply(retryText);
-            }
+          if (
+            status === 'succeeded' &&
+            !stopped &&
+            !reported &&
+            !scheduleObserved &&
+            !scheduleBlocked()
+          ) {
+            const retryText = nudgeSucceeded ? stripToolMarkup(finalText) : '';
+            const text = (retryText && !isPlaceholder(retryText) ? retryText : '') || undelivered;
+            const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
+            if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
+              silentSchedule = !taskRecorded;
           }
         }
       }
@@ -1943,7 +2125,7 @@ export function createAgentRuntime(dependencies: {
         !taskRecorded &&
         !scheduleObserved &&
         !lastNote &&
-        !finalText.trim()
+        !finalText
       ) {
         try {
           await session!.prompt(
@@ -1971,21 +2153,50 @@ export function createAgentRuntime(dependencies: {
       )
         await deliverReply(lastNote);
       const result =
-        context.taskContext && taskResult && taskResult.trim() !== lastReply
-          ? taskResult
+        context.taskContext &&
+        finalText &&
+        !finalDelivered &&
+        finalText !== lastReply &&
+        !isPlaceholder(finalText)
+          ? finalText
           : undefined;
-      const spokenReply = result?.trim() || lastReply;
+      const spokenReply = result || lastReply;
       const answer =
         context.taskContext && status === 'succeeded'
           ? finalDelivered
-            ? lastReply || context.taskContext.title
-            : taskResult.trim()
+            ? lastReply
+            : finalText
           : '';
       waitingForUser = status !== 'succeeded';
       completed = true;
-      if (status === 'succeeded' && scheduledReadFailure && !scheduleCompleted)
-        return { status: 'failed', error: scheduledReadFailure };
-      if (!compactedDuringTurn) preparedMemory?.commit();
+      const unread =
+        context.scheduledRun &&
+        !context.proactivity &&
+        !spokenReply &&
+        !lastPresentation &&
+        !reported &&
+        !taskRecorded &&
+        !appActed
+          ? appOutages.values().next().value
+          : undefined;
+      const blocked = scheduleBlocked() ?? unread;
+      if (status === 'succeeded' && blocked && !scheduleCompleted)
+        return {
+          status: 'failed',
+          error: blocked,
+          failure: scheduledReadFailure ? 'connection_service' : 'unknown',
+        };
+      if (status === 'succeeded' && silentSchedule)
+        return {
+          status: 'failed',
+          error: nudgeFailure
+            ? `This run finished without sending a message: the model ended without one, and asking it again failed: ${nudgeFailure}`
+            : 'This run finished without sending a message: the model ended without one, even after Nod asked it again.',
+          failure: 'no_message',
+          ...(nudgeError !== undefined ? { cause: nudgeError } : {}),
+        };
+      if (compactedDuringTurn) forgetSentMemory(sessionId, sentMemory);
+      else preparedMemory?.commit();
       return {
         status,
         ...(result ? { result } : {}),

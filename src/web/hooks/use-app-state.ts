@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { Activity, AppState } from '../../shared/contracts';
 import { api, errorMessage, post } from '../lib/api';
-import { initialStreamState, streamReducer, type StreamDelta } from '../lib/streams';
+import {
+  initialStreamState,
+  persistedStreams,
+  streamReducer,
+  type StreamDelta,
+} from '../lib/streams';
+import { sessionStore } from '../lib/session';
 import { pageDataCache } from '../lib/page-data-cache';
 import { subscribeAppEvents } from '../lib/app-events';
 import { feedbackClient } from '../lib/feedback-client';
@@ -14,6 +20,7 @@ export function useAppState(accountId?: string) {
   const [connected, setConnected] = useState(false);
   const requestVersion = useRef(0);
   const threadId = useRef('');
+  const revision = useRef<string | undefined>(undefined);
   const retiredThreads = useRef(new Set<string>());
   const resetRequest = useRef<Promise<string> | null>(null);
   const active = useRef(false);
@@ -85,23 +92,15 @@ export function useAppState(accountId?: string) {
     stateRequest.current = controller;
     const request = (async () => {
       try {
-        const next = await api<AppState>('/api/state', { signal });
+        const initial = version === 1 ? sessionStore.takeInitialState(accountId) : undefined;
+        const next = initial ?? (await api<AppState>('/api/state', { signal }));
         if (!active.current || controller.signal.aborted || version !== requestVersion.current)
           return;
         if (retiredThreads.current.has(next.threadId)) return;
+        revision.current = next.eventRevision;
         advanceThread(next.threadId);
         flushDeltas();
-        dispatchStream({
-          type: 'persisted',
-          threadId: next.threadId,
-          streamIds: next.messages.flatMap((message) =>
-            message.streamId ? [message.streamId] : [],
-          ),
-          discardedTurnIds: next.turns
-            .filter((turn) => turn.status === 'failed' || turn.status === 'cancelled')
-            .map((turn) => turn.id),
-          activeBotIds: (next.bots ?? []).map((bot) => bot.id),
-        });
+        dispatchStream(persistedStreams(next));
         setState((current) =>
           current && activitySeen.current !== seen ? { ...next, activity: current.activity } : next,
         );
@@ -119,7 +118,7 @@ export function useAppState(accountId?: string) {
     })();
     stateRequestDone.current = request;
     return request;
-  }, [advanceThread, flushDeltas]);
+  }, [accountId, advanceThread, flushDeltas]);
 
   const resetConversation = useCallback(
     (expectedThreadId: string, forget = false) => {
@@ -168,15 +167,17 @@ export function useAppState(accountId?: string) {
       }
       if (flushFrame.current === null) flushFrame.current = requestAnimationFrame(flushDeltas);
     };
-    void refresh();
+    revision.current = undefined;
+    const initialRead = refresh();
+    let joining = true;
     const closeEvents = subscribeAppEvents(accountId, {
       open() {
         if (!subscribed) return;
         setConnected(true);
-        void refresh();
       },
       error() {
         if (!subscribed || !active.current) return;
+        joining = false;
         setConnected(false);
       },
       message(event) {
@@ -184,6 +185,7 @@ export function useAppState(accountId?: string) {
         try {
           const data = JSON.parse(event.data) as {
             type: string;
+            eventRevision?: string;
             threadId?: string;
             turnId?: string;
             botId?: string | null;
@@ -206,9 +208,19 @@ export function useAppState(accountId?: string) {
           }
           if (data.type === 'trace' && typeof data.turnId === 'string')
             window.dispatchEvent(new CustomEvent('nod:trace', { detail: { turnId: data.turnId } }));
+          if (data.type === 'chrome') {
+            pageDataCache.revalidateActive('/api/chrome-browser');
+            window.dispatchEvent(new CustomEvent('nod:chrome'));
+          }
           if (data.type === 'refresh') {
             pageDataCache.revalidateActive();
-            void refresh();
+            const expected = data.eventRevision;
+            if (joining && expected) {
+              void initialRead.then(() => {
+                if (subscribed && revision.current !== expected) void refresh();
+              });
+            } else void refresh();
+            joining = false;
           }
           if (
             data.type === 'delta' &&

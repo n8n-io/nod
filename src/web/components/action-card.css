@@ -5,19 +5,19 @@
   min-width: 0;
   margin-top: 8px;
   overflow: hidden;
-  border: 1px solid var(--chat-card-border);
+  border: 1px solid var(--color-border-tertiary);
   border-radius: var(--chat-radius);
-  color: var(--foreground);
-  background: var(--surface);
+  color: var(--color-text);
+  background: var(--color-bg-raised);
+}
+.choice-card {
+  box-shadow: var(--shadow-sm);
 }
 .action-card-header {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 12px 16px;
-}
-.action-card-header .service-logo {
-  flex: none;
 }
 .action-card-title {
   flex: 1;
@@ -31,7 +31,7 @@
 .action-card-divider {
   height: 1px;
   margin: 0 16px;
-  background: var(--surface-subtle);
+  background: var(--color-bg-subtle);
 }
 .action-card-body {
   min-width: 0;
@@ -74,7 +74,7 @@
   flex: none;
   align-items: center;
   gap: 6px;
-  color: var(--text-secondary);
+  color: var(--color-text-secondary);
   font-size: 14px;
   line-height: 20px;
 }
@@ -108,14 +108,10 @@
   box-shadow: none;
 }
 .action-card-settled :is(.action-card-title, .action-card-body, .choice-card-title) {
-  color: var(--muted-foreground);
+  color: var(--color-text-tertiary);
 }
 .action-card-settled .action-card-body .message-text {
-  color: color-mix(in srgb, var(--muted-foreground) 82%, var(--surface));
-}
-.action-card-settled .action-card-header .service-logo {
-  filter: grayscale(1);
-  opacity: 0.55;
+  color: color-mix(in srgb, var(--color-text-tertiary) 82%, var(--color-bg-raised));
 }
 .choice-card-heading {
   display: flex;
@@ -127,12 +123,6 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 22px;
-}
-.choice-card-count {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 18px;
 }
 .choice-card-title .message-text {
   margin: 0;
@@ -149,31 +139,6 @@
   padding: 4px 0 0;
   background: transparent;
 }
-.choice-card-input {
-  gap: 12px;
-  padding-right: 16px;
-}
-.choice-card-input input {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  outline: none;
-  color: var(--foreground);
-  background: transparent;
-  font: inherit;
-  font-size: 14px;
-  line-height: 20px;
-}
-.choice-card-input input::placeholder {
-  color: var(--muted-foreground);
-}
-.choice-card-written {
-  flex: 1;
-  min-width: 0;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
 .choice-card-list + .action-card-note {
   margin-top: 0;
 }
@@ -188,9 +153,9 @@
 .choice-card-skip {
   min-height: 40px;
   padding: 0 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border-secondary);
   border-radius: 999px;
-  color: var(--text-secondary);
+  color: var(--color-text-secondary);
   background: transparent;
   font: inherit;
   font-size: 14px;
@@ -237,7 +202,7 @@
   min-height: 48px;
   padding: 13px 16px;
   border: 0;
-  color: var(--foreground);
+  color: var(--color-text);
   background: transparent;
   font: inherit;
   font-size: 15px;
@@ -246,27 +211,21 @@
   text-align: left;
   transition: background-color 120ms ease;
 }
-.choice-card-options {
-  display: contents;
+.choice-card-footer:empty {
+  display: none;
 }
-.choice-card-row ~ .choice-card-row::before,
-.choice-card-options ~ .choice-card-row::before {
+.choice-card-row ~ .choice-card-row::before {
   content: '';
   position: absolute;
   top: 0;
   left: 16px;
   right: 16px;
   height: 1px;
-  background: var(--border);
+  background: var(--color-border-secondary);
   pointer-events: none;
 }
 .choice-card-row[data-chosen] {
   background: color-mix(in srgb, var(--primary) 6%, transparent);
-}
-.choice-card-input {
-  align-items: center;
-  padding-block: 10px;
-  font-weight: 400;
 }
 button.choice-card-row {
   cursor: pointer;
@@ -287,9 +246,9 @@ button.choice-card-row[data-readonly] {
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  color: var(--text-secondary);
-  background: var(--surface-subtle);
-  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--color-text-secondary);
+  background: var(--color-bg-subtle);
+  box-shadow: inset 0 0 0 1px var(--color-border-secondary);
   font-size: 12px;
   font-weight: 500;
 }
@@ -298,13 +257,8 @@ button.choice-card-row[data-readonly] {
   background: var(--primary);
   box-shadow: none;
 }
-.choice-card-copy {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .choice-card-chosen {
-  color: var(--muted-foreground);
+  color: var(--color-text-tertiary);
 }
 .choice-card-error {
   flex: 1 1 100%;
@@ -320,7 +274,7 @@ button.choice-card-row[data-readonly] {
     background: var(--control-hover);
   }
   .choice-card-skip:hover:not([aria-disabled='true']) {
-    color: var(--foreground);
+    color: var(--color-text);
     background: var(--control-hover);
   }
   .choice-card-done:hover:not([aria-disabled='true']) {
@@ -339,7 +293,7 @@ button.choice-card-row[data-readonly] {
 .code-card-slots span {
   width: 36px;
   height: 44px;
-  border: 1px dashed var(--input);
+  border: 1px dashed var(--color-border);
   border-radius: 10px;
   background: var(--control-hover);
 }
@@ -348,7 +302,7 @@ button.choice-card-row[data-readonly] {
   align-items: flex-start;
   gap: 8px;
   margin: 12px 0 16px;
-  color: var(--text-secondary);
+  color: var(--color-text-secondary);
   font-size: 14px;
   line-height: 20px;
 }
@@ -356,40 +310,11 @@ button.choice-card-row[data-readonly] {
   flex: none;
   margin-top: 2px;
 }
-.message-assistant .message-content:has(.action-card) {
-  flex: 1;
-}
 .action-card {
   max-width: 680px;
 }
-.chat-page .message .message-bubble:has(> .message-body > .action-card) {
-  width: 100%;
-  max-width: min(calc(100% - var(--message-action-space, 0px)), 680px);
-}
-.chat-page .message .message-bubble > .message-body:has(> .action-card) {
-  flex: 1;
-  width: 100%;
-  padding: 0;
-  border-radius: var(--chat-radius);
-  background: transparent;
-  overflow: visible;
-}
-.chat-page .message .message-bubble > .message-body:has(> .action-card) > .message-text {
-  width: fit-content;
-  max-width: 100%;
-  padding: 8px 16px;
-  border-radius: var(--chat-radius);
-  background: var(--surface-subtle);
-  margin-bottom: 8px;
-}
-.chat-page .message .message-bubble > .message-body:has(> .action-card) > .message-text:empty {
-  display: none;
-}
 .message-body > .action-card {
   margin-top: 0;
-}
-.chat-page .message .message-bubble:has(> .message-body > .action-card) > .message-time {
-  display: none;
 }
 
 .action-card-body:has(> .action-card-fields) {
@@ -405,34 +330,38 @@ button.choice-card-row[data-readonly] {
 .action-card-fields :is(dt, dd) {
   margin: 0;
   padding: 8px 0;
-  border-bottom: 1px solid var(--surface-subtle);
+  border-bottom: 1px solid var(--color-border-quaternary);
   overflow-wrap: anywhere;
 }
 .action-card-fields dt {
-  color: var(--text-secondary);
+  color: var(--color-text-secondary);
 }
 .action-card-fields :is(dt:nth-last-child(2), dd:last-child) {
   border-bottom: 0;
 }
 .action-card-content {
   padding-top: 12px;
-  border-top: 1px solid var(--surface-subtle);
+  border-top: 1px solid var(--color-border-quaternary);
   font-size: 15px;
   line-height: 24px;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.action-card-cut {
+.action-card-cut,
+.approval-reason {
   margin: 8px 0 0;
-  color: var(--muted-foreground);
+  color: var(--color-text-tertiary);
   font-size: 13px;
   line-height: 20px;
 }
+.choice-card-heading .approval-reason {
+  margin: 0;
+}
 .action-card-settled :is(.action-card-fields, .action-card-content) {
-  color: color-mix(in srgb, var(--muted-foreground) 82%, var(--surface));
+  color: color-mix(in srgb, var(--color-text-tertiary) 82%, var(--color-bg-raised));
 }
 .action-card-settled .action-card-fields dt {
-  color: color-mix(in srgb, var(--muted-foreground) 62%, var(--surface));
+  color: color-mix(in srgb, var(--color-text-tertiary) 62%, var(--color-bg-raised));
 }
 .action-card button {
   transition: none;
@@ -446,37 +375,7 @@ button.choice-card-row[data-readonly] {
   background: none;
   font: inherit;
 }
-.bug-report-card-icon {
-  flex: none;
-  color: var(--text-secondary);
-}
-.bug-report-card-summary {
-  margin: 0;
-  font-size: 15px;
-  line-height: 24px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.bug-report-card-summary + .feedback-diagnostics {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--surface-subtle);
-}
-.bug-report-card-note {
-  flex: 1 1 12rem;
-  min-width: 0;
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: 13px;
-  line-height: 18px;
-  overflow-wrap: anywhere;
-}
 .action-card-footer:has(.bug-report-card-link) {
   justify-content: space-between;
   gap: 12px;
-}
-.bug-report-card-link {
-  color: var(--link);
-  font-size: 14px;
-  line-height: 20px;
 }

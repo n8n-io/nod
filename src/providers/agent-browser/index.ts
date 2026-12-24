@@ -34,6 +34,7 @@ import {
   createScreenStore,
   daemonDeadline,
   existingDaemonCommand,
+  navigationError,
   DaemonCommandError,
   DaemonTransportError,
   type StoredScreen,
@@ -341,7 +342,8 @@ export function createAgentBrowserComputer(options: {
       ? Number.POSITIVE_INFINITY
       : Math.max(1, options.maxLiveSessions);
   const holding = (state: BrowserState) =>
-    state.heldAt !== undefined && Date.now() - state.heldAt < holdMs;
+    Boolean(state.views?.size) ||
+    (state.heldAt !== undefined && Date.now() - state.heldAt < holdMs);
   let disposed = false;
   let activeCalls = 0;
   let allocationQueue: Promise<void> = Promise.resolve();
@@ -426,7 +428,11 @@ export function createAgentBrowserComputer(options: {
     return state;
   }
 
-  function serialize<T>(state: BrowserState, operation: () => Promise<T>): Promise<T> {
+  function serialize<T>(
+    state: BrowserState,
+    operation: () => Promise<T>,
+    { persist = true } = {},
+  ): Promise<T> {
     state.busy += 1;
     const execute = async () => {
       if (state.closed || state.closing) {
@@ -436,7 +442,7 @@ export function createAgentBrowserComputer(options: {
       state.lastUsed = Date.now();
       try {
         const result = await operation();
-        if (state.started && !state.closed && !state.closing)
+        if (persist && state.started && !state.closed && !state.closing)
           await saveState(state).catch(() => {});
         return result;
       } finally {
@@ -780,7 +786,8 @@ export function createAgentBrowserComputer(options: {
         '--download-path',
         incomingDownloads,
         '--args',
-        '--disable-quic,--force-webrtc-ip-handling-policy=disable_non_proxied_udp,--disable-background-networking,--disable-crash-reporter,--disable-breakpad,--disable-gpu-rasterization,--enable-unsafe-swiftshader,--disable-blink-features=AutomationControlled,--disable-features=BackForwardCache,--disable-background-timer-throttling,--disable-renderer-backgrounding,--disable-backgrounding-occluded-windows' +
+        '--disable-quic,--force-webrtc-ip-handling-policy=disable_non_proxied_udp,--disable-background-networking,--disable-crash-reporter,--disable-breakpad,--disable-blink-features=AutomationControlled,--disable-features=BackForwardCache,--disable-background-timer-throttling,--disable-renderer-backgrounding,--disable-backgrounding-occluded-windows' +
+          (platform === 'linux' ? ',--disable-gpu-rasterization,--enable-unsafe-swiftshader' : '') +
           `,--disk-cache-dir=${cacheRoot},--disk-cache-size=67108864` +
           (locale ? `,--accept-lang=${locale}` : '') +
           (sandbox ? '' : ',--no-sandbox') +
@@ -1005,13 +1012,7 @@ export function createAgentBrowserComputer(options: {
       const reason = typeof response.error === 'string' ? response.error : undefined;
       const failed = Boolean(result.exitCode) || response.success === false;
       const known =
-        action !== 'navigate' || response.success !== false || reason === undefined
-          ? undefined
-          : /^Navigation failed: net::ERR_[A-Z_]+/.test(reason)
-            ? new BrowserActionError('browser_navigation_failed')
-            : /^(?:Operation|Navigation|CDP command\b.*) timed out\b/i.test(reason)
-              ? new DaemonCommandError(reason)
-              : undefined;
+        action === 'navigate' && response.success === false ? navigationError(reason) : undefined;
       if (action === 'navigate') {
         await drainInterruptedCommand(
           state,
@@ -1100,6 +1101,21 @@ export function createAgentBrowserComputer(options: {
       return `A ${dialog.type} dialog blocks the page: "${dialog.message}". Use accept_dialog {text?} or dismiss_dialog.`;
   }
 
+  async function dialogObservation(
+    state: BrowserState,
+    signal?: AbortSignal,
+  ): Promise<BrowserObservation | undefined> {
+    const dialog = await pendingDialog(state, signal);
+    if (!dialog) return;
+    let url = state.saved.url;
+    try {
+      url = redactBrowserUrl(await dialogPageUrl(state, signal), state.secrets);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+    }
+    return { text: dialog, url };
+  }
+
   async function currentUrl(state: BrowserState, signal?: AbortSignal): Promise<string> {
     if (await pendingDialog(state, signal)) throw new BrowserActionError('browser_dialog_open');
     const data = await observationCommand(state, { action: 'url' }, { signal });
@@ -1174,8 +1190,8 @@ export function createAgentBrowserComputer(options: {
       const dialog =
         error instanceof BrowserActionError &&
         error.code === 'browser_dialog_open' &&
-        (await pendingDialog(state, signal));
-      if (dialog) return { text: dialog, url: state.saved.url };
+        (await dialogObservation(state, signal));
+      if (dialog) return dialog;
       throw error;
     }
     if (url === 'about:blank')
@@ -1384,7 +1400,7 @@ export function createAgentBrowserComputer(options: {
             });
           await command(
             state,
-            { action: 'navigate', url: url.href },
+            { action: 'navigate', url: url.href, waitUntil: 'domcontentloaded' },
             { signal, readOnly: mode?.reopen },
           );
           state.saved.navigationFailed = false;
@@ -1396,10 +1412,12 @@ export function createAgentBrowserComputer(options: {
             !signal?.aborted
           ) {
             try {
-              const loaded = new URL(await currentUrl(state, signal));
-              if (['http:', 'https:'].includes(loaded.protocol)) {
+              if ((await currentUrl(state, signal)) === url.href) {
                 const observation = await observe(state, signal);
-                if (observation.text.slice(observation.text.indexOf('\n') + 1).trim()) {
+                if (
+                  observation.url === redactBrowserUrl(url.href, state.secrets) &&
+                  observation.text.slice(observation.text.indexOf('\n') + 1).trim()
+                ) {
                   state.saved.navigationFailed = false;
                   return {
                     ...observation,
@@ -1424,12 +1442,7 @@ export function createAgentBrowserComputer(options: {
           ) {
             state.started = false;
             state.saved.navigationFailed = true;
-            const destination = new URL(url);
-            destination.search = '';
-            destination.hash = '';
-            if (redactBrowserText(destination.pathname, state.secrets) !== destination.pathname)
-              destination.pathname = '/';
-            state.saved.url = destination.href;
+            state.saved.url = resumeUrl.href;
             await saveState(state);
           }
           throw error;
@@ -1542,32 +1555,41 @@ export function createAgentBrowserComputer(options: {
           );
         }
         if (input.action === 'wait') {
+          const conditions = [input.text, input.url, input.load].filter(Boolean).length;
           if (
-            [input.text, input.url, input.load].filter(Boolean).length !== 1 ||
+            conditions > 1 ||
+            (conditions === 0 &&
+              (typeof input.waitMs !== 'number' ||
+                !Number.isFinite(input.waitMs) ||
+                input.waitMs <= 0)) ||
             (input.load && !['load', 'domcontentloaded', 'networkidle'].includes(input.load))
           )
             throw new BrowserActionError('browser_wait_condition_required');
-          try {
-            await command(
-              state,
-              {
-                ...(input.text
-                  ? { action: 'wait', text: input.text }
-                  : input.url
-                    ? { action: 'waitforurl', url: input.url }
-                    : { action: 'waitforloadstate', state: input.load }),
-                ...(input.waitMs === undefined ? {} : { timeout: input.waitMs }),
-              },
-              { signal },
-            );
-          } catch (error) {
-            if (!(error instanceof DaemonCommandError)) throw error;
-            const observation = await observe(state, signal);
-            return {
-              ...observation,
-              text: `The wait condition was not met.\n${observation.text}`,
-              unmet: true as const,
-            };
+          if (conditions === 0) {
+            await delay(Math.min(input.waitMs!, 10_000), undefined, { signal });
+          } else {
+            try {
+              await command(
+                state,
+                {
+                  ...(input.text
+                    ? { action: 'wait', text: input.text }
+                    : input.url
+                      ? { action: 'waitforurl', url: input.url }
+                      : { action: 'waitforloadstate', state: input.load }),
+                  ...(input.waitMs === undefined ? {} : { timeout: input.waitMs }),
+                },
+                { signal },
+              );
+            } catch (error) {
+              if (!(error instanceof DaemonCommandError)) throw error;
+              const observation = await observe(state, signal);
+              return {
+                ...observation,
+                text: `The wait condition was not met.\n${observation.text}`,
+                unmet: true as const,
+              };
+            }
           }
         }
         if (input.action === 'select') {
@@ -1686,8 +1708,8 @@ export function createAgentBrowserComputer(options: {
           const dialog =
             error instanceof BrowserActionError &&
             error.code === 'browser_dialog_open' &&
-            (await pendingDialog(state, signal));
-          if (dialog) return { text: dialog, url: state.saved.url };
+            (await dialogObservation(state, signal));
+          if (dialog) return dialog;
           throw error;
         }
       }
@@ -2007,6 +2029,15 @@ export function createAgentBrowserComputer(options: {
     }
   }
 
+  async function openDocument(state: BrowserState) {
+    const devtools = await inspector(state).catch(() => undefined);
+    try {
+      return await devtools?.document().catch(() => undefined);
+    } finally {
+      devtools?.close();
+    }
+  }
+
   async function markScripted(state: BrowserState) {
     const devtools = await inspector(state).catch(() => undefined);
     try {
@@ -2275,7 +2306,7 @@ export function createAgentBrowserComputer(options: {
     try {
       const resolved = await devtools?.target(target).catch(() => undefined);
       return {
-        controls: (resolved?.controls ?? []).map((control) => ({
+        controls: (resolved?.controls ?? []).slice(0, 100).map((control) => ({
           role: control.role,
           name: redactBrowserText(control.name, state.secrets).slice(0, 300),
         })),
@@ -2302,22 +2333,24 @@ export function createAgentBrowserComputer(options: {
     };
   }
 
-  async function submissionOf(
+  async function effectOf(
     state: BrowserState,
     target: { selector?: string; point?: { x: number; y: number }; focused?: boolean },
     enter: boolean,
+    link: boolean,
   ) {
     const ref = referenceOf(target.selector);
-    if (ref && !state.refs.has(ref)) return undefined;
+    if (ref && !state.refs.has(ref)) return {};
     const devtools = await inspector(state).catch(() => undefined);
     try {
-      const found = devtools
-        ? await (ref ? pointOf(state, ref) : Promise.resolve(target))
-            .then((query) => devtools.submits(query, enter))
-            .catch(() => 'unknown' as const)
-        : ('unknown' as const);
-      if (found === 'unknown' || !found) return found ?? undefined;
-      return { method: found.method, to: found.to };
+      const query = ref ? await pointOf(state, ref).catch(() => undefined) : target;
+      if (!devtools || !query) return { rawSubmits: 'unknown' as const };
+      const submits = await devtools.submits(query, enter).catch(() => 'unknown' as const);
+      const navigates = link && (await devtools.navigates(query).catch(() => false));
+      return {
+        ...(submits ? { rawSubmits: submits } : {}),
+        ...(navigates ? { navigates: true as const } : {}),
+      };
     } finally {
       devtools?.close();
     }
@@ -2338,10 +2371,12 @@ export function createAgentBrowserComputer(options: {
     const enter =
       (step.action === 'press' && isEnterKey(step.key)) ||
       (step.action === 'type' && /[\r\n]/.test(step.text ?? ''));
-    const submits =
-      step.action === 'click' || enter ? await submissionOf(state, target, enter) : undefined;
-    if (step.action !== 'drag')
-      return { controls, sourceIdentity, ...(submits ? { rawSubmits: submits } : {}) };
+    const link = controls[0]?.role === 'link';
+    const effect =
+      step.action === 'click' || enter || (step.action === 'press' && link)
+        ? await effectOf(state, target, enter, link)
+        : {};
+    if (step.action !== 'drag') return { controls, sourceIdentity, ...effect };
     const drop = step.targetSelector
       ? { selector: step.targetSelector }
       : step.points && step.points.length > 1
@@ -2451,10 +2486,13 @@ export function createAgentBrowserComputer(options: {
       );
       if (dialog) return { ...page, dialog: dialog.message.slice(0, 2000), target };
       const submits = details && 'rawSubmits' in details ? details.rawSubmits : undefined;
+      const document = await openDocument(state);
       return {
         ...page,
         target,
+        ...(document ? { document } : {}),
         ...(details?.controls ? { controls: details.controls } : {}),
+        ...(details && 'navigates' in details ? { navigates: true } : {}),
         ...(submits
           ? {
               submits:
@@ -2525,14 +2563,18 @@ export function createAgentBrowserComputer(options: {
     input: BrowserHandoffInput,
     signal?: AbortSignal,
   ): Promise<string | void> {
-    const state = await liveBrowser(id, signal);
-    if (!state?.started) throw new Error('Open a page in this task browser first.');
+    const state = browsers.get(threadIdentity(id));
+    if (!state) throw new BrowserActionError('browser_not_open');
     if (state.injecting) throw new BrowserLockedError();
-    return serialize(state, async () => {
+    const applyInput = async () => {
+      signal?.throwIfAborted();
+      const socket = state.socket;
+      if (!state.started || !socket || state.browser !== owner.cdpUrl)
+        throw new BrowserActionError('browser_not_open');
       if (state.injecting) throw new BrowserLockedError();
       if (await privateDocumentOpen(state, signal)) throw new BrowserLockedError();
+      await followTabs(state, signal);
       if (input.type === 'copy') {
-        await followTabs(state, signal);
         const devtools = await inspector(state, signal);
         try {
           return await devtools.copySelection();
@@ -2540,8 +2582,6 @@ export function createAgentBrowserComputer(options: {
           devtools.close();
         }
       }
-      const socket = await daemonSocket(state, signal);
-      await followTabs(state, signal);
       if (input.type === 'mouse') {
         const [width, height] = (state.pageSize ??= z
           .tuple([z.number().positive(), z.number().positive()])
@@ -2602,7 +2642,8 @@ export function createAgentBrowserComputer(options: {
       state.typed = { value, origin, field, fresh: !state.secrets.has(value), at: Date.now() };
       state.secrets.add(value);
       await saveState(state);
-    });
+    };
+    return serialize(state, applyInput, { persist: false });
   }
 
   async function typedLogin(id: string, since: number): Promise<TypedLogin | undefined> {
@@ -2661,6 +2702,7 @@ export function createAgentBrowserComputer(options: {
       });
       return current;
     };
+    signal.throwIfAborted();
     let socket: WebSocket | undefined = connectStream();
     const rebindStream = async () => {
       const previous = socket;
@@ -2668,8 +2710,15 @@ export function createAgentBrowserComputer(options: {
       latest = undefined;
       if (previous && previous.readyState !== WebSocket.CLOSED) {
         await new Promise<void>((resolve) => {
-          previous.addEventListener('close', () => resolve(), { once: true });
+          const finish = () => {
+            signal.removeEventListener('abort', finish);
+            previous.removeEventListener('close', finish);
+            resolve();
+          };
+          signal.addEventListener('abort', finish, { once: true });
+          previous.addEventListener('close', finish, { once: true });
           previous.close();
+          if (signal.aborted) finish();
         });
       }
       if (!open || signal.aborted) return;
@@ -2755,7 +2804,10 @@ export function createAgentBrowserComputer(options: {
     if (idleAt === undefined) state.closing = true;
     const close = async () => {
       if (browsers.get(id) !== state) return;
-      if (idleAt !== undefined && (state.lastUsed !== idleAt || state.busy || state.injecting))
+      if (
+        idleAt !== undefined &&
+        (state.lastUsed !== idleAt || state.busy || state.injecting || holding(state))
+      )
         return;
       state.closing = true;
       if (!stale && state.started && !state.closed && !state.injecting)

@@ -163,10 +163,13 @@ const scheduleRunPresentation = z.strictObject({
   outcome: z.enum(['failed', 'ran']),
   dueAt: instant,
   startedAt: instant,
-  skipped: z.array(z.strictObject({ at: instant, reason: z.enum(['stopped', 'paused']) })).max(100),
+  skipped: z
+    .array(z.strictObject({ at: instant, reason: z.enum(['stopped', 'paused', 'instruction']) }))
+    .max(100),
   reason: text(2400).optional(),
   code: text(40).optional(),
   link: z.enum(['server', 'models', 'usage']).optional(),
+  acted: z.literal(true).optional(),
   nextRunAt: instant.optional(),
   timeZone: text(80),
 });
