@@ -5325,7 +5325,7 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
             modelId,
             'fixture/required',
             'deepseek/deepseek-v4-pro',
-            'google/gemini-2.5-pro',
+            'google/gemini-3.1-pro-preview',
           ].map((id) => ({
             id,
             name: id,
