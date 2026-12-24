@@ -344,7 +344,7 @@ export function ScheduleEditor({
           />
         }
       >
-        <PencilSimpleIcon aria-hidden="true" />
+        <PencilSimpleIcon size="nav" aria-hidden="true" />
         Edit schedule
       </DialogTrigger>
       {editing && (
