@@ -57,7 +57,7 @@ export function IconsPage() {
             <ul className="gallery-icons-grid">
               {group.icons.map(({ label, Icon }) => (
                 <Tooltip key={label} content={label} delay={0}>
-                  <li>
+                  <li tabIndex={0}>
                     <Icon aria-label={label} />
                   </li>
                 </Tooltip>

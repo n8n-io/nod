@@ -398,16 +398,10 @@ button.vault-use:focus-visible {
 }
 @media (max-width: 640px) {
   .vault-use {
-    grid-template-columns: 28px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     row-gap: 4px;
   }
   .vault-pill {
-    grid-column: 2;
-    justify-self: start;
-  }
-  .vault-pill.is-held {
-    display: block;
-    grid-column: 2;
     justify-self: start;
   }
 }

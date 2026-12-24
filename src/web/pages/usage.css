@@ -186,9 +186,6 @@
 .vault-use.usage-row {
   grid-template-columns: minmax(0, 1fr) auto 20px;
 }
-.vault-days .vault-use:not(.usage-row) {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
 .vault-days .vault-day > ul > li {
   content-visibility: auto;
   contain-intrinsic-size: auto 56px;
@@ -208,12 +205,6 @@
 @media (max-width: 640px) {
   .vault-use.usage-row {
     grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .vault-days .vault-use:not(.usage-row) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .vault-days .vault-use .vault-pill {
-    grid-column: 1;
   }
   .usage-chevron {
     display: none;
