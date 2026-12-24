@@ -23,27 +23,14 @@ const workflowIcons = new Set<IconComponent>([
   icons.TreeStructureIcon,
   icons.ScanIcon,
 ]);
-const workflowOnlyIcons = new Set<IconComponent>([
-  icons.ArrowsMergeIcon,
-  icons.ArrowsSplitIcon,
-  icons.ClockIcon,
-  icons.DatabaseIcon,
-  icons.HourglassIcon,
-  icons.RepeatIcon,
-  icons.RobotIcon,
-  icons.ScanIcon,
-  icons.TreeStructureIcon,
-  icons.WebhooksLogoIcon,
-  icons.WrenchIcon,
-]);
 const groups = [
   { title: 'Nod', icons: iconSet.filter(({ Icon }) => isNod(Icon)) },
   {
     title: 'Legacy',
-    icons: iconSet.filter(({ Icon }) => !isNod(Icon) && !workflowOnlyIcons.has(Icon)),
+    icons: iconSet.filter(({ Icon }) => !isNod(Icon) && !workflowIcons.has(Icon)),
   },
   { title: 'n8n workflows', icons: iconSet.filter(({ Icon }) => workflowIcons.has(Icon)) },
-];
+].filter((group) => group.icons.length);
 const sizeNames = new Map<number, string>(
   Object.entries(iconSizes).map(([name, pixels]) => [pixels, name]),
 );

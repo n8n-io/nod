@@ -13,21 +13,14 @@ import { iconWeights } from './src/web/ui/icon-scale.ts';
 const brotli = promisify(brotliCompress);
 
 function unusedIconWeights(): Plugin {
-  const filled = new Set<string>();
   return {
     name: 'nod-icon-weights',
     apply: 'build',
-    async buildStart() {
-      for (const file of ['core-icons.tsx', 'common-icons.ts', 'icons.tsx']) {
-        const source = await readFile(join(import.meta.dirname, 'src/web/ui', file), 'utf8');
-        for (const [, name] of source.matchAll(/filledIcon\((\w+)\)/g)) filled.add(name);
-      }
-    },
     transform: {
       filter: { id: /@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/]/ },
       handler(code, id) {
         const name = /(\w+)\.es\.js$/.exec(id)?.[1] ?? '';
-        const keep: string[] = filled.has(name) ? [...iconWeights, 'fill'] : [...iconWeights];
+        const keep: readonly string[] = iconWeights;
         let weights = 0;
         const kept = code.replace(/\n {2}\[\n {4}"(\w+)",[\s\S]*?\n {2}\],?/g, (entry, weight) => {
           weights += 1;
@@ -251,7 +244,7 @@ export default defineConfig(({ mode }) => {
                 ],
               },
             },
-        treeshake: { manualPureFunctions: ['phosphorIcon', 'filledIcon', 'nodIcon'] },
+        treeshake: { manualPureFunctions: ['phosphorIcon', 'nodIcon'] },
       },
     },
   };

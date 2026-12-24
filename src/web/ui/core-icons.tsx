@@ -16,25 +16,17 @@ export type IconProps = Pick<
 
 export type IconComponent = (props: IconProps) => JSX.Element;
 
-function draw(
-  Component: PhosphorIcon,
-  weight: IconWeight | 'fill',
-  { size = 'md', className, ...props }: Omit<IconProps, 'weight'>,
-) {
-  return (
-    <Component
-      aria-hidden={props['aria-label'] ? undefined : true}
-      {...props}
-      className={cn('icon', className)}
-      size={iconSizes[size]}
-      weight={weight}
-    />
-  );
-}
-
 export function phosphorIcon(Component: PhosphorIcon): IconComponent {
-  return function Icon({ weight = defaultIconWeight, ...props }) {
-    return draw(Component, weight, props);
+  return function Icon({ size = 'md', weight = defaultIconWeight, className, ...props }) {
+    return (
+      <Component
+        aria-hidden={props['aria-label'] ? undefined : true}
+        {...props}
+        className={cn('icon', className)}
+        size={iconSizes[size]}
+        weight={weight}
+      />
+    );
   };
 }
 
@@ -58,12 +50,6 @@ export function nodIcon(path: string): IconComponent {
         <path d={path} />
       </svg>
     );
-  };
-}
-
-export function filledIcon(Component: PhosphorIcon) {
-  return function Icon(props: Omit<IconProps, 'weight'>) {
-    return draw(Component, 'fill', props);
   };
 }
 

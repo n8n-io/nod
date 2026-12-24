@@ -7,8 +7,8 @@ import {
   CaretDownIcon,
   DownloadSimpleIcon,
   CircleNotchIcon,
-  PlayFillIcon,
-  SquareFillIcon,
+  PlayIcon,
+  StopIcon,
 } from '../ui/icons';
 import { ActionMenuItem, ActionMenuPopup, useActionMenu } from '../ui/action-menu';
 import { ModelProviderLogo } from './models';
@@ -64,9 +64,9 @@ export function VoiceSample({
   const icon = loading ? (
     <CircleNotchIcon className="voice-preview-loading" />
   ) : playing ? (
-    <SquareFillIcon size="sm" />
+    <StopIcon size="sm" />
   ) : (
-    <PlayFillIcon />
+    <PlayIcon />
   );
   const props = {
     type: 'button',

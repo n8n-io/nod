@@ -4,7 +4,7 @@ import {
   CaretRightIcon,
   CircleNotchIcon,
   ChatCircleIcon,
-  PlayFillIcon,
+  PlayIcon,
 } from '../ui/icons';
 import type {
   Activity,
@@ -336,7 +336,7 @@ export function ScheduleRow({
           ) : activeStatus ? (
             <StatusIcon status={activeStatus} />
           ) : (
-            <PlayFillIcon aria-hidden="true" />
+            <PlayIcon aria-hidden="true" />
           )}
         </Button>
         {onOpen ? (

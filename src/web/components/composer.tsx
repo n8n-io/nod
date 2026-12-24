@@ -20,7 +20,7 @@ import {
   PaperclipIcon,
   XIcon,
   ArrowBendUpLeftIcon,
-  SquareFillIcon,
+  StopIcon,
   MicrophoneIcon,
   CircleNotchIcon,
   WarningCircleIcon,
@@ -1338,7 +1338,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 {audioFailure ? (
                   <WarningCircleIcon />
                 ) : recorder.phase === 'recording' ? (
-                  <SquareFillIcon size="sm" />
+                  <StopIcon size="sm" />
                 ) : recordingPending || (preparingSpeech && audioProgress === undefined) ? (
                   <CircleNotchIcon className="spin" />
                 ) : (
@@ -1375,7 +1375,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                   disabled={stopping}
                   onClick={onStop}
                 >
-                  <SquareFillIcon />
+                  <StopIcon />
                 </Button>
               </span>
             )}

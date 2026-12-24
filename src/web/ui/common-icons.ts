@@ -1,26 +1,16 @@
-import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from '@phosphor-icons/react/ArrowCounterClockwise';
-import { CircleNotchIcon as CircleNotch } from '@phosphor-icons/react/CircleNotch';
-import { LinkBreakIcon as LinkBreak } from '@phosphor-icons/react/LinkBreak';
-import { ListNumbersIcon as ListNumbers } from '@phosphor-icons/react/ListNumbers';
-import { PathIcon as Path } from '@phosphor-icons/react/Path';
-import { PauseIcon as Pause } from '@phosphor-icons/react/Pause';
-import { PlayIcon as Play } from '@phosphor-icons/react/Play';
-import { SquareIcon as Square } from '@phosphor-icons/react/Square';
-import { TextBIcon as TextB } from '@phosphor-icons/react/TextB';
-import { TextItalicIcon as TextItalic } from '@phosphor-icons/react/TextItalic';
-import { TextUnderlineIcon as TextUnderline } from '@phosphor-icons/react/TextUnderline';
 import { TreeStructureIcon as TreeStructure } from '@phosphor-icons/react/TreeStructure';
-import { filledIcon, nodIcon, phosphorIcon } from './core-icons';
+import { nodIcon, phosphorIcon } from './core-icons';
 import {
   appsPath,
   arrowDownPath,
   arrowLeftPath,
   bellPath,
+  boldPath,
   brainPath,
   bugPath,
   calendarPath,
-  checkPath,
   checklistPath,
+  checkPath,
   chevronPath,
   chevronRightPath,
   copyPath,
@@ -28,23 +18,33 @@ import {
   externalBoxPath,
   externalPath,
   gaugePath,
+  italicPath,
   keyPath,
   linkPath,
+  listNumberedPath,
   listPath,
   micPath,
   monitorPath,
   morePath,
   paperclipPath,
+  pausePath,
   pencilPath,
+  playPath,
   plusPath,
   replyPath,
+  resetPath,
+  routePath,
   searchPath,
   sendPath,
   settingsPath,
   sheetPath,
   shieldCheckPath,
   smileyPath,
+  spinnerPath,
+  stopPath,
   trashPath,
+  underlinePath,
+  unlinkPath,
   vaultPath,
   warningPath,
 } from './nod-icons';
@@ -52,7 +52,7 @@ import {
 export * from './core-icons';
 
 export const ArrowBendUpLeftIcon = nodIcon(replyPath);
-export const ArrowCounterClockwiseIcon = phosphorIcon(ArrowCounterClockwise);
+export const ArrowCounterClockwiseIcon = nodIcon(resetPath);
 export const ArrowDownIcon = nodIcon(arrowDownPath);
 export const ArrowLeftIcon = nodIcon(arrowLeftPath);
 export const ArrowSquareOutIcon = nodIcon(externalBoxPath);
@@ -64,7 +64,7 @@ export const CalendarDotsIcon = nodIcon(calendarPath);
 export const CaretDownIcon = nodIcon(chevronPath);
 export const CaretRightIcon = nodIcon(chevronRightPath);
 export const CheckIcon = nodIcon(checkPath);
-export const CircleNotchIcon = phosphorIcon(CircleNotch);
+export const CircleNotchIcon = nodIcon(spinnerPath);
 export const CopyIcon = nodIcon(copyPath);
 export const DotsThreeIcon = nodIcon(morePath);
 export const DownloadSimpleIcon = nodIcon(downloadPath);
@@ -72,28 +72,28 @@ export const FileTextIcon = nodIcon(sheetPath);
 export const GaugeIcon = nodIcon(gaugePath);
 export const GearIcon = nodIcon(settingsPath);
 export const KeyIcon = nodIcon(keyPath);
+export const LinkBreakIcon = nodIcon(unlinkPath);
 export const LinkIcon = nodIcon(linkPath);
-export const LinkBreakIcon = phosphorIcon(LinkBreak);
 export const ListBulletsIcon = nodIcon(listPath);
 export const ListChecksIcon = nodIcon(checklistPath);
-export const ListNumbersIcon = phosphorIcon(ListNumbers);
+export const ListNumbersIcon = nodIcon(listNumberedPath);
 export const MagnifyingGlassIcon = nodIcon(searchPath);
 export const MicrophoneIcon = nodIcon(micPath);
 export const MonitorIcon = nodIcon(monitorPath);
 export const PaperPlaneTiltIcon = nodIcon(sendPath);
 export const PaperclipIcon = nodIcon(paperclipPath);
-export const PathIcon = phosphorIcon(Path);
-export const PauseFillIcon = filledIcon(Pause);
+export const PathIcon = nodIcon(routePath);
+export const PauseIcon = nodIcon(pausePath);
 export const PencilSimpleIcon = nodIcon(pencilPath);
-export const PlayFillIcon = filledIcon(Play);
+export const PlayIcon = nodIcon(playPath);
 export const PlusIcon = nodIcon(plusPath);
 export const ShieldCheckIcon = nodIcon(shieldCheckPath);
 export const SmileyIcon = nodIcon(smileyPath);
-export const SquareFillIcon = filledIcon(Square);
 export const SquaresFourIcon = nodIcon(appsPath);
-export const TextBIcon = phosphorIcon(TextB);
-export const TextItalicIcon = phosphorIcon(TextItalic);
-export const TextUnderlineIcon = phosphorIcon(TextUnderline);
+export const StopIcon = nodIcon(stopPath);
+export const TextBIcon = nodIcon(boldPath);
+export const TextItalicIcon = nodIcon(italicPath);
+export const TextUnderlineIcon = nodIcon(underlinePath);
 export const TrashIcon = nodIcon(trashPath);
 export const TreeStructureIcon = phosphorIcon(TreeStructure);
 export const VaultIcon = nodIcon(vaultPath);

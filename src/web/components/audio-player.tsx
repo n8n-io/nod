@@ -4,8 +4,8 @@ import { Slider } from '@base-ui/react/slider';
 import {
   DownloadSimpleIcon,
   CircleNotchIcon,
-  PauseFillIcon,
-  PlayFillIcon,
+  PauseIcon,
+  PlayIcon,
   ArrowCounterClockwiseIcon,
 } from '../ui/icons';
 import { loadAudioWaveform } from '../lib/audio-waveform';
@@ -168,9 +168,9 @@ export function AudioControls({
           ) : waiting && playing ? (
             <CircleNotchIcon className="audio-player-loading" aria-hidden="true" />
           ) : playing ? (
-            <PauseFillIcon aria-hidden="true" />
+            <PauseIcon aria-hidden="true" />
           ) : (
-            <PlayFillIcon aria-hidden="true" />
+            <PlayIcon aria-hidden="true" />
           )}
         </button>
       </Tooltip>

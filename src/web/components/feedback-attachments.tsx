@@ -18,7 +18,7 @@ import {
   PencilSimpleIcon,
   PlusIcon,
   ArrowUUpRightIcon,
-  SquareFillIcon,
+  StopIcon,
   TrashIcon,
   ArrowUUpLeftIcon,
   XIcon,
@@ -1103,7 +1103,7 @@ function AttachmentEditor({
                   ['move', 'Move', <CursorIcon aria-hidden="true" />],
                   ['pen', 'Pen', <PencilSimpleIcon aria-hidden="true" />],
                   ['highlight', 'Highlight', <HighlighterIcon aria-hidden="true" />],
-                  ['redact', 'Cover', <SquareFillIcon size="sm" aria-hidden="true" />],
+                  ['redact', 'Cover', <StopIcon size="sm" aria-hidden="true" />],
                   ['comment', 'Comment', <ChatCircleIcon aria-hidden="true" />],
                 ] as const
               ).map(([value, label, icon]) => (

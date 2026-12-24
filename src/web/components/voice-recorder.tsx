@@ -8,8 +8,8 @@ import {
   CheckIcon,
   CircleNotchIcon,
   MicrophoneIcon,
-  PauseFillIcon,
-  PlayFillIcon,
+  PauseIcon,
+  PlayIcon,
   TrashIcon,
   XIcon,
 } from '../ui/common-icons';
@@ -345,13 +345,7 @@ function RecordingPreview({
           });
         }}
       >
-        {waiting ? (
-          <CircleNotchIcon className="spin" />
-        ) : playing ? (
-          <PauseFillIcon />
-        ) : (
-          <PlayFillIcon />
-        )}
+        {waiting ? <CircleNotchIcon className="spin" /> : playing ? <PauseIcon /> : <PlayIcon />}
       </button>
       <Tooltip
         content={`${recordingTime(current * 1000)} / ${recordingTime(Math.ceil(duration) * 1000)}`}
