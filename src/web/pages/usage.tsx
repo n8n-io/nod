@@ -287,7 +287,7 @@ function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown
           aria-label={`Edit ${label.toLowerCase()}: ${amount}`}
         >
           {amount}
-          <PencilSimpleIcon aria-hidden="true" />
+          <PencilSimpleIcon size="nav" aria-hidden="true" />
         </DialogTrigger>
         <DialogContent className="usage-limit-dialog">
           <LimitForm

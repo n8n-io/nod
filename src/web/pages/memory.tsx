@@ -840,7 +840,7 @@ function SkillDetail({
                 setMode('edit');
               }}
             >
-              <PencilSimpleIcon aria-hidden="true" />
+              <PencilSimpleIcon size="nav" aria-hidden="true" />
               Edit skill
             </Button>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setMode('forget')}>

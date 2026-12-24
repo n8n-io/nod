@@ -11,7 +11,7 @@ import { defaultConnectionService } from '../shared/integrations.ts';
 const icon = (path: string) =>
   `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 const lock = icon(
-  'M5.92 6.88H10.08C12.04 6.88 12.88 7.72 12.88 9.68V11.58C12.88 13.54 12.04 14.38 10.08 14.38H5.92C3.96 14.38 3.12 13.54 3.12 11.58V9.68C3.12 7.72 3.96 6.88 5.92 6.88ZM5.1 6.88V4.72C5.1 2.62 6.1 1.62 8 1.62C9.9 1.62 10.9 2.62 10.9 4.72V6.88M8 9.9V11.4',
+  'M5.66 6.77H10.34C12.55 6.77 13.5 7.69 13.5 9.84V11.92C13.5 14.07 12.55 15 10.34 15H5.66C3.45 15 2.5 14.07 2.5 11.92V9.84C2.5 7.69 3.45 6.77 5.66 6.77ZM4.73 6.77V4.4C4.73 2.09 5.86 1 8 1C10.14 1 11.27 2.09 11.27 4.4V6.77M8 10.08V11.72',
 );
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -29,7 +29,7 @@ export function integrationNotice(brokerOrigin: string, app?: string) {
   return {
     title: name ? `Connect ${name}` : 'Connect your app',
     button: name ? `Continue to ${name}` : 'Continue to sign in',
-    route: `<div class="route" aria-hidden="true"><span class="tile"><svg viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="10" stroke="currentColor" stroke-width="4"/><circle cx="29" cy="10" r="4" fill="#ff91ac"/></svg></span><span class="dots"></span><span class="lock">${lock}${service} · Composio</span><span class="dots"></span><span class="tile">${label ? escapeHtml([...label][0]!.toUpperCase()) : icon('M6.23 5.53L8.67 3.09C9.88 1.88 11.71 1.88 12.91 3.09C14.12 4.29 14.12 6.12 12.91 7.33L11.82 8.42M9.77 10.47L7.33 12.91C6.12 14.12 4.29 14.12 3.09 12.91C1.88 11.71 1.88 9.88 3.09 8.67L4.18 7.58M6.52 9.48L9.48 6.52')}</span></div>`,
+    route: `<div class="route" aria-hidden="true"><span class="tile"><svg viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="10" stroke="currentColor" stroke-width="4"/><circle cx="29" cy="10" r="4" fill="#ff91ac"/></svg></span><span class="dots"></span><span class="lock">${lock}${service} · Composio</span><span class="dots"></span><span class="tile">${label ? escapeHtml([...label][0]!.toUpperCase()) : icon('M6.04 5.27L8.74 2.57C10.08 1.23 12.1 1.23 13.43 2.57C14.77 3.9 14.77 5.92 13.43 7.26L12.22 8.46M9.96 10.73L7.26 13.43C5.92 14.77 3.9 14.77 2.57 13.43C1.23 12.1 1.23 10.08 2.57 8.74L3.78 7.54M6.36 9.64L9.64 6.36')}</span></div>`,
     body: `<p class="lead">You stay in control.</p><ul><li>You see what Nod can access first</li><li>Nod asks before doing more than you asked</li><li>Disconnect any time in Apps</li></ul><p class="fine">${lock}<span>What Nod reads or sends in ${name ?? 'this app'} passes through ${service} and Composio${brokerOrigin.startsWith('https:') ? ', encrypted on the way' : ''}. ${kept} <a href="https://nod.n8n.io/docs/trust/privacy/#composio-zero-data-retention" target="_blank" rel="noopener noreferrer">Details</a></span></p>`,
   };
 }
