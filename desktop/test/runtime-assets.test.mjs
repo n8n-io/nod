@@ -2282,6 +2282,7 @@ test('engine source includes startup reporting and documentation without site de
     'dist/web/assets/app-T-oXh31P.js.br',
     'dist/web/assets/GeistMono-Core-GH_48Mzl.woff2',
     'dist/web/fonts/GeistMono-Variable.woff2',
+    'extension/chrome/manifest.json',
     'LICENSE',
     'NOTICE',
     'desktop/main/engine.mjs',
@@ -2308,6 +2309,7 @@ test('engine source includes startup reporting and documentation without site de
   for (const path of [
     'dist/web/assets/app-T-oXh31P.js',
     'dist/web/fonts/GeistMono-Variable.woff2',
+    'extension/chrome/manifest.json',
     'desktop/main/feedback.mjs',
     'desktop/runtime/database.mjs',
     'src/shared/environment-secrets.mjs',
@@ -6639,6 +6641,7 @@ test(
     let cacheCleared = false;
     let relaunched = false;
     let exited = false;
+    const copiedIds = [];
     const removeAllData = runInNewContext(
       `${source
         .slice(
@@ -6649,7 +6652,17 @@ test(
       {
         quitting: false,
         remoteConnection: undefined,
-        dialog: { showMessageBox: async () => ({ response }) },
+        analyticsConfiguration: async () => ({
+          distinctId: 'local:00000000-0000-4000-8000-000000000001',
+        }),
+        clipboard: { writeText: (value) => copiedIds.push(value) },
+        dialog: {
+          showMessageBox: async () => {
+            const current = response;
+            if (current === 2) response = 1;
+            return { response: current };
+          },
+        },
         quit: async (complete) => complete(),
         runtime: { removeProfile },
         profileRoot: profiles[0],
@@ -6680,7 +6693,9 @@ test(
         },
       },
     );
+    response = 2;
     await removeAllData();
+    assert.deepEqual(copiedIds, ['local:00000000-0000-4000-8000-000000000001']);
     assert.equal(exited, false);
     assert.equal(existsSync(profiles[0]), true);
     assert.equal(

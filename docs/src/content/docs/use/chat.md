@@ -38,6 +38,8 @@ Select **Search chat** to search stored messages in the current conversation. Se
 
 Nod loads earlier messages automatically as you scroll toward the top and keeps your reading position. Select **Back to latest** above the message box to return to the newest message.
 
+When you open the chat after replies you haven't read, it starts at a **New messages** line. Switching to another window or tab and back keeps your place. Replies that arrived while you were away get a **New messages** line and stay unread until you scroll, click, type or send.
+
 Action confirmation cards show the action status after you answer. [Usage](/use/spending/) shows the recorded action results.
 
 ## Send an audio message
@@ -231,7 +233,7 @@ The failure links to **Settings > Models**. You can check the connection or choo
 
 If the model sends too much data or repeats white space in a tool call, Nod stops the stream. The incomplete call does not run. Send a new request to continue.
 
-Nod can also end a run after five repeated failures for the same tool. These include invalid input, unavailable tools, and failed sign-in or action review checks. A successful call resets that tool's count. Nod keeps the last specific cause, so you can see what stopped the work. Approval and sign-in checks still apply when you ask again.
+Nod can also end a run after five repeated failures for the same tool. These include invalid input, unavailable tools, app actions that don't exist, and failed sign-in or action review checks. A successful call resets that tool's count. Nod keeps the last specific cause, so you can see what stopped the work. Approval and sign-in checks still apply when you ask again.
 
 If the service reports an oversized tokens-per-minute request, the error keeps its requested and allowed token counts and suggests shortening the conversation or choosing a model with a higher limit. If a daily quota error includes a retry delay, Nod gives you an approximate wait time. A per-minute quota error, such as a free tier's limit on input tokens per minute, names the limit and the approximate wait time when the service gives one, and suggests waiting, shortening the conversation or choosing another model. For an account or workspace usage cap, wait for the limit to reset or check its settings; a workspace admin may need to raise it. Nod's next turn knows what went wrong.
 

@@ -2,6 +2,98 @@
 
 Releases from before the rename to Nod are the `desktop-v*` [GitHub releases](https://github.com/n8n-io/nod/releases).
 
+## 0.11.4 - 2026-12-24
+
+### Features
+
+- **models:** Offer GPT-6.3 Astra for OpenAI and ChatGPT. [#2221](https://github.com/n8n-io/nod/pull/2221) (f86bab1)
+- **models:** Load new models for more providers and check daily. [#2493](https://github.com/n8n-io/nod/pull/2493) (94162d0)
+
+### Fixes
+
+- **models:** Send the effort level a compatible server publishes when effort is off. [#2501](https://github.com/n8n-io/nod/pull/2501) (752503e)
+- **models:** Stop reporting an updated Claude Code as too old. [#2499](https://github.com/n8n-io/nod/pull/2499) (a070f87)
+- **channels:** Update Baileys to 7.0.2 for status acks and security fixes. [#2226](https://github.com/n8n-io/nod/pull/2226) (2785407)
+- **apps:** Stop a run after five calls to an unknown app action. [#2498](https://github.com/n8n-io/nod/pull/2498) (16db595)
+- **desktop:** Keep Chrome disconnected when the extension updates. [#2497](https://github.com/n8n-io/nod/pull/2497) (6ef1175)
+- **models:** Keep the prompt cache when Nod loads tools through Bifrost. [#2495](https://github.com/n8n-io/nod/pull/2495) (51fe6b5)
+- **workspace:** Let workspace tools read browser downloads and chat attachments. [#2488](https://github.com/n8n-io/nod/pull/2488) (1207301)
+- **chat:** Remove a deleted bot's messages from the chat after /clear. [#2484](https://github.com/n8n-io/nod/pull/2484) (196d090)
+- **models:** Fail over to the backup model when the main model's plan hits its usage limit. [#2485](https://github.com/n8n-io/nod/pull/2485) (4583d2f)
+- **deps:** Update fastify to 5.12.9. [#2486](https://github.com/n8n-io/nod/pull/2486) (3d4cf22)
+- **trust:** Let knowledge catalog reads run without an approval card. [#2487](https://github.com/n8n-io/nod/pull/2487) (80296bc)
+- **tasks:** Show why a task was cancelled. [#2489](https://github.com/n8n-io/nod/pull/2489) (d3a9534)
+- **desktop:** Ship the Chrome extension inside the app. [#2491](https://github.com/n8n-io/nod/pull/2491) (e83a6ad)
+- **models:** Load new Claude, Gemini and OpenAI models from pi.dev. [#2492](https://github.com/n8n-io/nod/pull/2492) (455c533)
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.11.3...752503e0920302ff0aab93285847093224538679)
+
+<details>
+<summary>Build details</summary>
+
+Source: `752503e0920302ff0aab93285847093224538679`
+Previous release: `nod-v0.11.3`
+
+</details>
+
+## 0.11.3 - 2026-12-23
+
+### Features
+
+- **privacy:** Show Analytics ID in settings for data deletion requests. [#2457](https://github.com/n8n-io/nod/pull/2457) (e88b724)
+- **vault:** Simplify the Vault page and add type filters. [#2463](https://github.com/n8n-io/nod/pull/2463) (1f1c205)
+- **web:** Split Settings → Memory into settings and Nod's memory. [#2451](https://github.com/n8n-io/nod/pull/2451) (316bb1b)
+- **usage:** Simplify the Usage page and rename automatic preparation. [#2458](https://github.com/n8n-io/nod/pull/2458) (a37dd9a)
+- **retention:** Add configurable expiry for saved workspace tool outputs. [#2391](https://github.com/n8n-io/nod/pull/2391) (bbb45f5)
+- **memory:** Deterministic recall, cross-channel precheck, and compaction ledger. [#2450](https://github.com/n8n-io/nod/pull/2450) (cb9212c)
+- **evals:** Allow sampling optional product style judges without skipping required checks. [#2433](https://github.com/n8n-io/nod/pull/2433) (c4cbf5e)
+- **evals:** Short-circuit judge on deterministic failures and mark rescued checks. [#2430](https://github.com/n8n-io/nod/pull/2430) (9f9ed44)
+- **web:** Simplify Settings → Models. [#2449](https://github.com/n8n-io/nod/pull/2449) (7458ea4)
+- **evals:** Add preservedRecords helper and close audited scenario coverage gaps. [#2431](https://github.com/n8n-io/nod/pull/2431) (aeac55f)
+- **web:** Give Artifacts, Apps and Channels a shared large page header. [#2442](https://github.com/n8n-io/nod/pull/2442) (feee1f2)
+- **onboarding:** Move the Terms line to the welcome footer. [#2446](https://github.com/n8n-io/nod/pull/2446) (64df3ca)
+
+### Fixes
+
+- **memory:** Keep long chats' goals and rules, and the saved outputs they need. [#2473](https://github.com/n8n-io/nod/pull/2473) (daf685b)
+- **memory:** Make the compaction ledger record only what is certain. [#2471](https://github.com/n8n-io/nod/pull/2471) (0fafe4b)
+- **trust:** Check script-driven links and options before they act. [#2470](https://github.com/n8n-io/nod/pull/2470) (e654d47)
+- **web:** Keep your place in Nod's memory when going back from a note. [#2468](https://github.com/n8n-io/nod/pull/2468) (1b8db10)
+- **web:** Keep the Analytics ID row inside phone screens. [#2467](https://github.com/n8n-io/nod/pull/2467) (273e419)
+- **memory:** Find notes by short words, in any script and anywhere in a long message. [#2466](https://github.com/n8n-io/nod/pull/2466) (d1550eb)
+- **schedules:** Deliver briefs through app outages and stop repeat sends. [#2465](https://github.com/n8n-io/nod/pull/2465) (de2d695)
+- **trust:** Give the same answer for the same rule-covered action. [#2462](https://github.com/n8n-io/nod/pull/2462) (0040074)
+- **apps:** Run connected-app calls whose app is missing from the session. [#2461](https://github.com/n8n-io/nod/pull/2461) (8b0e9ec)
+- **integrations:** Retry transient app reads once and name more app failures. [#2292](https://github.com/n8n-io/nod/pull/2292) (810ebe6)
+- **browser:** Draft-only Gmail browser action still asks for approval. [#2375](https://github.com/n8n-io/nod/pull/2375) (403779d)
+- **schedules:** Show where each scheduled run's result was delivered. [#2411](https://github.com/n8n-io/nod/pull/2411) (6d2b556)
+- **schedules:** Mark scheduled runs failed when their main app read failed. [#2380](https://github.com/n8n-io/nod/pull/2380) (5ee0a0a)
+- **ci:** Import survey close icon from common-icons and use componentProcess in draft test. [#2456](https://github.com/n8n-io/nod/pull/2456) (316cc7a)
+- **computer-use:** Preview window capture times out on macOS. [#2378](https://github.com/n8n-io/nod/pull/2378) (43e6eaf)
+- **workspace:** Recover the private computer after a runtime failure without a restart. [#2382](https://github.com/n8n-io/nod/pull/2382) (a41a745)
+- **mail:** Stop hiding emails when the mail check fails with HTTP 400. [#2381](https://github.com/n8n-io/nod/pull/2381) (f911d28)
+- **chat:** Stop the chat scroll from jumping back to older messages. [#2402](https://github.com/n8n-io/nod/pull/2402) (9d44125)
+- **runtime:** Keep tool output previews when a turn runs low on room. [#2367](https://github.com/n8n-io/nod/pull/2367) (c12b2c7)
+- **trust:** Say why an approval card was raised. [#2410](https://github.com/n8n-io/nod/pull/2410) (9c1c7ab)
+- **schedules:** Send nothing from a silent schedule's run. [#2368](https://github.com/n8n-io/nod/pull/2368) (5f3fe73)
+
+<details>
+<summary>Maintenance (1 changes)</summary>
+
+- **chat:** Keep each chat's draft when switching between bot chats. [#2265](https://github.com/n8n-io/nod/pull/2265) (aa14be2)
+
+</details>
+
+[Full changelog](https://github.com/n8n-io/nod/compare/nod-v0.11.2...daf685b63015aca192388ee351cdae9454a37920)
+
+<details>
+<summary>Build details</summary>
+
+Source: `daf685b63015aca192388ee351cdae9454a37920`
+Previous release: `nod-v0.11.2`
+
+</details>
+
 ## 0.11.2 - 2026-12-21
 
 ### Features
