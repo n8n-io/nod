@@ -911,6 +911,45 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     return result.rows[0];
   }
 
+  function presenceWhilePreparing(input: {
+    channelId: string;
+    accountId: string;
+    threadId: string;
+    messageId: string;
+  }) {
+    const every = channels.find(
+      (channel) => channel.id === input.channelId && channel.status === 'configured',
+    )?.presenceMs;
+    if (!transport.presence || !every) return () => {};
+    const controller = new AbortController();
+    const signal = AbortSignal.any([receiving.signal, controller.signal]);
+    void (async () => {
+      while (!signal.aborted && !presenceUnavailable()) {
+        try {
+          await transport.presence!({
+            ...input,
+            signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+          });
+        } catch (cause) {
+          if (!signal.aborted) logFailure('channel_presence_failed', cause);
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, every);
+          signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        });
+      }
+    })();
+    return () => controller.abort();
+  }
+
   async function acceptMessage(message: InboundMessage, channelId: string) {
     const receiveSignal = receiving.signal;
     const parsed = messageSchema.safeParse(message);
@@ -999,14 +1038,24 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       if (hasMedia) {
         try {
           if (!options.media) throw new ChannelMediaFailure('unavailable');
-          media = await options.media.prepare(
-            parsed.data.attachments!,
-            AbortSignal.any([receiveSignal, AbortSignal.timeout(120_000)]),
-            async () => {
-              if (!(await transaction(currentConversation, pool)))
-                throw new ChannelMediaFailure('unavailable');
-            },
-          );
+          const stopPresence = presenceWhilePreparing({
+            channelId,
+            accountId,
+            threadId,
+            messageId,
+          });
+          try {
+            media = await options.media.prepare(
+              parsed.data.attachments!,
+              AbortSignal.any([receiveSignal, AbortSignal.timeout(120_000)]),
+              async () => {
+                if (!(await transaction(currentConversation, pool)))
+                  throw new ChannelMediaFailure('unavailable');
+              },
+            );
+          } finally {
+            stopPresence();
+          }
           text = [text, media.text].filter(Boolean).join('\n\n');
           if (text.length > 100_000) throw new ChannelMediaFailure('text_too_long');
         } catch (error) {
