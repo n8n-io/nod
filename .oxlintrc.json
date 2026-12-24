@@ -73,7 +73,7 @@
         "patterns": [
           {
             "group": ["@phosphor-icons/react", "@phosphor-icons/react/*", "lucide-react"],
-            "message": "Import icons from src/web/ui/icons.tsx, which sets the allowed sizes."
+            "message": "Don't add an icon package. Use the icons in src/web/ui/icons.tsx, and draw new ones in src/web/ui/nod-icons.ts."
           }
         ]
       }
@@ -307,7 +307,6 @@
     {
       "files": ["src/web/ui/core-icons.tsx", "src/web/ui/common-icons.ts", "src/web/ui/icons.tsx"],
       "rules": {
-        "no-restricted-imports": "off",
         "oxc/no-barrel-file": "off"
       }
     },
