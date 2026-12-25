@@ -15,6 +15,7 @@ Each server has one assistant and one owner. Everyone with its access token can 
 - [Run Nod on a cloud VM](/deploy/cloud-vm/): set up a server on any Linux VM with Docker, step by step.
 - [Choose a cloud server](/deploy/providers/): compare persistent VPS hosting and the limits of trial and disposable VM offers.
 - [Deploy on boxd](/deploy/boxd/): use a community guide with its test scope, managed HTTPS setup, and operating limits.
+- [Deploy on Railway with a template](/deploy/railway-template/): use a community template that runs Nod as Railway services, with its test scope and limits.
 - [Host on a Mac mini](/deploy/mac-mini/): run the same stack on your own Mac.
 - [Back up and update a server](/deploy/server-operations/): preserve your data, restore it, and manage updates.
 - [Configuration reference](/deploy/configuration/): environment variables, defaults, and precedence.
