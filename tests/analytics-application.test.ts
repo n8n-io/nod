@@ -62,7 +62,7 @@ test(
     let currentClassification = classification();
     let heldAgent:
       { entered: ReturnType<typeof gate>; released: ReturnType<typeof gate> } | undefined;
-    const start = () =>
+    const start = (starting?: (step: string) => void) =>
       createApplication(
         {
           analytics: { capture: (event) => events.push(event), shutdown: async () => {} },
@@ -138,8 +138,34 @@ test(
           keyStore: { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 7) },
           model: { provider: 'anthropic', name: 'claude-opus-5-5', configured: true },
         },
-        { channels: false, heartbeat: false },
+        { channels: false, heartbeat: false, starting },
       );
+    await t.test('a startup error stops the thread queue before a successful restart', async () => {
+      const { boss, stopThreadWorkers } = await import('../src/server/thread.ts');
+      const error = new Error('Synthetic startup error after the thread queue starts.');
+      const previousListeners = boss.listenerCount('error');
+      let stopped = false;
+      boss.once('stopped', () => {
+        stopped = true;
+      });
+      try {
+        await assert.rejects(
+          start((step) => {
+            if (step === 'memory') throw error;
+          }),
+          error,
+        );
+        assert.equal(stopped, true);
+        const restarted = await start();
+        try {
+          assert.equal(boss.listenerCount('error'), previousListeners);
+        } finally {
+          await restarted.app.close();
+        }
+      } finally {
+        if (!stopped) await stopThreadWorkers();
+      }
+    });
     let application = await start();
     const headers = {
       host: `localhost:${port}`,

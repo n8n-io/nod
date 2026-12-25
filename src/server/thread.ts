@@ -124,6 +124,7 @@ export const boss = new PgBoss({
   schema: process.env.PGBOSS_SCHEMA || 'pgboss',
   max: Math.min(4, Math.max(2, poolSize(process.env.DATABASE_POOL_MAX, 6))),
 });
+boss.on('error', (error) => logFailure('thread_queue_failed', error));
 async function cardPictures(
   presentation: Presentation | undefined,
   fetchImage: ((url: string, signal: AbortSignal) => Promise<PreviewImage | null>) | undefined,
@@ -1782,7 +1783,6 @@ export function resumeAfterConnection(turnId: string, service: string) {
 
 export async function initializeThreads() {
   stopping = false;
-  boss.on('error', (error) => logFailure('thread_queue_failed', error));
   await boss.start();
   await boss.createQueue(queue);
 }
