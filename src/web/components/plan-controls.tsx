@@ -476,7 +476,7 @@ function ScheduleEditorForm({
   return (
     <form
       className="schedule-editor-form"
-      aria-label={`Edit ${schedule.title}`}
+      aria-label={t('schedules.editScheduleAria', { title: schedule.title })}
       onSubmit={(event) => {
         event.preventDefault();
         if (!dirty || locked || !draft.title.trim() || !draft.prompt.trim()) return;
@@ -499,7 +499,7 @@ function ScheduleEditorForm({
           void change
             .apply(
               { ...body, expectedRevision: schedule.revision },
-              `Updated ${draft.title.trim()}.`,
+              t('schedules.updatedTitle', { title: draft.title.trim() }),
               schedule.needsInstruction && 'prompt' in body ? undefined : undo,
             )
             .then((error) => {
@@ -969,7 +969,7 @@ export function ScheduleTask({ taskId, onCreated }: { taskId: string; onCreated?
 export function NewPlan({ onAsk }: { onAsk(text: string): void }) {
   const { t } = useTranslation('settings');
   return (
-    <Button size="sm" onClick={() => onAsk(newPlanPrompt)}>
+    <Button size="sm" onClick={() => onAsk(newPlanPrompt())}>
       <Plus size={16} aria-hidden="true" />
       {t('schedules.newSchedule')}
     </Button>

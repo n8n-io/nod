@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Dominu tas-sit",
   "willBeRemoved": "Se jitneħħa",
-  "fileKeysUnusable": "{count, plural, one {# ċavetta tal-autentikatur li Nod ma jistax juża} other {# ċavejiet tal-autentikatur li Nod ma jistax juża}}"
+  "fileKeysUnusable": "{count, plural, one {# ċavetta tal-autentikatur li Nod ma jistax juża} other {# ċavejiet tal-autentikatur li Nod ma jistax juża}}",
+  "suggestLogin": "Login tas-sit",
+  "noPaymentCards": "Għadu l-ebda kards tal-ħlas.",
+  "noLogins": "Għadu l-ebda logins."
 }

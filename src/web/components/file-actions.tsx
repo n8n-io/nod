@@ -318,7 +318,7 @@ export function FileActions({
                     void run('export');
                   }}
                 >
-                  {converted.label}
+                  {t(converted.label)}
                 </ActionMenuItem>
               </>
             )}

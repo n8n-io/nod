@@ -567,10 +567,7 @@ export function Channels() {
     <div className="channels-route">
       <PageHeader path="/channels" large />
       <div className="content-page secondary-page channels-page" ref={page}>
-        <p className="channel-runtime-note">
-          Nod must be running to receive messages. If Nod runs on this computer, keep the computer
-          awake.
-        </p>
+        <p className="channel-runtime-note">{t('channels.runtimeNote')}</p>
         {(error || loadError) && !editing && <Notice>{error || loadError}</Notice>}
         {loadError && !editing && (
           <Button
@@ -585,9 +582,7 @@ export function Channels() {
         {data?.error && !data.channels.some((channel) => channel.error === data.error) && (
           <Notice>{data.error}</Notice>
         )}
-        {settings && !settings.ready && (
-          <Notice>The secure key store needs local setup before you can save a channel.</Notice>
-        )}
+        {settings && !settings.ready && <Notice>{t('channels.keyStoreNotice')}</Notice>}
         {!data || !settings ? (
           loading ? (
             <Loading label={t('channels.checking')} />
@@ -621,11 +616,11 @@ export function Channels() {
             finalFocus={false}
           >
             <DialogTitle>
-              Disconnect {removing === 'whatsapp' ? 'WhatsApp' : 'Telegram'}?
+              {t('channels.disconnectTitle', {
+                name: removing === 'whatsapp' ? 'WhatsApp' : 'Telegram',
+              })}
             </DialogTitle>
-            <DialogDescription>
-              Nod will stop receiving messages here. You can connect again later.
-            </DialogDescription>
+            <DialogDescription>{t('channels.disconnectBody')}</DialogDescription>
             {removeError && <Notice>{removeError}</Notice>}
             <div className="channel-remove-actions">
               <Button
@@ -705,8 +700,8 @@ export function Channels() {
                       size="icon"
                       className="account-disconnect"
                       data-channel-disconnect
-                      aria-label={`Disconnect ${selected?.provider.name}`}
-                      title={`Disconnect ${selected?.provider.name}`}
+                      aria-label={t('channels.disconnectNamed', { name: selected?.provider.name })}
+                      title={t('channels.disconnectNamed', { name: selected?.provider.name })}
                       disabled={busy}
                       onClick={() => confirmDisconnect(editing!)}
                     >
@@ -736,8 +731,8 @@ export function Channels() {
                   !telegramSetup?.managed &&
                   (telegramStatus.waiting && pairingUrl ? (
                     <TelegramLink url={pairingUrl} title={t('channels.qrLinkAnother')}>
-                      Open the bot from the account you want to use and press <strong>Start</strong>
-                      . It replaces the current account. The code works for 15 minutes.
+                      {t('channels.linkAnotherLead')} <strong>{t('channels.start')}</strong>.{' '}
+                      {t('channels.linkAnotherTail')}
                     </TelegramLink>
                   ) : (
                     <Button
@@ -746,7 +741,7 @@ export function Channels() {
                       disabled={busy}
                       onClick={() => void pairingLink('telegram')}
                     >
-                      Link another account
+                      {t('channels.linkAnother')}
                     </Button>
                   ))}
                 {editing === 'telegram' && telegramUrl ? (
@@ -762,7 +757,7 @@ export function Channels() {
                         setPolicy(false);
                       }}
                     >
-                      Update connection
+                      {t('channels.updateConnection')}
                     </Button>
                   </div>
                 ) : null}
@@ -773,9 +768,7 @@ export function Channels() {
                   <img src="/logos/telegram.svg" alt="" width={24} height={24} />
                   {telegramStatus.paired ? 'Telegram' : t('channels.connectTelegram')}
                 </DialogTitle>
-                <DialogDescription>
-                  Nod replies only in your private chat with the bot, not in groups.
-                </DialogDescription>
+                <DialogDescription>{t('channels.telegramWizardDescription')}</DialogDescription>
                 <TelegramSetup
                   setup={telegramSetup}
                   pairingUrl={pairingUrl}

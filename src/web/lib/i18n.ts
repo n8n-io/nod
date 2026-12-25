@@ -1,16 +1,18 @@
 import i18next from 'i18next';
 import { setWebTextFormatter } from './web-text';
+import { registerServerTextCatalog, setServerTextFormatter } from './server-text';
 import ICU from 'i18next-icu';
 import { initReactI18next } from 'react-i18next';
 import {
+  canonicalLanguage,
   fallbackLanguage,
   isLanguageCode,
   languageDir,
   languages,
   resolveLanguage,
-  translations,
   type LanguageCode,
 } from '../../shared/locales';
+import { englishTranslations, loadTranslations } from '../../shared/locales/catalogs';
 
 const storedKey = 'nod.language';
 
@@ -37,14 +39,15 @@ function browserLanguages(): string[] {
 }
 
 function initialLanguage(): LanguageCode {
-  const stored = storedLanguage();
-  if (isLanguageCode(stored)) return stored;
+  const stored = canonicalLanguage(storedLanguage());
+  if (stored) return stored;
   return resolveLanguage(browserLanguages()) ?? fallbackLanguage;
 }
 
+let selectedLanguage = initialLanguage();
+
 export function currentLanguage(): LanguageCode {
-  const active = i18next.resolvedLanguage;
-  return isLanguageCode(active) ? active : initialLanguage();
+  return selectedLanguage;
 }
 
 export function currentDirection() {
@@ -66,47 +69,92 @@ function applyDocumentLanguage() {
 }
 
 const instance = i18next.use(ICU).use(initReactI18next);
+const namespaces = Object.keys(englishTranslations);
+const loadedLanguages = new Set<LanguageCode>([fallbackLanguage]);
+const languageLoads = new Map<LanguageCode, Promise<void>>();
+let languageRequest = 0;
 
-void instance.init({
-  resources: translations,
-  lng: initialLanguage(),
-  fallbackLng: fallbackLanguage,
-  supportedLngs: Object.keys(translations),
-  nonExplicitSupportedLngs: true,
-  defaultNS: 'common',
-  ns: Object.keys(translations.en),
-  interpolation: { escapeValue: false },
-  i18nFormat: { requiresOtherClause: true },
+function loadLanguage(code: LanguageCode): Promise<void> {
+  if (loadedLanguages.has(code)) return Promise.resolve();
+  const existing = languageLoads.get(code);
+  if (existing) return existing;
+  const loading = loadTranslations(code)
+    .then((resources) => {
+      for (const [namespace, messages] of Object.entries(resources))
+        instance.addResourceBundle(code, namespace, messages, true, true);
+      loadedLanguages.add(code);
+    })
+    .catch((error) => {
+      languageLoads.delete(code);
+      throw error;
+    });
+  languageLoads.set(code, loading);
+  return loading;
+}
+
+function changeLanguage(code: LanguageCode, request: number) {
+  void (async () => {
+    await loadLanguage(code);
+    if (request === languageRequest) await instance.changeLanguage(code);
+  })().catch(() => {
+    if (request === languageRequest && code !== fallbackLanguage) requestLanguage(fallbackLanguage);
+  });
+}
+
+function requestLanguage(target: LanguageCode) {
+  const request = ++languageRequest;
+  selectedLanguage = target;
+  applyDocumentLanguage();
+  if (loadedLanguages.has(target) && instance.resolvedLanguage === target) return;
+  changeLanguage(target, request);
+}
+
+void instance
+  .init({
+    resources: { [fallbackLanguage]: englishTranslations },
+    lng: selectedLanguage,
+    fallbackLng: fallbackLanguage,
+    supportedLngs: Object.keys(languages),
+    nonExplicitSupportedLngs: true,
+    defaultNS: 'common',
+    ns: namespaces,
+    interpolation: { escapeValue: false },
+    i18nFormat: { requiresOtherClause: true },
+  })
+  .then(() => requestLanguage(selectedLanguage));
+
+instance.on('languageChanged', (code) => {
+  const active = canonicalLanguage(code);
+  if (active) selectedLanguage = active;
+  applyDocumentLanguage();
 });
-
-instance.on('languageChanged', applyDocumentLanguage);
 applyDocumentLanguage();
 
 if (typeof window !== 'undefined')
   window.addEventListener('storage', (event) => {
     if (event.key !== storedKey) return;
     const stored = event.newValue;
-    if (stored === null)
-      void instance.changeLanguage(resolveLanguage(browserLanguages()) ?? fallbackLanguage);
-    else if (isLanguageCode(stored) && stored !== currentLanguage())
-      void instance.changeLanguage(stored);
+    const code = canonicalLanguage(stored);
+    if (stored === null) requestLanguage(resolveLanguage(browserLanguages()) ?? fallbackLanguage);
+    else if (code) requestLanguage(code);
   });
 
 export function setUiLanguage(code: LanguageCode | null) {
   storeLanguage(code);
-  const target = code ?? resolveLanguage(browserLanguages()) ?? fallbackLanguage;
-  if (target !== currentLanguage()) void instance.changeLanguage(target);
-  else applyDocumentLanguage();
+  requestLanguage(code ?? resolveLanguage(browserLanguages()) ?? fallbackLanguage);
 }
 
 export function syncUiLanguage(preference: string | null | undefined) {
   if (preference === undefined) return;
-  const code = isLanguageCode(preference) ? preference : null;
+  const code = canonicalLanguage(preference);
   storeLanguage(code);
-  const target = code ?? resolveLanguage(browserLanguages()) ?? fallbackLanguage;
-  if (target !== currentLanguage()) void instance.changeLanguage(target);
+  requestLanguage(code ?? resolveLanguage(browserLanguages()) ?? fallbackLanguage);
 }
 
-setWebTextFormatter((key) => instance.t(key));
+const translate = (key: string, params?: Record<string, unknown>) =>
+  params ? instance.t(key, params) : instance.t(key);
+setWebTextFormatter(translate);
+setServerTextFormatter(translate);
+registerServerTextCatalog(englishTranslations);
 
 export default instance;

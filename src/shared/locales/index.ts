@@ -1,28 +1,4 @@
-import bgResources from './bg';
-import csResources from './cs';
-import daResources from './da';
-import deResources from './de';
-import elResources from './el';
-import enResources from './en';
-import esResources from './es';
-import etResources from './et';
-import fiResources from './fi';
-import frResources from './fr';
-import gaResources from './ga';
-import heResources from './he';
-import hrResources from './hr';
-import huResources from './hu';
-import itResources from './it';
-import ltResources from './lt';
-import lvResources from './lv';
-import mtResources from './mt';
-import nlResources from './nl';
-import plResources from './pl';
-import ptResources from './pt';
-import roResources from './ro';
-import skResources from './sk';
-import slResources from './sl';
-import svResources from './sv';
+import { canonicalLanguage as canonicalizeLanguage, languageCodes } from './canonical.mjs';
 
 export type LanguageCode =
   | 'bg'
@@ -88,36 +64,13 @@ export const languages: Record<LanguageCode, Language> = {
   sv: { code: 'sv', name: 'Svenska', dir: 'ltr' },
 };
 
-export const translations: Record<LanguageCode, Record<string, object>> = {
-  bg: bgResources,
-  cs: csResources,
-  da: daResources,
-  de: deResources,
-  el: elResources,
-  en: enResources,
-  es: esResources,
-  et: etResources,
-  fi: fiResources,
-  fr: frResources,
-  ga: gaResources,
-  he: heResources,
-  hr: hrResources,
-  hu: huResources,
-  it: itResources,
-  lt: ltResources,
-  lv: lvResources,
-  mt: mtResources,
-  nl: nlResources,
-  pl: plResources,
-  pt: ptResources,
-  ro: roResources,
-  sk: skResources,
-  sl: slResources,
-  sv: svResources,
-};
-
 export function isLanguageCode(value: unknown): value is LanguageCode {
-  return typeof value === 'string' && Object.hasOwn(languages, value);
+  return typeof value === 'string' && languageCodes.has(value) && Object.hasOwn(languages, value);
+}
+
+export function canonicalLanguage(value: unknown): LanguageCode | null {
+  const code = canonicalizeLanguage(value);
+  return isLanguageCode(code) ? code : null;
 }
 
 export function languageDir(code: string | null | undefined): LanguageDirection {

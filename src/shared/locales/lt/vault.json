@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Svetainės domenas",
   "willBeRemoved": "Bus pašalinta",
-  "fileKeysUnusable": "{count, plural, one {# autentifikatoriaus raktas, kurio Nod negali naudoti} few {# autentifikatoriaus raktai, kuriuos Nod negali naudoti} other {# autentifikatorių raktų, kurių Nod negali naudoti}}"
+  "fileKeysUnusable": "{count, plural, one {# autentifikatoriaus raktas, kurio Nod negali naudoti} few {# autentifikatoriaus raktai, kuriuos Nod negali naudoti} other {# autentifikatorių raktų, kurių Nod negali naudoti}}",
+  "suggestLogin": "Svetainės prisijungimas",
+  "noPaymentCards": "Dar nėra mokėjimo kortelių.",
+  "noLogins": "Dar nėra prisijungimų."
 }

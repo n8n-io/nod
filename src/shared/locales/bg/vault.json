@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Домейн на сайта",
   "willBeRemoved": "Ще бъде премахнато",
-  "fileKeysUnusable": "{count, plural, one {# ключ на автентикатора, който Nod не може да използва} other {# ключа на автентикатора, които Nod не може да използва}}"
+  "fileKeysUnusable": "{count, plural, one {# ключ на автентикатора, който Nod не може да използва} other {# ключа на автентикатора, които Nod не може да използва}}",
+  "suggestLogin": "Вход в уебсайт",
+  "noPaymentCards": "Все още няма разплащателни карти.",
+  "noLogins": "Все още няма влизания."
 }

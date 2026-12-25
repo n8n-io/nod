@@ -21,5 +21,6 @@
   "noJobYet": "Ei vielä työtä",
   "mainAssistant": "Pääavustajasi",
   "closeSettings": "Sulje asetukset",
-  "settingsFor": "Kohteen {name} asetukset"
+  "settingsFor": "Kohteen {name} asetukset",
+  "optionsFor": "{name} vaihtoehdot"
 }

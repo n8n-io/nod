@@ -1,3 +1,4 @@
+import i18n from './lib/i18n';
 import { plainText } from '../shared/plain-text';
 import { useTranslation } from 'react-i18next';
 import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -358,7 +359,7 @@ export default function WorkspaceView({
                         <div className="initial-loading">
                           <Notice>{error}</Notice>
                           <Button variant="outline" onClick={() => void refresh()}>
-                            Try again
+                            {i18n.t('common:tryAgain')}
                           </Button>
                         </div>
                       ) : (

@@ -21,5 +21,6 @@
   "noJobYet": "Încă nicio sarcină",
   "mainAssistant": "Asistentul tău principal",
   "closeSettings": "Închide setările",
-  "settingsFor": "Setări pentru {name}"
+  "settingsFor": "Setări pentru {name}",
+  "optionsFor": "{name} opțiuni"
 }

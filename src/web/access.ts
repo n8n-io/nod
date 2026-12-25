@@ -1,6 +1,7 @@
 import { accessReady } from './bootstrap';
 import { connectToServer, sessionStore } from './lib/session';
 import { desktopSettingsAvailable } from './lib/desktop';
+import { webText } from './lib/web-text';
 import type { LanguageCode } from '../shared/locales';
 import './access.css';
 
@@ -30,7 +31,6 @@ function showAccess() {
   const input = form.querySelector('input')!;
   const language = form.querySelector<HTMLSelectElement>('select[name="language"]')!;
   const submit = form.querySelector<HTMLButtonElement>('[type=submit]')!;
-  const connectLabel = submit.textContent;
   const toggle = form.querySelector<HTMLButtonElement>('.password-input-toggle')!;
   const revealIcon = toggle.firstElementChild!;
   const hideIcon = template('#hide-token');
@@ -56,11 +56,9 @@ function showAccess() {
   let connecting = false;
   let timer: number | undefined;
   const toggleLabel = (visible: boolean) => {
-    if (!accessI18n) return `${visible ? 'Hide' : 'Show'} ${tokenLabel.textContent ?? ''}`;
-    return accessI18n.default.t('common:showHideAria', {
-      action: accessI18n.default.t(`common:${visible ? 'hide' : 'show'}`),
-      label: tokenLabel.textContent ?? '',
-    });
+    const label = tokenLabel.textContent ?? '';
+    const action = webText(`common:${visible ? 'hide' : 'show'}`, visible ? 'Hide' : 'Show');
+    return webText('common:showHideAria', `${action} ${label}`, { action, label });
   };
   function translate() {
     if (!accessI18n) return;
@@ -163,7 +161,9 @@ function showAccess() {
     input.disabled = toggle.disabled = language.disabled = submit.disabled = true;
     const module = await ready;
     if (signal.aborted) return;
-    submit.textContent = module ? module.default.t('settings:apps.connecting') : 'Connecting…';
+    submit.textContent = module
+      ? module.default.t('settings:apps.connecting')
+      : webText('settings:apps.connecting', 'Connecting…');
     form.querySelector('[role="alert"]')?.remove();
     const error = await connectToServer(input.value, sessionStore.refresh, {
       code,
@@ -177,7 +177,9 @@ function showAccess() {
     connecting = false;
     input.disabled = toggle.disabled = language.disabled = false;
     submit.disabled = !input.value.trim();
-    submit.textContent = module ? module.default.t('settings:apps.connect') : connectLabel;
+    submit.textContent = module
+      ? module.default.t('settings:apps.connect')
+      : webText('settings:apps.connect', 'Connect');
   };
   root.replaceChildren(page);
   language.value = initialAccessLanguage(language);
@@ -216,12 +218,15 @@ void accessReady.then(() => {
     const status = document.createElement('p');
     status.className = 'access-loading';
     status.setAttribute('role', 'status');
-    status.textContent = 'Opening Nod…';
+    status.textContent = webText('common:openingNod', 'Opening Nod…');
     root.replaceChildren(status);
     void import('./main').catch(() => {
       const retry = document.createElement('button');
       retry.className = 'access-loading button button-primary button-default';
-      retry.textContent = 'Nod could not load. Reload Nod.';
+      retry.textContent = webText(
+        'common:opening.accessLoadFailed',
+        'Nod could not load. Reload Nod.',
+      );
       retry.onclick = () => location.reload();
       root.replaceChildren(retry);
     });

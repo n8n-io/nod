@@ -355,7 +355,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         setText(saved.text);
       }
       if (!replyTo) restoreReply?.(saved.reply);
-      if (saved.missing.length) setError(`Attach these files again: ${saved.missing.join(', ')}`);
+      if (saved.missing.length)
+        setError(t('composer.attachAgain', { names: saved.missing.join(', ') }));
       void renewAttachments(saved.attachments.map((item) => item.id));
     }
     if (pendingPrepend.current.length) {
@@ -664,7 +665,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     setError('');
     if (rejected.length) {
       setError(
-        `${rejected.map((file) => file.name).join(', ')} must be ${fileBytes / 1024 / 1024} MB or smaller. The other files were kept.`,
+        t('composer.fileTooLarge', {
+          names: rejected.map((file) => file.name).join(', '),
+          size: fileBytes / 1024 / 1024,
+        }),
       );
       files = files.filter((file) => file.size <= fileBytes);
       if (!files.length) {
@@ -1163,7 +1167,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                   className={`composer-file${item.state === 'failed' ? ' is-failed' : ''}`}
                   key={item.id}
                 >
-                  <Tooltip content={`${item.name} · ${item.size.toLocaleString()} bytes`}>
+                  <Tooltip
+                    content={t('common:composer.attachmentSize', {
+                      name: item.name,
+                      size: item.size.toLocaleString(),
+                    })}
+                  >
                     <button
                       type="button"
                       className="composer-file-open"
@@ -1372,7 +1381,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               </Button>
               <span className="sr-only" role="status">
                 {preparingSpeech
-                  ? `Preparing audio messages${audioProgress === undefined ? '' : ` · ${audioProgress}%`}`
+                  ? audioProgress === undefined
+                    ? t('voiceRecorder.preparingMessages')
+                    : t('voiceRecorder.preparingMessagesProgress', { progress: audioProgress })
                   : microphoneLabel}
               </span>
             </MicrophonePicker>

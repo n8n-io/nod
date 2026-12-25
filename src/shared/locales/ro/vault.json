@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Domeniu site",
   "willBeRemoved": "Va fi eliminat",
-  "fileKeysUnusable": "{count, plural, one {# cheie de autentificare pe care Nod nu o poate folosi} few {# chei de autentificare pe care Nod nu le poate folosi} other {# de chei de autentificare pe care Nod nu le poate folosi}}"
+  "fileKeysUnusable": "{count, plural, one {# cheie de autentificare pe care Nod nu o poate folosi} few {# chei de autentificare pe care Nod nu le poate folosi} other {# de chei de autentificare pe care Nod nu le poate folosi}}",
+  "suggestLogin": "Autentificare pe un site",
+  "noPaymentCards": "Încă nu există carduri de plată.",
+  "noLogins": "Nicio autentificare încă."
 }

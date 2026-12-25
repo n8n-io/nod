@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Webstedsdomæne",
   "willBeRemoved": "Bliver fjernet",
-  "fileKeysUnusable": "{count, plural, one {# godkendelsesnøgle, som Nod ikke kan bruge} other {# godkendelsesnøgler, som Nod ikke kan bruge}}"
+  "fileKeysUnusable": "{count, plural, one {# godkendelsesnøgle, som Nod ikke kan bruge} other {# godkendelsesnøgler, som Nod ikke kan bruge}}",
+  "suggestLogin": "Website-login",
+  "noPaymentCards": "Ingen betalingskort endnu.",
+  "noLogins": "Ingen logins endnu."
 }

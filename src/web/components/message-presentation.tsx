@@ -536,7 +536,7 @@ function Diagram({ visual }: { visual: Visual<'diagram'> }) {
               {connections.map((edge, index) => (
                 <li key={index}>
                   {nodes.get(edge.from)!.label}
-                  <ArrowRight size={13} aria-label="to" />
+                  <ArrowRight size={13} aria-label={t('common:server.approvals.fieldTo')} />
                   {nodes.get(edge.to)!.label}
                   {edge.label && <span>{edge.label}</span>}
                 </li>

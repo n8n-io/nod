@@ -1,3 +1,4 @@
+import i18n from '../lib/i18n';
 import { useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SpeechVoice } from '../../shared/speech';
@@ -147,8 +148,12 @@ export function VoiceConnections({
                 <p className="voice-connection-status">
                   {available && <Check size={14} aria-hidden="true" />}
                   {available
-                    ? `Uses your ${modelProviderNames[provider]} connection`
-                    : `No voices are available from your ${modelProviderNames[provider]} connection.`}
+                    ? t('voiceConnections.usesConnection', {
+                        provider: modelProviderNames[provider],
+                      })
+                    : t('voiceConnections.noVoicesConnection', {
+                        provider: modelProviderNames[provider],
+                      })}
                 </p>
                 {provider === 'elevenlabs' && (
                   <div className="voice-connect-actions">
@@ -176,7 +181,7 @@ export function VoiceConnections({
                         size={14}
                         className={refreshing ? 'voice-preview-loading' : undefined}
                       />
-                      Refresh voices
+                      {i18n.t('common:voicePicker.refresh')}
                     </Button>
                   </div>
                 )}
@@ -263,7 +268,7 @@ export function VoiceConnections({
                               disabled={disabled || busy || Boolean(key.trim())}
                               onClick={() => void flow.connect('openrouter', connection.id)}
                             >
-                              Reconnect
+                              {i18n.t('common:failure.reconnect')}
                             </Button>
                           )}
                         <Button
@@ -273,7 +278,7 @@ export function VoiceConnections({
                           disabled={disabled || busy || Boolean(key.trim())}
                           onClick={() => setDisconnecting(connection)}
                         >
-                          Disconnect
+                          {t('voiceConnections.disconnect')}
                         </Button>
                       </div>
                     )}
@@ -358,7 +363,7 @@ export function VoiceConnections({
                       models.setError('');
                     }}
                   >
-                    Cancel
+                    {i18n.t('common:cancel')}
                   </Button>
                 </div>
               </form>

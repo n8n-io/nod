@@ -191,7 +191,7 @@ export function AppAccountManager({
           <div className="dialog-heading app-manage-heading">
             {group && <ServiceLogo {...group.service} size={28} />}
             <DialogTitle ref={title} tabIndex={-1}>
-              {group?.service.name} accounts
+              {t('apps.accountsNamed', { name: group?.service.name })}
             </DialogTitle>
           </div>
           {error && (
@@ -230,7 +230,7 @@ export function AppAccountManager({
                       ) : (
                         <CircleCheck size={12} aria-hidden="true" />
                       )}
-                      {issue ?? 'Connected'}
+                      {issue ?? t('apps.connected')}
                     </span>
                   </div>
                   <div className="app-account-actions">
@@ -253,7 +253,7 @@ export function AppAccountManager({
                       className="account-disconnect"
                       data-disconnect-account={account.connectionId}
                       aria-label={t('apps.disconnectAria', { label, name: account.name })}
-                      title={`Disconnect ${label}`}
+                      title={t('apps.disconnectNamed', { label })}
                       disabled={busy || editingName}
                       onClick={(event) => {
                         accountTrigger.current = event.currentTarget;

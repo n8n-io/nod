@@ -1,5 +1,5 @@
 import { focusMessage } from '../lib/bots';
-import { useTranslation } from 'react-i18next';
+import { IcuTrans, useTranslation } from 'react-i18next';
 import {
   lazy,
   Suspense,
@@ -16,7 +16,7 @@ import { Switch } from '../ui/check-controls';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from '../ui/ui';
 import { DataSharing } from './data-sharing';
 import { SettingRow } from '../ui/setting-row';
-import Select, { type SelectOption } from '../ui/select';
+import Select from '../ui/select';
 import { LocalFilesSettings } from './local-files-settings';
 import { ChromeBrowserSettings } from './chrome-browser-settings';
 import { ComputerUseSettings } from './computer-use-settings';
@@ -51,12 +51,12 @@ import '../pages/usage.css';
 const Usage = lazy(() => import('../pages/usage').then((m) => ({ default: m.Usage })));
 const Vault = lazy(() => import('../pages/vault').then((m) => ({ default: m.Vault })));
 
-const toolOutputRetentionChoices: readonly SelectOption<`${ToolOutputRetentionDays}`>[] = [
-  { value: '0', label: 'Never' },
-  { value: '7', label: '7 days' },
-  { value: '30', label: '30 days' },
-  { value: '90', label: '90 days' },
-];
+const toolOutputRetentionChoices = [
+  { value: '0', days: 0 },
+  { value: '7', days: 7 },
+  { value: '30', days: 30 },
+  { value: '90', days: 90 },
+] as const;
 
 export function AccountSettings({
   account,
@@ -78,6 +78,10 @@ export function AccountSettings({
   onOpenSource?(messageId: string, botId?: string): void;
 }) {
   const { t } = useTranslation('settings');
+  const retentionChoices = toolOutputRetentionChoices.map((choice) => ({
+    value: choice.value,
+    label: choice.days === 0 ? t('analytics.never') : t('analytics.days', { count: choice.days }),
+  }));
   const id = useId();
   const desktop = desktopSettingsAvailable();
   const remoteDesktop = clientPlatform().kind === 'desktop-remote';
@@ -494,20 +498,21 @@ export function AccountSettings({
                     <section className="account-region">
                       <SettingRow
                         className="settings-analytics-id-row"
-                        label={remoteDesktop ? 'Server Analytics ID' : 'Analytics ID'}
+                        label={remoteDesktop ? t('analytics.serverId') : t('analytics.id')}
                         description={
                           <>
-                            Include this ID when you write to{' '}
-                            {desktop ? (
-                              <code>privacy@n8n.io</code>
-                            ) : (
-                              <a href="mailto:privacy@n8n.io">privacy@n8n.io</a>
-                            )}{' '}
-                            (and your email, if used) to delete your usage data or conversation
-                            traces.{' '}
-                            {remoteDesktop
-                              ? 'Also include your Desktop Analytics ID (from Nod → Copy Desktop Analytics ID in the menu bar) to remove desktop app events.'
-                              : 'Removing local data erases this ID, so copy it first.'}
+                            <IcuTrans
+                              i18nKey="analytics.include"
+                              t={t}
+                              defaultTranslation="Include this ID when you write to <0>privacy@n8n.io</0> (and your email, if used) to delete your usage data or conversation traces."
+                              content={[
+                                {
+                                  type: desktop ? 'code' : 'a',
+                                  props: desktop ? {} : { href: 'mailto:privacy@n8n.io' },
+                                },
+                              ]}
+                            />{' '}
+                            {remoteDesktop ? t('analytics.remote') : t('analytics.local')}
                           </>
                         }
                       >
@@ -520,9 +525,7 @@ export function AccountSettings({
                               setPrivacyError('');
                               const copy = navigator.clipboard?.writeText(account.analyticsId!);
                               if (!copy) {
-                                setPrivacyError(
-                                  'Copy is not available here. Select the ID to copy it.',
-                                );
+                                setPrivacyError(t('analytics.copyUnavailable'));
                                 return;
                               }
                               void copy.then(
@@ -530,10 +533,7 @@ export function AccountSettings({
                                   if (active.current) setAnalyticsIdCopied(true);
                                 },
                                 () => {
-                                  if (active.current)
-                                    setPrivacyError(
-                                      'Could not copy Analytics ID. Select the ID to copy it.',
-                                    );
+                                  if (active.current) setPrivacyError(t('analytics.copyFailed'));
                                 },
                               );
                             }}
@@ -543,7 +543,7 @@ export function AccountSettings({
                             ) : (
                               <Copy size={14} aria-hidden="true" />
                             )}
-                            {analyticsIdCopied ? 'Copied' : 'Copy'}
+                            {analyticsIdCopied ? t('common:feedback.copied') : t('common:copy')}
                           </Button>
                         </div>
                       </SettingRow>
@@ -552,14 +552,14 @@ export function AccountSettings({
                   <LocalFilesSettings />
                   <section className="account-region">
                     <SettingRow
-                      label="Saved tool outputs"
-                      description="Permanently delete saved workspace tool outputs older than this, including existing ones right away. Conversations and memory are unaffected."
+                      label={t('analytics.savedToolOutputs')}
+                      description={t('analytics.savedToolOutputsDescription')}
                     >
                       <Select
-                        options={toolOutputRetentionChoices}
+                        options={retentionChoices}
                         value={`${account.toolOutputRetentionDays ?? 0}`}
                         disabled={account.saving}
-                        aria-label="Saved tool outputs"
+                        aria-label={t('analytics.savedToolOutputs')}
                         onValueChange={(value) => {
                           setPrivacyError('');
                           void account

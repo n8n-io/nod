@@ -1,3 +1,4 @@
+import i18n from '../lib/i18n';
 import { trackResize } from '../lib/track-resize';
 import { useTranslation } from 'react-i18next';
 import {
@@ -268,7 +269,7 @@ export default function ArtifactDrawer({
   onSaved,
   visible = true,
   fullView = false,
-  besideLabel = 'Show chat',
+  besideLabel = i18n.t('common:artifactDrawer.showChat'),
 }: {
   visible?: boolean;
   fullView?: boolean;
@@ -520,7 +521,7 @@ export default function ArtifactDrawer({
     }
   }
   const meta = current.presentation
-    ? current.presentation.type.charAt(0).toUpperCase() + current.presentation.type.slice(1)
+    ? t(`presentation.types.${current.presentation.type}`)
     : [fileType(current.name), detail, fileSize(current.size)].filter(Boolean).join(' · ');
   return (
     <aside
@@ -563,7 +564,11 @@ export default function ArtifactDrawer({
       )}
       <div className="artifact-drawer-panel">
         <header className="artifact-drawer-header">
-          <Tooltip content={current.presentation ? undefined : `Drag ${current.name}`}>
+          <Tooltip
+            content={
+              current.presentation ? undefined : t('artifactDrawer.drag', { name: current.name })
+            }
+          >
             <span
               className="artifact-drawer-glyph"
               draggable={!current.presentation}
@@ -678,9 +683,9 @@ export default function ArtifactDrawer({
                 variant="ghost"
                 size="icon"
                 className="artifact-drawer-expand"
-                aria-label={expanded ? besideLabel : 'Full width'}
+                aria-label={expanded ? besideLabel : i18n.t('common:artifactDrawer.fullWidth')}
                 aria-pressed={expanded}
-                title={expanded ? besideLabel : 'Full width'}
+                title={expanded ? besideLabel : i18n.t('common:artifactDrawer.fullWidth')}
                 onClick={() => setExpanded((value) => !value)}
               >
                 {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}

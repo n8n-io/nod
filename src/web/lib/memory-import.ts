@@ -1,12 +1,26 @@
 import { areaLabels, memoryAreas, noteChars, type MemoryArea } from '../../shared/memory';
 
-export const memoryImportPrompt = `I'm moving to a new assistant. List everything you know about me: your saved memories, my custom instructions and what you learned about me in our chats. Keep my own words where you can.
+const areaKey: Record<MemoryArea, string> = {
+  about: 'memory.areaAbout',
+  preferences: 'memory.areaPreferences',
+  people: 'memory.areaPeople',
+  routines: 'memory.areaRoutines',
+  lessons: 'memory.areaLessons',
+};
 
-Write one fact per line, starting with "- ", under the heading that fits best:
-
-${(['about', 'preferences', 'people', 'routines'] as const).map((area) => `## ${areaLabels[area]}`).join('\n')}
-
-Leave out passwords, codes, and card or account numbers. Reply with one code block and nothing else.`;
+export function memoryImportPrompt(t: (key: string, params?: Record<string, string>) => string) {
+  return [
+    t('memory.importPromptIntro'),
+    '',
+    t('memory.importPromptFormat', { bullet: '- ' }),
+    '',
+    ...(['about', 'preferences', 'people', 'routines'] as const).map(
+      (area) => `## ${t(areaKey[area])}`,
+    ),
+    '',
+    t('memory.importPromptPrivacy'),
+  ].join('\n');
+}
 
 const headings = new Map<string, MemoryArea>(
   memoryAreas.flatMap((area) => [
@@ -17,12 +31,20 @@ const headings = new Map<string, MemoryArea>(
 
 export type ImportedNote = { area: MemoryArea; text: string };
 
-export function parseMemoryImport(text: string): ImportedNote[] {
+export function parseMemoryImport(
+  text: string,
+  localizedLabels: Partial<Record<MemoryArea, string>> = {},
+): ImportedNote[] {
+  const availableHeadings = new Map(headings);
+  for (const area of memoryAreas) {
+    const label = localizedLabels[area];
+    if (label) availableHeadings.set(label.toLowerCase(), area);
+  }
   let area: MemoryArea = 'about';
   const rows = text.split(/\r?\n/).flatMap((row) => {
     const heading = /^#{1,6}\s+(.+?)[\s:#]*$/.exec(row);
     if (heading) {
-      area = headings.get(heading[1]!.toLowerCase()) ?? 'about';
+      area = availableHeadings.get(heading[1]!.toLowerCase()) ?? 'about';
       return [];
     }
     const bullet = /^(?:[-*•]|\d+[.)])\s+(.*\S)/.exec(row);

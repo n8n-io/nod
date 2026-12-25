@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Website-Domain",
   "willBeRemoved": "Wird entfernt",
-  "fileKeysUnusable": "{count, plural, one {# Authenticator-Schlüssel, den Nod nicht verwenden kann} other {# Authenticator-Schlüssel, die Nod nicht verwenden kann}}"
+  "fileKeysUnusable": "{count, plural, one {# Authenticator-Schlüssel, den Nod nicht verwenden kann} other {# Authenticator-Schlüssel, die Nod nicht verwenden kann}}",
+  "suggestLogin": "Website-Anmeldung",
+  "noPaymentCards": "Noch keine Zahlungskarten.",
+  "noLogins": "Noch keine Anmeldungen."
 }

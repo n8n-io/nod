@@ -280,7 +280,7 @@ export function PanelWork({
             icon={<CalendarClock size={16} />}
             title={t('tasks.emptyTitle')}
             text={t('schedules.emptyPanelText', { name })}
-            onClick={() => onAsk(newPlanPrompt)}
+            onClick={() => onAsk(newPlanPrompt())}
           />
         )}
       </section>

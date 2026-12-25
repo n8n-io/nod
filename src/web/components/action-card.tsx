@@ -71,13 +71,13 @@ export function ApprovalFields({
   );
 }
 
-const askTexts: Record<AskReason, string> = {
-  unrequested: 'Your messages and rules don’t cover this',
-  rule: 'One of your rules asks first',
-  background: 'Your notification rule doesn’t cover this',
-  schedule: 'The schedule doesn’t cover this',
-  check_failed: 'The action check failed',
-  answer_rejected: 'The action check gave no usable answer',
+const askTextKeys: Record<AskReason, string> = {
+  unrequested: 'actionCard.approvalUnrequested',
+  rule: 'actionCard.approvalRule',
+  background: 'actionCard.approvalBackground',
+  schedule: 'actionCard.approvalSchedule',
+  check_failed: 'actionCard.approvalCheckFailed',
+  answer_rejected: 'actionCard.approvalAnswerRejected',
 };
 
 function ApprovalReason({
@@ -85,6 +85,7 @@ function ApprovalReason({
 }: {
   approval: MessageApproval;
 }) {
+  const { t } = useTranslation('common');
   if (!reason) return null;
   const detail =
     reason === 'answer_rejected' && check && 'rejection' in check
@@ -94,7 +95,7 @@ function ApprovalReason({
         : undefined;
   return (
     <p className="approval-reason">
-      {askTexts[reason]}
+      {t(askTextKeys[reason])}
       {detail?.length ? ` (${detail.join(', ')})` : ''}
     </p>
   );

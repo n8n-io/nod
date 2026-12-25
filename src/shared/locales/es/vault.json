@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Dominio del sitio",
   "willBeRemoved": "Se quitará",
-  "fileKeysUnusable": "{count, plural, one {# clave de autenticador que Nod no puede usar} other {# claves de autenticador que Nod no puede usar}}"
+  "fileKeysUnusable": "{count, plural, one {# clave de autenticador que Nod no puede usar} other {# claves de autenticador que Nod no puede usar}}",
+  "suggestLogin": "Acceso a un sitio web",
+  "noPaymentCards": "Aún no hay tarjetas de pago.",
+  "noLogins": "Aún no hay inicios de sesión."
 }

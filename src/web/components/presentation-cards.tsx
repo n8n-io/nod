@@ -530,7 +530,7 @@ function List({ visual }: { visual: Visual<'items'> }) {
                       rel="noopener noreferrer"
                       referrerPolicy="no-referrer"
                     >
-                      Open on {hostLabel(link)}
+                      {t('presentation.openOn', { host: hostLabel(link) })}
                       <ExternalLink size={13} aria-hidden="true" />
                     </a>
                   )}
@@ -1007,7 +1007,9 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
                         </span>
                         {column.sub && <span className="card-sub">{column.sub}</span>}
                       </span>
-                      {winner === index && <span className="card-pick">Pick</span>}
+                      {winner === index && (
+                        <span className="card-pick">{t('presentation.pick')}</span>
+                      )}
                       {pick && (
                         <span
                           className="card-radio"

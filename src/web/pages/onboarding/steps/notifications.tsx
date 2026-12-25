@@ -47,7 +47,7 @@ function SampleBanner() {
       <div className="ob-notify-text">
         <span className="ob-notify-head">
           <strong>Nod</strong>
-          <span>now</span>
+          <span>{t('onboarding.notifications.now')}</span>
         </span>
         <span>{t('onboarding.notifications.sample')}</span>
       </div>

@@ -21,5 +21,6 @@
   "noJobYet": "Ni še opravila",
   "mainAssistant": "Vaš glavni pomočnik",
   "closeSettings": "Zapri nastavitve",
-  "settingsFor": "Nastavitve za {name}"
+  "settingsFor": "Nastavitve za {name}",
+  "optionsFor": "možnosti {name}"
 }

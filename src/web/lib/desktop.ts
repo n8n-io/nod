@@ -429,9 +429,21 @@ const runtimeActions = {
   resetComputer: 'reset the private computer',
 };
 
+const runtimeActionKeys = {
+  installWsl: 'desktop.updateInstallWsl',
+  importRuntime: 'desktop.updateImportRuntime',
+  chooseComputerDirectory: 'desktop.updateChooseFolder',
+  resetComputer: 'desktop.updateResetComputer',
+} as const;
+
 function runtimeAction(name: keyof typeof runtimeActions) {
   const action = localRuntime()[name];
-  if (!action) return Promise.reject(new Error(`Update Nod to ${runtimeActions[name]} from here.`));
+  if (!action)
+    return Promise.reject(
+      new Error(
+        webText(runtimeActionKeys[name], `Update Nod to ${runtimeActions[name]} from here.`),
+      ),
+    );
   return action();
 }
 

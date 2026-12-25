@@ -21,5 +21,6 @@
   "noJobYet": "Zatiaľ žiadna úloha",
   "mainAssistant": "Váš hlavný asistent",
   "closeSettings": "Zavrieť nastavenia",
-  "settingsFor": "Nastavenia {name}"
+  "settingsFor": "Nastavenia {name}",
+  "optionsFor": "možnosti {name}"
 }

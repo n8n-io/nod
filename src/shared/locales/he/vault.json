@@ -92,5 +92,8 @@
   "vault": "כספת",
   "websiteDomain": "הדומיין של האתר",
   "willBeRemoved": "יוסר",
-  "fileKeysUnusable": "{count, plural, one {# מפתח מאמת ש-Nod לא יכול להשתמש בו} other {# מפתחות מאמת ש-Nod לא יכול להשתמש בהם}}"
+  "fileKeysUnusable": "{count, plural, one {# מפתח מאמת ש-Nod לא יכול להשתמש בו} other {# מפתחות מאמת ש-Nod לא יכול להשתמש בהם}}",
+  "suggestLogin": "כניסה לאתר",
+  "noPaymentCards": "עדיין אין כרטיסי תשלום.",
+  "noLogins": "אין עדיין כניסות."
 }

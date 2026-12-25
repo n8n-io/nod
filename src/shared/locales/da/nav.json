@@ -21,5 +21,6 @@
   "noJobYet": "Intet job endnu",
   "mainAssistant": "Din hovedassistent",
   "closeSettings": "Luk indstillinger",
-  "settingsFor": "Indstillinger for {name}"
+  "settingsFor": "Indstillinger for {name}",
+  "optionsFor": "{name} muligheder"
 }

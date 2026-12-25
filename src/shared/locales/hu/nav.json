@@ -21,5 +21,6 @@
   "noJobYet": "Még nincs feladat",
   "mainAssistant": "Fő asszisztense",
   "closeSettings": "Beállítások bezárása",
-  "settingsFor": "{name} beállításai"
+  "settingsFor": "{name} beállításai",
+  "optionsFor": "{name} opciók"
 }

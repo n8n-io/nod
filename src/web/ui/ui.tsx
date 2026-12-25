@@ -186,7 +186,7 @@ export function Toggle<Value extends string>(props: TogglePrimitive.Props<Value>
   );
 }
 
-export function Loading({ label = 'Loading…' }: { label?: string }) {
+export function Loading({ label = i18n.t('common:loading') }: { label?: string }) {
   const element = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const page = element.current?.closest<HTMLElement>('.secondary-page');

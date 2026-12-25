@@ -239,7 +239,7 @@ export function createChatEditor(name: string, content: JSONContent, actions: Co
     editorProps: {
       attributes: {
         role: 'textbox',
-        'aria-label': `Message ${name}`,
+        'aria-label': i18n.t('common:composer.writeTo', { name }),
         'aria-multiline': 'true',
         'aria-describedby': 'composer-keyboard-hint',
         class: 'composer-editor message-text',

@@ -182,7 +182,11 @@
     "waitingSignIn": "Waiting for sign-in",
     "whatsappDescription": "To message Nod from your own WhatsApp, link it in Channels. Here you can instead connect a WhatsApp Business account, so Nod can send messages from that business. It needs a Meta Business account.",
     "whatsappTitle": "Chat with Nod on WhatsApp?",
-    "yourAddress": "Your {name} address"
+    "yourAddress": "Your {name} address",
+    "accountsNamed": "{name} accounts",
+    "accountFallback": "{name} account",
+    "disconnectNamed": "Disconnect {label}",
+    "signInFailedNamed": "{name} didn’t connect. Try again with a new sign-in window."
   },
   "artifacts": {
     "cancel": "Cancel",
@@ -215,7 +219,13 @@
     "typeImages": "Images",
     "typeSlides": "Slides",
     "version": "Version {version}",
-    "view": "View"
+    "versionedName": "{title} (version {version})",
+    "showArtifacts": "Show artifacts",
+    "view": "View",
+    "optionsFor": "Options for {title}",
+    "options": "Options",
+    "grid": "Grid",
+    "list": "List"
   },
   "botPanel": {
     "allConnectedApps": "All connected apps",
@@ -376,7 +386,11 @@
     "verifying": "Verifying…",
     "whatsappDescription": "Chat with Nod in WhatsApp.",
     "yourAccount": "Your account",
-    "yourChannels": "Your channels"
+    "yourChannels": "Your channels",
+    "disconnectNamed": "Disconnect {name}",
+    "start": "Start",
+    "linkAnother": "Link another account",
+    "updateConnection": "Update connection"
   },
   "chromeBrowser": {
     "activeTab": "Active tab: {site}",
@@ -407,7 +421,8 @@
     "removeAccess": "Remove Chrome access for {host}",
     "stop": "Stop",
     "title": "Use your Chrome browser (on your machine)",
-    "waiting": "Waiting for the Chrome extension to connect..."
+    "waiting": "Waiting for the Chrome extension to connect...",
+    "stopping": "Stopping..."
   },
   "computerUse": {
     "accessibility": "Accessibility",
@@ -486,7 +501,10 @@
     "zoneEmpty": "No time zones found.",
     "zoneList": "Time zones",
     "zonePlaceholder": "Search city or time zone",
-    "zoneSearch": "Search time zones"
+    "zoneSearch": "Search time zones",
+    "twelveHourHelp": "12-hour time. Type hours and minutes, then choose AM or PM.",
+    "twentyFourHourHelp": "24-hour time. Type hours and minutes.",
+    "segmentHelp": "Up and down change the value; left and right move between hours and minutes."
   },
   "desktopApp": {
     "heading": "Desktop app",
@@ -600,6 +618,9 @@
     "importFromAnotherAssistant": "Bring memory from another assistant",
     "importFromAnotherAssistantDescription": "Nod gives you a prompt for ChatGPT, Claude or Gemini. Paste their answer back into Nod.",
     "importMemory": "Import memory",
+    "importPromptIntro": "I'm moving to a new assistant. List everything you know about me: your saved memories, my custom instructions and what you learned about me in our chats. Keep my own words where you can.",
+    "importPromptFormat": "Write one fact per line, starting with {bullet}, under the heading that fits best:",
+    "importPromptPrivacy": "Leave out passwords, codes, and card or account numbers. Reply with one code block and nothing else.",
     "importSkipped": "{count, plural, one {# item looked like a password or card number, so Nod left it out} other {# items looked like a password or card number, so Nod left them out}}",
     "importWord": "Import",
     "includeSensitive": "Include sensitive details",
@@ -891,7 +912,35 @@
     "workspaceLabel": "Workspace",
     "workspacePlaceholder": "Choose a workspace",
     "wouldHaveCost": "With these choices, the last 30 days would have cost about {projected} instead of {recorded}.",
-    "yourModels": "Your models"
+    "yourModels": "Your models",
+    "getApiKey": "Get API key",
+    "accessChecked": "Access is checked after you select a model.",
+    "googlePricing": "Gemini 4 Hydrogen and Gemini 3.8 Flash include <0>limited free access</0> (with <1>different data-use terms</1>). Gemini 4 Carbon and Neon require paid API access. Google sign-in and AI app plans are separate from API access.",
+    "workersToken": "Use a token with Workers AI Read and Edit permissions. <0>Token setup</0>",
+    "gatewayToken": "Use a token with AI Gateway Read and Run permissions. Add Read to tokens created from the gateway. <0>Token setup</0>",
+    "backup": "Backup",
+    "secondBackup": "Second backup",
+    "thirdBackup": "Third backup",
+    "schedulesAndTasksTitle": "Model for schedules and tasks",
+    "lightPicked": "Light, picked by Nod",
+    "chatWithText": "When you talk to Nod. Text support: {name}.",
+    "chatNoText": "When you talk to Nod. Text model unavailable.",
+    "chat": "When you talk to Nod",
+    "backupTakesOver": "Takes over when the backup above can’t answer",
+    "chatTakesOver": "Takes over when the chat model is busy or down",
+    "yourChatModel": "{name} (your chat model)",
+    "schedulesAndTasks": "Schedules and tasks",
+    "lightDescription": "Light is the smaller model from your chat model’s provider, picked by Nod. It costs much less, but reads less and flags fewer time-sensitive things.",
+    "scheduleDescription": "Schedules, checking your apps, and the tasks Nod starts from them",
+    "lightName": "Light · {name}",
+    "overridesTitle": "Schedule and task overrides",
+    "openOverride": "Open {title}: {model}",
+    "providers": "Providers",
+    "connectionsCount": "{count, plural, one {# connection} other {# connections}}",
+    "deleteServerSetting": "Delete {setting} in server settings",
+    "noProviders": "No providers yet. Use your plan, an API key or your own model server.",
+    "addProvider": "Add provider",
+    "apiKeyOptional": "API key (optional)"
   },
   "needsAttention": "Needs attention",
   "preparation": {
@@ -1098,7 +1147,27 @@
     "whenFridays": "Fridays",
     "whenMondays": "Mondays",
     "whenWeekdayMornings": "Weekday mornings",
-    "yourSchedules": "Your schedules"
+    "yourSchedules": "Your schedules",
+    "newPlanPrompt": "Help me create a schedule. Ask me one question at a time to work out what to do and when.",
+    "adjustPrompt": "Help me adjust the schedule {title}, {when} ({timeZone}). Ask me what I want to change.",
+    "updatedTitle": "Updated {title}.",
+    "chatApp": "your chat app",
+    "deliverySent": "Sent to {channel}",
+    "deliveryWaiting": "Waiting to send to {channel}",
+    "deliveryUnconfirmed": "{channel} didn’t confirm delivery",
+    "deliveryBlocked": "Didn’t reach {channel}: {reason}",
+    "deliveryBlockedNoReason": "Didn’t reach {channel}",
+    "deliveryNotSent": "Not sent to {channel}",
+    "deliveryWeb": "Shown in Nod only",
+    "block": {
+      "message_owner_changed": "the message belongs to another account",
+      "question_closed": "the question was already answered",
+      "channel_access_changed": "channel access changed",
+      "reply_window_closed": "the chat app’s reply window closed",
+      "message_changed": "the message changed",
+      "presentation_unavailable": "Nod couldn’t prepare the message",
+      "thread_changed": "the conversation changed"
+    }
   },
   "sections": {
     "computer": "Computer use",
@@ -1218,5 +1287,18 @@
     "voice": "Voice",
     "voiceConnection": "Voice connection",
     "waiting": "Waiting for permission…"
+  },
+  "analytics": {
+    "never": "Never",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "serverId": "Server Analytics ID",
+    "id": "Analytics ID",
+    "include": "Include this ID when you write to <0>privacy@n8n.io</0> (and your email, if used) to delete your usage data or conversation traces.",
+    "remote": "Also include your Desktop Analytics ID (from Nod → Copy Desktop Analytics ID in the menu bar) to remove desktop app events.",
+    "local": "Removing local data erases this ID, so copy it first.",
+    "copyUnavailable": "Copy is not available here. Select the ID to copy it.",
+    "copyFailed": "Could not copy Analytics ID. Select the ID to copy it.",
+    "savedToolOutputs": "Saved tool outputs",
+    "savedToolOutputsDescription": "Permanently delete saved workspace tool outputs older than this, including existing ones right away. Conversations and memory are unaffected."
   }
 }

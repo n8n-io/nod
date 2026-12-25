@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import Picker, { Categories, EmojiStyle, Theme } from 'emoji-picker-react';
 import { Flag, Gamepad2, Heart, Leaf, Lightbulb, Plane, Smile, Utensils } from '../ui/icons';
 import { currentTheme, subscribeTheme } from '../lib/theme';
+import { reactionName } from '../lib/reactions';
 
 const EmojiPicker = (Picker as typeof Picker & { default?: typeof Picker }).default ?? Picker;
 const categoryIcons = {
@@ -49,7 +50,10 @@ export default function EmojiCatalog({
       ]}
       onEmojiClick={(selection) => {
         if (!selection.isCustom)
-          onSelect(selection.emoji, selection.names.at(-1) ?? selection.emoji);
+          onSelect(
+            selection.emoji,
+            reactionName(selection.emoji, selection.names.at(-1) ?? selection.emoji),
+          );
       }}
     />
   );

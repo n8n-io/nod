@@ -87,6 +87,7 @@ const centsFormat = new Intl.NumberFormat('en-US', {
 const cents = (value: number) => Number(centsFormat.format(value));
 
 function SpendingBar({ month, limit }: { month: TrustView['month']; limit: number | undefined }) {
+  const { t } = useTranslation('common');
   const { t: tSettings } = useTranslation('settings');
   const total = Math.max(month.spentUsd, limit ?? 0);
   const requestsUsd =
@@ -95,7 +96,7 @@ function SpendingBar({ month, limit }: { month: TrustView['month']; limit: numbe
   const parts = [
     {
       kind: 'requests',
-      label: 'Your requests and schedules',
+      label: t('usage.requestsAndSchedules'),
       usd: Math.max(requestsUsd, 0),
     },
     { kind: 'proactive', label: tSettings('preparation.label'), usd: month.proactiveUsd },
@@ -148,8 +149,7 @@ function Month({ view, children }: { view: TrustView; children: ReactNode }) {
           cost: money(month.planUsd),
         })
       : month.planUsage && t('usage.planUsageSeparate'),
-    month.unpriced &&
-      'Doesn’t include usage Nod can’t price. Your provider may still charge for it.',
+    month.unpriced && t('usage.providerMayCharge'),
   ].filter((note): note is string => Boolean(note));
   return (
     <section
@@ -162,12 +162,20 @@ function Month({ view, children }: { view: TrustView; children: ReactNode }) {
         <div className="usage-summary">
           <p className="usage-total">
             <strong>{money(month.spentUsd)}</strong>{' '}
-            {limit ? `${t('usage.ofWord')} ${money(limit.monthlyUsd)}` : 'spent'}
+            {limit ? `${t('usage.ofWord')} ${money(limit.monthlyUsd)}` : t('usage.spent')}
           </p>
           {month.spentUsd > 0 && (
             <p className={crossing ? 'usage-forecast is-over' : 'usage-forecast'}>
-              {money(month.forecastUsd)} projected by {lastDay}
-              {crossing && `, reaching your limit around ${crossing}`}
+              {crossing
+                ? t('usage.forecastCrossing', {
+                    cost: money(month.forecastUsd),
+                    date: lastDay,
+                    crossing,
+                  })
+                : t('usage.forecast', {
+                    cost: money(month.forecastUsd),
+                    date: lastDay,
+                  })}
             </p>
           )}
         </div>
@@ -256,7 +264,7 @@ function LimitForm({
             <NumberField.Input
               className="input"
               inputMode="decimal"
-              aria-label={`${label} in US dollars`}
+              aria-label={t('usage.amountAria', { label })}
               aria-invalid={error ? true : undefined}
             />
           </NumberField.Root>
@@ -265,7 +273,7 @@ function LimitForm({
         <div className="usage-limit-actions">
           {optional && saved !== null && (
             <Button type="button" variant="ghost" disabled={busy} onClick={() => void save(null)}>
-              Remove limit
+              {t('usage.removeLimit')}
             </Button>
           )}
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
@@ -281,10 +289,11 @@ function LimitForm({
 }
 
 function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown> }) {
+  const { t } = useTranslation('common');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const { label, description, saved } = limit;
-  const amount = saved === null ? 'No limit' : money(saved);
+  const amount = saved === null ? t('usage.noLimit') : money(saved);
   return (
     <SettingRow compact label={label} description={description}>
       <Dialog
@@ -295,7 +304,7 @@ function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown
       >
         <DialogTrigger
           render={<Button type="button" variant="ghost" size="sm" className="usage-limit-value" />}
-          aria-label={`Edit ${label.toLowerCase()}: ${amount}`}
+          aria-label={t('usage.editLimit', { label, amount })}
         >
           {amount}
           <PenLine size={16} aria-hidden="true" />
@@ -333,7 +342,7 @@ function UsageOverview({
   const resets = date(Date.parse(month.start) + month.days * day + day / 2, format);
   const history = (
     <button type="button" className="usage-history-open" onClick={onHistory}>
-      Spending history
+      {t('usage.spendingHistory')}
       <ChevronRight size={16} aria-hidden="true" />
     </button>
   );
@@ -346,7 +355,7 @@ function UsageOverview({
       )}
       {plan ? (
         <section className="account-region">
-          <SettingRow label={plan} description="Your usage comes from this plan." />
+          <SettingRow label={plan} description={t('usage.planDescription')} />
           {history}
         </section>
       ) : (
@@ -354,13 +363,13 @@ function UsageOverview({
       )}
       {(!plan || preparation) && (
         <section className="account-region" aria-labelledby={`${id}-limits`}>
-          <h3 id={`${id}-limits`}>Limits</h3>
+          <h3 id={`${id}-limits`}>{t('usage.limits')}</h3>
           {!plan && (
             <LimitRow
               limit={{
                 setting: 'monthlyUsd',
                 label: t('usage.monthlyLimitLabel'),
-                description: `Covers all paid usage. New requests pause at this limit until ${resets}.`,
+                description: t('usage.monthlyLimitDescription', { when: resets }),
                 saved: limit?.monthlyUsd ?? null,
                 optional: true,
               }}
@@ -373,14 +382,13 @@ function UsageOverview({
                 setting: 'preparationUsd',
                 label: tSettings('preparation.label'),
                 description: [
-                  'Covers checking your email and apps for changes and preparing useful work before you ask.',
-                  !plan && limit && 'Part of your monthly limit.',
+                  t('usage.preparationDescription'),
+                  !plan && limit && t('usage.partOfMonthlyLimit'),
                   (plan || Math.abs(preparation.spentUsd - month.proactiveUsd) >= 0.005) &&
-                    `${money(preparation.spentUsd)} used this month, counting plan usage at API prices.`,
+                    t('usage.preparationUsed', { cost: money(preparation.spentUsd) }),
                   preparation.exhausted
-                    ? `Paused until ${resets}.`
-                    : preparation.reached &&
-                      `Some work is paused until ${resets} because it doesn’t fit what’s left.`,
+                    ? t('usage.pausedUntil', { when: resets })
+                    : preparation.reached && t('usage.somePaused', { when: resets }),
                   preparation.reservedUsd &&
                     t('usage.prepHeld', { cost: money(preparation.reservedUsd) }),
                 ]
@@ -622,7 +630,9 @@ function TrustRow({
         {showCosts && entry.costUsd !== null ? (
           <span className="usage-row-cost">
             {money(entry.costUsd)}
-            {entry.models?.some((model) => model.billing === 'plan') && <small>API</small>}
+            {entry.models?.some((model) => model.billing === 'plan') && (
+              <small>{t('usage.api')}</small>
+            )}
           </span>
         ) : entry.pricing ? (
           <span className="usage-row-cost is-label">
@@ -925,13 +935,13 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Back to Usage"
+            aria-label={t('usage.backToUsage')}
             onClick={() => navigate('/usage')}
           >
             <ArrowLeft size={16} aria-hidden="true" />
           </Button>
           <h2 ref={title} className="settings-page-title" id={titleId} tabIndex={-1}>
-            Spending history
+            {t('usage.spendingHistory')}
           </h2>
           <Button
             variant="ghost"
@@ -949,7 +959,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
         </header>
       ) : (
         <h2 className="settings-page-title" id={titleId} tabIndex={-1}>
-          Usage
+          {t('nav:usage')}
         </h2>
       )}
       {history && entries.error && <Notice>{entries.error}</Notice>}

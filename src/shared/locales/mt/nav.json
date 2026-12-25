@@ -21,5 +21,6 @@
   "noJobYet": "Għad m’hemm l-ebda kompitu",
   "mainAssistant": "L-assistent prinċipali tiegħek",
   "closeSettings": "Agħlaq is-settings",
-  "settingsFor": "Settings ta’ {name}"
+  "settingsFor": "Settings ta’ {name}",
+  "optionsFor": "għażliet {name}"
 }

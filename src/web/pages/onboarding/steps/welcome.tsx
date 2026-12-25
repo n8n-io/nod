@@ -1,3 +1,4 @@
+import i18n from '../../../lib/i18n';
 import { useEffect, type CSSProperties } from 'react';
 import { IcuTrans, useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -89,7 +90,11 @@ export function Welcome({
   );
 }
 
-export function WelcomeNote({ actionLabel = 'Get started' }: { actionLabel?: string }) {
+export function WelcomeNote({
+  actionLabel = i18n.t('common:onboarding.welcome.getStarted'),
+}: {
+  actionLabel?: string;
+}) {
   const { t } = useTranslation('common');
   return (
     <p className="ob-welcome-note">

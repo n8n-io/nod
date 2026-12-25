@@ -1,5 +1,6 @@
+import i18n from '../lib/i18n';
 import { useContext, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
-import { useTranslation } from 'react-i18next';
+import { IcuTrans, useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import {
@@ -187,52 +188,79 @@ export function ModelKeyHelp({
   provider: ModelProvider;
   className?: string;
 }) {
+  const { t } = useTranslation('settings');
   const info = modelProviderInfo[provider];
   return (
     <>
       <p className={className}>
         <a href={`https://${info.keyUrl}`} target="_blank" rel="noreferrer">
-          Get API key
+          {t('models.getApiKey')}
         </a>
-        {info.catalog === 'bundled' && ' Access is checked after you select a model.'}
+        {info.catalog === 'bundled' && ` ${t('models.accessChecked')}`}
       </p>
       {provider === 'google' && (
         <p className={className}>
-          Gemini 4 Hydrogen and Gemini 3.8 Flash include{' '}
-          <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">
-            limited free access
-          </a>{' '}
-          (with{' '}
-          <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
-            different data-use terms
-          </a>
-          ). Gemini 4 Carbon and Neon require paid API access. Google sign-in and AI app plans are
-          separate from API access.
+          <IcuTrans
+            i18nKey="models.googlePricing"
+            t={t}
+            defaultTranslation="Gemini 4 Hydrogen and Gemini 3.8 Flash include <0>limited free access</0> (with <1>different data-use terms</1>). Gemini 4 Carbon and Neon require paid API access. Google sign-in and AI app plans are separate from API access."
+            content={[
+              {
+                type: 'a',
+                props: {
+                  href: 'https://ai.google.dev/gemini-api/docs/pricing',
+                  target: '_blank',
+                  rel: 'noreferrer',
+                },
+              },
+              {
+                type: 'a',
+                props: {
+                  href: 'https://ai.google.dev/gemini-api/terms',
+                  target: '_blank',
+                  rel: 'noreferrer',
+                },
+              },
+            ]}
+          />
         </p>
       )}
       {provider === 'cloudflare-workers-ai' && (
         <p className={className}>
-          Use a token with Workers AI Read and Edit permissions.{' '}
-          <a
-            href="https://developers.cloudflare.com/workers-ai/get-started/rest-api/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Token setup
-          </a>
+          <IcuTrans
+            i18nKey="models.workersToken"
+            t={t}
+            defaultTranslation="Use a token with Workers AI Read and Edit permissions. <0>Token setup</0>"
+            content={[
+              {
+                type: 'a',
+                props: {
+                  href: 'https://developers.cloudflare.com/workers-ai/get-started/rest-api/',
+                  target: '_blank',
+                  rel: 'noreferrer',
+                },
+              },
+            ]}
+          />
         </p>
       )}
       {provider === 'cloudflare-ai-gateway' && (
         <p className={className}>
-          Use a token with AI Gateway Read and Run permissions. Add Read to tokens created from the
-          gateway.{' '}
-          <a
-            href="https://developers.cloudflare.com/ai-gateway/configuration/authentication/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Token setup
-          </a>
+          <IcuTrans
+            i18nKey="models.gatewayToken"
+            t={t}
+            defaultTranslation="Use a token with AI Gateway Read and Run permissions. Add Read to tokens created from the gateway. <0>Token setup</0>"
+            content={[
+              {
+                type: 'a',
+                props: {
+                  href: 'https://developers.cloudflare.com/ai-gateway/configuration/authentication/',
+                  target: '_blank',
+                  rel: 'noreferrer',
+                },
+              },
+            ]}
+          />
         </p>
       )}
     </>
@@ -272,7 +300,7 @@ function providerDescription(provider: ModelProvider, t: TFunction<'settings'>) 
 
 function connectionName(connection: ModelConnection, short = false) {
   if (!connection.keyEnding) return connection.label;
-  const key = `Key …${connection.keyEnding}`;
+  const key = i18n.t('common:voiceConnections.keyEnding', { ending: connection.keyEnding });
   return short && connection.label === modelSource(connection)
     ? key
     : `${connection.label} · ${key}`;
@@ -593,9 +621,8 @@ function ModelPricingForm({
   );
 }
 
-const backupLabels = ['Backup', 'Second backup', 'Third backup'];
-
 function ModelChoices() {
+  const { t } = useTranslation('settings');
   const models = useModels();
   const usage = usePageData<WorkUsageResponse>(workUsagePath);
   const data = models.data;
@@ -606,14 +633,17 @@ function ModelChoices() {
   const light = route === 'light' && data.light ? modelOf(data, data.light) : undefined;
   const own = route && route !== 'light' ? kept(data, route) : null;
   const work = usage.data;
+  const backupLabels = [t('models.backup'), t('models.secondBackup'), t('models.thirdBackup')];
   return (
-    <section className="model-choices" aria-label="Your models">
+    <section className="model-choices" aria-label={t('models.yourModels')}>
       <SettingRow
-        label="Chat"
+        label={t('common:chat.title')}
         description={
           chat?.audio
-            ? `When you talk to Nod. ${chat.textModelName ? `Text support: ${chat.textModelName}` : 'Text model unavailable'}`
-            : 'When you talk to Nod'
+            ? chat.textModelName
+              ? t('models.chatWithText', { name: chat.textModelName })
+              : t('models.chatNoText')
+            : t('models.chat')
         }
       >
         <ModelPicker manageConnections={false} usage={work?.lanes.chat} />
@@ -621,26 +651,22 @@ function ModelChoices() {
       {chat &&
         backupLabels.slice(0, Math.min(backups.length + 1, 3)).map((label, index) => {
           const choice = backups[index];
-          const name = choice && (modelOf(data, choice)?.name ?? 'Model unavailable');
+          const name = choice && (modelOf(data, choice)?.name ?? t('models.modelUnavailable'));
           return (
             <SettingRow
               key={label}
               label={label}
-              description={
-                index
-                  ? 'Takes over when the backup above can’t answer'
-                  : 'Takes over when the chat model is busy or down'
-              }
+              description={index ? t('models.backupTakesOver') : t('models.chatTakesOver')}
             >
               <ModelPicker
                 manageConnections={false}
                 target={backupTarget(data, index)}
                 value={
                   !choice
-                    ? 'None'
+                    ? t('botPanel.none')
                     : choice.connectionId === data.selection?.connectionId &&
                         choice.modelId === data.selection.modelId
-                      ? `${name} (your chat model)`
+                      ? t('models.yourChatModel', { name })
                       : name
                 }
               />
@@ -648,12 +674,8 @@ function ModelChoices() {
           );
         })}
       <SettingRow
-        label="Schedules and tasks"
-        description={
-          light
-            ? 'Light is the smaller model from your chat model’s provider, picked by Nod. It costs much less, but reads less and flags fewer time-sensitive things.'
-            : 'Schedules, checking your apps, and the tasks Nod starts from them'
-        }
+        label={t('models.schedulesAndTasks')}
+        description={light ? t('models.lightDescription') : t('models.scheduleDescription')}
       >
         <ModelPicker
           manageConnections={false}
@@ -664,10 +686,10 @@ function ModelChoices() {
           )}
           value={
             light
-              ? `Light · ${light.name}`
+              ? t('models.lightName', { name: light.name })
               : own
-                ? (modelOf(data, own)?.name ?? 'Model unavailable')
-                : 'Same as chat'
+                ? (modelOf(data, own)?.name ?? t('models.modelUnavailable'))
+                : t('models.sameAsChat')
           }
         />
       </SettingRow>
@@ -676,6 +698,7 @@ function ModelChoices() {
 }
 
 function ModelOverrides() {
+  const { t } = useTranslation('settings');
   const models = useModels();
   const schedules = usePageData<Schedule[]>(schedulesPath);
   const tasks = usePageData<Task[]>('/api/tasks');
@@ -726,22 +749,25 @@ function ModelOverrides() {
   return (
     <section className="model-overrides" aria-labelledby="model-overrides-heading">
       <div className="model-section-heading">
-        <h3 id="model-overrides-heading">Schedule and task overrides</h3>
+        <h3 id="model-overrides-heading">{t('models.overridesTitle')}</h3>
       </div>
       {rows.map((row) => (
         <SettingRow
           key={row.id}
           label={row.title}
-          description={row.kind === 'task' ? 'Task' : 'Schedule'}
+          description={row.kind === 'task' ? t('tasks.taskWord') : t('schedules.scheduleWord')}
         >
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            aria-label={`Open ${row.title}: ${modelOf(data, row.model)?.name ?? 'Model unavailable'}`}
+            aria-label={t('models.openOverride', {
+              title: row.title,
+              model: modelOf(data, row.model)?.name ?? t('models.modelUnavailable'),
+            })}
             onClick={() => openWork(row.kind, row.id, row.botId)}
           >
-            {modelOf(data, row.model)?.name ?? 'Model unavailable'}
+            {modelOf(data, row.model)?.name ?? t('models.modelUnavailable')}
             <ChevronRight size={14} aria-hidden="true" />
           </Button>
         </SettingRow>
@@ -892,7 +918,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
       {available && <ModelChoices />}
       {available && <ModelOverrides />}
       <div className="model-section-heading">
-        <h3>Providers</h3>
+        <h3>{t('models.providers')}</h3>
         <Button
           ref={addButton}
           type="button"
@@ -906,7 +932,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
             models.setError('');
           }}
         >
-          Add
+          {t('models.add')}
         </Button>
       </div>
       <div className="model-services">
@@ -932,7 +958,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                 <span>
                   {accounts.length === 1
                     ? connectionName(accounts[0]!, true)
-                    : `${accounts.length} connections`}
+                    : t('models.connectionsCount', { count: accounts.length })}
                 </span>
                 {reasons.map(({ id, account, reason }) => {
                   const failure = describeModelFailure(reason);
@@ -950,16 +976,18 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                 ) : (
                   <span className="model-service-dot" aria-hidden="true" />
                 )}
-                {attention ? 'Needs attention' : 'Connected'}
+                {attention
+                  ? i18n.t('settings:models.needsAttention')
+                  : t('common:voiceConnections.connected')}
               </span>
               <ActionMenu
-                label={`Manage ${modelProviderNames[provider]}`}
+                label={t('models.manageProvider', { provider: modelProviderNames[provider] })}
                 trigger={
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    title="Manage"
+                    title={i18n.t('settings:models.manage')}
                     onClick={(event) => {
                       trigger.current = event.currentTarget;
                       models.setError('');
@@ -983,10 +1011,10 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                       actions.push({
                         label:
                           connection.method !== 'api_key'
-                            ? 'Reconnect'
+                            ? t('models.reconnect')
                             : usesServerAddress(connection.provider)
-                              ? 'Add server'
-                              : 'Add key',
+                              ? i18n.t('settings:models.addServer')
+                              : i18n.t('settings:models.addKey'),
                         run: () =>
                           startConnection(
                             connection.provider,
@@ -1001,10 +1029,10 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                       actions.push({
                         label:
                           connection.status === 'connected'
-                            ? 'Reload models'
+                            ? i18n.t('settings:models.reloadModels')
                             : connection.status === 'loading'
-                              ? 'Load models'
-                              : 'Try again',
+                              ? i18n.t('settings:models.loadModels')
+                              : t('common:tryAgain'),
                         run: () =>
                           void models.change(
                             `/api/models/connections/${connection.id}/refresh`,
@@ -1017,7 +1045,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                       connection.models.length > 0
                     )
                       actions.push({
-                        label: 'Pricing',
+                        label: i18n.t('settings:models.pricing'),
                         run: () => {
                           const selected =
                             data.selection?.connectionId === connection.id
@@ -1037,12 +1065,14 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     actions.push(
                       connection.managed
                         ? {
-                            label: 'Remove',
-                            note: `Delete ${serverSetting(connection.provider)} in server settings`,
+                            label: i18n.t('common:remove'),
+                            note: t('models.deleteServerSetting', {
+                              setting: serverSetting(connection.provider),
+                            }),
                             disabled: true,
                           }
                         : {
-                            label: 'Remove',
+                            label: i18n.t('common:remove'),
                             destructive: true,
                             run: () =>
                               void models
@@ -1076,11 +1106,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           );
         })}
       </div>
-      {!connections.length && (
-        <p className="model-empty-state">
-          No providers yet. Use your plan, an API key or your own model server.
-        </p>
-      )}
+      {!connections.length && <p className="model-empty-state">{t('models.noProviders')}</p>}
       {!panel && models.error && !refreshShown && <Notice>{models.error}</Notice>}
       <Dialog
         open={!!panel}
@@ -1098,25 +1124,28 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           <DialogTitle tabIndex={-1} className="model-dialog-title">
             {panelProvider && <ModelProviderLogo provider={panelProvider} size={24} />}
             {panel?.type === 'providers'
-              ? 'Add provider'
+              ? t('models.addProvider')
               : panel?.type === 'connect'
-                ? `Connect ${modelProviderNames[panel.provider]}`
+                ? t('models.connectProvider', { provider: modelProviderNames[panel.provider] })
                 : panel?.type === 'pricing'
-                  ? 'Model pricing'
+                  ? t('models.modelPricing')
                   : panelProvider
                     ? modelProviderNames[panelProvider]
-                    : 'Providers'}
+                    : t('models.providers')}
           </DialogTitle>
           {panel?.type === 'providers' && (
             <>
               <SearchField
-                placeholder="Search providers"
-                aria-label="Search providers"
+                placeholder={i18n.t('settings:models.searchProviders')}
+                aria-label={i18n.t('settings:models.searchProviders')}
                 value={providerSearch}
                 onChange={(event) => setProviderSearch(event.target.value)}
                 onClear={() => setProviderSearch('')}
               />
-              <div className="model-provider-options" aria-label="Model providers">
+              <div
+                className="model-provider-options"
+                aria-label={i18n.t('settings:models.modelProviders')}
+              >
                 {listedProviders.map((provider) => (
                   <button
                     type="button"
@@ -1134,7 +1163,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                 ))}
                 {!listedProviders.length && (
                   <p className="model-empty" role="status">
-                    No matching providers.
+                    {i18n.t('settings:models.noMatchingProviders')}
                   </p>
                 )}
               </div>
@@ -1220,7 +1249,11 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     disabled={busy}
                   />
                   <Field
-                    label={usesServerAddress(panel.provider) ? 'API key (optional)' : 'API key'}
+                    label={
+                      usesServerAddress(panel.provider)
+                        ? t('models.apiKeyOptional')
+                        : t('models.apiKey')
+                    }
                   >
                     <Input
                       type="password"
@@ -1329,17 +1362,19 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
       <AlertDialog open={discard} onOpenChange={setDiscard}>
         <DialogContent aria-describedby={`${keyErrorId}-discard`} className="model-discard-dialog">
           <DialogTitle>
-            {panel?.type === 'pricing' ? 'Discard pricing changes?' : 'Discard connection details?'}
+            {panel?.type === 'pricing'
+              ? i18n.t('settings:models.discardPricing')
+              : i18n.t('settings:models.discardDetails')}
           </DialogTitle>
           <p id={`${keyErrorId}-discard`} className="model-intro">
-            These details haven’t been saved.
+            {i18n.t('settings:models.unsavedDetails')}
           </p>
           <div className="model-dialog-actions">
             <Button type="button" variant="secondary" onClick={() => setDiscard(false)}>
-              Keep editing
+              {i18n.t('settings:dialog.keepEditing')}
             </Button>
             <Button type="button" onClick={closePanel}>
-              Discard
+              {t('dialog.discard')}
             </Button>
           </div>
         </DialogContent>
@@ -1358,12 +1393,15 @@ export interface ModelTarget {
 
 function tokenPrice(pricing: ModelChoice['pricing']) {
   return pricing === 'variable'
-    ? 'Price varies'
+    ? i18n.t('settings:models.priceVaries')
     : !pricing
-      ? 'Price unavailable'
+      ? i18n.t('settings:models.priceUnavailable')
       : pricing.input === 0 && pricing.output === 0 && !pricing.cacheRead && !pricing.cacheWrite
-        ? 'Free tokens'
-        : `${modelPrice.format(pricing.input)} in · ${modelPrice.format(pricing.output)} out / 1M`;
+        ? i18n.t('settings:models.freeTokens')
+        : i18n.t('settings:models.pricePerMillion', {
+            input: modelPrice.format(pricing.input),
+            output: modelPrice.format(pricing.output),
+          });
 }
 
 export function workPrice(usage: WorkUsage | undefined, model: ModelChoice | undefined) {
@@ -1371,7 +1409,7 @@ export function workPrice(usage: WorkUsage | undefined, model: ModelChoice | und
   if (!usage || spent <= 0 || !model) return null;
   if (canReuseWorkCost(usage, model.id, model.pricing)) return money(spent);
   const value = repriceUsd(usage, model.pricing, model.audio);
-  return value === null ? 'No price' : `≈ ${money(value)}`;
+  return value === null ? i18n.t('settings:models.noPrice') : `≈ ${money(value)}`;
 }
 
 export function ModelPicker({
@@ -1391,6 +1429,7 @@ export function ModelPicker({
   appearance?: 'button' | 'quiet';
   value?: string;
 }) {
+  const { t } = useTranslation('settings');
   const models = useModels();
   const [saving, setSaving] = useState(false);
   const [targetError, setTargetError] = useState('');
@@ -1537,19 +1576,19 @@ export function ModelPicker({
     ? [shown, model && shown !== model.name ? model.name : undefined, sourceDescription]
         .filter(Boolean)
         .join(', ')
-    : 'not available';
+    : t('models.notAvailable');
   const triggerLabel = [
     label && label !== model?.name ? label : undefined,
     target || shown
-      ? `${target?.title ?? 'Choose model'}: ${modelLabel}`
+      ? `${target?.title ?? t('models.chooseModelTitle')}: ${modelLabel}`
       : canChoose
-        ? 'Choose a model'
-        : 'Connect a model',
+        ? t('models.chooseAModel')
+        : t('models.connectAModel'),
   ]
     .filter(Boolean)
     .join(', ');
   const triggerTitle = model
-    ? `${model.name} · ${sourceDescription}${model.audio ? ` · ${model.textModelName ? `Text support: ${model.textModelName}` : 'Text model unavailable'}` : ''}`
+    ? `${model.name} · ${sourceDescription}${model.audio ? ` · ${model.textModelName ? t('models.textSupport', { name: model.textModelName }) : t('models.textModelUnavailable')}` : ''}`
     : undefined;
   return (
     <div className="model-picker">
@@ -1567,7 +1606,9 @@ export function ModelPicker({
         {label ?? (
           <>
             <span className="model-picker-name">
-              {value ?? model?.name ?? (canChoose ? 'Choose a model' : 'Connect a model')}
+              {value ??
+                model?.name ??
+                (canChoose ? t('models.chooseAModel') : t('models.connectAModel'))}
             </span>
             {model || value ? <ChevronDown size={12} /> : <Plus size={16} />}
           </>
@@ -1578,7 +1619,7 @@ export function ModelPicker({
         connection?.status === 'reconnect' &&
         window.location.pathname !== '/settings/models' && (
           <a className="model-needs-reconnect" href="/settings/models">
-            Reconnect in {appPages['/settings/models']}
+            {t('models.reconnectIn', { page: appPages['/settings/models'] })}
           </a>
         )}
       <Dialog
@@ -1592,9 +1633,9 @@ export function ModelPicker({
           initialFocus={searchInput}
           finalFocus={() => (manage ? false : (trigger.current ?? false))}
         >
-          <DialogTitle>{target?.title ?? 'Choose a model'}</DialogTitle>
+          <DialogTitle>{target?.title ?? t('models.chooseAModel')}</DialogTitle>
           <p className="field-hint">
-            {target ? 'Applies from the next run.' : 'Applies to your next message.'}
+            {target ? t('models.appliesNextRun') : t('models.appliesNextMessage')}
           </p>
           <Autocomplete.Root
             inline
@@ -1614,8 +1655,8 @@ export function ModelPicker({
                     }}
                   />
                 }
-                placeholder="Search models or accounts"
-                aria-label="Search models or accounts"
+                placeholder={t('models.searchModels')}
+                aria-label={t('models.searchModels')}
                 onKeyDown={(event) => {
                   if (
                     event.key !== 'Enter' ||
@@ -1635,18 +1676,18 @@ export function ModelPicker({
                 onChange={setProvider}
                 disabled={busy}
                 options={[
-                  { value: 'all', label: 'All providers' },
+                  { value: 'all', label: t('models.allProviders') },
                   ...Array.from(new Set(connections.map((source) => source.provider))).map(
                     (value) => ({ value, label: modelProviderNames[value] }),
                   ),
                 ]}
                 labels={{
-                  choose: 'Filter model providers',
-                  search: 'Search model providers',
-                  placeholder: 'Search providers',
-                  clear: 'Clear provider search',
-                  list: 'Model providers',
-                  empty: 'No matching providers',
+                  choose: t('models.filterProviders'),
+                  search: t('models.searchProvidersTitle'),
+                  placeholder: t('models.searchProviders'),
+                  clear: t('models.clearProviderSearch'),
+                  list: t('models.modelProviders'),
+                  empty: t('models.noMatchingProvidersPlain'),
                 }}
               />
             </div>
@@ -1657,9 +1698,12 @@ export function ModelPicker({
               style={{ '--model-results-height': `${height}px` } as CSSProperties}
             >
               {(!!leading.length || !!groups.length) && (
-                <Autocomplete.List aria-label="Available models">
+                <Autocomplete.List aria-label={t('models.availableModels')}>
                   {!!leading.length && (
-                    <Autocomplete.Group className="model-option-group" aria-label="Defaults">
+                    <Autocomplete.Group
+                      className="model-option-group"
+                      aria-label={t('models.defaultsGroup')}
+                    >
                       {leading.map((item) => {
                         const { source, model: chosen } = describe(item.model);
                         const price = workPrice(usage, chosen);
@@ -1682,14 +1726,14 @@ export function ModelPicker({
                               <span className="model-option-detail">
                                 {chosen && source
                                   ? `${chosen.name} · ${modelProviderNames[source.provider]}`
-                                  : 'No model available'}
+                                  : t('models.noModelAvailable')}
                               </span>
                             </span>
                             <span className="model-option-capabilities" />
                             {price && (
                               <span
                                 className="model-option-price"
-                                aria-label={`${price} over 30 days`}
+                                aria-label={t('models.priceOver30', { price })}
                               >
                                 {price}
                               </span>
@@ -1731,51 +1775,53 @@ export function ModelPicker({
                               <span className="model-option-heading">
                                 <strong>{item.name}</strong>
                                 {recommended && (
-                                  <span className="model-option-recommended">Recommended</span>
+                                  <span className="model-option-recommended">
+                                    {t('models.recommended')}
+                                  </span>
                                 )}
                               </span>
                               {source.provider === 'google' &&
                                 (item.id === 'gemini-4-carbon' || item.id === 'gemini-4-neon') && (
                                   <span className="model-option-detail">
-                                    Requires paid API access
+                                    {t('models.requiresPaidApi')}
                                   </span>
                                 )}
                               {source.provider === 'google' && item.id === 'gemini-4-hydrogen' && (
                                 <span className="model-option-detail">
-                                  Limited free access available
+                                  {t('models.limitedFreeAvailable')}
                                 </span>
                               )}
                               {source.provider === 'google' && item.id === 'gemini-3.8-flash' && (
                                 <span className="model-option-detail">
-                                  Lower cost · Limited free access
+                                  {t('models.lowerCostLimited')}
                                 </span>
                               )}
                               {item.audio && (
                                 <span className="model-option-detail">
                                   {item.textModelName
-                                    ? `Text support: ${item.textModelName}`
-                                    : 'Text model unavailable'}
+                                    ? t('models.textSupport', { name: item.textModelName })
+                                    : t('models.textModelUnavailable')}
                                 </span>
                               )}
                             </span>
                             <span className="model-option-capabilities">
                               {item.images && (
-                                <Tooltip content="Reads images">
-                                  <span role="img" aria-label="Reads images">
+                                <Tooltip content={t('models.readsImages')}>
+                                  <span role="img" aria-label={t('models.readsImages')}>
                                     <FileImage size={14} />
                                   </span>
                                 </Tooltip>
                               )}
                               {item.audio && (
-                                <Tooltip content="Audio input">
-                                  <span role="img" aria-label="Audio input">
+                                <Tooltip content={t('models.audioInput')}>
+                                  <span role="img" aria-label={t('models.audioInput')}>
                                     <FileAudio size={14} />
                                   </span>
                                 </Tooltip>
                               )}
                               {item.efforts.some((effort) => effort !== 'off') && (
-                                <Tooltip content="Extra thinking">
-                                  <span role="img" aria-label="Extra thinking">
+                                <Tooltip content={t('models.extraThinking')}>
+                                  <span role="img" aria-label={t('models.extraThinking')}>
                                     <Brain size={14} />
                                   </span>
                                 </Tooltip>
@@ -1786,8 +1832,8 @@ export function ModelPicker({
                                 className="model-option-price"
                                 aria-label={
                                   pricedUsage
-                                    ? `${price} over 30 days`
-                                    : `${price} tokens in US dollars`
+                                    ? t('models.priceOver30', { price })
+                                    : t('models.priceTokensUsd', { price })
                                 }
                               >
                                 {price}
@@ -1805,7 +1851,7 @@ export function ModelPicker({
               )}
               {!choices.length && (
                 <div className="model-picker-empty" role="status">
-                  <span>No matching models.</span>
+                  <span>{t('models.noMatchingModels')}</span>
                   <Button
                     type="button"
                     variant="ghost"
@@ -1816,7 +1862,7 @@ export function ModelPicker({
                       searchInput.current?.focus();
                     }}
                   >
-                    Clear filters
+                    {t('models.clearFilters')}
                   </Button>
                 </div>
               )}
@@ -1824,13 +1870,13 @@ export function ModelPicker({
           </Autocomplete.Root>
           <div className="model-picker-footer">
             <span role="status">
-              {choices.length} {choices.length === 1 ? 'model' : 'models'}
+              {t('models.modelsCount', { count: choices.length })}
               {pricedUsage
-                ? ' · Prices show the last 30 days of this work on each model.'
+                ? t('models.pricesWorkLast30')
                 : target
-                  ? ' · Prices in USD per million tokens.'
+                  ? t('models.pricesPerMillionNote')
                   : connections.some((source) => listsPrices(source.provider))
-                    ? ' · Router prices in USD; rates can vary.'
+                    ? t('models.pricesRouterNote')
                     : ''}
             </span>
             {manageConnections && (
@@ -1844,7 +1890,7 @@ export function ModelPicker({
                 }}
               >
                 <SlidersHorizontal size={15} />
-                Manage connections
+                {t('models.manageConnections')}
               </Button>
             )}
           </div>
@@ -1856,7 +1902,7 @@ export function ModelPicker({
           className="model-settings-dialog"
           finalFocus={() => trigger.current ?? false}
         >
-          <DialogTitle>Models</DialogTitle>
+          <DialogTitle>{t('sections.models')}</DialogTitle>
           <ModelSettings />
         </DialogContent>
       </Dialog>

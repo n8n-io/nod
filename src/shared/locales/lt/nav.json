@@ -21,5 +21,6 @@
   "noJobYet": "Dar nėra užduoties",
   "mainAssistant": "Pagrindinis jūsų asistentas",
   "closeSettings": "Uždaryti nustatymus",
-  "settingsFor": "{name} nustatymai"
+  "settingsFor": "{name} nustatymai",
+  "optionsFor": "{name} parinktys"
 }

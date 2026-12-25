@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Combobox } from '@base-ui/react/combobox';
 import { actionMenuTabTarget } from './action-menu';
 import { Check, ChevronDown } from './icons';
@@ -43,6 +44,7 @@ type SearchPickerProps = {
 );
 
 export function SearchPicker(props: SearchPickerProps) {
+  const { t } = useTranslation('common');
   const { options: choices, labels, disabled = false, labelledBy, className = '', icon } = props;
   const selectedValues = props.multiple ? props.value : [props.value];
   const [open, setOpen] = useState(false);
@@ -243,7 +245,7 @@ export function SearchPicker(props: SearchPickerProps) {
                     search.current?.focus({ preventScroll: true });
                   }}
                 >
-                  Clear all
+                  {t('settings:apps.clearAll')}
                 </Button>
                 <Button
                   type="button"
@@ -251,7 +253,7 @@ export function SearchPicker(props: SearchPickerProps) {
                   size="sm"
                   onClick={() => changeOpen(false)}
                 >
-                  Done
+                  {t('common:actionCard.done')}
                 </Button>
               </div>
             )}

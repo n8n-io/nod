@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Webbplatsdomän",
   "willBeRemoved": "Kommer att tas bort",
-  "fileKeysUnusable": "{count, plural, one {# autentiserarnyckel som Nod inte kan använda} other {# autentiserarnycklar som Nod inte kan använda}}"
+  "fileKeysUnusable": "{count, plural, one {# autentiserarnyckel som Nod inte kan använda} other {# autentiserarnycklar som Nod inte kan använda}}",
+  "suggestLogin": "Webbplatsinloggning",
+  "noPaymentCards": "Inga betalkort ännu.",
+  "noLogins": "Inga inloggningar än."
 }

@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Domena spletnega mesta",
   "willBeRemoved": "Bo odstranjeno",
-  "fileKeysUnusable": "{count, plural, one {# ključ avtentikatorja, ki ga Nod ne more uporabiti} two {# ključa avtentikatorja, ki ju Nod ne more uporabiti} few {# ključi avtentikatorja, ki jih Nod ne more uporabiti} other {# ključev avtentikatorja, ki jih Nod ne more uporabiti}}"
+  "fileKeysUnusable": "{count, plural, one {# ključ avtentikatorja, ki ga Nod ne more uporabiti} two {# ključa avtentikatorja, ki ju Nod ne more uporabiti} few {# ključi avtentikatorja, ki jih Nod ne more uporabiti} other {# ključev avtentikatorja, ki jih Nod ne more uporabiti}}",
+  "suggestLogin": "Prijava za spletno mesto",
+  "noPaymentCards": "Plačilnih kartic še ni.",
+  "noLogins": "Ni še prijav."
 }

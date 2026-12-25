@@ -21,5 +21,6 @@
   "noJobYet": "No job yet",
   "mainAssistant": "Your main assistant",
   "closeSettings": "Close settings",
-  "settingsFor": "{name} settings"
+  "settingsFor": "{name} settings",
+  "optionsFor": "{name} options"
 }

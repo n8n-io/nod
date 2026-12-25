@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Doména webu",
   "willBeRemoved": "Bude odstránený",
-  "fileKeysUnusable": "{count, plural, one {# kľúč autentikátora, ktorý Nod nemôže použiť} few {# kľúče autentikátora, ktoré Nod nemôže použiť} other {# kľúčov autentikátora, ktoré Nod nemôže použiť}}"
+  "fileKeysUnusable": "{count, plural, one {# kľúč autentikátora, ktorý Nod nemôže použiť} few {# kľúče autentikátora, ktoré Nod nemôže použiť} other {# kľúčov autentikátora, ktoré Nod nemôže použiť}}",
+  "suggestLogin": "Prihlasovacie údaje na web",
+  "noPaymentCards": "Zatiaľ žiadne platobné karty.",
+  "noLogins": "Zatiaľ žiadne prihlásenia."
 }

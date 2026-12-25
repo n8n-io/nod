@@ -93,5 +93,7 @@
   "usernameOrEmail": "Utilisateur ou e-mail",
   "vault": "Coffre-fort",
   "websiteDomain": "Domaine du site web",
-  "willBeRemoved": "Sera retirée"
+  "willBeRemoved": "Sera retirée",
+  "noPaymentCards": "Pas encore de cartes de paiement.",
+  "noLogins": "Aucune connexion pour l'instant."
 }

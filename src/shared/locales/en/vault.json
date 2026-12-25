@@ -93,5 +93,7 @@
   "usernameOrEmail": "Username or email",
   "vault": "Vault",
   "websiteDomain": "Website domain",
-  "willBeRemoved": "Will be removed"
+  "willBeRemoved": "Will be removed",
+  "noPaymentCards": "No payment cards yet.",
+  "noLogins": "No logins yet."
 }

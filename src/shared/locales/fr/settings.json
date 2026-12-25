@@ -182,7 +182,11 @@
     "waitingSignIn": "En attente de la connexion",
     "whatsappDescription": "Pour écrire à Nod depuis votre WhatsApp personnel, liez‑le dans les canaux. Vous pouvez ici connecter un compte WhatsApp Business, afin que Nod envoie des messages depuis cette entreprise. Un compte Meta Business est nécessaire.",
     "whatsappTitle": "Discuter avec Nod sur WhatsApp ?",
-    "yourAddress": "Votre adresse {name}"
+    "yourAddress": "Votre adresse {name}",
+    "accountsNamed": "comptes {name}",
+    "accountFallback": "compte {name}",
+    "disconnectNamed": "Déconnecter {label}",
+    "signInFailedNamed": "{name} ne s'est pas connecté. Réessayez avec une nouvelle fenêtre de connexion."
   },
   "artifacts": {
     "cancel": "Annuler",
@@ -215,7 +219,13 @@
     "typeImages": "Images",
     "typeSlides": "Présentations",
     "version": "Version {version}",
-    "view": "Vue"
+    "view": "Vue",
+    "versionedName": "{title} (version {version})",
+    "showArtifacts": "Afficher les artefacts",
+    "optionsFor": "Options pour {title}",
+    "options": "Possibilités",
+    "grid": "Grille",
+    "list": "Liste"
   },
   "botPanel": {
     "allConnectedApps": "Toutes les apps connectées",
@@ -376,7 +386,11 @@
     "verifying": "Vérification…",
     "whatsappDescription": "Discutez avec Nod dans WhatsApp.",
     "yourAccount": "Votre compte",
-    "yourChannels": "Vos canaux"
+    "yourChannels": "Vos canaux",
+    "disconnectNamed": "Déconnecter {name}",
+    "start": "Commencer",
+    "linkAnother": "Associer un autre compte",
+    "updateConnection": "Mettre à jour la connexion"
   },
   "chromeBrowser": {
     "activeTab": "Onglet actif : {site}",
@@ -407,7 +421,8 @@
     "removeAccess": "Retirer l’accès Chrome de {host}",
     "stop": "Arrêter",
     "title": "Utiliser votre navigateur Chrome (sur votre machine)",
-    "waiting": "En attente de connexion de l’extension Chrome..."
+    "waiting": "En attente de connexion de l’extension Chrome...",
+    "stopping": "Arrêt..."
   },
   "computerUse": {
     "accessibility": "Accessibilité",
@@ -486,7 +501,10 @@
     "zoneEmpty": "Aucun fuseau horaire trouvé.",
     "zoneList": "Fuseaux horaires",
     "zonePlaceholder": "Rechercher une ville ou un fuseau horaire",
-    "zoneSearch": "Rechercher des fuseaux horaires"
+    "zoneSearch": "Rechercher des fuseaux horaires",
+    "twelveHourHelp": "Temps de 12 heures. Tapez les heures et les minutes, puis choisissez AM ou PM.",
+    "twentyFourHourHelp": "Temps de 24 heures. Tapez les heures et les minutes.",
+    "segmentHelp": "Changez la valeur de haut en bas ; la gauche et la droite se déplacent entre les heures et les minutes."
   },
   "desktopApp": {
     "heading": "Application de bureau",
@@ -718,7 +736,10 @@
     "whenToUseWas": "Quand l’utiliser était : {description}",
     "writeNoteFirst": "Écrivez une note avant d’enregistrer.",
     "writtenByYou": "Écrite par vous.",
-    "yesKeep": "Oui, la conserver"
+    "yesKeep": "Oui, la conserver",
+    "importPromptIntro": "Je passe à un nouvel assistant. Listez tout ce que vous savez sur moi : vos souvenirs enregistrés, mes instructions personnalisées et ce que vous avez appris sur moi lors de nos discussions. Gardez mes propres mots là où vous le pouvez.",
+    "importPromptFormat": "Écrivez un fait par ligne, en commençant par {bullet}, sous le titre qui vous convient le mieux :",
+    "importPromptPrivacy": "Oubliez les mots de passe, les codes et les numéros de carte ou de compte. Répondez avec un bloc de code et rien d'autre."
   },
   "models": {
     "accountIdLabel": "ID du compte",
@@ -891,7 +912,35 @@
     "workspaceLabel": "Espace de travail",
     "workspacePlaceholder": "Choisir un espace de travail",
     "wouldHaveCost": "Avec ces choix, les 30 derniers jours auraient coûté environ {projected} au lieu de {recorded}.",
-    "yourModels": "Vos modèles"
+    "yourModels": "Vos modèles",
+    "getApiKey": "Récupérer la clé API",
+    "accessChecked": "L'accès est vérifié après avoir sélectionné un modèle.",
+    "googlePricing": "Gemini 4 Hydrogen et Gemini 3.8 Flash incluent <0>un accès gratuit limité</0> (avec <1>différents termes d'utilisation des données</1>). Gemini 4 Carbon et Neon nécessitent un accès payant à API. Les forfaits de connexion à Google et d'application AI sont distincts de l'accès API.",
+    "workersToken": "Utilisez un jeton avec les autorisations Workers AI Read et Edit. <0>Configuration du jeton</0>",
+    "gatewayToken": "Utilisez un jeton avec les autorisations de lecture et d'exécution d'AI Gateway. Ajoutez Read aux jetons créés à partir de la passerelle. <0>Configuration du jeton</0>",
+    "backup": "Sauvegarde",
+    "secondBackup": "Deuxième sauvegarde",
+    "thirdBackup": "Troisième sauvegarde",
+    "schedulesAndTasksTitle": "Modèle pour les plannings et les tâches",
+    "lightPicked": "Light, choisi par Nod",
+    "chatWithText": "Quand tu parles à Nod. Prise en charge du texte : {name}.",
+    "chatNoText": "Quand tu parles à Nod. Modèle de texte indisponible.",
+    "chat": "Quand tu parles à Nod",
+    "backupTakesOver": "Prend le relais lorsque la sauvegarde ci-dessus ne peut pas répondre",
+    "chatTakesOver": "Prend le relais lorsque le modèle de chat est occupé ou en panne",
+    "yourChatModel": "{name} (votre modèle de chat)",
+    "schedulesAndTasks": "Horaires et tâches",
+    "lightDescription": "Light est le plus petit modèle du fournisseur de votre modèle de chat, choisi par Nod. Cela coûte beaucoup moins cher, mais lit moins et signale moins de choses urgentes.",
+    "scheduleDescription": "Planifications, vérification de vos applications et tâches que Nod démarre à partir d'elles",
+    "lightName": "Lumière · {name}",
+    "overridesTitle": "Remplacements de planning et de tâches",
+    "openOverride": "Ouvrir {title} : {model}",
+    "providers": "Fournisseurs",
+    "connectionsCount": "{count, plural, one {# connexion} other {# connexions}}",
+    "deleteServerSetting": "Supprimez {setting} dans les paramètres du serveur",
+    "noProviders": "Aucun fournisseur pour l'instant. Utilisez votre plan, une clé API ou votre propre serveur de modèles.",
+    "addProvider": "Ajouter un fournisseur",
+    "apiKeyOptional": "Clé API (facultatif)"
   },
   "needsAttention": "Nécessite votre attention",
   "preparation": {
@@ -1098,7 +1147,27 @@
     "whenFridays": "Les vendredis",
     "whenMondays": "Les lundis",
     "whenWeekdayMornings": "Les matins de semaine",
-    "yourSchedules": "Vos planifications"
+    "yourSchedules": "Vos planifications",
+    "newPlanPrompt": "Aidez-moi à créer un planning. Posez-moi une question à la fois pour savoir quoi faire et quand.",
+    "adjustPrompt": "Aidez-moi à ajuster l'horaire {title}, {when} ({timeZone}). Demandez-moi ce que je veux changer.",
+    "updatedTitle": "{title} mis à jour.",
+    "chatApp": "votre application de chat",
+    "deliverySent": "Envoyé à {channel}",
+    "deliveryWaiting": "En attente d'envoi à {channel}",
+    "deliveryUnconfirmed": "{channel} n'a pas confirmé la livraison",
+    "deliveryBlocked": "N'a pas atteint {channel} : {reason}",
+    "deliveryBlockedNoReason": "Je n'ai pas atteint {channel}",
+    "deliveryNotSent": "Non envoyé à {channel}",
+    "deliveryWeb": "Affiché dans Nod uniquement",
+    "block": {
+      "message_owner_changed": "le message appartient à un autre compte",
+      "question_closed": "la question a déjà reçu une réponse",
+      "channel_access_changed": "l'accès à la chaîne a été modifié",
+      "reply_window_closed": "la fenêtre de réponse de l'application de chat est fermée",
+      "message_changed": "le message a changé",
+      "presentation_unavailable": "Nod n'a pas pu préparer le message",
+      "thread_changed": "la conversation a changé"
+    }
   },
   "sections": {
     "computer": "Utilisation de l'ordinateur",
@@ -1218,5 +1287,18 @@
     "voice": "Voix",
     "voiceConnection": "Connexion vocale",
     "waiting": "En attente de l’autorisation…"
+  },
+  "analytics": {
+    "never": "Jamais",
+    "days": "{count, plural, one {# jour} other {# jours}}",
+    "serverId": "ID d'analyse du serveur",
+    "id": "ID d'analyse",
+    "include": "Incluez cet identifiant lorsque vous écrivez à <0>privacy@n8n.io</0> (et votre adresse e-mail, le cas échéant) pour supprimer vos données d'utilisation ou vos traces de conversation.",
+    "remote": "Incluez également votre ID Desktop Analytics (depuis Nod → Copier l'ID Desktop Analytics dans la barre de menu) pour supprimer les événements de l'application de bureau.",
+    "local": "La suppression des données locales efface cet identifiant, copiez-le donc d'abord.",
+    "copyUnavailable": "La copie n'est pas disponible ici. Sélectionnez l'ID pour le copier.",
+    "copyFailed": "Impossible de copier l'ID Analytics. Sélectionnez l'ID pour le copier.",
+    "savedToolOutputs": "Sorties d'outils enregistrées",
+    "savedToolOutputsDescription": "Supprimez immédiatement et définitivement les sorties enregistrées de l’outil d’espace de travail plus anciennes, y compris celles existantes. Les conversations et la mémoire ne sont pas affectées."
   }
 }

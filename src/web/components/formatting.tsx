@@ -160,9 +160,7 @@ export function EditorFormatting({
     );
   if (failure)
     return (
-      <Notice onDismiss={() => setFailure('')}>
-        Could not load the formatting controls. {failure}
-      </Notice>
+      <Notice onDismiss={() => setFailure('')}>{t('format.loadFailed', { error: failure })}</Notice>
     );
   return Menu && editor ? (
     <Menu

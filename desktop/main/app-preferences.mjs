@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { canonicalLanguage } from '../../src/shared/locales/canonical.mjs';
 
 const defaults = {
   locale: null,
@@ -18,9 +19,10 @@ function validate(input, complete = false) {
     throw new Error('Check your preferences and try again.');
   if (Object.keys(input).some((field) => !fields.includes(field)))
     throw new Error('These preferences are not supported.');
-  if (complete && fields.some((field) => !Object.hasOwn(input, field)))
+  if (complete && fields.some((field) => field !== 'language' && !Object.hasOwn(input, field)))
     throw new Error('Nod could not read your preferences.');
   const result = { ...input };
+  if (complete && !Object.hasOwn(result, 'language')) result.language = null;
   if (Object.hasOwn(result, 'locale') && result.locale !== null) {
     try {
       if (typeof result.locale !== 'string' || result.locale.length > 35) throw new Error();
@@ -34,9 +36,9 @@ function validate(input, complete = false) {
   if (Object.hasOwn(result, 'language') && result.language !== null) {
     try {
       if (typeof result.language !== 'string' || result.language.length > 35) throw new Error();
-      const [locale] = Intl.getCanonicalLocales(result.language.trim());
-      if (!locale || !Intl.DateTimeFormat.supportedLocalesOf(locale).length) throw new Error();
-      result.language = locale;
+      const language = canonicalLanguage(result.language);
+      if (!language) throw new Error();
+      result.language = language;
     } catch {
       throw new Error('Choose a supported language.');
     }

@@ -297,14 +297,19 @@ export async function connectToServer(
       if (response.status === 401)
         return webText('session.checkToken', 'Check your token and try again.');
       const { message } = await responseError(response);
-      return `Could not connect (HTTP ${response.status}): ${reason(message)}`;
+      return webText('session.connectHttp', 'Could not connect (HTTP {status}): {reason}', {
+        status: response.status,
+        reason: reason(message),
+      });
     }
     if (!(await onConnected()))
       return webText('session.serverSessionFailed', 'The server session could not be opened.');
     return '';
   } catch (cause) {
     return cause instanceof Error
-      ? `Could not connect: ${reason(cause.message)}`
+      ? webText('session.connectCause', 'Could not connect: {reason}', {
+          reason: reason(cause.message),
+        })
       : webText('session.couldNotConnect', 'Could not connect. Try again.');
   }
 }

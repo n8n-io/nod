@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Weboldal domainje",
   "willBeRemoved": "El lesz távolítva",
-  "fileKeysUnusable": "{count, plural, one {# hitelesítő kulcs, amelyet a Nod nem tud használni} other {# hitelesítő kulcs, amelyet a Nod nem tud használni}}"
+  "fileKeysUnusable": "{count, plural, one {# hitelesítő kulcs, amelyet a Nod nem tud használni} other {# hitelesítő kulcs, amelyet a Nod nem tud használni}}",
+  "suggestLogin": "Bejelentkezés webhelyre",
+  "noPaymentCards": "Még nincs fizetési kártya.",
+  "noLogins": "Még nincsenek bejelentkezések."
 }

@@ -286,9 +286,9 @@ function SheetView({
   useEffect(() => {
     if (!active) return;
     onDetail(
-      `${formatNumber(total)} ${total === 1 ? 'row' : 'rows'} · ${formatNumber(totalColumns)} ${totalColumns === 1 ? 'column' : 'columns'}`,
+      `${t('attachmentData.rowCount', { count: total })} · ${t('attachmentData.columnCount', { count: totalColumns })}`,
     );
-  }, [active, onDetail, total, totalColumns]);
+  }, [active, onDetail, total, totalColumns, t]);
   const commitEdit = (rawRow: number, col: number, value: string) => {
     const original = originalEditValue(rawRow, col);
     const key = cellKey(selected, rawRow, col);
@@ -579,7 +579,9 @@ function SheetView({
             </tbody>
           </table>
           {total > rowIndices.length && (
-            <p className="artifact-sheet-limit">Showing the first {baseRows.length} rows.</p>
+            <p className="artifact-sheet-limit">
+              {t('attachmentData.rowLimit', { count: baseRows.length })}
+            </p>
           )}
         </div>
       ) : (
@@ -776,7 +778,7 @@ function MarkdownView({ text }: { text: string }) {
                 <span>{children}</span>
               );
             },
-            img: ({ alt }) => <span>{alt || 'Image'}</span>,
+            img: ({ alt }) => <span>{alt || i18n.t('common:message.image')}</span>,
             pre: ({ children }) => {
               const code = children as ReactElement<{ className?: string; children?: ReactNode }>;
               const language = /language-([\w+-]+)/.exec(code?.props?.className ?? '')?.[1];
@@ -822,7 +824,7 @@ function DocumentView({
       .then(({ html, words }) => {
         if (!active) return;
         setHtml(html);
-        onDetail(`${formatNumber(words)} ${words === 1 ? 'word' : 'words'}`);
+        onDetail(i18n.t('settings:botPanel.words', { count: words }));
       })
       .catch(() => {
         if (active) onError();
@@ -830,7 +832,7 @@ function DocumentView({
     return () => {
       active = false;
     };
-  }, [buffer, onDetail, onError]);
+  }, [buffer, onDetail, onError, i18n.language]);
   const page = useMemo(() => (html === null ? null : documentFrame(html, stage)), [html, stage]);
   return page === null ? (
     <PreviewLoading />
@@ -949,15 +951,15 @@ export default function AttachmentData({
   useEffect(() => {
     if (content?.kind === 'archive') {
       const files = content.entries.filter((entry) => !entry.folder);
-      onDetail(`${formatNumber(files.length)} ${files.length === 1 ? 'file' : 'files'}`);
+      onDetail(t('attachmentData.fileCount', { count: files.length }));
     } else if (source !== null && (kind === 'text' || mode === 'code')) {
       const lines = source.replace(/\r?\n$/, '').split('\n').length;
-      onDetail(`${formatNumber(lines)} ${lines === 1 ? 'line' : 'lines'}`);
+      onDetail(t('attachmentData.lineCount', { count: lines }));
     } else if (source !== null && kind === 'markdown') {
       const words = source.split(/\s+/).filter(Boolean).length;
-      onDetail(`${formatNumber(words)} ${words === 1 ? 'word' : 'words'}`);
+      onDetail(t('settings:botPanel.words', { count: words }));
     } else if (kind === 'html') onDetail('');
-  }, [content, source, kind, mode, onDetail]);
+  }, [content, source, kind, mode, onDetail, t]);
   const frame = useMemo(
     () => (kind === 'html' && text !== null ? sandboxedDocument(text, escapeForwarder) : null),
     [kind, text],
@@ -1048,7 +1050,7 @@ export default function AttachmentData({
     return (
       <div className="artifact-empty" role="status">
         <FileText size={32} aria-hidden="true" />
-        This file is empty.
+        {t('attachmentData.fileEmpty')}
       </div>
     );
   if (kind === 'n8n-workflow' && mode === 'preview')

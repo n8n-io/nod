@@ -21,5 +21,6 @@
   "noJobYet": "Ancora nessun lavoro",
   "mainAssistant": "Il tuo assistente principale",
   "closeSettings": "Chiudi le impostazioni",
-  "settingsFor": "Impostazioni di {name}"
+  "settingsFor": "Impostazioni di {name}",
+  "optionsFor": "opzioni {name}"
 }

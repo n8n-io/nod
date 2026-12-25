@@ -27,6 +27,12 @@
     "uncertainBodyNoApp": "The app didn't confirm it, and Nod won't retry it. Check the app before trying again.",
     "waitingCode": "Waiting for a security code",
     "working": "Working…",
+    "approvalUnrequested": "Your messages and rules don’t cover this",
+    "approvalRule": "One of your rules asks first",
+    "approvalBackground": "Your notification rule doesn’t cover this",
+    "approvalSchedule": "The schedule doesn’t cover this",
+    "approvalCheckFailed": "The action check failed",
+    "approvalAnswerRejected": "The action check gave no usable answer",
     "yourAnswer": "Your answer"
   },
   "app": {
@@ -50,6 +56,7 @@
     "code": "Code",
     "copyContents": "Copy contents",
     "copyFailed": "Could not copy. {reason} Select the text or download the file.",
+    "drag": "Drag {name}",
     "fullWidth": "Full width",
     "next": "Next file",
     "preview": "Preview",
@@ -67,7 +74,8 @@
     "loadingPreview": "Loading preview",
     "page": "Page",
     "pages": "{count, plural, one {# page} other {# pages}}",
-    "previewUnavailable": "Preview unavailable"
+    "previewUnavailable": "Preview unavailable",
+    "video": "Video"
   },
   "attachmentData": {
     "archiveEmpty": "This archive is empty",
@@ -90,11 +98,23 @@
     "sheets": "Sheets",
     "spreadsheetNoSheets": "This spreadsheet has no sheets to convert.",
     "spreadsheetTooLarge": "This spreadsheet is too large to convert.",
-    "tooLarge": "This file is too large to preview"
+    "tooLarge": "This file is too large to preview",
+    "rowLimit": "Showing the first {count} rows.",
+    "fileEmpty": "This file is empty.",
+    "rowCount": "{count, plural, one {# row} other {# rows}}",
+    "columnCount": "{count, plural, one {# column} other {# columns}}",
+    "fileCount": "{count, plural, one {# file} other {# files}}",
+    "lineCount": "{count, plural, one {# line} other {# lines}}",
+    "fileReadFailed": "The file could not be read ({status})."
   },
   "attachmentImages": {
     "gallery": "Open in gallery",
-    "openInGallery": "Open {name} in gallery"
+    "openInGallery": "Open {name} in gallery",
+    "more": "+{count} more",
+    "imageCount": "{count, plural, one {# image} other {# images}}",
+    "attachmentCount": "{count, plural, one {# attachment} other {# attachments}}",
+    "viewImage": "View image {current} of {total}",
+    "viewAttachment": "View attachment {current} of {total}"
   },
   "attachmentPdf": {
     "documentAria": "PDF document",
@@ -107,7 +127,10 @@
     "unavailable": "PDF preview unavailable",
     "viewAria": "PDF view",
     "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out"
+    "zoomOut": "Zoom out",
+    "workerUnavailable": "PDF worker unavailable.",
+    "canvasUnavailable": "PDF canvas unavailable.",
+    "pageAria": "PDF page {number}"
   },
   "attachmentSlides": {
     "notPresentation": "Not a presentation.",
@@ -225,7 +248,9 @@
   "canvas": {
     "closeDetails": "Close details",
     "fitView": "Fit to view",
-    "openIn": "Open in n8n"
+    "openIn": "Open in n8n",
+    "workflow": "Workflow",
+    "nodeCount": "{count, plural, one {# node} other {# nodes}}"
   },
   "chart": {
     "barAria": "{label}. {readings}",
@@ -305,7 +330,14 @@
     "tasksRunning": "{count, plural, one {# task running} other {# tasks running}}",
     "title": "Chat",
     "useModel": "Use {name}",
-    "waitingToSend": "Waiting to send…"
+    "waitingToSend": "Waiting to send…",
+    "unreadNotFound": "Could not find the first unread message.",
+    "retry": "Retry",
+    "findingNew": "Finding new messages",
+    "loadingEarlier": "Loading earlier messages",
+    "backToMemory": "Back to Memory",
+    "connectionCancelled": "{name} connection cancelled. Try again in chat.",
+    "connectionFailed": "{name} could not connect. Try again in chat."
   },
   "chatTools": {
     "goToPage": "Go to a page, file, or task",
@@ -332,6 +364,7 @@
     "attachFiles": "Attach files",
     "attachFilesHint": "Attach files or paste an image",
     "attachmentUnavailable": "An attachment is unavailable.",
+    "attachmentSize": "{name} · {size} bytes",
     "cancelReply": "Cancel reply",
     "checkFailed": "Check failed",
     "checking": "Checking…",
@@ -368,7 +401,9 @@
     "uploadingFile": "Uploading {name}",
     "waiting": "Waiting…",
     "waitingToUploadFile": "Waiting to upload {name}",
-    "writeTo": "Message {name}"
+    "writeTo": "Message {name}",
+    "attachAgain": "Attach these files again: {names}",
+    "fileTooLarge": "{names} must be {size} MB or smaller. The other files were kept."
   },
   "computer": {
     "chooseFolder": "Choose folder",
@@ -389,7 +424,11 @@
     "restartSetup": "Restart Nod to try setting up your workspace again.",
     "settingsUnavailable": "Desktop settings are unavailable.",
     "updatesUnavailable": "Desktop updates are unavailable.",
-    "zoomUnavailable": "Desktop zoom is unavailable."
+    "zoomUnavailable": "Desktop zoom is unavailable.",
+    "updateInstallWsl": "Update Nod to install WSL from here.",
+    "updateImportRuntime": "Update Nod to choose a Runtime pack from here.",
+    "updateChooseFolder": "Update Nod to choose a folder for the private computer from here.",
+    "updateResetComputer": "Update Nod to reset the private computer from here."
   },
   "desktopUpdate": {
     "changesAria": "Nod {version} changes",
@@ -436,6 +475,8 @@
   },
   "feedback": {
     "activity": "Activity",
+    "attachmentName": "attachment-{number}",
+    "screenshotName": "screenshot",
     "agent": "Agent",
     "agentActivity": "Agent activity",
     "app": "App",
@@ -544,7 +585,8 @@
     "unsafeReport": "This report cannot be shared safely. Refresh it or continue without a report.",
     "viewFeedback": "View feedback",
     "yes": "Yes",
-    "you": "You"
+    "you": "You",
+    "tooLong": "Feedback can contain up to {limit, number} characters, including formatting. Shorten it before adding more."
   },
   "feedbackEditor": {
     "add": "Add",
@@ -635,7 +677,9 @@
     "saveToDownloads": "Save to Downloads",
     "savedToDownloads": "Saved to Downloads",
     "showInFolder": "Show in folder",
-    "useInMessage": "Use {name} in message"
+    "useInMessage": "Use {name} in message",
+    "pdfFile": "PDF",
+    "csvFile": "CSV file"
   },
   "format": {
     "bold": "Bold",
@@ -649,7 +693,8 @@
     "orderedList": "Numbered list",
     "paragraph": "Text",
     "textStyle": "Text style",
-    "underline": "Underline"
+    "underline": "Underline",
+    "loadFailed": "Could not load the formatting controls. {error}"
   },
   "goTo": "Go to {name}",
   "hide": "Hide",
@@ -658,7 +703,8 @@
     "cancel": "Cancel link",
     "placeholder": "Type or paste a link",
     "remove": "Remove link",
-    "url": "Link URL"
+    "url": "Link URL",
+    "invalid": "Enter a valid website link."
   },
   "liveLine": {
     "gotMessage": "Got your message. I’ll read it after this step.",
@@ -755,7 +801,9 @@
     "seeSchedules": "See schedules",
     "visualFailed": "Nod could not load the visual. Reload Nod to try again.",
     "yourReaction": "Your reaction: {name}. Click to remove",
-    "yourself": "yourself"
+    "yourself": "yourself",
+    "choicesLoadFailed": "Could not load the choices. {error}",
+    "fileControlsLoadFailed": "Nod could not load the file controls. {error}"
   },
   "messageLinks": {
     "connectApp": "Connect app",
@@ -934,7 +982,8 @@
       "onNote": "Notifications are on.",
       "sample": "Your morning brief is ready: 3 calls today, the first at 9:30 with Maya.",
       "settingsNote": "Change it anytime in Settings.",
-      "turnOn": "Turn on notifications"
+      "turnOn": "Turn on notifications",
+      "now": "now"
     },
     "personal": {
       "actionSuffix": "for {name}",
@@ -1066,6 +1115,7 @@
   "openKey": "↵ Open",
   "openPage": "Open {name}",
   "opening": {
+    "accessLoadFailed": "Nod could not load. Reload Nod.",
     "loadFailed": "The workspace could not load. Reload Nod.",
     "openingChat": "Opening chat…",
     "preparingFiles": "Preparing files…",
@@ -1110,7 +1160,8 @@
     "overview": "Overview",
     "relativeAria": "Relative location overview",
     "show": "Show {name}",
-    "viewAria": "Location view"
+    "viewAria": "Location view",
+    "source": "Source"
   },
   "pleaseWait": "Please wait…",
   "prepared": {
@@ -1162,9 +1213,30 @@
     "showDetails": "Show details",
     "showTitle": "Show {title}",
     "sources": "Sources",
+    "types": {
+      "image": "Image",
+      "map": "Map",
+      "flights": "Flights",
+      "seats": "Seats",
+      "booking": "Booking",
+      "chart": "Chart",
+      "apps": "Apps",
+      "diagram": "Diagram",
+      "items": "Items",
+      "schedule": "Schedule",
+      "facts": "Facts",
+      "compare": "Compare",
+      "draft": "Draft",
+      "pass": "Pass",
+      "bug-report": "Bug report",
+      "schedule-run": "Schedule run"
+    },
     "typeOwnAnswer": "Type your own answer",
     "unavailable": "This visual is unavailable. The answer is still available above.",
-    "via": "via {places}"
+    "via": "via {places}",
+    "openAppsHint": "Open Apps to see the available connections.",
+    "openApps": "Open Apps",
+    "pick": "Pick"
   },
   "preview": {
     "noPreviewForType": "No preview for this file type"
@@ -1181,7 +1253,14 @@
     "chooseReaction": "Choose a reaction",
     "loadingEmoji": "Loading emoji…",
     "moreEmoji": "More emoji",
-    "quickReactions": "Quick reactions"
+    "quickReactions": "Quick reactions",
+    "thumbsUp": "thumbs up",
+    "thumbsDown": "thumbs down",
+    "redHeart": "red heart",
+    "faceTearsJoy": "face with tears of joy",
+    "partyPopper": "party popper",
+    "faceOpenMouth": "face with open mouth",
+    "foldedHands": "folded hands"
   },
   "reconnecting": "Reconnecting…",
   "remove": "Remove",
@@ -1352,6 +1431,104 @@
       "preparedUnavailable": "This prepared work is unavailable.",
       "requestFailed": "This request could not be completed. Check the local service and try again.",
       "websiteLimit": "You can allow up to {limit} websites."
+    },
+    "errors": {
+      "hostNotPermitted": "This host is not permitted.",
+      "invalidOrigin": "Invalid origin.",
+      "originNotPermitted": "This origin is not permitted.",
+      "crossSiteNotPermitted": "Cross-site requests are not permitted.",
+      "linkInvalid": "This link is no longer valid.",
+      "languagePreferencesUnavailable": "Language preferences are not available.",
+      "signInToContinue": "Sign in to continue.",
+      "setupComplete": "Setup is already complete.",
+      "connectProviderFirst": "Connect an AI provider before continuing.",
+      "chooseModelFirst": "Choose an AI model before continuing.",
+      "tracesUnavailable": "Conversation traces are not available here.",
+      "finishSetupFirst": "Finish setup first.",
+      "chooseModelBeforeMessage": "Choose a model in Models before sending a message.",
+      "messageNotFound": "Message not found.",
+      "botWaiting": "{name} is waiting for your answer in its chat.",
+      "artifactNotFound": "Artifact not found.",
+      "fileNotFound": "File not found.",
+      "browserSessionChanged": "The browser session changed. Request a new view.",
+      "noBrowserScreen": "There is no browser screen yet.",
+      "browserUnavailable": "The browser is unavailable.",
+      "browserFrameWaiting": "The browser frame is no longer waiting.",
+      "browserInputRequired": "Send pointer, wheel, key, text or copy input.",
+      "chooseBrowserHandoff": "Choose a browser handoff.",
+      "vaultUnavailable": "Vault is unavailable.",
+      "saveLoginUnavailable": "This login is no longer available to save. Sign in again and save it right after you return.",
+      "chooseBackReload": "Choose back or reload.",
+      "routeNotFound": "Route not found.",
+      "notFound": "Not found.",
+      "turnNotFound": "Turn not found.",
+      "channelChanging": "Channel configuration is changing. Try again.",
+      "channelNotConfigured": "Channel is not configured.",
+      "channelChanged": "Channel configuration changed. Try again.",
+      "channelChooseModel": "Connect a model service and choose a model in {page}.",
+      "confirmationExpired": "That confirmation has expired. Please send your request again as a new message.",
+      "paymentUnavailable": "This payment request is unavailable.",
+      "paymentClosed": "This payment request is no longer open.",
+      "paymentFields": "Check the payment fields.",
+      "paymentFreshRequest": "This payment needs a fresh secure request.",
+      "paymentExpiryFields": "Pass the expiry field, or the month and year fields.",
+      "paymentClosedDetail": "This payment request is no longer open. Check the order or payment state before a new attempt.",
+      "roleOnce": "Choose each role once.",
+      "jobOnce": "Choose each task once.",
+      "roleUnavailable": "Role is not available.",
+      "answerInvalid": "Invalid answer.",
+      "optionOnce": "Choose each option once.",
+      "analyticsConfirmFailed": "Nod couldn’t confirm your choices reached analytics. Try again, or continue without retrying.",
+      "emailUpdatesUnavailable": "Email updates aren’t available in this version of Nod.",
+      "usageSharingRequired": "Turn on Share usage data before signing up for updates.",
+      "emailSignupUnconfirmed": "The updates service didn’t confirm your email signup. Part of this attempt may still have been saved—try again, continue without subscribing, or write to privacy@n8n.io to request deletion.",
+      "emailSignupUncertain": "Sharing was turned off while submitting. Your email may already have been saved. Write to privacy@n8n.io to request deletion.",
+      "onDeviceUnavailable": "On-device audio is unavailable.",
+      "chooseVoice": "Choose an available voice.",
+      "voicePreviewPlaying": "A voice preview is already playing.",
+      "folderRequired": "Name the folder to let Nod into.",
+      "deliveryPending": "Delivery is still being confirmed. Check again in a few minutes.",
+      "historyQuery": "Search with query, from or to, or read around a result id.",
+      "historyDates": "Use two local dates or two timestamps with UTC offsets.",
+      "historyOrder": "The start must not follow the end.",
+      "appConnectionUnavailable": "This app connection is unavailable.",
+      "appIconUnavailable": "The app icon is unavailable.",
+      "webhooksNotConfigured": "Connection webhooks are not configured.",
+      "webhookSignatureInvalid": "Invalid webhook signature or payload.",
+      "webhookIdentityInvalid": "The webhook event has no valid identity.",
+      "permissionRequired": "Send enabled as true or false.",
+      "accessibilityRequired": "Name accessibility or screen.",
+      "appRequired": "Name the app to let Nod use.",
+      "permissionFailed": "Nod couldn't ask for this permission: {error}",
+      "reassess": "Reassess the latest source before saving this result.",
+      "chromeModeInvalid": "Send enabled or allowAllSites as true or false.",
+      "chromeHostInvalid": "Send a valid public host and mode (once or always).",
+      "chromeWebsiteRequired": "Name the website to remove.",
+      "credentialWithheld": "The file was withheld because it contains the connection credential.",
+      "runtimeUpdating": "The account runtime is preparing an update.",
+      "websiteIconUnavailable": "The website icon is unavailable.",
+      "runtimeLimitReached": "This turn reached its 4-hour runtime limit and was stopped.",
+      "inactivityStopped": "This turn made no progress for 30 minutes and was stopped.",
+      "checkedConnectedApp": "Checked a connected app",
+      "yourReaction": "Your reaction",
+      "wokeForEvent": "Woke for an email or app event",
+      "replied": "Replied",
+      "workspaceCommand": "Workspace command",
+      "nodBrowser": "Nod’s browser",
+      "runWorkspaceCommand": "Run a workspace command",
+      "changeSettings": "Change settings",
+      "browserNamed": "Nod’s browser: {browser}",
+      "replyInvalid": "The reply has an invalid structure.",
+      "replyTooLong": "The {label} exceeds {maximum} characters.",
+      "replyEmpty": "The reply must include nonempty {label}.",
+      "actionLabelInvalid": "The action label must use one line and contain a letter or number.",
+      "replyNoValid": "The reply has no valid {label}.",
+      "memoryRequestRequired": "Memory operations require a memory request.",
+      "memoryChoice": "Choose whether to turn memory on, turn it off or clear it.",
+      "skillRules": "Only a skill has a type, only an added skill has a source, and only a learned skill has a change and a chat.",
+      "failedToolReason": "Only a failed tool call has a failure reason.",
+      "paymentOperationUnknown": "The private payment operation did not finish. Card details or the payment may have reached {site}. Check the order and payment status. Do not repeat this operation.",
+      "paymentOperationUnknownDetail": "The private payment operation did not finish. Card details or the payment may have reached {site}. {error} Check the order and payment status. Do not repeat this operation."
     }
   },
   "session": {
@@ -1361,7 +1538,10 @@
     "couldNotConnect": "Could not connect. Try again.",
     "serverSessionFailed": "The server session could not be opened.",
     "signInAgain": "Sign in again to save your changes.",
-    "waitChanges": "Wait for your changes to finish saving."
+    "waitChanges": "Wait for your changes to finish saving.",
+    "requestHttp": "The request could not be completed (HTTP {status}).",
+    "connectHttp": "Could not connect (HTTP {status}): {reason}",
+    "connectCause": "Could not connect: {reason}"
   },
   "settings": "Settings",
   "setupProgress": {
@@ -1459,7 +1639,8 @@
     "stepLink": "Link your account",
     "stepToken": "Add token",
     "tokenFirst": "Paste your bot token first.",
-    "waitingStart": "Waiting for Start…"
+    "waitingStart": "Waiting for Start…",
+    "start": "Start"
   },
   "trace": {
     "cached": "{count} cached",
@@ -1550,7 +1731,13 @@
     "unavailable": "Unavailable",
     "unavailableInSource": "Unavailable in source",
     "viewBooking": "View booking",
-    "viewFlight": "View flight"
+    "viewFlight": "View flight",
+    "operatedBy": "Operated by {name}",
+    "departure": "Departure",
+    "arrival": "Arrival",
+    "technicalStopAt": "Technical stop · {airport}",
+    "connectionAt": "Connection · {airport}",
+    "allSections": "All sections"
   },
   "trustBecause": {
     "approved": "You approved it",
@@ -1628,7 +1815,27 @@
     "unpricedNote": "Some usage has no price in Nod, such as a local or free model.",
     "untilWord": "until",
     "withNoLimit": ", with",
-    "yourUsageIs": "Your usage is"
+    "yourUsageIs": "Your usage is",
+    "requestsAndSchedules": "Your requests and schedules",
+    "providerMayCharge": "Doesn’t include usage Nod can’t price. Your provider may still charge for it.",
+    "spent": "spent",
+    "forecastCrossing": "{cost} projected by {date}, reaching your limit around {crossing}",
+    "forecast": "{cost} projected by {date}",
+    "amountAria": "{label} in US dollars",
+    "removeLimit": "Remove limit",
+    "noLimit": "No limit",
+    "editLimit": "Edit {label}: {amount}",
+    "spendingHistory": "Spending history",
+    "planDescription": "Your usage comes from this plan.",
+    "limits": "Limits",
+    "monthlyLimitDescription": "Covers all paid usage. New requests pause at this limit until {when}.",
+    "preparationDescription": "Covers checking your email and apps for changes and preparing useful work before you ask.",
+    "partOfMonthlyLimit": "Part of your monthly limit.",
+    "preparationUsed": "{cost} used this month, counting plan usage at API prices.",
+    "pausedUntil": "Paused until {when}.",
+    "somePaused": "Some work is paused until {when} because it doesn’t fit what’s left.",
+    "api": "API",
+    "backToUsage": "Back to Usage"
   },
   "useSelectedFile": "Use selected file in message",
   "valueField": "value",
@@ -1716,7 +1923,9 @@
     "selectedModelConnection": "Selected model connection",
     "signInOpenrouter": "Sign in with OpenRouter",
     "troubleHint": "If the browser finishes on a page that won’t load, paste its full address.",
-    "useApiKey": "Use API key"
+    "useApiKey": "Use API key",
+    "usesConnection": "Uses your {provider} connection",
+    "noVoicesConnection": "No voices are available from your {provider} connection."
   },
   "voicePicker": {
     "automatic": "Automatic",
@@ -1883,5 +2092,12 @@
     "savedOutput": "Saved output",
     "title": "Workspace command"
   },
-  "you": "You"
+  "you": "You",
+  "inlineName": {
+    "edit": "Edit {label}",
+    "editValue": "Edit {label}: {value}",
+    "saving": "Saving…",
+    "save": "Save",
+    "cancel": "Cancel"
+  }
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ownerText, setOwnerLanguage } from './texts.ts';
 import type { Pool, PoolClient } from 'pg';
-import { isLanguageCode } from '../shared/locales/index.ts';
+import { canonicalLanguage } from '../shared/locales/index.ts';
 import { isSpeechVoiceId } from '../shared/speech.ts';
 import { snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
 import { captureSettingChanges, type SettingActor } from './analytics-settings.ts';
@@ -114,10 +114,14 @@ export function validatePreferences(raw: unknown) {
       });
     patch.locale = locale;
   }
-  if (patch.language !== undefined && patch.language !== null && !isLanguageCode(patch.language))
-    throw Object.assign(new Error(ownerText()('server.validation.chooseSupportedLanguage')), {
-      statusCode: 400,
-    });
+  if (patch.language !== undefined && patch.language !== null) {
+    const language = canonicalLanguage(patch.language);
+    if (!language)
+      throw Object.assign(new Error(ownerText()('server.validation.chooseSupportedLanguage')), {
+        statusCode: 400,
+      });
+    patch.language = language;
+  }
   return patch;
 }
 export function createPreferencesStore(pool: Pool, ownerId: string, analytics?: CaptureAnalytics) {

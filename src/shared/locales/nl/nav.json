@@ -21,5 +21,6 @@
   "noJobYet": "Nog geen taak",
   "mainAssistant": "Je belangrijkste assistent",
   "closeSettings": "Instellingen sluiten",
-  "settingsFor": "Instellingen voor {name}"
+  "settingsFor": "Instellingen voor {name}",
+  "optionsFor": "{name}-opties"
 }

@@ -21,5 +21,6 @@
   "noJobYet": "Aún no hay tarea",
   "mainAssistant": "Tu asistente principal",
   "closeSettings": "Cerrar la configuración",
-  "settingsFor": "Configuración de {name}"
+  "settingsFor": "Configuración de {name}",
+  "optionsFor": "opciones {name}"
 }

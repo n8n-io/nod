@@ -1372,6 +1372,10 @@ function ImportNotes({
   onImport(notes: ImportedNote[]): Promise<MemoryImported | undefined>;
 }) {
   const { t } = useTranslation('settings');
+  const localizedAreaLabels = Object.fromEntries(
+    memoryAreas.map((area) => [area, t(areaLabelKeys[area])]),
+  ) as Record<MemoryArea, string>;
+  const promptText = memoryImportPrompt((key, params) => (params ? t(key, params) : t(key)));
   const answer = useRef<HTMLTextAreaElement>(null);
   const prompt = useRef<HTMLPreElement>(null);
   const copyButton = useRef<HTMLButtonElement>(null);
@@ -1382,12 +1386,12 @@ function ImportNotes({
   const [result, setResult] = useState<MemoryImported>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const notes = parseMemoryImport(text);
+  const notes = parseMemoryImport(text, localizedAreaLabels);
   const kept = notes.filter((_, index) => !removed.has(index));
   async function copy() {
     setError('');
     try {
-      await navigator.clipboard.writeText(memoryImportPrompt);
+      await navigator.clipboard.writeText(promptText);
       setCopied(true);
       answer.current?.focus();
     } catch {
@@ -1401,7 +1405,7 @@ function ImportNotes({
     setRemoved(new Set());
     if (
       (event.nativeEvent as InputEvent).inputType === 'insertFromPaste' &&
-      parseMemoryImport(value).length
+      parseMemoryImport(value, localizedAreaLabels).length
     )
       setReviewing(true);
   }
@@ -1515,7 +1519,7 @@ function ImportNotes({
               <>
                 <div className="memory-import-prompt">
                   <pre ref={prompt} tabIndex={0} role="region" aria-label={t('memory.promptAria')}>
-                    {memoryImportPrompt}
+                    {promptText}
                   </pre>
                   <Button
                     ref={copyButton}

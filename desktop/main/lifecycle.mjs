@@ -1,3 +1,5 @@
+import { desktopText } from './texts.mjs';
+
 export function startupErrorDetails(error, seen = new Set()) {
   if (!error || seen.has(error)) return '';
   seen.add(error);
@@ -127,7 +129,7 @@ export function createDesktopLifecycle({
       .then(async () => {
         const value = await storage(controller.signal);
         checkOpen(controller.signal);
-        report({ message: 'Setting up Nod on this computer…' });
+        report({ message: desktopText('desktop:native.settingUpComputer') });
         const prepared = await prepareRuntime({
           signal: controller.signal,
           database: value,
@@ -142,7 +144,11 @@ export function createDesktopLifecycle({
         });
         runtime = prepared;
         checkOpen(controller.signal);
-        report({ phase: 'ready', stage: 'ready', message: 'Your private computer is ready.' });
+        report({
+          phase: 'ready',
+          stage: 'ready',
+          message: desktopText('desktop:native.computerReady'),
+        });
         onRuntime?.({ environment: prepared.environment });
         return prepared;
       })
@@ -170,7 +176,8 @@ export function createDesktopLifecycle({
         if (value.pendingMove) {
           const waiting = new Promise((resolve) => movedWaiters.push(resolve));
           await Promise.race([waiting, computer(options), aborted(controller.signal)]);
-          if (value.pendingMove) throw failure ?? new Error('Nod could not move your saved data.');
+          if (value.pendingMove)
+            throw failure ?? new Error(desktopText('desktop:native.moveDataFailed'));
         }
         await Promise.race([chosen, aborted(controller.signal)]);
         checkOpen(controller.signal);
@@ -198,13 +205,12 @@ export function createDesktopLifecycle({
 
   function install(installer, { warmup: prepare = true } = {}) {
     checkOpen();
-    if (warming || installing || runtime)
-      throw new Error('Wait for Nod to finish its current setup step.');
+    if (warming || installing || runtime) throw new Error(desktopText('desktop:native.waitSetup'));
     const controller = controlled();
     installing = Promise.resolve()
       .then(async () => {
         checkOpen(controller.signal);
-        report({ message: 'Setting up Nod on this computer…' });
+        report({ message: desktopText('desktop:native.settingUpComputer') });
         await installer({ signal: controller.signal, onStatus: report });
         checkOpen(controller.signal);
         failure = undefined;
@@ -265,7 +271,7 @@ export function createDesktopLifecycle({
     },
     async replaceComputer() {
       checkOpen();
-      if (warming || installing) throw new Error('Wait for Nod to finish its current setup step.');
+      if (warming || installing) throw new Error(desktopText('desktop:native.waitSetup'));
       if (opened?.pendingMove !== false)
         throw new Error(
           'Nod can’t reset its private computer until your saved data has moved out of it.',

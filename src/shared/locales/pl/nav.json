@@ -21,5 +21,6 @@
   "noJobYet": "Brak zadania",
   "mainAssistant": "Twój główny asystent",
   "closeSettings": "Zamknij ustawienia",
-  "settingsFor": "Ustawienia {name}"
+  "settingsFor": "Ustawienia {name}",
+  "optionsFor": "opcje {name}"
 }

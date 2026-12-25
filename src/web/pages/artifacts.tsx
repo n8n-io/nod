@@ -166,10 +166,10 @@ function ArtifactCards({
                 </span>
               </button>
               <ActionMenu
-                label={`Options for ${entry.title}`}
+                label={t('artifacts.optionsFor', { title: entry.title })}
                 className="artifacts-card-menu"
                 trigger={
-                  <Button variant="ghost" size="icon" title="Options">
+                  <Button variant="ghost" size="icon" title={t('artifacts.options')}>
                     <Ellipsis size={18} aria-hidden="true" />
                   </Button>
                 }
@@ -277,7 +277,7 @@ export function Artifacts({
   const files: ImagePreview[] = (opened?.versions ?? []).map(({ version, artifact }, index) => ({
     id: artifact.id,
     url: artifact.url,
-    name: `${opened!.entry.title} (version ${version})${/\.(?:n8n\.json|tar\.gz|[a-z0-9]{1,10})$/i.exec(artifact.name)?.[0] ?? ''}`,
+    name: `${t('artifacts.versionedName', { title: opened!.entry.title, version })}${/\.(?:n8n\.json|tar\.gz|[a-z0-9]{1,10})$/i.exec(artifact.name)?.[0] ?? ''}`,
     size: artifact.size,
     mimeType: artifact.mimeType,
     version: artifact.version,
@@ -339,7 +339,7 @@ export function Artifacts({
       files={files}
       className="artifacts-workspace"
       fullView
-      besideLabel="Show artifacts"
+      besideLabel={t('artifacts.showArtifacts')}
       onArtifactSaved={handleArtifactSaved}
     >
       <div className="artifacts-scroll">
@@ -364,7 +364,7 @@ export function Artifacts({
               }}
             >
               <Toggle value="all" className="filter-chip">
-                All
+                {t('apps.all')}
               </Toggle>
               <span className="filter-chips-divider" aria-hidden="true" />
               {artifactTypes.map((item) => (
@@ -412,10 +412,20 @@ export function Artifacts({
                 writeUiPreference('nod.artifacts-view', value);
               }}
             >
-              <Toggle value="grid" className="artifacts-view" aria-label="Grid" title="Grid">
+              <Toggle
+                value="grid"
+                className="artifacts-view"
+                aria-label={t('artifacts.grid')}
+                title={t('artifacts.grid')}
+              >
                 <LayoutGrid size={18} />
               </Toggle>
-              <Toggle value="list" className="artifacts-view" aria-label="List" title="List">
+              <Toggle
+                value="list"
+                className="artifacts-view"
+                aria-label={t('artifacts.list')}
+                title={t('artifacts.list')}
+              >
                 <List size={18} />
               </Toggle>
             </ToggleGroup>

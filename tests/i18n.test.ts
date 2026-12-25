@@ -2,13 +2,24 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { IntlMessageFormat } from 'intl-messageformat';
 import {
+  canonicalLanguage,
   fallbackLanguage,
   isLanguageCode,
   languageDir,
   languages,
   resolveLanguage,
-  translations,
+  type LanguageCode,
 } from '../src/shared/locales/index.ts';
+import { loadTranslations } from '../src/shared/locales/catalogs.ts';
+
+const translations = Object.fromEntries(
+  await Promise.all(
+    (Object.keys(languages) as LanguageCode[]).map(async (code) => [
+      code,
+      await loadTranslations(code),
+    ]),
+  ),
+) as Record<LanguageCode, Record<string, object>>;
 
 function flatten(value: unknown, prefix = ''): Map<string, string> {
   const leaves = new Map<string, string>();
@@ -208,9 +219,19 @@ test('the language registry answers code, direction and browser detection', () =
   assert.equal(resolveLanguage([]), null);
 });
 
-test('preferences accept only registered interface languages', async () => {
+test('preferences canonicalize registered interface languages and preserve explicit clears', async () => {
   const { validatePreferences } = await import('../src/server/preferences.ts');
-  assert.deepEqual(validatePreferences({ language: 'fr' }), { language: 'fr' });
+  for (const [value, expected] of [
+    ['fr-FR', 'fr'],
+    ['pt-PT', 'pt'],
+    ['nl-BE', 'nl'],
+    ['fr', 'fr'],
+  ] as const)
+    assert.deepEqual(validatePreferences({ language: value }), { language: expected });
   assert.deepEqual(validatePreferences({ language: null }), { language: null });
+  assert.equal(canonicalLanguage('ja-JP'), null);
+  assert.equal(canonicalLanguage('zz-ZZ'), null);
+  assert.equal(canonicalLanguage('fr_FR'), null);
+  assert.throws(() => validatePreferences({ language: 'ja-JP' }), /supported language/);
   assert.throws(() => validatePreferences({ language: 'zz' }), /supported language/);
 });

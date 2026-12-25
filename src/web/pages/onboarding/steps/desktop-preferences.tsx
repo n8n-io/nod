@@ -60,7 +60,7 @@ export function DesktopPreferencesSetup({
                 setRetry((value) => value + 1);
               }}
             >
-              Try again
+              {i18n.t('common:tryAgain')}
             </Button>
           </Notice>
         )}

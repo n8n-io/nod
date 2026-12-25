@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Veebisaidi domeen",
   "willBeRemoved": "Eemaldatakse",
-  "fileKeysUnusable": "{count, plural, one {# autentija võti, mida Nod ei saa kasutada} other {# autentija võtit, mida Nod ei saa kasutada}}"
+  "fileKeysUnusable": "{count, plural, one {# autentija võti, mida Nod ei saa kasutada} other {# autentija võtit, mida Nod ei saa kasutada}}",
+  "suggestLogin": "Veebisaidi sisselogimine",
+  "noPaymentCards": "Maksekaarte veel pole.",
+  "noLogins": "Sisselogimisi veel pole."
 }

@@ -235,7 +235,8 @@ export function Places({ visual }: { visual: PlacesVisual }) {
               rel="noopener noreferrer"
               referrerPolicy="no-referrer"
             >
-              Source<span className="sr-only"> for {place.name}</span>
+              {t('places.source')}
+              <span className="sr-only"> {t('places.forName', { name: place.name })}</span>
               <ExternalLink size={13} aria-hidden="true" />
             </a>
           )}

@@ -1,3 +1,4 @@
+import i18n from '../lib/i18n';
 import { useTranslation } from 'react-i18next';
 import type { Connection } from '../../shared/contracts';
 import { integrationMetadata } from '../../shared/integrations';
@@ -95,15 +96,15 @@ export function ConnectApps({
               void catalog.refresh();
             }}
           >
-            Try again
+            {i18n.t('common:tryAgain')}
           </Button>
         </Notice>
       )}
       {unavailable && (
         <Notice kind="info">
-          Open Apps to see the available connections.{' '}
+          {t('presentation.openAppsHint')}{' '}
           <Button variant="ghost" onClick={() => navigate('/apps')}>
-            Open Apps
+            {t('presentation.openApps')}
           </Button>
         </Notice>
       )}

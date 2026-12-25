@@ -1654,17 +1654,17 @@ export function Chat({
     const name =
       slug && Object.hasOwn(integrationServices, slug)
         ? integrationServices[slug as keyof typeof integrationServices].name
-        : 'App';
+        : t('feedback.app');
     setConnectionNotice(
       outcome === 'continued'
         ? null
         : {
             text:
               outcome === 'connected'
-                ? `${name} connected.`
+                ? t('settings:apps.connectedNotice', { name })
                 : outcome === 'cancelled'
-                  ? `${name} connection cancelled. Try again in chat.`
-                  : `${name} could not connect. Try again in chat.`,
+                  ? t('chat.connectionCancelled', { name })
+                  : t('chat.connectionFailed', { name }),
             kind: outcome === 'connected' ? 'success' : 'error',
           },
     );
@@ -3287,7 +3287,7 @@ export function Chat({
               <div className="history-control">
                 <Tooltip content={unreadError}>
                   <span className="history-error" role="alert">
-                    Could not find the first unread message.
+                    {t('chat.unreadNotFound')}
                   </span>
                 </Tooltip>
                 <Button
@@ -3298,14 +3298,14 @@ export function Chat({
                     setUnreadAttempt((value) => value + 1);
                   }}
                 >
-                  Retry
+                  {t('chat.retry')}
                 </Button>
               </div>
             )}
             {unreadPending && !unreadError && readCursor && (
               <div className="history-control" role="status">
                 <LoaderCircle size={16} className="spin" aria-hidden="true" />
-                Finding new messages
+                {t('chat.findingNew')}
               </div>
             )}
             {persistedMessages.length > 0 && (hasEarlier || loadingHistory || historyError) && (
@@ -3318,13 +3318,13 @@ export function Chat({
                       </span>
                     </Tooltip>
                     <Button variant="ghost" size="sm" onClick={() => void history(true)}>
-                      Retry
+                      {t('chat.retry')}
                     </Button>
                   </>
                 ) : loadingHistory ? (
                   <span className="history-loading" role="status">
                     <LoaderCircle size={16} className="spin" aria-hidden="true" />
-                    Loading earlier messages
+                    {t('chat.loadingEarlier')}
                   </span>
                 ) : null}
               </div>
@@ -3407,7 +3407,7 @@ export function Chat({
                   }}
                 >
                   <CornerUpLeft size={16} />
-                  Back to Memory
+                  {t('chat.backToMemory')}
                 </Button>
               )}
               {canReturn && !onReturnToMemory && (

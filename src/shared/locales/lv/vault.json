@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Vietnes domēns",
   "willBeRemoved": "Tiks noņemts",
-  "fileKeysUnusable": "{count, plural, one {# autentifikatora atslēga, ko Nod nevar izmantot} other {# autentifikatora atslēgas, ko Nod nevar izmantot}}"
+  "fileKeysUnusable": "{count, plural, one {# autentifikatora atslēga, ko Nod nevar izmantot} other {# autentifikatora atslēgas, ko Nod nevar izmantot}}",
+  "suggestLogin": "Vietnes pieteikšanās",
+  "noPaymentCards": "Vēl nav maksājumu karšu.",
+  "noLogins": "Vēl nav pieteikšanās."
 }

@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Domena witryny",
   "willBeRemoved": "Zostanie usunięty",
-  "fileKeysUnusable": "{count, plural, one {# klucz uwierzytelniający, którego Nod nie może użyć} few {# klucze uwierzytelniające, których Nod nie może użyć} many {# kluczy uwierzytelniających, których Nod nie może użyć} other {# klucze uwierzytelniające, których Nod nie może użyć}}"
+  "fileKeysUnusable": "{count, plural, one {# klucz uwierzytelniający, którego Nod nie może użyć} few {# klucze uwierzytelniające, których Nod nie może użyć} many {# kluczy uwierzytelniających, których Nod nie może użyć} other {# klucze uwierzytelniające, których Nod nie może użyć}}",
+  "suggestLogin": "Logowanie do witryny",
+  "noPaymentCards": "Nie ma jeszcze kart płatniczych.",
+  "noLogins": "Nie ma jeszcze loginów."
 }

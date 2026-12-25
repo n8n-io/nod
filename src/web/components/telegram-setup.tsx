@@ -216,7 +216,7 @@ export function TelegramSetup({
                           {liveUrl ? (
                             <>
                               <TelegramLink url={liveUrl} title={t('telegram.qrPair')}>
-                                {t('telegram.openBotLead')} <strong>Start</strong>.
+                                {t('telegram.openBotLead')} <strong>{t('telegram.start')}</strong>.
                               </TelegramLink>
                               {pairingCommand && (
                                 <div data-analytics-private>

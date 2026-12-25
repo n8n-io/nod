@@ -23,17 +23,18 @@ sentences — never fragments joined in code — carry named placeholders:
   French: `one`/`other`; Polish would add `few`/`many`).
 - Rich text (links, emphasized words) uses numbered tags that the interface
   swaps for the real elements: `Read the <0>docs</0> for details.`
-- `en` is the fallback when a translation is missing.
+- `en` is the fallback when a translation is missing. The fallback is available
+  immediately; other language catalogs load on demand.
 
 ## Adding a language
 
 1. Create `src/shared/locales/<code>/` (e.g. `src/shared/locales/nl/`) containing
    a JSON file for each file in `src/shared/locales/en/`, with the same keys.
    `fr/` shows a full translated example.
-2. Register it with one import and one line each in
-   `src/shared/locales/index.ts` (`languages` and `translations`) — name the
-   language with its endonym (English, Français, Nederlands, עברית), and set
-   `dir` to `rtl` for Arabic, Hebrew, Persian and Urdu.
+2. Register its metadata in `src/shared/locales/index.ts` (`languages`) and its
+   on-demand loader in `src/shared/locales/catalogs.ts` — name the language with
+   its endonym (English, Français, Nederlands, עברית), and set `dir` to `rtl` for
+   Arabic, Hebrew, Persian and Urdu.
 
 Nothing else: the language picker, fallback, formatting locale and document
 direction follow the registry. `pnpm test` fails on any missing key or any

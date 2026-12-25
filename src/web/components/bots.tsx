@@ -153,7 +153,7 @@ function ContextMenu({
       ref={menu}
       className="bot-context"
       role="menu"
-      aria-label={`${bot.name} options`}
+      aria-label={i18n.t('nav:optionsFor', { name: bot.name })}
       style={{ left: position.x, top: position.y }}
     >
       <button
@@ -164,7 +164,7 @@ function ContextMenu({
           onEdit();
         }}
       >
-        Edit nod
+        {i18n.t('settings:botPanel.editName', { name: bot.name })}
       </button>
       <button
         type="button"
@@ -175,7 +175,7 @@ function ContextMenu({
           onRemove();
         }}
       >
-        Remove {bot.name}
+        {i18n.t('settings:botPanel.remove', { name: bot.name })}
       </button>
     </div>,
     document.body,
@@ -592,7 +592,7 @@ function PendingDialog({ onClose }: { onClose(): void }) {
       }}
     >
       <DialogContent aria-describedby={undefined}>
-        <DialogTitle className="sr-only">Loading…</DialogTitle>
+        <DialogTitle className="sr-only">{i18n.t('common:loading')}</DialogTitle>
         <Loading />
       </DialogContent>
     </Dialog>

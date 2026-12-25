@@ -66,7 +66,7 @@ export function ChromeActivityBanner() {
         </p>
         <div className="desktop-update-toast-actions">
           <Button type="button" size="sm" variant="secondary" disabled={stopping} onClick={stop}>
-            {stopping ? 'Stopping...' : 'Stop'}
+            {stopping ? t('chromeBrowser.stopping') : t('chromeBrowser.stop')}
           </Button>
         </div>
       </div>

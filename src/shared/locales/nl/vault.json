@@ -92,5 +92,8 @@
   "vault": "Kluis",
   "websiteDomain": "Website-domein",
   "willBeRemoved": "Wordt verwijderd",
-  "fileKeysUnusable": "{count, plural, one {# authenticatorsleutel die Nod niet kan gebruiken} other {# authenticatorsleutels die Nod niet kan gebruiken}}"
+  "fileKeysUnusable": "{count, plural, one {# authenticatorsleutel die Nod niet kan gebruiken} other {# authenticatorsleutels die Nod niet kan gebruiken}}",
+  "suggestLogin": "Website-aanmelding",
+  "noPaymentCards": "Nog geen betaalkaarten.",
+  "noLogins": "Nog geen aanmeldingen."
 }

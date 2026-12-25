@@ -84,11 +84,11 @@ export function connectionIdentity(connection: Connection) {
     ?.trim()
     .replace(/^(?:\[?redacted\]?|<redacted>|\*{3,})$/i, '');
   const email = connection.accountEmail?.trim();
+  const fallbackName = connection.canRename
+    ? connection.name
+    : connection.name.replace(/\s+MCP$/i, '');
   return {
-    primary:
-      name ||
-      email ||
-      `${connection.canRename ? connection.name : connection.name.replace(/\s+MCP$/i, '')} account`,
+    primary: name || email || i18n.t('settings:apps.accountFallback', { name: fallbackName }),
     secondary:
       name && email && name.toLocaleLowerCase() !== email.toLocaleLowerCase() ? email : null,
   };

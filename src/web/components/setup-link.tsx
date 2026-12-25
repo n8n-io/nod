@@ -246,7 +246,8 @@ export function SetupActions({
     request.current = null;
     completion.current = undefined;
     window.clearTimeout(timer.current);
-    if (signIn?.outcome === 'connected') setAnnouncement(`${signIn.name} connected.`);
+    if (signIn?.outcome === 'connected')
+      setAnnouncement(i18n.t('settings:apps.connectedNotice', { name: signIn.name }));
     setSignIn(undefined);
     setDiscoveryHref(null);
     setOpening(false);
@@ -470,7 +471,7 @@ export function SetupActions({
             id={appLink.exec(discoveryHref)![1]}
             onClose={() => setDiscoveryHref(null)}
             onConnected={(name) => {
-              setAnnouncement(`${name} connected.`);
+              setAnnouncement(i18n.t('settings:apps.connectedNotice', { name }));
               complete(discoveryHref);
               setDiscoveryHref(null);
             }}

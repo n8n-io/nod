@@ -27,7 +27,13 @@
     "uncertainBodyNoApp": "L’application ne l’a pas confirmé, et Nod ne réessaiera pas. Vérifiez avant de réessayer.",
     "waitingCode": "En attente d’un code de sécurité",
     "working": "En cours…",
-    "yourAnswer": "Votre réponse"
+    "yourAnswer": "Votre réponse",
+    "approvalUnrequested": "Vos messages et règles ne couvrent pas cela",
+    "approvalRule": "Une de vos règles demande en premier",
+    "approvalBackground": "Votre règle de notification ne couvre pas cela",
+    "approvalSchedule": "Le calendrier ne couvre pas cela",
+    "approvalCheckFailed": "La vérification de l'action a échoué",
+    "approvalAnswerRejected": "Le contrôle d'action n'a donné aucune réponse utilisable"
   },
   "app": {
     "backToChat": "Retour à la discussion",
@@ -56,7 +62,8 @@
     "previous": "Fichier précédent",
     "resizePreview": "Redimensionner l’aperçu",
     "showChat": "Afficher la conversation",
-    "viewAria": "Vue"
+    "viewAria": "Vue",
+    "drag": "Faites glisser {name}"
   },
   "artifactWorkspace": {
     "loadFailed": "Nod n’a pas pu charger l’aperçu du fichier. {reason}"
@@ -67,7 +74,8 @@
     "loadingPreview": "Chargement de l’aperçu",
     "page": "Page",
     "pages": "{count, plural, one {# page} other {# pages}}",
-    "previewUnavailable": "Aperçu indisponible"
+    "previewUnavailable": "Aperçu indisponible",
+    "video": "Vidéo"
   },
   "attachmentData": {
     "archiveEmpty": "Cette archive est vide",
@@ -90,11 +98,23 @@
     "sheets": "Feuilles",
     "spreadsheetNoSheets": "Ce tableur n’a aucune feuille à convertir.",
     "spreadsheetTooLarge": "Ce tableur est trop volumineux pour être converti.",
-    "tooLarge": "Ce fichier est trop volumineux pour un aperçu"
+    "tooLarge": "Ce fichier est trop volumineux pour un aperçu",
+    "rowLimit": "Affichage des premières lignes {count}.",
+    "fileEmpty": "Ce fichier est vide.",
+    "rowCount": "{count, plural, one {# ligne} other {# lignes}}",
+    "columnCount": "{count, plural, one {# colonne} other {# colonnes}}",
+    "fileCount": "{count, plural, one {# fichier} other {# fichiers}}",
+    "lineCount": "{count, plural, one {# ligne} other {# lignes}}",
+    "fileReadFailed": "Le fichier n'a pas pu être lu ({status})."
   },
   "attachmentImages": {
     "gallery": "Ouvrir dans la galerie",
-    "openInGallery": "Ouvrir {name} dans la galerie"
+    "openInGallery": "Ouvrir {name} dans la galerie",
+    "more": "+{count} plus",
+    "imageCount": "{count, plural, one {# image} other {# photos}}",
+    "attachmentCount": "{count, plural, one {# pièce jointe} other {# pièces jointes}}",
+    "viewImage": "Voir l'image {current} de {total}",
+    "viewAttachment": "Afficher la pièce jointe {current} de {total}"
   },
   "attachmentPdf": {
     "documentAria": "Document PDF",
@@ -107,7 +127,10 @@
     "unavailable": "Aperçu PDF indisponible",
     "viewAria": "Vue PDF",
     "zoomIn": "Zoomer",
-    "zoomOut": "Dézoomer"
+    "zoomOut": "Dézoomer",
+    "workerUnavailable": "Le travailleur PDF est indisponible.",
+    "canvasUnavailable": "Toile PDF indisponible.",
+    "pageAria": "Page PDF {number}"
   },
   "attachmentSlides": {
     "notPresentation": "Ce n’est pas une présentation.",
@@ -225,7 +248,9 @@
   "canvas": {
     "closeDetails": "Fermer les détails",
     "fitView": "Ajuster à la vue",
-    "openIn": "Ouvrir dans n8n"
+    "openIn": "Ouvrir dans n8n",
+    "workflow": "Flux de travail",
+    "nodeCount": "{count, plural, one {# nœud} other {# nœuds}}"
   },
   "chart": {
     "barAria": "{label}. {readings}",
@@ -305,7 +330,14 @@
     "tasksRunning": "{count, plural, one {# tâche en cours} other {# tâches en cours}}",
     "title": "Discussion",
     "useModel": "Utiliser {name}",
-    "waitingToSend": "En attente d’envoi…"
+    "waitingToSend": "En attente d’envoi…",
+    "unreadNotFound": "Impossible de trouver le premier message non lu.",
+    "retry": "Réessayer",
+    "findingNew": "Trouver de nouveaux messages",
+    "loadingEarlier": "Chargement des messages précédents",
+    "backToMemory": "Retour à la mémoire",
+    "connectionCancelled": "Connexion {name} annulée. Réessayez dans le chat.",
+    "connectionFailed": "{name} n'a pas pu se connecter. Réessayez dans le chat."
   },
   "chatTools": {
     "goToPage": "Aller à une page, un fichier ou une tâche",
@@ -368,7 +400,10 @@
     "uploadingFile": "Envoi de {name}",
     "waiting": "En attente…",
     "waitingToUploadFile": "En attente d’envoi : {name}",
-    "writeTo": "Écrire à {name}"
+    "writeTo": "Écrire à {name}",
+    "attachmentSize": "{name} · {size} octets",
+    "attachAgain": "Joignez à nouveau ces fichiers : {names}",
+    "fileTooLarge": "{names} doit être de {size} Mo ou moins. Les autres dossiers ont été conservés."
   },
   "computer": {
     "chooseFolder": "Choisir un dossier",
@@ -389,7 +424,11 @@
     "restartSetup": "Redémarrez Nod pour réessayer de configurer votre espace de travail.",
     "settingsUnavailable": "Les réglages de bureau ne sont pas disponibles.",
     "updatesUnavailable": "Les mises à jour de bureau ne sont pas disponibles.",
-    "zoomUnavailable": "Le zoom de bureau n’est pas disponible."
+    "zoomUnavailable": "Le zoom de bureau n’est pas disponible.",
+    "updateInstallWsl": "Mettez à jour Nod pour installer WSL à partir d'ici.",
+    "updateImportRuntime": "Mettez à jour Nod pour choisir un pack Runtime à partir d'ici.",
+    "updateChooseFolder": "Mettez à jour Nod pour choisir un dossier pour l'ordinateur privé à partir d'ici.",
+    "updateResetComputer": "Mettez à jour Nod pour réinitialiser l'ordinateur privé à partir d'ici."
   },
   "desktopUpdate": {
     "changesAria": "Nouveautés de Nod {version}",
@@ -544,7 +583,10 @@
     "unsafeReport": "Ce rapport ne peut pas être partagé en sécurité. Rafraîchissez-le ou continuez sans rapport.",
     "viewFeedback": "Voir le commentaire",
     "yes": "Oui",
-    "you": "Vous"
+    "you": "Vous",
+    "attachmentName": "pièce jointe-{number}",
+    "screenshotName": "capture d'écran",
+    "tooLong": "Les commentaires peuvent contenir jusqu'à {limit, number} caractères, formatage compris. Raccourcissez-le avant d’en ajouter davantage."
   },
   "feedbackEditor": {
     "add": "Ajouter",
@@ -635,7 +677,9 @@
     "saveToDownloads": "Enregistrer dans Téléchargements",
     "savedToDownloads": "Enregistré dans Téléchargements",
     "showInFolder": "Afficher dans le dossier",
-    "useInMessage": "Utiliser {name} dans le message"
+    "useInMessage": "Utiliser {name} dans le message",
+    "pdfFile": "PDF",
+    "csvFile": "fichier CSV"
   },
   "format": {
     "bold": "Gras",
@@ -649,7 +693,8 @@
     "orderedList": "Liste numérotée",
     "paragraph": "Texte",
     "textStyle": "Style de texte",
-    "underline": "Souligné"
+    "underline": "Souligné",
+    "loadFailed": "Impossible de charger les contrôles de formatage. {error}"
   },
   "goTo": "Aller à {name}",
   "hide": "Masquer",
@@ -658,7 +703,8 @@
     "cancel": "Annuler le lien",
     "placeholder": "Saisissez ou collez un lien",
     "remove": "Supprimer le lien",
-    "url": "URL du lien"
+    "url": "URL du lien",
+    "invalid": "Entrez un lien de site Web valide."
   },
   "liveLine": {
     "gotMessage": "Message reçu. Je le lirai après cette étape.",
@@ -755,7 +801,9 @@
     "seeSchedules": "Voir les planifications",
     "visualFailed": "Nod n’a pas pu charger le visuel. Rechargez Nod pour réessayer.",
     "yourReaction": "Votre réaction : {name}. Cliquez pour retirer",
-    "yourself": "vous-même"
+    "yourself": "vous-même",
+    "choicesLoadFailed": "Impossible de charger les choix. {error}",
+    "fileControlsLoadFailed": "Nod n'a pas pu charger les contrôles de fichiers. {error}"
   },
   "messageLinks": {
     "connectApp": "Connecter une application",
@@ -934,7 +982,8 @@
       "onNote": "Les notifications sont activées.",
       "sample": "Votre briefing du matin est prêt : 3 appels aujourd’hui, le premier à 9 h 30 avec Maya.",
       "settingsNote": "Modifiable à tout moment dans les réglages.",
-      "turnOn": "Activer les notifications"
+      "turnOn": "Activer les notifications",
+      "now": "maintenant"
     },
     "personal": {
       "actionSuffix": " pour {name}",
@@ -1048,7 +1097,6 @@
       "point4Title": "Vous gardez le contrôle",
       "privacyPolicy": "Politique de confidentialité",
       "terms": "Conditions d’utilisation",
-      "termsLine": "En cliquant sur {action}, vous acceptez les <0>Conditions d’utilisation de Nod</0>. Notre <1>Politique de confidentialité</1> explique comment Nod utilise vos données.",
       "termsLine": "En cliquant sur {action}, vous acceptez les <0>Conditions d’utilisation de Nod</0>. Notre <1>Politique de confidentialité</1> explique <2>comment Nod utilise vos données</2>."
     }
   },
@@ -1070,7 +1118,8 @@
     "loadFailed": "L’espace de travail n’a pas pu se charger. Rechargez Nod.",
     "openingChat": "Ouverture de la discussion…",
     "preparingFiles": "Préparation des fichiers…",
-    "waitingToSend": "En attente d’envoi…"
+    "waitingToSend": "En attente d’envoi…",
+    "accessLoadFailed": "Nod n'a pas pu charger. Rechargez Nod."
   },
   "openingNod": "Ouverture de Nod…",
   "pageNotFound": "Cette page n'existe pas.",
@@ -1111,7 +1160,8 @@
     "overview": "Vue d’ensemble",
     "relativeAria": "Aperçu des emplacements relatifs",
     "show": "Afficher {name}",
-    "viewAria": "Vue des emplacements"
+    "viewAria": "Vue des emplacements",
+    "source": "Source"
   },
   "pleaseWait": "Veuillez patienter…",
   "prepared": {
@@ -1165,7 +1215,28 @@
     "sources": "Sources",
     "typeOwnAnswer": "Écrivez votre propre réponse",
     "unavailable": "Ce visuel est indisponible. La réponse reste disponible ci-dessus.",
-    "via": "via {places}"
+    "via": "via {places}",
+    "types": {
+      "image": "Image",
+      "map": "Carte",
+      "flights": "Vols",
+      "seats": "Sièges",
+      "booking": "Réservation",
+      "chart": "Graphique",
+      "apps": "Applications",
+      "diagram": "Diagramme",
+      "items": "Articles",
+      "schedule": "Planification",
+      "facts": "Faits",
+      "compare": "Comparer",
+      "draft": "Brouillon",
+      "pass": "Passer",
+      "bug-report": "Rapport de bug",
+      "schedule-run": "Planifier l'exécution"
+    },
+    "openAppsHint": "Ouvrez les applications pour voir les connexions disponibles.",
+    "openApps": "Ouvrir les applications",
+    "pick": "Prendre"
   },
   "preview": {
     "noPreviewForType": "Aucun aperçu pour ce type de fichier"
@@ -1182,7 +1253,14 @@
     "chooseReaction": "Choisir une réaction",
     "loadingEmoji": "Chargement des émojis…",
     "moreEmoji": "Plus d’émojis",
-    "quickReactions": "Réactions rapides"
+    "quickReactions": "Réactions rapides",
+    "thumbsUp": "bravo",
+    "thumbsDown": "pouces vers le bas",
+    "redHeart": "coeur rouge",
+    "faceTearsJoy": "visage avec des larmes de joie",
+    "partyPopper": "fête popper",
+    "faceOpenMouth": "visage avec bouche ouverte",
+    "foldedHands": "mains jointes"
   },
   "reconnecting": "Reconnexion…",
   "remove": "Supprimer",
@@ -1353,6 +1431,104 @@
       "preparedUnavailable": "Ce travail préparé est indisponible.",
       "requestFailed": "Cette requête n’a pas pu aboutir. Vérifiez le service local et réessayez.",
       "websiteLimit": "Vous pouvez autoriser jusqu’à {limit} sites web."
+    },
+    "errors": {
+      "hostNotPermitted": "Cet hôte n'est pas autorisé.",
+      "invalidOrigin": "Origine invalide.",
+      "originNotPermitted": "Cette origine n'est pas autorisée.",
+      "crossSiteNotPermitted": "Les demandes intersites ne sont pas autorisées.",
+      "linkInvalid": "Ce lien n'est plus valide.",
+      "languagePreferencesUnavailable": "Les préférences linguistiques ne sont pas disponibles.",
+      "signInToContinue": "Connectez-vous pour continuer.",
+      "setupComplete": "La configuration est déjà terminée.",
+      "connectProviderFirst": "Connectez un fournisseur d’IA avant de continuer.",
+      "chooseModelFirst": "Choisissez un modèle d'IA avant de continuer.",
+      "tracesUnavailable": "Les traces de conversation ne sont pas disponibles ici.",
+      "finishSetupFirst": "Terminez d’abord la configuration.",
+      "chooseModelBeforeMessage": "Choisissez un modèle dans Modèles avant d'envoyer un message.",
+      "messageNotFound": "Message introuvable.",
+      "botWaiting": "{name} attend votre réponse dans son chat.",
+      "artifactNotFound": "Artefact introuvable.",
+      "fileNotFound": "Fichier introuvable.",
+      "browserSessionChanged": "La session du navigateur a changé. Demandez une nouvelle vue.",
+      "noBrowserScreen": "Il n'y a pas encore d'écran de navigateur.",
+      "browserUnavailable": "Le navigateur n'est pas disponible.",
+      "browserFrameWaiting": "Le cadre du navigateur n'attend plus.",
+      "browserInputRequired": "Envoyez un pointeur, une roue, une clé, du texte ou une copie.",
+      "chooseBrowserHandoff": "Choisissez un transfert de navigateur.",
+      "vaultUnavailable": "Le coffre-fort n'est pas disponible.",
+      "saveLoginUnavailable": "Cette connexion n'est plus disponible pour être enregistrée. Connectez-vous à nouveau et enregistrez-le juste après votre retour.",
+      "chooseBackReload": "Choisissez de revenir en arrière ou de recharger.",
+      "routeNotFound": "Itinéraire introuvable.",
+      "notFound": "Pas trouvé.",
+      "turnNotFound": "Tour non trouvé.",
+      "channelChanging": "La configuration des canaux change. Essayer à nouveau.",
+      "channelNotConfigured": "Le canal n'est pas configuré.",
+      "channelChanged": "La configuration des canaux a été modifiée. Essayer à nouveau.",
+      "channelChooseModel": "Connectez un service de modèle et choisissez un modèle dans {page}.",
+      "confirmationExpired": "Cette confirmation a expiré. Veuillez renvoyer votre demande sous forme de nouveau message.",
+      "paymentUnavailable": "Cette demande de paiement n'est pas disponible.",
+      "paymentClosed": "Cette demande de paiement n'est plus ouverte.",
+      "paymentFields": "Vérifiez les champs de paiement.",
+      "paymentFreshRequest": "Ce paiement nécessite une nouvelle demande sécurisée.",
+      "paymentExpiryFields": "Passez le champ d'expiration, ou les champs du mois et de l'année.",
+      "paymentClosedDetail": "Cette demande de paiement n'est plus ouverte. Vérifiez l'état de la commande ou du paiement avant une nouvelle tentative.",
+      "roleOnce": "Choisissez chaque rôle une fois.",
+      "jobOnce": "Choisissez chaque tâche une fois.",
+      "roleUnavailable": "Le rôle n'est pas disponible.",
+      "answerInvalid": "Réponse invalide.",
+      "optionOnce": "Choisissez chaque option une fois.",
+      "analyticsConfirmFailed": "Nod n'a pas pu confirmer que vos choix ont atteint les analyses. Réessayez ou continuez sans réessayer.",
+      "emailUpdatesUnavailable": "Les mises à jour par e-mail ne sont pas disponibles dans cette version de Nod.",
+      "usageSharingRequired": "Activez Partager les données d'utilisation avant de vous inscrire aux mises à jour.",
+      "emailSignupUnconfirmed": "Le service de mises à jour n'a pas confirmé votre inscription par e-mail. Une partie de cette tentative a peut-être encore été enregistrée : réessayez, continuez sans vous abonner ou écrivez à Privacy@n8n.io pour demander la suppression.",
+      "emailSignupUncertain": "Le partage a été désactivé lors de la soumission. Votre email a peut-être déjà été enregistré. Écrivez à Privacy@n8n.io pour demander la suppression.",
+      "onDeviceUnavailable": "L'audio sur l'appareil n'est pas disponible.",
+      "chooseVoice": "Choisissez une voix disponible.",
+      "voicePreviewPlaying": "Un aperçu vocal est déjà en cours de lecture.",
+      "folderRequired": "Nommez le dossier dans lequel laisser Nod.",
+      "deliveryPending": "La livraison est toujours en cours de confirmation. Vérifiez à nouveau dans quelques minutes.",
+      "historyQuery": "Recherchez avec une requête, depuis ou vers, ou lisez autour d'un identifiant de résultat.",
+      "historyDates": "Utilisez deux dates locales ou deux horodatages avec des décalages UTC.",
+      "historyOrder": "Le début ne doit pas suivre la fin.",
+      "appConnectionUnavailable": "Cette connexion à l'application n'est pas disponible.",
+      "appIconUnavailable": "L'icône de l'application n'est pas disponible.",
+      "webhooksNotConfigured": "Les webhooks de connexion ne sont pas configurés.",
+      "webhookSignatureInvalid": "Signature ou charge utile du webhook non valide.",
+      "webhookIdentityInvalid": "L'événement webhook n'a pas d'identité valide.",
+      "permissionRequired": "Envoi activé comme vrai ou faux.",
+      "accessibilityRequired": "Nommez l’accessibilité ou l’écran.",
+      "appRequired": "Nommez l’application pour permettre à Nod de l’utiliser.",
+      "permissionFailed": "Nod n'a pas pu demander cette autorisation : {error}",
+      "reassess": "Réévaluez la dernière source avant d’enregistrer ce résultat.",
+      "chromeModeInvalid": "Envoyez activé ou AllowAllSites comme vrai ou faux.",
+      "chromeHostInvalid": "Envoyez un hôte et un mode publics valides (une fois ou toujours).",
+      "chromeWebsiteRequired": "Nommez le site Web à supprimer.",
+      "credentialWithheld": "Le fichier a été retenu car il contient les informations d'identification de connexion.",
+      "runtimeUpdating": "Le runtime du compte prépare une mise à jour.",
+      "websiteIconUnavailable": "L'icône du site Web n'est pas disponible.",
+      "runtimeLimitReached": "Ce tour a atteint sa limite d'exécution de 4 heures et a été arrêté.",
+      "inactivityStopped": "Ce virage n'a pas progressé pendant 30 minutes et a été arrêté.",
+      "checkedConnectedApp": "J'ai vérifié une application connectée",
+      "yourReaction": "Votre réaction",
+      "wokeForEvent": "Je me suis réveillé pour un événement par e-mail ou via une application",
+      "replied": "A répondu",
+      "workspaceCommand": "Commande de l’espace de travail",
+      "nodBrowser": "Le navigateur de Nod",
+      "runWorkspaceCommand": "Exécuter une commande d'espace de travail",
+      "changeSettings": "Modifier les paramètres",
+      "browserNamed": "Le navigateur de Nod : {browser}",
+      "replyInvalid": "La réponse a une structure invalide.",
+      "replyTooLong": "Le {label} dépasse les caractères {maximum}.",
+      "replyEmpty": "La réponse doit inclure {label} non vide.",
+      "actionLabelInvalid": "L’étiquette d’action doit utiliser une seule ligne et contenir une lettre ou un chiffre.",
+      "replyNoValid": "La réponse n'a pas de {label} valide.",
+      "memoryRequestRequired": "Les opérations de mémoire nécessitent une demande de mémoire.",
+      "memoryChoice": "Choisissez si vous souhaitez activer, désactiver ou effacer la mémoire.",
+      "skillRules": "Seule une compétence a un type, seule une compétence ajoutée a une source et seule une compétence apprise a un changement et un chat.",
+      "failedToolReason": "Seul un appel d'outil ayant échoué a une raison d'échec.",
+      "paymentOperationUnknown": "L'opération de paiement privé n'a pas abouti. Les détails de la carte ou le paiement peuvent avoir atteint {site}. Vérifiez l'état de la commande et du paiement. Ne répétez pas cette opération.",
+      "paymentOperationUnknownDetail": "L'opération de paiement privé n'a pas abouti. Les détails de la carte ou le paiement peuvent avoir atteint {site}. {error} Vérifiez l'état de la commande et du paiement. Ne répétez pas cette opération."
     }
   },
   "session": {
@@ -1362,7 +1538,10 @@
     "couldNotConnect": "Connexion impossible. Réessayez.",
     "serverSessionFailed": "La session serveur n’a pas pu être ouverte.",
     "signInAgain": "Reconnectez-vous pour enregistrer vos modifications.",
-    "waitChanges": "Attendez la fin de l’enregistrement de vos modifications."
+    "waitChanges": "Attendez la fin de l’enregistrement de vos modifications.",
+    "requestHttp": "La demande n'a pas pu être complétée (HTTP {status}).",
+    "connectHttp": "Impossible de se connecter (HTTP {status}) : {reason}",
+    "connectCause": "Impossible de se connecter : {reason}"
   },
   "settings": "Réglages",
   "setupProgress": {
@@ -1460,7 +1639,8 @@
     "stepLink": "Associer votre compte",
     "stepToken": "Ajouter le jeton",
     "tokenFirst": "Collezz d’abord le jeton de votre bot.",
-    "waitingStart": "En attente de Start…"
+    "waitingStart": "En attente de Start…",
+    "start": "Commencer"
   },
   "trace": {
     "cached": "{count} en cache",
@@ -1551,7 +1731,13 @@
     "unavailable": "Indisponible",
     "unavailableInSource": "Indisponible dans la source",
     "viewBooking": "Voir la réservation",
-    "viewFlight": "Voir le vol"
+    "viewFlight": "Voir le vol",
+    "operatedBy": "Exploité par {name}",
+    "departure": "Départ",
+    "arrival": "Arrivée",
+    "technicalStopAt": "Arrêt technique · {airport}",
+    "connectionAt": "Connexion · {airport}",
+    "allSections": "Toutes les rubriques"
   },
   "trustBecause": {
     "approved": "Vous avez approuvé",
@@ -1629,7 +1815,27 @@
     "unpricedNote": "Certaines utilisations n’ont pas de prix dans Nod, comme un modèle local ou gratuit.",
     "untilWord": "jusqu’au",
     "withNoLimit": ", sans",
-    "yourUsageIs": "Votre utilisation est de"
+    "yourUsageIs": "Votre utilisation est de",
+    "requestsAndSchedules": "Vos demandes et plannings",
+    "providerMayCharge": "N’inclut pas l’utilisation que Nod ne peut pas fixer. Votre fournisseur peut toujours vous le facturer.",
+    "spent": "dépensé",
+    "forecastCrossing": "{cost} projeté par {date}, atteignant votre limite autour de {crossing}",
+    "forecast": "{cost} projeté par {date}",
+    "amountAria": "{label} en dollars américains",
+    "removeLimit": "Supprimer la limite",
+    "noLimit": "Aucune limite",
+    "editLimit": "Modifier {label} : {amount}",
+    "spendingHistory": "Historique des dépenses",
+    "planDescription": "Votre utilisation provient de ce plan.",
+    "limits": "Limites",
+    "monthlyLimitDescription": "Couvre toute utilisation payante. Les nouvelles demandes s'arrêtent à cette limite jusqu'à {when}.",
+    "preparationDescription": "Couvre la vérification de vos e-mails et de vos applications pour détecter les modifications et la préparation d'un travail utile avant de le demander.",
+    "partOfMonthlyLimit": "Une partie de votre limite mensuelle.",
+    "preparationUsed": "{cost} utilisé ce mois-ci, en comptant l'utilisation du forfait aux prix API.",
+    "pausedUntil": "En pause jusqu'à {when}.",
+    "somePaused": "Certains travaux sont suspendus jusqu'à {when} car ils ne correspondent pas à ce qui reste.",
+    "api": "API",
+    "backToUsage": "Retour à Utilisation"
   },
   "useSelectedFile": "Utiliser le fichier sélectionné dans le message",
   "valueField": "la valeur",
@@ -1717,7 +1923,9 @@
     "selectedModelConnection": "Connexion de modèle sélectionnée",
     "signInOpenrouter": "Se connecter à OpenRouter",
     "troubleHint": "Si le navigateur s’arrête sur une page qui ne se charge pas, collez son adresse complète.",
-    "useApiKey": "Utiliser une clé d’API"
+    "useApiKey": "Utiliser une clé d’API",
+    "usesConnection": "Utilise votre connexion {provider}",
+    "noVoicesConnection": "Aucune voix n'est disponible depuis votre connexion {provider}."
   },
   "voicePicker": {
     "automatic": "Automatique",
@@ -1884,5 +2092,12 @@
     "savedOutput": "Sortie enregistrée",
     "title": "Commande de l’espace de travail"
   },
-  "you": "Vous"
+  "you": "Vous",
+  "inlineName": {
+    "edit": "Modifier {label}",
+    "editValue": "Modifier {label} : {value}",
+    "saving": "Enregistrement…",
+    "save": "Enregistrer",
+    "cancel": "Annuler"
+  }
 }

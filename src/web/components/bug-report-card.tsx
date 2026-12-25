@@ -1,3 +1,4 @@
+import i18n from '../lib/i18n';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FeedbackReceipt, FeedbackReport } from '../../shared/feedback';
@@ -187,7 +188,7 @@ export function BugReportCard({
                 target="_blank"
                 rel="noreferrer"
               >
-                View report
+                {i18n.t('common:bugReport.viewReport')}
               </a>
             )}
             {sent.canRetryAttachments && (
@@ -229,7 +230,7 @@ export function BugReportCard({
                 target="_blank"
                 rel="noreferrer"
               >
-                View report
+                {i18n.t('common:bugReport.viewReport')}
               </a>
             )}
           </div>

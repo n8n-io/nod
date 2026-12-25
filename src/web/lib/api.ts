@@ -3,6 +3,7 @@ import { webText } from './web-text';
 import { feedbackActivity } from './feedback-activity';
 import { feedbackClient } from './feedback-client';
 import { recordFeedbackError, setFeedbackErrorOwner } from './feedback-errors';
+import { serverText } from './server-text';
 
 export class ApiError extends Error {
   constructor(
@@ -196,11 +197,15 @@ export async function responseError(response: Response, signal?: AbortSignal) {
     )
       ? body.workspaces.map(({ id, name }) => ({ id, name }))
       : undefined;
-  const reason = [body?.error, body?.message].find(
+  const rawReason = [body?.error, body?.message].find(
     (value): value is string => typeof value === 'string' && !!value.trim(),
   );
+  const reason = rawReason ? serverText(rawReason) : undefined;
   return new ApiError(
-    reason ?? `The request could not be completed (HTTP ${response.status}).`,
+    reason ??
+      webText('session.requestHttp', 'The request could not be completed (HTTP {status}).', {
+        status: response.status,
+      }),
     response.status,
     typeof body?.step === 'string' ? body.step : undefined,
     workspaces,
@@ -282,6 +287,6 @@ export function post<T>(path: string, body: unknown = {}) {
 
 export function errorMessage(error: unknown) {
   return error instanceof Error
-    ? error.message
+    ? serverText(error.message)
     : webText('errors.fallback', 'Something went wrong. Try again.');
 }

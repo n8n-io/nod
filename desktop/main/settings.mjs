@@ -4,6 +4,8 @@ import { access, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/pro
 import { dirname, isAbsolute, resolve } from 'node:path';
 
 const preferenceFields = ['launchAtLogin', 'notifications'];
+const localeResource =
+  /^\/locales\/[a-z]{2}\/(?:appCatalog|common|desktop|nav|settings|vault)\.json$/;
 const onboardingPreferenceSteps = ['notifications', 'launchAtLogin', 'complete'];
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -20,9 +22,10 @@ export function setupResource(value) {
       !url.username &&
       !url.password &&
       !url.port &&
-      ['/index.html', '/launch.js', '/setup.js', '/setup.css', '/InterVariable.woff2'].includes(
+      (['/index.html', '/launch.js', '/setup.js', '/setup.css', '/InterVariable.woff2'].includes(
         url.pathname,
-      )
+      ) ||
+        localeResource.test(url.pathname))
     )
       return url.pathname.slice(1);
   } catch {}

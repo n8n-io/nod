@@ -10,6 +10,7 @@ import {
 import { Toast } from '@base-ui/react/toast';
 import { useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
+import { serverText } from '../lib/server-text';
 import { Bug, Check, Copy, Lightbulb, MessageCircle, Paperclip, Send, X } from '../ui/icons';
 import {
   feedbackAttachmentAccept,
@@ -481,7 +482,7 @@ function FeedbackDraftDialog({
       setPendingId(null);
       submission.current = null;
       setError(
-        result.message ||
+        serverText(result.message) ||
           t(feedback || attachments.length ? 'feedback.sendFailed' : 'feedback.notReceived'),
       );
     } else {
@@ -699,7 +700,7 @@ function FeedbackDraftDialog({
         ? new File([file], name, { type, lastModified: file.lastModified })
         : new File(
             [file],
-            `attachment-${attachments.length + index + 1}.${type.split('/')[1] || 'txt'}`,
+            `${i18n.t('common:feedback.attachmentName', { number: attachments.length + index + 1 })}.${type.split('/')[1] || 'txt'}`,
             { type },
           );
     });
@@ -984,7 +985,7 @@ function FeedbackDraftDialog({
                     : t('feedback.unknownTitle')}
                 </strong>
                 <span>
-                  {receipt.message ||
+                  {serverText(receipt.message) ||
                     (receipt.status === 'partial'
                       ? receipt.canRetryAttachments
                         ? t('feedback.partialRetry')

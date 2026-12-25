@@ -21,5 +21,6 @@
   "noJobYet": "Níl tasc fós",
   "mainAssistant": "Do phríomhchúntóir",
   "closeSettings": "Dún socruithe",
-  "settingsFor": "Socruithe {name}"
+  "settingsFor": "Socruithe {name}",
+  "optionsFor": "roghanna {name}"
 }

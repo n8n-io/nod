@@ -1,3 +1,4 @@
+import i18n from '../lib/i18n';
 import { Maximize2, Play } from '../ui/icons';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -50,7 +51,7 @@ function AttachmentThumbnail({ image }: { image: ImagePreview }) {
         <AttachmentVideo item={image} preview />
         <span className="attachment-media-label" aria-hidden="true">
           <Play size={24} />
-          Video
+          {i18n.t('common:attachment.video')}
         </span>
       </>
     );
@@ -111,12 +112,14 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
   const onlyImages = images.every((image) =>
     previewableImage(image.mimeType ?? 'image/png', image.name),
   );
-  const itemLabel = onlyImages ? 'image' : 'attachment';
   return (
     <div
       ref={gallery}
       className={`attachment-image-gallery${images.length === 1 ? ' is-single' : ''}${images.length >= 3 ? ' is-grid' : ''}`}
-      aria-label={`${images.length} ${itemLabel}${images.length === 1 ? '' : 's'}`}
+      aria-label={t(
+        onlyImages ? 'attachmentImages.imageCount' : 'attachmentImages.attachmentCount',
+        { count: images.length },
+      )}
     >
       {visible.map((image, index) => (
         <div key={image.id} className="attachment-image-item">
@@ -159,7 +162,7 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                     })
                   }
                 >
-                  +{images.length - visible.length} more
+                  {t('attachmentImages.more', { count: images.length - visible.length })}
                 </button>
               )}
             </div>
@@ -172,7 +175,13 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                 type="button"
                 className={`attachment-image-tile is-${attachmentKind(image.mimeType ?? 'image/png', image.name)}${image.source === 'sticker' ? ' is-sticker' : ''}${drawer.selectedId === image.id ? ' is-selected' : ''}`}
                 key={image.id}
-                aria-label={`View ${itemLabel} ${index + 1} of ${images.length}`}
+                aria-label={t(
+                  onlyImages ? 'attachmentImages.viewImage' : 'attachmentImages.viewAttachment',
+                  {
+                    current: index + 1,
+                    total: images.length,
+                  },
+                )}
                 aria-current={drawer.selectedId === image.id || undefined}
                 onClick={(event) =>
                   drawer.open(image.id, {

@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Domena web-mjesta",
   "willBeRemoved": "Uklonit će se",
-  "fileKeysUnusable": "{count, plural, one {# ključ autentikatora koji Nod ne može koristiti} few {# ključa autentikatora koje Nod ne može koristiti} other {# ključeva autentikatora koje Nod ne može koristiti}}"
+  "fileKeysUnusable": "{count, plural, one {# ključ autentikatora koji Nod ne može koristiti} few {# ključa autentikatora koje Nod ne može koristiti} other {# ključeva autentikatora koje Nod ne može koristiti}}",
+  "suggestLogin": "Prijava na web-stranicu",
+  "noPaymentCards": "Još nema platnih kartica.",
+  "noLogins": "Još nema prijava."
 }

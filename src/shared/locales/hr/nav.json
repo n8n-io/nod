@@ -21,5 +21,6 @@
   "noJobYet": "Još nema zadatka",
   "mainAssistant": "Vaš glavni asistent",
   "closeSettings": "Zatvori postavke",
-  "settingsFor": "Postavke za {name}"
+  "settingsFor": "Postavke za {name}",
+  "optionsFor": "{name} opcije"
 }

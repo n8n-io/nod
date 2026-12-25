@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
 import type { useAppSignIn } from '../hooks/use-app-sign-in';
 import { desktopLinksAvailable } from '../lib/desktop';
@@ -52,18 +53,19 @@ export function signInIssue(signIn: SignIn) {
 }
 
 export function SignInActions({ signIn, onRestart }: { signIn: SignIn; onRestart(): void }) {
+  const { t } = useTranslation('settings');
   const recovery = signIn.stale || signIn.pollFailing;
   return (
     <div className="connect-row-actions" data-recovery={recovery ? true : undefined}>
       <span className="sr-only" role="status">
-        {signIn.pending === 'opening' ? 'Opening sign-in…' : 'Waiting for sign-in…'}
+        {signIn.pending === 'opening' ? t('apps.openingSignIn') : t('apps.waitingSignIn')}
       </span>
       <Button variant="ghost" size="sm" onClick={signIn.cancel}>
-        Cancel
+        {t('common:cancel')}
       </Button>
       {recovery ? (
         <Button variant="secondary" size="sm" onClick={onRestart}>
-          Start again
+          {t('apps.startAgain')}
         </Button>
       ) : signIn.pending === 'waiting' &&
         signIn.signInUrl &&
@@ -97,11 +99,11 @@ export function SignInActions({ signIn, onRestart }: { signIn: SignIn; onRestart
             />
           }
         >
-          Open sign-in
+          {t('models.openSignIn')}
         </Button>
       ) : (
         <Button variant="secondary" size="sm" disabled>
-          Connecting…
+          {t('apps.connecting')}
         </Button>
       )}
     </div>

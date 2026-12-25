@@ -18,7 +18,8 @@ type LoadPdf = (url: string, signal: AbortSignal) => Promise<PreviewPdfLoading>;
 export const loadPreviewPdf: LoadPdf = async (url, signal) => {
   if (!ownedArtifactUrl(url) && !localPreviewUrl(url))
     throw new Error(i18n.t('attachmentPdf.invalidSource'));
-  if (typeof Worker === 'undefined') throw new Error('PDF worker unavailable.');
+  if (typeof Worker === 'undefined')
+    throw new Error(i18n.t('common:attachmentPdf.workerUnavailable'));
   const [pdf, worker] = await Promise.all([
     import('pdfjs-dist/legacy/build/pdf.mjs'),
     import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
@@ -125,7 +126,7 @@ export function PdfPage({
           8192 / Math.max(viewport.width, viewport.height),
         );
         const context = target.getContext('2d');
-        if (!context) throw new Error('PDF canvas unavailable.');
+        if (!context) throw new Error(i18n.t('common:attachmentPdf.canvasUnavailable'));
         target.width = Math.max(1, Math.floor(viewport.width * density));
         target.height = Math.max(1, Math.floor(viewport.height * density));
         rendering = page.source.render({
@@ -168,7 +169,7 @@ export function PdfPage({
         width={0}
         height={0}
         role="img"
-        aria-label={`PDF page ${number}`}
+        aria-label={t('attachmentPdf.pageAria', { number })}
         hidden={!visible || loading}
         style={{ width: displayWidth, height: displayHeight }}
       />
@@ -263,7 +264,7 @@ export default function PdfPreview({
           <FileText size={32} aria-hidden="true" />
           <span>{t('attachmentPdf.unavailable')}</span>
           <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>
-            Try again
+            {i18n.t('common:tryAgain')}
           </Button>
         </div>
       ) : document ? (

@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Verkkosivuston toimialue",
   "willBeRemoved": "Poistetaan",
-  "fileKeysUnusable": "{count, plural, one {# tunnistautumisavain, jota Nod ei voi käyttää} other {# tunnistautumisavainta, joita Nod ei voi käyttää}}"
+  "fileKeysUnusable": "{count, plural, one {# tunnistautumisavain, jota Nod ei voi käyttää} other {# tunnistautumisavainta, joita Nod ei voi käyttää}}",
+  "suggestLogin": "Verkkosivuston kirjautuminen",
+  "noPaymentCards": "Ei vielä maksukortteja.",
+  "noLogins": "Ei vielä kirjautumisia."
 }

@@ -86,7 +86,9 @@ const Choices = lazy(() =>
     (m) => ({ default: m.AnswerChoices }),
     (cause: unknown) => ({
       default: () => (
-        <Notice kind="error">Could not load the choices. {errorMessage(cause)}</Notice>
+        <Notice kind="error">
+          {i18n.t('message.choicesLoadFailed', { error: errorMessage(cause) })}
+        </Notice>
       ),
     }),
   ),
@@ -106,7 +108,9 @@ const AttachmentList = lazy(() =>
     (cause) => ({
       default: ({ attachments }: Pick<Message, 'attachments'>) => (
         <div className="message-attachments">
-          <Notice kind="error">Nod could not load the file controls. {errorMessage(cause)}</Notice>
+          <Notice kind="error">
+            {i18n.t('message.fileControlsLoadFailed', { error: errorMessage(cause) })}
+          </Notice>
           {messageFiles(attachments).map((item) => (
             <a key={item.id} href={item.url} download={item.name}>
               {item.name}
@@ -1533,7 +1537,7 @@ export const MessageBubble = memo(function MessageBubble({
                 {reaction && message.role === 'assistant' ? (
                   <TooltipTrigger
                     content={t('message.yourReaction', {
-                      name: selectedName || reactionName(reaction),
+                      name: reactionName(reaction, selectedName),
                     })}
                     key={reaction}
                   >
@@ -1543,7 +1547,7 @@ export const MessageBubble = memo(function MessageBubble({
                       disabled={reacting}
                       onClick={() => void leave(reaction, 'pin')}
                       aria-label={t('message.removeReaction', {
-                        name: selectedName || reactionName(reaction),
+                        name: reactionName(reaction, selectedName),
                       })}
                     >
                       <span aria-hidden="true">{reactionEmoji(reaction)}</span>

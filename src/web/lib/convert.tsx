@@ -8,10 +8,10 @@ export type ExportFormat = 'pdf' | 'xlsx' | 'csv';
 export const exportFormats: Partial<
   Record<AttachmentKind, { format: ExportFormat; label: string }>
 > = {
-  html: { format: 'pdf', label: 'PDF' },
-  markdown: { format: 'pdf', label: 'PDF' },
-  csv: { format: 'xlsx', label: i18n.t('fileActions.excelFile') },
-  spreadsheet: { format: 'csv', label: 'CSV file' },
+  html: { format: 'pdf', label: 'fileActions.pdfFile' },
+  markdown: { format: 'pdf', label: 'fileActions.pdfFile' },
+  csv: { format: 'xlsx', label: 'fileActions.excelFile' },
+  spreadsheet: { format: 'csv', label: 'fileActions.csvFile' },
 };
 
 export const expandedBytes = 200_000_000;
@@ -75,7 +75,8 @@ export async function exportFile(
   };
   tooLarge(size);
   const response = await fetch(url, { credentials: 'same-origin' });
-  if (!response.ok) throw new Error(`The file could not be read (${response.status}).`);
+  if (!response.ok)
+    throw new Error(i18n.t('common:attachmentData.fileReadFailed', { status: response.status }));
   const data = await response.arrayBuffer();
   tooLarge(data.byteLength);
   const stem = name.replace(/(?:\.n8n\.json|\.tar\.gz|\.[a-z0-9]{1,10})$/i, '') || 'file';
@@ -94,7 +95,7 @@ export async function exportFile(
           <Markdown
             remarkPlugins={[remarkGfm]}
             skipHtml
-            components={{ img: ({ alt }) => <span>{alt || 'Image'}</span> }}
+            components={{ img: ({ alt }) => <span>{alt || i18n.t('common:message.image')}</span> }}
           >
             {text}
           </Markdown>,

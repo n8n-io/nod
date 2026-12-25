@@ -21,5 +21,6 @@
   "noJobYet": "Vēl nav uzdevuma",
   "mainAssistant": "Jūsu galvenais asistents",
   "closeSettings": "Aizvērt iestatījumus",
-  "settingsFor": "{name} iestatījumi"
+  "settingsFor": "{name} iestatījumi",
+  "optionsFor": "{name} opcijas"
 }

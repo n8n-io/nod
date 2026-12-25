@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
+import i18n from '../lib/i18n';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronDown,
@@ -9,13 +10,7 @@ import {
   Sparkles,
   Square,
 } from '../ui/icons';
-import type {
-  Activity,
-  ChannelBlockReason,
-  Schedule,
-  ScheduleHistory,
-  ScheduleRun,
-} from '../../shared/contracts';
+import type { Activity, Schedule, ScheduleHistory, ScheduleRun } from '../../shared/contracts';
 import { StatusIcon, statusLabelKeys } from '../components/turn-status';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage, requestAccountVersion } from '../lib/api';
@@ -42,7 +37,11 @@ export function scheduleAskText(
   date: (value: string) => string,
   label: string,
 ) {
-  return `Help me adjust the schedule ${JSON.stringify(schedule.title)}, ${schedule.kind === 'once' && schedule.runAt ? date(schedule.runAt) : label} (${schedule.timeZone}). Ask me what I want to change.`;
+  return i18n.t('settings:schedules.adjustPrompt', {
+    title: JSON.stringify(schedule.title),
+    when: schedule.kind === 'once' && schedule.runAt ? date(schedule.runAt) : label,
+    timeZone: schedule.timeZone,
+  });
 }
 
 function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: () => void) {
@@ -568,25 +567,28 @@ function quietScheduleRun(run: ScheduleRun) {
 
 const channelNames = { telegram: 'Telegram', whatsapp: 'WhatsApp' } as const;
 
-const blockReasons: Record<ChannelBlockReason, string> = {
-  message_owner_changed: 'the message belongs to another account',
-  question_closed: 'the question was already answered',
-  channel_access_changed: 'channel access changed',
-  reply_window_closed: "the chat app's reply window closed",
-  message_changed: 'the message changed',
-  presentation_unavailable: "Nod couldn't prepare the message",
-  thread_changed: 'the conversation changed',
-};
-
 function deliveryText(delivery: ScheduleRun['delivery']) {
   if (!delivery || delivery.result === 'nothing_sent') return null;
-  const channel = delivery.target === 'web' ? 'your chat app' : channelNames[delivery.target];
-  if (delivery.result === 'sent') return `Sent to ${channel}`;
-  if (delivery.result === 'waiting') return `Waiting to send to ${channel}`;
-  if (delivery.result === 'not_confirmed') return `${channel} didn't confirm delivery`;
-  if (delivery.result === 'blocked')
-    return `Didn't reach ${channel}${delivery.reason ? `: ${blockReasons[delivery.reason]}` : ''}`;
-  return delivery.target === 'web' ? 'Shown in Nod only' : `Not sent to ${channel}`;
+  const channel =
+    delivery.target === 'web'
+      ? i18n.t('settings:schedules.chatApp')
+      : channelNames[delivery.target];
+  if (delivery.result === 'sent') return i18n.t('settings:schedules.deliverySent', { channel });
+  if (delivery.result === 'waiting')
+    return i18n.t('settings:schedules.deliveryWaiting', { channel });
+  if (delivery.result === 'not_confirmed')
+    return i18n.t('settings:schedules.deliveryUnconfirmed', { channel });
+  if (delivery.result === 'blocked') {
+    const reason = delivery.reason
+      ? i18n.t(`settings:schedules.block.${delivery.reason}`)
+      : undefined;
+    return reason
+      ? i18n.t('settings:schedules.deliveryBlocked', { channel, reason })
+      : i18n.t('settings:schedules.deliveryBlockedNoReason', { channel });
+  }
+  return delivery.target === 'web'
+    ? i18n.t('settings:schedules.deliveryWeb')
+    : i18n.t('settings:schedules.deliveryNotSent', { channel });
 }
 
 function ScheduleRunLine({

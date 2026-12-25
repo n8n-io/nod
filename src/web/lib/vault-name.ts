@@ -22,6 +22,6 @@ export function originLabel(origin: string) {
   try {
     return new URL(origin).host;
   } catch {
-    return 'Website';
+    return i18n.t('common:vaultActivity.website');
   }
 }

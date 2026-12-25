@@ -21,5 +21,6 @@
   "noJobYet": "אין עדיין משימה",
   "mainAssistant": "העוזר הראשי שלכם",
   "closeSettings": "סגירת ההגדרות",
-  "settingsFor": "הגדרות {name}"
+  "settingsFor": "הגדרות {name}",
+  "optionsFor": "אפשרויות {name}"
 }

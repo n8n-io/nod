@@ -21,5 +21,6 @@
   "noJobYet": "Ainda não há tarefa",
   "mainAssistant": "O seu assistente principal",
   "closeSettings": "Fechar as definições",
-  "settingsFor": "Definições de {name}"
+  "settingsFor": "Definições de {name}",
+  "optionsFor": "opções {name}"
 }

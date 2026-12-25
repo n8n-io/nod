@@ -339,8 +339,8 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
                   {search
                     ? t('noMatches', { query: query.trim() })
                     : kind === 'card'
-                      ? 'No payment cards yet.'
-                      : 'No logins yet.'}
+                      ? t('noPaymentCards')
+                      : t('noLogins')}
                 </p>
               )
             )}

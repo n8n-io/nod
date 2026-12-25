@@ -20,7 +20,7 @@ type SignInTarget = { service: string; connectionId?: string; managed?: boolean 
 function outcomeMessage(name: string, result?: string) {
   if (result === 'cancelled') return i18n.t('settings:apps.signInCancelled');
   if (result === 'expired') return i18n.t('settings:apps.signInLinkInactive');
-  if (result === 'failed') return `${name} didn’t connect. Try again with a new sign-in window.`;
+  if (result === 'failed') return i18n.t('settings:apps.signInFailedNamed', { name });
   return '';
 }
 

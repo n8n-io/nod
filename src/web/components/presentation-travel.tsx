@@ -273,7 +273,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                 )}
                                 {segment.operatedBy && (
                                   <p className="flight-segment-meta">
-                                    Operated by {segment.operatedBy}
+                                    {t('travel.operatedBy', { name: segment.operatedBy })}
                                   </p>
                                 )}
                                 {journey.segments.length > 1 ? (
@@ -289,10 +289,16 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                       if (!point.terminal && !point.timeZone) return null;
                                       return (
                                         <div key={end}>
-                                          <dt>{end === 'departure' ? 'Departure' : 'Arrival'}</dt>
+                                          <dt>
+                                            {end === 'departure'
+                                              ? t('travel.departure')
+                                              : t('travel.arrival')}
+                                          </dt>
                                           <dd>
                                             {point.terminal && (
-                                              <span>Terminal {point.terminal}</span>
+                                              <span>
+                                                {t('travel.terminal', { terminal: point.terminal })}
+                                              </span>
                                             )}
                                             {point.timeZone && <span>{point.timeZone}</span>}
                                           </dd>
@@ -308,7 +314,9 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                 )}
                                 {segment.technicalStops?.map((stop, stopIndex) => (
                                   <div className="flight-stop" key={stopIndex}>
-                                    <strong>Technical stop · {stop.airport}</strong>
+                                    <strong>
+                                      {t('travel.technicalStopAt', { airport: stop.airport })}
+                                    </strong>
                                     {stop.duration && <span>{stop.duration}</span>}
                                     {stop.details && <p>{stop.details}</p>}
                                   </div>
@@ -318,7 +326,9 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                     className={`flight-connection${segment.connectionAfter.airportChange === 'yes' || segment.connectionAfter.selfTransfer === 'yes' ? ' has-risk' : ''}`}
                                   >
                                     <strong>
-                                      Connection · {segment.arrival.airport}
+                                      {t('travel.connectionAt', {
+                                        airport: segment.arrival.airport,
+                                      })}
                                       {segment.arrival.airport !==
                                         journey.segments[index + 1]!.departure.airport &&
                                         ` → ${journey.segments[index + 1]!.departure.airport}`}
@@ -478,7 +488,7 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
           }
         >
           <Toggle value={planId} aria-controls={planId}>
-            All sections
+            {t('travel.allSections')}
           </Toggle>
           {visual.sections.map((section) => (
             <Toggle key={section.id} value={section.id} aria-controls={planId}>

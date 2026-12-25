@@ -60,7 +60,7 @@ function categoryKey(value: string) {
   return key;
 }
 
-function categoryLabel(value: string, mcpLabel = 'MCP servers') {
+function categoryLabel(value: string, mcpLabel: string) {
   const label = value.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().toLocaleLowerCase();
   if (label === 'model context protocol') return mcpLabel;
   return `${label.charAt(0).toLocaleUpperCase()}${label.slice(1)}`.replace(
@@ -740,7 +740,10 @@ export function Apps({
                 icon={<ListFilter size={16} aria-hidden="true" />}
                 className="app-category-trigger"
                 value={selectedCategories}
-                options={categories.map((value) => ({ value, label: categoryLabel(value) }))}
+                options={categories.map((value) => ({
+                  value,
+                  label: categoryLabel(value, t('apps.mcpServers')),
+                }))}
                 labels={{
                   choose: t('apps.filterCategories'),
                   search: t('apps.searchCategories'),
@@ -766,7 +769,7 @@ export function Apps({
                     aria-label={t('apps.removeFilter', { label: labelCategory(name) })}
                     onClick={() => toggleCategory(name)}
                   >
-                    <span>{categoryLabel(name)}</span>
+                    <span>{categoryLabel(name, t('apps.mcpServers'))}</span>
                     <X size={14} aria-hidden="true" />
                   </Button>
                 ))}

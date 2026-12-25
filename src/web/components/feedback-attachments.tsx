@@ -336,7 +336,8 @@ async function encodeImage(canvas: HTMLCanvasElement, name: string) {
   const encode = (target: HTMLCanvasElement, type: string, quality?: number) =>
     new Promise<Blob>((resolve, reject) =>
       target.toBlob(
-        (blob) => (blob ? resolve(blob) : reject(new Error('Couldn’t save this image.'))),
+        (blob) =>
+          blob ? resolve(blob) : reject(new Error(i18n.t('common:feedbackEditor.saveFailed'))),
         type,
         quality,
       ),
@@ -362,9 +363,13 @@ async function encodeImage(canvas: HTMLCanvasElement, name: string) {
     .replace(/\.[^.]*$/, '')
     .replace(/[/\\\u0000-\u001f]/g, '-')
     .slice(0, 150);
-  return new File([blob], `${base || 'screenshot'}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, {
-    type: blob.type,
-  });
+  return new File(
+    [blob],
+    `${base || i18n.t('common:feedback.screenshotName')}.${blob.type === 'image/png' ? 'png' : 'jpg'}`,
+    {
+      type: blob.type,
+    },
+  );
 }
 
 function AttachmentEditor({
@@ -1173,7 +1178,7 @@ function AttachmentEditor({
               onClick={deleteSelected}
             >
               <Trash2 size={16} aria-hidden="true" />
-              Delete
+              {t('feedbackEditor.delete')}
             </Button>
             <Button
               type="button"

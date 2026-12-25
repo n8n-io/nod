@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Fearán an láithreáin",
   "willBeRemoved": "Bainfear",
-  "fileKeysUnusable": "{count, plural, one {# eochair fhíordheimhnitheora nach féidir le Nod a úsáid} other {# eochair fhíordheimhnitheora nach féidir le Nod a úsáid}}"
+  "fileKeysUnusable": "{count, plural, one {# eochair fhíordheimhnitheora nach féidir le Nod a úsáid} other {# eochair fhíordheimhnitheora nach féidir le Nod a úsáid}}",
+  "suggestLogin": "Logáil isteach ar shuíomh",
+  "noPaymentCards": "Níl aon chártaí íocaíochta fós.",
+  "noLogins": "Níl aon logáil isteach fós."
 }

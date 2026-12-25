@@ -92,5 +92,8 @@
   "vault": "Vault",
   "websiteDomain": "Dominio del sito",
   "willBeRemoved": "Verrà rimosso",
-  "fileKeysUnusable": "{count, plural, one {# chiave autenticatore non utilizzabile da Nod} other {# chiavi autenticatore non utilizzabili da Nod}}"
+  "fileKeysUnusable": "{count, plural, one {# chiave autenticatore non utilizzabile da Nod} other {# chiavi autenticatore non utilizzabili da Nod}}",
+  "suggestLogin": "Accesso al sito web",
+  "noPaymentCards": "Nessuna carta di pagamento ancora.",
+  "noLogins": "Nessun accesso ancora."
 }

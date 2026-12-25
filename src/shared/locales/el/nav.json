@@ -21,5 +21,6 @@
   "noJobYet": "Καμία εργασία ακόμη",
   "mainAssistant": "Ο κύριος βοηθός σας",
   "closeSettings": "Κλείσιμο ρυθμίσεων",
-  "settingsFor": "Ρυθμίσεις του {name}"
+  "settingsFor": "Ρυθμίσεις του {name}",
+  "optionsFor": "{name} επιλογές"
 }

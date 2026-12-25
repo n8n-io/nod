@@ -21,5 +21,6 @@
   "noJobYet": "Все още няма задача",
   "mainAssistant": "Вашият основен асистент",
   "closeSettings": "Затваряне на настройките",
-  "settingsFor": "Настройки на {name}"
+  "settingsFor": "Настройки на {name}",
+  "optionsFor": "{name} опции"
 }

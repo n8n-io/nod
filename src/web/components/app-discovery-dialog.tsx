@@ -109,7 +109,7 @@ export function AppDiscoveryDialog({
     if (complete.current) return;
     complete.current = true;
     report.current?.();
-    connected.current(discovery?.name ?? pending.current?.name ?? 'App');
+    connected.current(discovery?.name ?? pending.current?.name ?? t('common:feedback.app'));
   };
 
   function show(value: DiscoverySignIn | undefined) {

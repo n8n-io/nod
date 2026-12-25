@@ -94,7 +94,7 @@ export function EditorLink({ editor, closePanel }: { editor: Editor; closePanel(
       </button>
       {linkError && (
         <div id={`${id}-link-error`} className="editor-link-error" role="alert">
-          Enter a valid website link.
+          {t('link.invalid')}
         </div>
       )}
     </div>

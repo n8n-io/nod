@@ -21,5 +21,6 @@
   "noJobYet": "Inget jobb ännu",
   "mainAssistant": "Din huvudassistent",
   "closeSettings": "Stäng inställningar",
-  "settingsFor": "Inställningar för {name}"
+  "settingsFor": "Inställningar för {name}",
+  "optionsFor": "{name} alternativ"
 }
