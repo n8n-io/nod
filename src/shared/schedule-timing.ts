@@ -9,9 +9,17 @@ export const scheduleWeekDays = [
   'Saturday',
 ];
 
+const weekdayNames = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
 export function readSchedule(cron: string) {
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length === 5)
+    fields[4] = fields[4].replace(/[a-z]+/gi, (name) => {
+      const index = weekdayNames.indexOf(name.toLowerCase());
+      return index < 0 ? name : String(index);
+    });
   const match = /^(\d{1,2})\s+(\d{1,2})\s+(\*|\d{1,2})\s+\*\s+(\*|1-5|0,6|6,0|6-7|[0-7])$/.exec(
-    cron.trim(),
+    fields.join(' '),
   );
   if (!match || Number(match[1]) > 59 || Number(match[2]) > 23)
     return { frequency: 'custom' as ScheduleFrequency, time: '09:00', day: '1' };
