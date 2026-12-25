@@ -44,7 +44,8 @@ const whatsapp: Syntax = {
   bullet: '-',
   number: (value) => `${value}.`,
   quote: '> ',
-  literal: /(?<![\p{L}\p{N}])([*_~])(?=\S)[^\n`]*?(?<=\S)\1(?![\p{L}\p{N}])/gu,
+  literal:
+    /(?<![\p{L}\p{N}])([*_~])(?=(\1?))(?=\S)[^\n`]*?(?<=\S)\1(?![\p{L}\p{N}])(?:\2(?!\1))?/gu,
 };
 
 function plain(node: Node): string {
