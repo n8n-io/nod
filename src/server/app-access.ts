@@ -69,7 +69,7 @@ export const appAccessSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('mcp'),
     endpoint: z.url().max(2048),
-    auth: z.enum(['bearer', 'x-api-key', 'oauth']).default('bearer'),
+    auth: z.enum(['bearer', 'x-api-key', 'oauth', 'none']).default('bearer'),
     testPath: z.string().max(500).optional(),
     scope: z.string().trim().min(1).max(appScopeMaxLength).optional(),
     clientIdRequired: z.boolean().optional(),
