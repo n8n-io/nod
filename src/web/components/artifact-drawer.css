@@ -8,7 +8,7 @@
   min-width: 0;
   height: 100%;
   overflow: hidden;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-faint);
   background: var(--surface-raised);
   outline: none;
   animation: artifact-drawer-open 260ms var(--ease-reveal);
