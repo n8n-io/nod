@@ -220,9 +220,14 @@
 }
 
 .artifact-prose a {
-  color: var(--link);
+  color: inherit;
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
   text-underline-offset: 3px;
+}
+
+.artifact-prose a:hover {
+  text-decoration-color: currentColor;
 }
 
 .artifact-prose blockquote {
