@@ -200,7 +200,7 @@ function DocumentCard({
       draggable
       onDragStart={(event) => fileDrag(event, item)}
       onPointerEnter={() => prepareFile(item)}
-      className={`attachment-card is-${kind ?? 'file'}${wide ? ' is-page' : ''}${thumbnail || dataThumbnail ? ' has-preview' : ''}${selected ? ' is-selected' : ''}`}
+      className={`attachment-card is-${kind ?? 'file'}${wide ? ' is-page' : ''}${thumbnail || dataThumbnail ? ' has-preview' : ''}`}
     >
       {thumbnail && (
         <PdfThumbnail

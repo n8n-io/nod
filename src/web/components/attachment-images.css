@@ -176,12 +176,6 @@
   object-fit: contain;
 }
 
-.attachment-image-tile.is-selected,
-.attachment-inline-video.is-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-
 .attachment-media-thumbnail {
   display: flex;
   flex-direction: column;
