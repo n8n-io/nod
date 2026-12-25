@@ -244,6 +244,7 @@ type PooledClient = {
 
 const idleMs = 60_000;
 const requestTimeoutMs = 600_000;
+const maximumToolPages = 100;
 const pools = new WeakMap<typeof safeRemoteFetch, Map<string, PooledClient>>();
 
 function poolFor(request: typeof safeRemoteFetch) {
@@ -507,14 +508,14 @@ export function createDiscoveredTransport(
       }
       return { status: response.status, body: parsed === undefined ? content : parsed };
     },
-    listTools: (endpoint, headers, signal) =>
-      withRemoteMcp(
+    async listTools(endpoint, headers, signal) {
+      const { cursor, ...catalog } = await withRemoteMcp(
         endpoint,
         headers,
         async (client, options) => {
           const tools: DiscoveredTool[] = [];
           let cursor: string | undefined;
-          for (let page = 0; page < 20; page++) {
+          for (let page = 0; page < maximumToolPages; page++) {
             const listed = await client.listTools(cursor ? { cursor } : {}, options);
             tools.push(
               ...listed.tools.map((tool) => ({
@@ -528,11 +529,14 @@ export function createDiscoveredTransport(
             if (!cursor) break;
           }
           const instructions = client.getInstructions();
-          return { tools, ...(instructions ? { instructions } : {}) };
+          return { tools, cursor, ...(instructions ? { instructions } : {}) };
         },
         signal,
         request,
-      ),
+      );
+      if (cursor) throw new Error(`The tool list did not end after ${maximumToolPages} pages.`);
+      return catalog;
+    },
     async callTool(endpoint, headers, name, input, signal) {
       const result = await withRemoteMcp(
         endpoint,
