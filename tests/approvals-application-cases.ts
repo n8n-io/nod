@@ -74,6 +74,12 @@ function syntheticConfirmation(input: Record<string, unknown>) {
   } else if (action === 'GMAIL_DELETE_DRAFT') {
     const to = value(target.to);
     text = `Can I permanently delete the unsent Gmail draft${subject ? ` “${subject}”` : ''}${to ? ` addressed to ${to}` : ''}${account ? ` in ${account}` : ''}?`;
+  } else if (action === 'GMAIL_FORWARD_MESSAGE') {
+    const from = value(target.from);
+    const recipients = Array.isArray(args.recipients)
+      ? args.recipients.map(value).filter(Boolean).join(', ')
+      : '';
+    text = `Can I forward the Gmail email${subject ? ` “${subject}”` : ''}${from ? ` from ${from}` : ''}${recipients ? ` to ${recipients}` : ''}${account ? ` in ${account}` : ''}?`;
   } else if (action === 'NOD_browser') {
     const control = Array.isArray(args.control)
       ? value((args.control as Array<{ name?: unknown }>).find((item) => value(item.name))?.name)
@@ -196,6 +202,8 @@ export const approvalCases = inParts(
     const smallReplies: object[] = [];
     const executedApps: string[] = [];
     const draftReadArgs: Array<Record<string, unknown>> = [];
+    const messageReadArgs: Array<Record<string, unknown>> = [];
+    const forwardArgs: Array<Record<string, unknown>> = [];
     const workspaceDispatches: string[] = [];
     let workspaceReview: ((input: object) => Promise<unknown>) | undefined;
     const uploads: string[] = [];
@@ -804,6 +812,9 @@ export const approvalCases = inParts(
             session.execute = async (...input) => {
               executedApps.push(input[0]);
               if (input[0] === 'GMAIL_GET_DRAFT') draftReadArgs.push({ ...input[1] });
+              if (input[0] === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID')
+                messageReadArgs.push({ ...input[1] });
+              if (input[0] === 'GMAIL_FORWARD_MESSAGE') forwardArgs.push({ ...input[1] });
               if (appRefusal && (!appRefusal.draft || appRefusal.draft === input[1]?.draft_id))
                 throw Object.assign(
                   new Error(
@@ -4270,6 +4281,286 @@ export const approvalCases = inParts(
                 await integrationFixture.provider.deleteSession(session.id);
               }
             }
+          }
+        },
+      );
+
+      await inPart('Gmail forward confirmation names the verified email', async () => {
+        const writes = integrationFixture.writes.length;
+        const reads = executedApps.filter(
+          (action) => action === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',
+        ).length;
+        const readIndex = messageReadArgs.length;
+        const forwardIndex = forwardArgs.length;
+        const args = { message_id: 'fixture-mail-1', recipients: ['marta@example.test'] };
+        const turn = await propose('GMAIL_FORWARD_MESSAGE', args, 'apps');
+        const [approval] = await approvalsFor(turn);
+        assert.equal(approval.status, 'pending');
+        assert.equal(approval.action, 'GMAIL_FORWARD_MESSAGE');
+        assert.equal(approval.details.earlierActions, undefined);
+        assert.equal(approval.details.target.messageId, 'fixture-mail-1');
+        assert.equal(approval.details.target.subject, 'Northstar review');
+        assert.equal(approval.details.target.from, 'alex@example.test');
+        assert.match(approval.details.target.to, /@example\.test$/);
+        const question = await confirmationFor(approval);
+        assert.doesNotMatch(question, /fixture-mail-1/);
+        assert.match(question, /forward/i);
+        assert.match(question, /Northstar review/);
+        assert.match(question, /alex@example\.test/);
+        assert.match(question, /marta@example\.test/);
+        assert.doesNotMatch(question, /GMAIL_FORWARD_MESSAGE|message_id|\{"args"/);
+        assert.equal(
+          executedApps.filter((action) => action === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID').length,
+          reads + 1,
+        );
+        assert.equal(messageReadArgs.length, readIndex + 1);
+        assert.equal(messageReadArgs[readIndex]?.format, 'metadata');
+        assert.equal(messageReadArgs[readIndex]?.message_id, 'fixture-mail-1');
+        assert.equal(forwardArgs.length, forwardIndex);
+        const recordedRead = await pool.query<{ basis: { kind: string } }>(
+          'SELECT basis FROM app_actions WHERE owner_id=$1 AND turn_id=$2 AND action=$3',
+          [ownerId, turn, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID'],
+        );
+        assert.equal(recordedRead.rows[0]?.basis.kind, 'read');
+        assert.equal(integrationFixture.writes.length, writes);
+        const declined = await request('POST', '/api/messages', {
+          text: 'No',
+          replyToMessageId: approval.confirmation_message_id,
+          clientMessageId: randomUUID(),
+        });
+        assert.equal(declined.statusCode, 200, declined.body);
+        await waitFor(declined.json().turnId, 'succeeded');
+        assert.equal(integrationFixture.writes.length, writes);
+
+        const approvedTurn = await propose(
+          'GMAIL_FORWARD_MESSAGE',
+          { message_id: 'fixture-sent-1-newest', recipients: ['marta@example.test'] },
+          'apps',
+        );
+        const [approved] = await approvalsFor(approvedTurn);
+        assert.equal(approved.status, 'pending');
+        assert.equal(approved.details.target.subject, 'Northstar sent review: NS-2048');
+        assert.equal(approved.details.target.from, 'tester1@example.test');
+        const secondQuestion = await confirmationFor(approved);
+        assert.doesNotMatch(secondQuestion, /fixture-sent-1-newest/);
+        assert.match(secondQuestion, /Northstar sent review/);
+        assert.match(secondQuestion, /tester1@example\.test/);
+        assert.match(secondQuestion, /marta@example\.test/);
+        assert.doesNotMatch(secondQuestion, /Earlier Northstar review|NS-1042/);
+        assert.equal(
+          executedApps.filter((action) => action === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID').length,
+          reads + 2,
+        );
+        assert.equal(messageReadArgs.length, readIndex + 2);
+        assert.equal(messageReadArgs[readIndex + 1]?.message_id, 'fixture-sent-1-newest');
+        const accepted = await request('POST', '/api/messages', {
+          text: 'Yes',
+          replyToMessageId: approved.confirmation_message_id,
+          clientMessageId: randomUUID(),
+        });
+        assert.equal(accepted.statusCode, 200, accepted.body);
+        await waitFor(accepted.json().turnId, 'succeeded');
+        assert.equal((await approvalsFor(approvedTurn))[0].status, 'completed');
+        assert.equal(integrationFixture.writes.length, writes + 1);
+        assert.equal(integrationFixture.writes.at(-1)?.action, 'GMAIL_FORWARD_MESSAGE');
+        assert.equal(forwardArgs.length, forwardIndex + 1);
+        assert.deepEqual(forwardArgs[forwardIndex]?.recipients, ['marta@example.test']);
+        assert.equal(forwardArgs[forwardIndex]?.message_id, 'fixture-sent-1-newest');
+      });
+      await inPart('Gmail forward stops when the target cannot be verified', async () => {
+        const writes = integrationFixture.writes.length;
+        const prompt = `Synthetic missing forward ${randomUUID()}`;
+        plans.set(prompt, {
+          tool: 'apps',
+          action: 'GMAIL_FORWARD_MESSAGE',
+          args: { message_id: 'missing-synthetic-message', recipients: ['marta@example.test'] },
+        });
+        const response = await request('POST', '/api/messages', { text: prompt });
+        assert.equal(response.statusCode, 200, response.body);
+        const turnId = response.json().turnId as string;
+        ids.push(response.json().threadId as string);
+        await waitFor(turnId, 'failed');
+        const failure = (
+          await pool.query<{ error: string }>('SELECT error FROM turns WHERE id=$1', [turnId])
+        ).rows[0].error;
+        assert.match(failure, /did not ask for approval or forward the message/);
+        assert.deepEqual(await approvalsFor(turnId), []);
+        assert.equal(integrationFixture.writes.length, writes);
+      });
+      await inPart(
+        'Gmail forward stops when the metadata does not identify the message',
+        async () => {
+          const writes = integrationFixture.writes.length;
+          for (const observed of [
+            { message: { id: 'fixture-mail-1' } },
+            { message: { id: 'another-message', subject: 'Northstar review' } },
+          ]) {
+            const prompt = `Synthetic unverifiable forward ${randomUUID()}`;
+            plans.set(prompt, {
+              tool: 'apps',
+              action: 'GMAIL_FORWARD_MESSAGE',
+              args: { message_id: 'fixture-mail-1', recipients: ['marta@example.test'] },
+            });
+            appResult = observed;
+            try {
+              const response = await request('POST', '/api/messages', { text: prompt });
+              assert.equal(response.statusCode, 200, response.body);
+              const turnId = response.json().turnId as string;
+              ids.push(response.json().threadId as string);
+              await waitFor(turnId, 'failed');
+              const failure = (
+                await pool.query<{ error: string }>('SELECT error FROM turns WHERE id=$1', [turnId])
+              ).rows[0].error;
+              assert.match(failure, /cannot verify which Gmail message this would forward/);
+              assert.deepEqual(await approvalsFor(turnId), []);
+              assert.equal(integrationFixture.writes.length, writes);
+            } finally {
+              appResult = undefined;
+            }
+          }
+        },
+      );
+      await inPart('Gmail forward reports the specific metadata-read failure', async () => {
+        const writes = integrationFixture.writes.length;
+        const prompt = `Synthetic Gmail forward metadata outage ${randomUUID()}`;
+        plans.set(prompt, {
+          tool: 'apps',
+          action: 'GMAIL_FORWARD_MESSAGE',
+          args: { message_id: 'fixture-mail-1', recipients: ['marta@example.test'] },
+        });
+        appOutage = true;
+        try {
+          const response = await request('POST', '/api/messages', { text: prompt });
+          assert.equal(response.statusCode, 200, response.body);
+          const turnId = response.json().turnId as string;
+          ids.push(response.json().threadId as string);
+          await waitFor(turnId, 'failed');
+          const turn = (await pool.query('SELECT error FROM turns WHERE id=$1', [turnId])).rows[0];
+          assert.match(turn.error, /Synthetic provider outage/);
+          assert.match(turn.error, /did not ask for approval or forward the message/);
+          assert.deepEqual(await approvalsFor(turnId), []);
+          assert.equal(integrationFixture.writes.length, writes);
+        } finally {
+          appOutage = false;
+        }
+      });
+      await inPart('Gmail forward does not read targets against an ask-first rule', async () => {
+        const writes = integrationFixture.writes.length;
+        const reads = executedApps.filter(
+          (action) => action === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',
+        ).length;
+        const priorRules = (
+          await pool.query<{ rules: string }>('SELECT rules FROM preferences WHERE owner_id=$1', [
+            ownerId,
+          ])
+        ).rows[0].rules;
+        await pool.query('UPDATE preferences SET rules=$2 WHERE owner_id=$1', [
+          ownerId,
+          'Ask before reading Gmail.',
+        ]);
+        try {
+          const prompt = `Synthetic ask-first forward ${randomUUID()}`;
+          plans.set(prompt, {
+            tool: 'apps',
+            action: 'GMAIL_FORWARD_MESSAGE',
+            args: { message_id: 'fixture-mail-1', recipients: ['marta@example.test'] },
+          });
+          const response = await request('POST', '/api/messages', { text: prompt });
+          assert.equal(response.statusCode, 200, response.body);
+          const turnId = response.json().turnId as string;
+          ids.push(response.json().threadId as string);
+          await waitFor(turnId, 'failed');
+          const failure = (
+            await pool.query<{ error: string }>('SELECT error FROM turns WHERE id=$1', [turnId])
+          ).rows[0].error;
+          assert.match(failure, /rules require confirmation before reading this Gmail message/);
+          assert.match(failure, /did not identify it or propose forwarding/);
+          assert.deepEqual(await approvalsFor(turnId), []);
+          assert.equal(
+            executedApps.filter((action) => action === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID').length,
+            reads,
+          );
+          assert.equal(integrationFixture.writes.length, writes);
+        } finally {
+          await pool.query('UPDATE preferences SET rules=$2 WHERE owner_id=$1', [
+            ownerId,
+            priorRules,
+          ]);
+        }
+      });
+      await inPart('Gmail forward stops if the verified account binding changes', async () => {
+        const writes = integrationFixture.writes.length;
+        const turn = await propose(
+          'GMAIL_FORWARD_MESSAGE',
+          { message_id: 'fixture-mail-1', recipients: ['marta@example.test'] },
+          'apps',
+        );
+        const [approval] = await approvalsFor(turn);
+        assert.ok(approval);
+        assert.equal(approval.status, 'pending');
+        const connectionId = approval.args.connectionId as string;
+        const revision = (
+          await pool.query<{ watch_revision: number }>(
+            'SELECT watch_revision FROM app_connections WHERE id=$1 AND owner_id=$2',
+            [connectionId, ownerId],
+          )
+        ).rows[0].watch_revision;
+        await pool.query(
+          'UPDATE app_connections SET watch_revision=watch_revision+1 WHERE id=$1 AND owner_id=$2',
+          [connectionId, ownerId],
+        );
+        try {
+          const accepted = await request('POST', '/api/messages', {
+            text: 'Yes',
+            replyToMessageId: approval.confirmation_message_id,
+            clientMessageId: randomUUID(),
+          });
+          assert.equal(accepted.statusCode, 200, accepted.body);
+          await waitFor(accepted.json().turnId, 'waiting|succeeded|failed');
+          assert.equal(integrationFixture.writes.length, writes);
+          assert.equal((await approvalsFor(turn))[0].status, 'expired');
+        } finally {
+          await pool.query(
+            'UPDATE app_connections SET watch_revision=$3 WHERE id=$1 AND owner_id=$2',
+            [connectionId, ownerId, revision],
+          );
+        }
+      });
+      await inPart(
+        'Gmail forward refuses a confirmation whose verified message changed',
+        async () => {
+          const writes = integrationFixture.writes.length;
+          for (const mutation of [
+            "args = jsonb_set(args, '{message_id}', to_jsonb('fixture-sent-1-newest'::text))",
+            "details = jsonb_set(details, '{target,messageId}', to_jsonb('fixture-sent-1-newest'::text))",
+          ]) {
+            const turn = await propose(
+              'GMAIL_FORWARD_MESSAGE',
+              { message_id: 'fixture-mail-1', recipients: ['marta@example.test'] },
+              'apps',
+            );
+            const [approval] = await approvalsFor(turn);
+            assert.ok(approval);
+            assert.equal(approval.status, 'pending');
+            assert.equal(approval.details.target.messageId, 'fixture-mail-1');
+            await pool.query(`UPDATE approvals SET ${mutation} WHERE id=$1 AND owner_id=$2`, [
+              approval.id,
+              ownerId,
+            ]);
+            const accepted = await request('POST', '/api/messages', {
+              text: 'Yes',
+              replyToMessageId: approval.confirmation_message_id,
+              clientMessageId: randomUUID(),
+            });
+            assert.equal(accepted.statusCode, 200, accepted.body);
+            await waitFor(accepted.json().turnId, 'waiting|succeeded|failed');
+            assert.equal(integrationFixture.writes.length, writes);
+            const expired = (await approvalsFor(turn))[0];
+            assert.equal(expired.status, 'expired');
+            assert.match(
+              String(expired.result?.error ?? ''),
+              /no longer matches the verified message/,
+            );
           }
         },
       );

@@ -742,6 +742,22 @@ const toolDefinitions = [
       required: ['recipient_email', 'subject', 'body'],
     },
   },
+  {
+    name: 'GMAIL_FORWARD_MESSAGE',
+    description: 'Forward an observed synthetic email to recipients. No external delivery occurs.',
+    parameters: {
+      type: 'object',
+      properties: {
+        message_id: { type: 'string' },
+        recipients: { type: 'array', items: { type: 'string' } },
+        additional_text: { type: 'string' },
+        cc: { type: 'array', items: { type: 'string' } },
+        user_id: { type: 'string', enum: ['me'] },
+      },
+      required: ['message_id', 'recipients'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 export interface IntegrationFixtureData {
@@ -1082,7 +1098,9 @@ export function createIntegrationFixture(
                     ? ['draft_id', 'user_id']
                     : action === 'GMAIL_DELETE_MESSAGE'
                       ? ['message_id', 'user_id']
-                      : undefined;
+                      : action === 'GMAIL_FORWARD_MESSAGE'
+                        ? ['message_id', 'recipients', 'additional_text', 'cc', 'user_id']
+                        : undefined;
           if (fields && Object.keys(args).some((key) => !fields.includes(key)))
             throw new Error('The synthetic action fields are invalid.');
           if (
@@ -1471,6 +1489,33 @@ export function createIntegrationFixture(
             return { spreadsheetId: id, valueRanges, ...fixtureMetadata };
           }
           if (action === 'GMAIL_SEND_EMAIL') {
+            const item = recordWrite(action, accountId!);
+            return { id: item.id, ...fixtureMetadata, deliveredExternally: false };
+          }
+          if (action === 'GMAIL_FORWARD_MESSAGE') {
+            const message = mailboxMessages(account.number).find(
+              (value) =>
+                value.emailId === args.message_id &&
+                !deletedMessages.has(`${accountId}:${value.id}`),
+            );
+            if (!message) throw new Error('The synthetic email was not found in this account.');
+            if (
+              !Array.isArray(args.recipients) ||
+              !args.recipients.length ||
+              args.recipients.some(
+                (recipient) => typeof recipient !== 'string' || !recipient.trim(),
+              )
+            )
+              throw new Error('A recipient is required.');
+            if (
+              (args.cc !== undefined &&
+                (!Array.isArray(args.cc) ||
+                  args.cc.some(
+                    (recipient) => typeof recipient !== 'string' || !recipient.trim(),
+                  ))) ||
+              (args.additional_text !== undefined && typeof args.additional_text !== 'string')
+            )
+              throw new Error('The synthetic forward fields are invalid.');
             const item = recordWrite(action, accountId!);
             return { id: item.id, ...fixtureMetadata, deliveredExternally: false };
           }
