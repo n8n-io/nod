@@ -125,15 +125,15 @@ Leave 8 px before a file preview that follows reply text or an action card in th
 
 An icon's `size` takes a name, not a number. The names live in `src/web/ui/icon-scale.ts`, and service and model logos use them too.
 
-| Size  | Pixels | Use for                                                                                                      |
-| ----- | ------ | ------------------------------------------------------------------------------------------------------------ |
-| `xs`  | 12     | Marks inside a small control or a line of small text                                                         |
-| `sm`  | 14     | Carets, inline details and compact rows                                                                      |
-| `nav` | 16     | Links in the app sidebar and the Settings sidebar, message buttons, and edit icons in Settings and schedules |
-| `md`  | 20     | Buttons, menus, rows and card headings. The default, so leave `size` out                                     |
-| `lg`  | 24     | Service logos and attachments                                                                                |
-| `xl`  | 32     | Empty states and file previews                                                                               |
-| `2xl` | 48     | One large mark, such as a finished setup                                                                     |
+| Size  | Pixels | Use for                                                                                                                      |
+| ----- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `xs`  | 12     | Marks inside a small control or a line of small text                                                                         |
+| `sm`  | 14     | Carets, inline details and compact rows                                                                                      |
+| `nav` | 16     | Links in the app sidebar and the Settings sidebar, chat header and message buttons, and edit icons in Settings and schedules |
+| `md`  | 20     | Buttons, menus, rows and card headings. The default, so leave `size` out                                                     |
+| `lg`  | 24     | Service logos and attachments                                                                                                |
+| `xl`  | 32     | Empty states and file previews                                                                                               |
+| `2xl` | 48     | One large mark, such as a finished setup                                                                                     |
 
 Icons have one weight. A Nod icon is a line 1.25 wide in its 16 by 16 box, set by `nodIcon` in `src/web/ui/core-icons.tsx`. The Phosphor drawings are in `src/web/ui/phosphor-icons.ts`.
 
