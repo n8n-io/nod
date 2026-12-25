@@ -1,20 +1,26 @@
 import { Tooltip } from '../ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { VaultActivity, VaultActivityEntry } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
 import { formatDayLabel, formatTime, useDateFormat, type DateFormat } from '../lib/date-format';
 import { Button, Notice } from '../ui/ui';
 import { becauseText } from '../../shared/trust';
-import { vaultActivityTitle, vaultReasons as reasons } from '../../shared/vault-activity';
+import { vaultActivityTitle } from '../../shared/vault-activity';
 import './vault-details.css';
 
-function pill(entry: VaultActivityEntry): [string, string] {
-  if (entry.action === 'asked') return ['Not used', 'is-held'];
-  if (entry.action === 'held') return [`Held: ${reasons[entry.reason].toLowerCase()}`, 'is-held'];
+function pill(entry: VaultActivityEntry, t: TFunction<'common'>): [string, string] {
+  if (entry.action === 'asked') return [t('vaultActivity.notUsed'), 'is-held'];
+  if (entry.action === 'held')
+    return [
+      t('vaultActivity.pillHeld', { reason: t(`vaultReason.${entry.reason}`).toLowerCase() }),
+      'is-held',
+    ];
   if (['always', 'allowed', 'code_typed', 'said_yes'].includes(entry.reason))
-    return [reasons[entry.reason], 'is-approved'];
-  if (entry.reason === 'schedule') return [reasons.schedule, 'is-schedule'];
-  return [reasons[entry.reason], ''];
+    return [t(`vaultReason.${entry.reason}`), 'is-approved'];
+  if (entry.reason === 'schedule') return [t('vaultReason.schedule'), 'is-schedule'];
+  return [t(`vaultReason.${entry.reason}`), ''];
 }
 
 export function VaultUse({
@@ -26,17 +32,18 @@ export function VaultUse({
   open?(): void;
   format?: DateFormat;
 }) {
+  const { t } = useTranslation('common');
   const savedFormat = useDateFormat();
   const displayFormat = format ?? savedFormat;
-  const [text, tone] = pill(entry);
+  const [text, tone] = pill(entry, t);
   const content = (
     <>
       <span className="vault-use-text">
-        <b>{vaultActivityTitle(entry, displayFormat.locale)}</b>
+        <b>{vaultActivityTitle(entry, displayFormat.locale, t)}</b>
         <span>{[formatTime(entry.at, displayFormat), entry.task].filter(Boolean).join(' · ')}</span>
         {entry.because && entry.because.kind !== 'approved' && (
-          <Tooltip content={becauseText(entry.because)}>
-            <small className="usage-because">{becauseText(entry.because)}</small>
+          <Tooltip content={becauseText(entry.because, t)}>
+            <small className="usage-because">{becauseText(entry.because, t)}</small>
           </Tooltip>
         )}
       </span>
@@ -94,6 +101,7 @@ export function VaultActivityPages({
   item?: string;
   opener?(entry: VaultActivityEntry): (() => void) | undefined;
 }) {
+  const { t } = useTranslation('common');
   const [more, setMore] = useState<VaultActivityEntry[]>([]);
   const [next, setNext] = useState(activity.next);
   const [loading, setLoading] = useState(false);
@@ -136,7 +144,7 @@ export function VaultActivityPages({
       {error && <Notice>{error}</Notice>}
       {next && (
         <Button variant="ghost" size="sm" disabled={loading} onClick={() => void load()}>
-          Show earlier
+          {t('vaultActivity.showEarlier')}
         </Button>
       )}
     </>

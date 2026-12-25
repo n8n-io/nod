@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import type { WorkspaceCommand } from './contracts.ts';
 
 export type TrustSource = 'chat' | 'task' | 'started' | 'schedule' | 'event' | 'check' | 'resume';
@@ -81,7 +82,13 @@ export function actionText(action: Pick<TrustAction, 'label' | 'target'>) {
   return action.target ? `${action.label} · ${action.target}` : action.label;
 }
 
-export function becauseText(reason: TrustBecause) {
+export function becauseText(reason: TrustBecause, t?: TFunction<'common'>) {
+  if (t) {
+    if (reason.kind === 'approved') return t('trustBecause.approved');
+    if (reason.kind === 'scheduleApproval') return t('trustBecause.scheduleApproval');
+    if (reason.kind === 'message' && reason.whole) return t('trustBecause.messageWhole');
+    return t(`trustBecause.${reason.kind}`, { quote: `“${reason.text}”` });
+  }
   if (reason.kind === 'approved') return 'You approved it';
   if (reason.kind === 'scheduleApproval') return 'You approved this schedule';
   if (reason.kind === 'message' && reason.whole) return 'You asked for it';

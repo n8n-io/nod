@@ -1,4 +1,5 @@
 import { presentationSchema, presentationText } from '../shared/presentation.ts';
+import { ownerText } from './texts.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,
@@ -16,7 +17,7 @@ import type { PoolClient } from 'pg';
 import type { createAccountSession } from './account.ts';
 import type { SpeechService } from './speech.ts';
 import { messageInput, registerAudioMessages } from './audio-messages.ts';
-import { messageTooLongError } from '../shared/message-limits.ts';
+import { messageTextLimit } from '../shared/message-limits.ts';
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { cancellationTransaction, pool } from './db.ts';
@@ -58,7 +59,7 @@ import { laterSupersedingTurnSql, reactionReplySql } from './turn-chain.ts';
 import { VaultError } from './vault.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { isMessageReaction } from '../shared/emoji.ts';
-import { accessKey, registerLocalAccess } from './access.ts';
+import { accessKey, registerLocalAccess, type SaveAccessLanguage } from './access.ts';
 import { registerAuditLog, type AuditLogSink } from './audit-log.ts';
 import { logFailure, withFailureLog, type FailureLogSink } from './failure-log.ts';
 import { fileBytes } from '../shared/files.ts';
@@ -328,6 +329,7 @@ function messageView(row: MessageRow): Message {
 
 export interface AppDependencies {
   accountSession?: ReturnType<typeof createAccountSession>;
+  saveLanguage?: SaveAccessLanguage;
   auditLog?: AuditLogSink;
   failureLog?: FailureLogSink;
   analytics?: CaptureAnalytics;
@@ -437,6 +439,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
           key: authToken ?? (await accessKey(dataRoot)),
           origin: accessOrigin,
           bearer: authToken !== undefined,
+          saveLanguage: dependencies.saveLanguage,
         },
   );
   app.addHook('preValidation', async (request) => {
@@ -471,12 +474,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
         : {}),
       ...(messageTooLong ? { code: 'message_too_long' } : {}),
       error: messageTooLong
-        ? messageTooLongError
+        ? ownerText()('chat.messageTooLong', { limit: messageTextLimit })
         : error instanceof z.ZodError
-          ? 'Check the supplied values.'
+          ? ownerText()('server.validation.checkSuppliedValues')
           : status < 500
             ? known?.message
-            : 'This request could not be completed. Check the local service and try again.',
+            : ownerText()('server.validation.requestFailed'),
     });
   });
   await app.register(rateLimit, {

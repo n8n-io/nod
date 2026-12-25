@@ -1,4 +1,5 @@
 import { Extension, InputRule, Mark, Editor, Node, type JSONContent } from '@tiptap/core';
+import i18n from './i18n';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -109,7 +110,9 @@ export function createComposerExtensions(callbacks: {
     TableKit.configure({ table: { resizable: false } }),
     TaskList,
     TaskItem.configure({ nested: true }),
-    Placeholder.configure({ placeholder: callbacks.placeholder ?? 'Message Nod…' }),
+    Placeholder.configure({
+      placeholder: callbacks.placeholder ?? i18n.t('composer.placeholder', { name: 'Nod' }),
+    }),
     Extension.create({
       name: 'chatInput',
       priority: 1000,
@@ -236,7 +239,7 @@ export function createChatEditor(name: string, content: JSONContent, actions: Co
     editorProps: {
       attributes: {
         role: 'textbox',
-        'aria-label': `Message ${name}`,
+        'aria-label': i18n.t('common:composer.writeTo', { name }),
         'aria-multiline': 'true',
         'aria-describedby': 'composer-keyboard-hint',
         class: 'composer-editor message-text',

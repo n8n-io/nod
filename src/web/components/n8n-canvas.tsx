@@ -1,3 +1,5 @@
+import './n8n-canvas.css';
+import { useTranslation } from 'react-i18next';
 import {
   useCallback,
   useEffect,
@@ -74,7 +76,7 @@ const port = (box: Box, index: number, count: number) =>
   box.y + (box.h * (index + 1)) / (count + 1);
 const slotX = (box: Box, index: number) => box.x + (box.w * (index + 1)) / (box.slots.length + 1);
 
-function parseWorkflow(text: string): Workflow | null {
+function parseWorkflow(text: string, t: (key: string) => string): Workflow | null {
   let root: Record<string, unknown> | null;
   try {
     root = record(JSON.parse(text));
@@ -133,7 +135,10 @@ function parseWorkflow(text: string): Workflow | null {
   const url = [root?.url, workflow.url].find((value) => typeof value === 'string');
   const link = typeof url === 'string' ? safeMessageLink(url, window.location.origin) : null;
   return {
-    name: typeof workflow.name === 'string' && workflow.name.trim() ? workflow.name : 'Workflow',
+    name:
+      typeof workflow.name === 'string' && workflow.name.trim()
+        ? workflow.name
+        : t('canvas.workflow'),
     nodes,
     connections,
     url: link?.kind === 'external' ? link.href : null,
@@ -298,6 +303,7 @@ function edgePath(connection: Connection, boxes: Map<string, Box>) {
 }
 
 function Canvas({ workflow }: { workflow: Workflow }) {
+  const { t } = useTranslation('common');
   const id = `n8n-${useId().replace(/[^\w-]/g, '')}`;
   const frame = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -677,8 +683,8 @@ function Canvas({ workflow }: { workflow: Workflow }) {
         <Button
           variant="outline"
           size="icon"
-          aria-label="Fit to view"
-          title="Fit to view"
+          aria-label={t('canvas.fitView')}
+          title={t('canvas.fitView')}
           shortcut="0"
           onClick={() => fit(true)}
         >
@@ -691,7 +697,7 @@ function Canvas({ workflow }: { workflow: Workflow }) {
             render={<a href={workflow.url} target="_blank" rel="noopener noreferrer" />}
           >
             <ArrowSquareOutIcon aria-hidden="true" />
-            Open in n8n
+            {t('canvas.openIn')}
           </Button>
         )}
       </div>
@@ -708,8 +714,8 @@ function Canvas({ workflow }: { workflow: Workflow }) {
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Close details"
-              title="Close"
+              aria-label={t('canvas.closeDetails')}
+              title={t('close')}
               shortcut="Esc"
               onClick={close}
             >
@@ -740,10 +746,11 @@ export default function WorkflowCanvas({
   onDetail(detail: string): void;
   fallback: ReactNode;
 }) {
-  const workflow = useMemo(() => parseWorkflow(text), [text]);
+  const { t } = useTranslation('common');
+  const workflow = useMemo(() => parseWorkflow(text, t), [text, t]);
   const count = workflow?.nodes.filter((node) => node.type !== stickyType).length ?? 0;
   useEffect(() => {
-    if (workflow) onDetail(`${formatNumber(count)} ${count === 1 ? 'node' : 'nodes'}`);
+    if (workflow) onDetail(t('canvas.nodeCount', { count }));
   }, [workflow, count, onDetail]);
   return workflow ? <Canvas workflow={workflow} /> : fallback;
 }

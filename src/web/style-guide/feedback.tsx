@@ -1,12 +1,13 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button, Loading, Notice, Skeleton, Toggle, ToggleGroup } from '../ui/ui';
 import { ChoiceBadge } from '../components/choice';
 import { TaskMark } from '../components/task-mark';
-import { StatusIcon, statusLabels } from '../components/turn-status';
+import { StatusIcon, statusLabelKeys } from '../components/turn-status';
 import { SetupProgress } from '../components/setup-progress';
 import { ArrowUpIcon } from '../ui/core-icons';
 import { PencilSimpleIcon } from '../ui/common-icons';
-import { taskLabels } from '../../shared/task-status';
+import { taskLabelKeys } from '../lib/task-status';
 import type { TaskStatus, TurnStatus } from '../../shared/contracts';
 import { Section, Grid, Cell } from './parts';
 
@@ -18,7 +19,7 @@ const turnStatuses: TurnStatus[] = [
   'failed',
   'cancelled',
 ];
-const taskStatuses = Object.keys(taskLabels) as TaskStatus[];
+const taskStatuses = Object.keys(taskLabelKeys) as TaskStatus[];
 function SetupProgressPreview() {
   const [state, setState] = useState<'idle' | 'progress' | 'error' | 'actions'>('idle');
   const [shown, setShown] = useState(false);
@@ -85,6 +86,7 @@ function SetupProgressPreview() {
 }
 
 export function FeedbackPage() {
+  const { t } = useTranslation();
   const [notices, setNotices] = useState(true);
   return (
     <>
@@ -185,7 +187,7 @@ export function FeedbackPage() {
           {turnStatuses.map((status) => (
             <Cell key={status} label={status}>
               <span className="gallery-inline">
-                <StatusIcon status={status} /> {statusLabels[status]}
+                <StatusIcon status={status} /> {t(statusLabelKeys[status])}
               </span>
             </Cell>
           ))}
@@ -195,7 +197,7 @@ export function FeedbackPage() {
           {taskStatuses.map((status) => (
             <Cell key={status} label={status}>
               <span className="work-pill" data-status={status}>
-                {taskLabels[status]}
+                {t(taskLabelKeys[status])}
               </span>
             </Cell>
           ))}

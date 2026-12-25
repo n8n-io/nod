@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { AppState, Artifact, Message, MessageHistoryPage } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
 import { Button, Notice } from '../ui/ui';
@@ -48,6 +49,7 @@ export function BotChat({
   requestedAttachment?: { id: string; artifact: Artifact };
   onAttachmentHandled?(id: string): void;
 }) {
+  const { t } = useTranslation('common');
   const [page, setPage] = useState<MessageHistoryPage | null>(
     () => loadedPages.get(bot.id) ?? null,
   );
@@ -142,7 +144,7 @@ export function BotChat({
         <div className="initial-loading">
           <Notice>{failure}</Notice>
           <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>
-            Try again
+            {t('tryAgain')}
           </Button>
         </div>
       )}

@@ -436,6 +436,7 @@ export const analyticsEvent = z.discriminatedUnion('event', [
             'rules',
             'time_zone',
             'locale',
+            'language',
             'hour_cycle',
             'quiet_hours',
             'quiet_start',

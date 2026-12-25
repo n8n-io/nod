@@ -1,7 +1,9 @@
 import type { ModelWorkspace } from '../../shared/models';
+import { webText } from './web-text';
 import { feedbackActivity } from './feedback-activity';
 import { feedbackClient } from './feedback-client';
 import { recordFeedbackError, setFeedbackErrorOwner } from './feedback-errors';
+import { serverText } from './server-text';
 
 export class ApiError extends Error {
   constructor(
@@ -123,7 +125,10 @@ async function request<T>(
       options.signal?.aborted ||
       (expectedAccount && generation !== accountGeneration)
     )
-      throw new DOMException('The account changed.', 'AbortError');
+      throw new DOMException(
+        webText('session.accountChanged', 'The account changed.'),
+        'AbortError',
+      );
     status = response.status;
     const date = Date.parse(response.headers.get('Date') ?? '');
     if (Number.isFinite(date)) feedbackClient.clockOffsetMs = date - Date.now();
@@ -155,7 +160,10 @@ async function request<T>(
       options.signal?.aborted ||
       (expectedAccount && generation !== accountGeneration)
     )
-      throw new DOMException('The account changed.', 'AbortError');
+      throw new DOMException(
+        webText('session.accountChanged', 'The account changed.'),
+        'AbortError',
+      );
     return result;
   } catch (error) {
     const timedOut = signal?.aborted && signal.reason?.name === 'TimeoutError';
@@ -189,11 +197,15 @@ export async function responseError(response: Response, signal?: AbortSignal) {
     )
       ? body.workspaces.map(({ id, name }) => ({ id, name }))
       : undefined;
-  const reason = [body?.error, body?.message].find(
+  const rawReason = [body?.error, body?.message].find(
     (value): value is string => typeof value === 'string' && !!value.trim(),
   );
+  const reason = rawReason ? serverText(rawReason) : undefined;
   return new ApiError(
-    reason ?? `The request could not be completed (HTTP ${response.status}).`,
+    reason ??
+      webText('session.requestHttp', 'The request could not be completed (HTTP {status}).', {
+        status: response.status,
+      }),
     response.status,
     typeof body?.step === 'string' ? body.step : undefined,
     workspaces,
@@ -232,7 +244,10 @@ export function apiStream(
 ) {
   return request(path, options, async (response, signal) => {
     await requireOk(response, signal);
-    if (!response.body) throw new Error('The browser view could not connect.');
+    if (!response.body)
+      throw new Error(
+        webText('browserHandoff.couldNotConnect', 'The browser view could not connect.'),
+      );
     await consume(response.body, signal);
   });
 }
@@ -248,7 +263,8 @@ export async function apiBytes(path: string, limit: number, options: RequestInit
         const { done, value } = await reader.read();
         if (done) break;
         length += value.byteLength;
-        if (length > limit) throw new Error('The file is too large to preview.');
+        if (length > limit)
+          throw new Error(webText('attachmentData.tooLarge', 'This file is too large to preview'));
         chunks.push(value);
       }
     } finally {
@@ -270,5 +286,7 @@ export function post<T>(path: string, body: unknown = {}) {
 }
 
 export function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Something went wrong. Try again.';
+  return error instanceof Error
+    ? serverText(error.message)
+    : webText('errors.fallback', 'Something went wrong. Try again.');
 }

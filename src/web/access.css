@@ -19,3 +19,12 @@
   margin: 40vh auto 0;
   text-align: center;
 }
+
+select.input {
+  appearance: none;
+  padding-right: 40px;
+  background-image: var(--select-chevron);
+  background-position: right 14px center;
+  background-repeat: no-repeat;
+  background-size: 16px;
+}

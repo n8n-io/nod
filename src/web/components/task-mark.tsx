@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+
 import './task-mark.css';
 export function TaskMark({
   status,
@@ -6,6 +8,7 @@ export function TaskMark({
   status: 'working' | 'needs_you' | 'done';
   size?: number;
 }) {
+  const { t } = useTranslation('common');
   return (
     <svg
       className="task-mark"
@@ -14,7 +17,13 @@ export function TaskMark({
       width={size}
       height={size}
       role="img"
-      aria-label={status === 'needs_you' ? 'Needs you' : status === 'done' ? 'Done' : 'Working'}
+      aria-label={
+        status === 'needs_you'
+          ? t('nav:needsYou')
+          : status === 'done'
+            ? t('turnStatus.succeeded')
+            : t('turnStatus.running')
+      }
     >
       {status === 'needs_you' ? (
         <>

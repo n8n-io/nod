@@ -1,4 +1,5 @@
 import { focusMessage } from '../lib/bots';
+import { IcuTrans, useTranslation } from 'react-i18next';
 import {
   lazy,
   Suspense,
@@ -15,7 +16,7 @@ import { Switch } from '../ui/check-controls';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from '../ui/ui';
 import { DataSharing } from './data-sharing';
 import { SettingRow } from '../ui/setting-row';
-import Select, { type SelectOption } from '../ui/select';
+import Select from '../ui/select';
 import { LocalFilesSettings } from './local-files-settings';
 import { ChromeBrowserSettings } from './chrome-browser-settings';
 import { ComputerUseSettings } from './computer-use-settings';
@@ -50,12 +51,12 @@ import '../pages/usage.css';
 const Usage = lazy(() => import('../pages/usage').then((m) => ({ default: m.Usage })));
 const Vault = lazy(() => import('../pages/vault').then((m) => ({ default: m.Vault })));
 
-const toolOutputRetentionChoices: readonly SelectOption<`${ToolOutputRetentionDays}`>[] = [
-  { value: '0', label: 'Never' },
-  { value: '7', label: '7 days' },
-  { value: '30', label: '30 days' },
-  { value: '90', label: '90 days' },
-];
+const toolOutputRetentionChoices = [
+  { value: '0', days: 0 },
+  { value: '7', days: 7 },
+  { value: '30', days: 30 },
+  { value: '90', days: 90 },
+] as const;
 
 export function AccountSettings({
   account,
@@ -76,13 +77,18 @@ export function AccountSettings({
   onReplayOnboarding?(): void;
   onOpenSource?(messageId: string, botId?: string): void;
 }) {
+  const { t } = useTranslation('settings');
+  const retentionChoices = toolOutputRetentionChoices.map((choice) => ({
+    value: choice.value,
+    label: choice.days === 0 ? t('analytics.never') : t('analytics.days', { count: choice.days }),
+  }));
   const id = useId();
   const desktop = desktopSettingsAvailable();
   const remoteDesktop = clientPlatform().kind === 'desktop-remote';
   const native = useDesktopSettings(desktop && open);
   const { drafts, register } = useSettingsDrafts();
   const selected =
-    settingsSections.find((section) => section.label === initialTab) ?? settingsSections[0];
+    settingsSections.find((section) => section.id === initialTab) ?? settingsSections[0];
   const section = selected.id;
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -129,7 +135,7 @@ export function AccountSettings({
   const requestExit = useCallback(
     (action: () => void) => {
       if (current.current.busy) {
-        setError('Wait for the current change to finish.');
+        setError(t('dialog.waitToFinish'));
         return false;
       }
       if (current.current.drafts.some((draft) => draft.changes.length)) {
@@ -223,7 +229,7 @@ export function AccountSettings({
     if (!active.current) return;
     setSaving(false);
     if (!success || scoped(current.current.drafts).some((draft) => draft.changes.length)) {
-      setError('Some changes still need attention. Your edits are kept.');
+      setError(t('dialog.someChangesFail'));
       return;
     }
     setReview(false);
@@ -270,7 +276,7 @@ export function AccountSettings({
           initialFocus={() => document.getElementById(`${id}-${selected.id}`)}
           finalFocus={false}
         >
-          <DialogTitle className="sr-only">Settings</DialogTitle>
+          <DialogTitle className="sr-only">{t('dialog.title')}</DialogTitle>
           <SettingsNav active={section} onSection={onSection} />
           <div className="settings-main">
             <div className="settings-scroll" ref={content}>
@@ -280,7 +286,7 @@ export function AccountSettings({
                     {native.error}
                     {!native.settings && (
                       <Button variant="ghost" size="sm" onClick={() => void native.refresh()}>
-                        Try again
+                        {t('dialog.tryAgain')}
                       </Button>
                     )}
                   </Notice>
@@ -291,18 +297,18 @@ export function AccountSettings({
                   hidden={section !== 'general'}
                 >
                   <h2 id={`${id}-general`} tabIndex={-1}>
-                    General
+                    {t('sections.general')}
                   </h2>
                   <GeneralPreferences account={account} native={native} desktop={desktop} />
                   {onReplayOnboarding && (
                     <section className="account-region">
-                      <SettingRow label="Onboarding">
+                      <SettingRow label={t('dialog.onboarding')}>
                         <Button
                           variant="secondary"
                           size="sm"
                           onClick={() => requestExit(onReplayOnboarding)}
                         >
-                          Replay onboarding
+                          {t('dialog.replayOnboarding')}
                         </Button>
                       </SettingRow>
                     </section>
@@ -314,30 +320,30 @@ export function AccountSettings({
                   hidden={section !== 'notifications'}
                 >
                   <h2 id={`${id}-notifications`} tabIndex={-1}>
-                    Notifications
+                    {t('sections.notifications')}
                   </h2>
                   {desktop ? (
                     <section className="account-region">
                       <SettingRow
-                        label="Notifications"
-                        description="If they don’t appear, check your computer’s notification and Focus settings."
+                        label={t('sections.notifications')}
+                        description={t('dialog.notificationsHint')}
                       >
                         <Switch
                           checked={native.settings?.notifications ?? false}
                           disabled={native.busy || !native.settings}
-                          aria-label="Notifications"
+                          aria-label={t('sections.notifications')}
                           onCheckedChange={(notifications) =>
                             void native.save({ notifications }).catch(() => {})
                           }
                         />
                       </SettingRow>
-                      <SettingRow label="Play a sound">
+                      <SettingRow label={t('dialog.playSound')}>
                         <Switch
                           checked={native.settings?.notificationSound ?? false}
                           disabled={
                             native.busy || !native.settings || !native.settings.notifications
                           }
-                          aria-label="Play a sound"
+                          aria-label={t('dialog.playSound')}
                           onCheckedChange={(notificationSound) =>
                             void native.save({ notificationSound }).catch(() => {})
                           }
@@ -355,7 +361,7 @@ export function AccountSettings({
                   hidden={section !== 'models'}
                 >
                   <h2 id={`${id}-models`} tabIndex={-1}>
-                    Models
+                    {t('sections.models')}
                   </h2>
                   <ModelSettings />
                 </section>
@@ -365,7 +371,7 @@ export function AccountSettings({
                   hidden={section !== 'voice'}
                 >
                   <h2 id={`${id}-voice`} tabIndex={-1}>
-                    Voice & audio
+                    {t('sections.voice')}
                   </h2>
                   <VoiceSettings onBusyChange={setVoiceBusy} />
                 </section>
@@ -384,7 +390,7 @@ export function AccountSettings({
                         : undefined
                     }
                     onOpenSkills={() => {
-                      onSection('Skills');
+                      onSection('skills');
                       setSkillImport((count) => count + 1);
                     }}
                   />
@@ -395,7 +401,7 @@ export function AccountSettings({
                   hidden={section !== 'skills'}
                 >
                   <h2 id={`${id}-skills`} tabIndex={-1}>
-                    Skills
+                    {t('sections.skills')}
                   </h2>
                   <Memory
                     section="skills"
@@ -409,7 +415,7 @@ export function AccountSettings({
                   hidden={section !== 'computer'}
                 >
                   <h2 id={`${id}-computer`} tabIndex={-1}>
-                    Computer use
+                    {t('sections.computer')}
                   </h2>
                   <ComputerUseSettings />
                   <ChromeBrowserSettings />
@@ -428,7 +434,7 @@ export function AccountSettings({
                         ) : (
                           <>
                             <h2 id={`${id}-vault`} tabIndex={-1}>
-                              Vault
+                              {t('sections.vault')}
                             </h2>
                             <Vault hidden={section !== 'vault'} />
                           </>
@@ -443,7 +449,7 @@ export function AccountSettings({
                   hidden={section !== 'privacy'}
                 >
                   <h2 id={`${id}-privacy`} tabIndex={-1}>
-                    Privacy & data
+                    {t('sections.privacy')}
                   </h2>
                   <DataSharing
                     className="settings-data-sharing"
@@ -452,13 +458,13 @@ export function AccountSettings({
                   />
                   <section className="account-region">
                     <SettingRow
-                      label="Share usage data"
-                      description="Share how you use Nod, including your onboarding answers and your email if you gave it, without your messages or screen recordings."
+                      label={t('dialog.shareUsage')}
+                      description={t('dialog.shareUsageHint')}
                     >
                       <Switch
                         checked={account.usageData}
                         disabled={account.saving}
-                        aria-label="Share usage data"
+                        aria-label={t('dialog.shareUsage')}
                         onCheckedChange={(usageData) => {
                           setPrivacyError('');
                           void account.onUsageData(usageData).catch((cause) => {
@@ -471,13 +477,13 @@ export function AccountSettings({
                   {account.traces !== undefined && (
                     <section className="account-region">
                       <SettingRow
-                        label="Share conversation traces"
-                        description="Help improve replies. Kept for 14 days. Never used to train AI models."
+                        label={t('dialog.shareTraces')}
+                        description={t('dialog.shareTracesHint')}
                       >
                         <Switch
                           checked={account.traces}
                           disabled={account.saving}
-                          aria-label="Share conversation traces"
+                          aria-label={t('dialog.shareTraces')}
                           onCheckedChange={(traces) => {
                             setPrivacyError('');
                             void account.onTraces(traces).catch((cause) => {
@@ -492,20 +498,21 @@ export function AccountSettings({
                     <section className="account-region">
                       <SettingRow
                         className="settings-analytics-id-row"
-                        label={remoteDesktop ? 'Server Analytics ID' : 'Analytics ID'}
+                        label={remoteDesktop ? t('analytics.serverId') : t('analytics.id')}
                         description={
                           <>
-                            Include this ID when you write to{' '}
-                            {desktop ? (
-                              <code>privacy@n8n.io</code>
-                            ) : (
-                              <a href="mailto:privacy@n8n.io">privacy@n8n.io</a>
-                            )}{' '}
-                            (and your email, if used) to delete your usage data or conversation
-                            traces.{' '}
-                            {remoteDesktop
-                              ? 'Also include your Desktop Analytics ID (from Nod → Copy Desktop Analytics ID in the menu bar) to remove desktop app events.'
-                              : 'Removing local data erases this ID, so copy it first.'}
+                            <IcuTrans
+                              i18nKey="analytics.include"
+                              t={t}
+                              defaultTranslation="Include this ID when you write to <0>privacy@n8n.io</0> (and your email, if used) to delete your usage data or conversation traces."
+                              content={[
+                                {
+                                  type: desktop ? 'code' : 'a',
+                                  props: desktop ? {} : { href: 'mailto:privacy@n8n.io' },
+                                },
+                              ]}
+                            />{' '}
+                            {remoteDesktop ? t('analytics.remote') : t('analytics.local')}
                           </>
                         }
                       >
@@ -518,9 +525,7 @@ export function AccountSettings({
                               setPrivacyError('');
                               const copy = navigator.clipboard?.writeText(account.analyticsId!);
                               if (!copy) {
-                                setPrivacyError(
-                                  'Copy is not available here. Select the ID to copy it.',
-                                );
+                                setPrivacyError(t('analytics.copyUnavailable'));
                                 return;
                               }
                               void copy.then(
@@ -528,10 +533,7 @@ export function AccountSettings({
                                   if (active.current) setAnalyticsIdCopied(true);
                                 },
                                 () => {
-                                  if (active.current)
-                                    setPrivacyError(
-                                      'Could not copy Analytics ID. Select the ID to copy it.',
-                                    );
+                                  if (active.current) setPrivacyError(t('analytics.copyFailed'));
                                 },
                               );
                             }}
@@ -541,7 +543,7 @@ export function AccountSettings({
                             ) : (
                               <CopyIcon size="sm" aria-hidden="true" />
                             )}
-                            {analyticsIdCopied ? 'Copied' : 'Copy'}
+                            {analyticsIdCopied ? t('common:feedback.copied') : t('common:copy')}
                           </Button>
                         </div>
                       </SettingRow>
@@ -550,14 +552,14 @@ export function AccountSettings({
                   <LocalFilesSettings />
                   <section className="account-region">
                     <SettingRow
-                      label="Saved tool outputs"
-                      description="Permanently delete saved workspace tool outputs older than this, including existing ones right away. Conversations and memory are unaffected."
+                      label={t('analytics.savedToolOutputs')}
+                      description={t('analytics.savedToolOutputsDescription')}
                     >
                       <Select
-                        options={toolOutputRetentionChoices}
+                        options={retentionChoices}
                         value={`${account.toolOutputRetentionDays ?? 0}`}
                         disabled={account.saving}
-                        aria-label="Saved tool outputs"
+                        aria-label={t('analytics.savedToolOutputs')}
                         onValueChange={(value) => {
                           setPrivacyError('');
                           void account
@@ -572,8 +574,8 @@ export function AccountSettings({
                   {desktopRuntimeAvailable() && (
                     <section className="account-region">
                       <SettingRow
-                        label="Remove all data"
-                        description="Erase the data on this computer, including your Analytics ID, and start setup again."
+                        label={t('dialog.removeAll')}
+                        description={t('dialog.removeAllHint')}
                       >
                         <Button
                           variant="destructive"
@@ -592,7 +594,7 @@ export function AccountSettings({
                             })
                           }
                         >
-                          Remove all data
+                          {t('dialog.removeAll')}
                         </Button>
                       </SettingRow>
                     </section>
@@ -618,18 +620,17 @@ export function AccountSettings({
                         setReview(true);
                       }}
                     >
-                      {footerChanges.length} unsaved{' '}
-                      {footerChanges.length === 1 ? 'change' : 'changes'}
+                      {t('dialog.unsavedCount', { count: footerChanges.length })}
                     </Button>
                   )}
                 </div>
                 {footerChanges.length > 0 && (
                   <div className="settings-save-actions">
                     <Button variant="ghost" disabled={busy} onClick={() => discardAll(false)}>
-                      Discard
+                      {t('dialog.discard')}
                     </Button>
                     <Button disabled={busy} onClick={() => void saveAll(false)}>
-                      {saving ? 'Saving…' : 'Save changes'}
+                      {saving ? t('dialog.saving') : t('dialog.saveChanges')}
                     </Button>
                   </div>
                 )}
@@ -648,21 +649,19 @@ export function AccountSettings({
           >
             <DialogContent className="settings-review-dialog" initialFocus={reviewTitle}>
               <DialogTitle ref={reviewTitle} tabIndex={-1}>
-                {leaving ? 'Save your changes?' : 'Unsaved changes'}
+                {leaving ? t('dialog.reviewTitle') : t('dialog.unsavedTitle')}
               </DialogTitle>
               <DialogDescription>
-                {leaving
-                  ? 'Review your edits before leaving Settings.'
-                  : 'These changes haven’t been saved.'}
+                {leaving ? t('dialog.reviewBody') : t('dialog.unsavedBody')}
               </DialogDescription>
               <dl className="settings-change-list">
                 {(leaving ? changes : footerChanges).map((change, index) => (
                   <div key={`${change.label}-${index}`}>
                     <dt>{change.label}</dt>
                     <dd>
-                      <span>{change.before || 'Not set'}</span>
+                      <span>{change.before || t('dialog.notSet')}</span>
                       <ArrowUpRightIcon size="sm" aria-hidden="true" />
-                      <strong>{change.after || 'Not set'}</strong>
+                      <strong>{change.after || t('dialog.notSet')}</strong>
                     </dd>
                   </div>
                 ))}
@@ -678,13 +677,17 @@ export function AccountSettings({
                     setLeaving(false);
                   }}
                 >
-                  Keep editing
+                  {t('dialog.keepEditing')}
                 </Button>
                 <Button variant="secondary" disabled={busy} onClick={() => discardAll(leaving)}>
-                  Discard
+                  {t('dialog.discard')}
                 </Button>
                 <Button disabled={busy} onClick={() => void saveAll(leaving)}>
-                  {saving ? 'Saving…' : leaving ? 'Save and continue' : 'Save changes'}
+                  {saving
+                    ? t('dialog.saving')
+                    : leaving
+                      ? t('dialog.saveAndContinue')
+                      : t('dialog.saveChanges')}
                 </Button>
               </div>
             </DialogContent>

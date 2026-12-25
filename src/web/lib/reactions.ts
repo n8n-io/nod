@@ -1,18 +1,20 @@
 import { reactionEmoji } from '../../shared/emoji';
+import { webText } from './web-text';
 
-const names: Record<string, string> = {
-  '👍': 'thumbs up',
-  '👎': 'thumbs down',
-  '❤️': 'red heart',
-  '😂': 'face with tears of joy',
-  '🎉': 'party popper',
-  '😮': 'face with open mouth',
-  '🙏': 'folded hands',
+const names: Record<string, [string, string]> = {
+  '👍': ['thumbsUp', 'thumbs up'],
+  '👎': ['thumbsDown', 'thumbs down'],
+  '❤️': ['redHeart', 'red heart'],
+  '😂': ['faceTearsJoy', 'face with tears of joy'],
+  '🎉': ['partyPopper', 'party popper'],
+  '😮': ['faceOpenMouth', 'face with open mouth'],
+  '🙏': ['foldedHands', 'folded hands'],
 };
 
-export function reactionName(value: string) {
+export function reactionName(value: string, fallback?: string) {
   const emoji = reactionEmoji(value);
-  return names[emoji] ?? emoji;
+  const name = names[emoji];
+  return name ? webText(`common:reactions.${name[0]}`, name[1]) : (fallback ?? emoji);
 }
 
 export function nextReaction(current: string | null, selected: string) {

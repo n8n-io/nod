@@ -83,12 +83,15 @@ const limits: Record<DataKind, number> = {
 const WorkflowCanvas = lazy(() => import('./n8n-canvas'));
 const numberLike = /^[-+(]?[$€£¥]?\s?\d[\d,.\s]*%?\)?(?:\s?[$€£¥]|\s?[A-Z]{3})?$/;
 
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 import { PreviewLoading, PreviewUnavailable } from './attachment-status';
 import './artifact-preview.css';
 import './artifact-drawer.css';
 export { PreviewLoading, PreviewUnavailable };
 
 function SpreadsheetLink({ href }: { href: string }) {
+  const { t } = useTranslation('common');
   const url = new URL(href);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   const target = url.href;
@@ -99,7 +102,7 @@ function SpreadsheetLink({ href }: { href: string }) {
         href={target}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={`Open ${url.hostname}`}
+        aria-label={t('attachmentData.openHost', { host: url.hostname })}
       >
         {url.hostname}
         <ArrowSquareOutIcon aria-hidden="true" />
@@ -173,7 +176,7 @@ function parseCsv(text: string, delimiter: string) {
       else cellTruncated = true;
     }
   }
-  if (quoted) throw new Error('Invalid CSV');
+  if (quoted) throw new Error(i18n.t('attachmentData.invalidCsv'));
   if (row.length || cellStarted) {
     total += 1;
     rowColumns += 1;
@@ -215,6 +218,7 @@ function SheetView({
     addedCols: ReadonlyMap<number, number>,
   ): Promise<void>;
 }) {
+  const { t } = useTranslation('common');
   const tabsId = useId();
   const [selected, setSelected] = useState(0);
   const [edits, setEdits] = useState<Map<string, string>>(() => new Map());
@@ -282,9 +286,9 @@ function SheetView({
   useEffect(() => {
     if (!active) return;
     onDetail(
-      `${formatNumber(total)} ${total === 1 ? 'row' : 'rows'} · ${formatNumber(totalColumns)} ${totalColumns === 1 ? 'column' : 'columns'}`,
+      `${t('attachmentData.rowCount', { count: total })} · ${t('attachmentData.columnCount', { count: totalColumns })}`,
     );
-  }, [active, onDetail, total, totalColumns]);
+  }, [active, onDetail, total, totalColumns, t]);
   const commitEdit = (rawRow: number, col: number, value: string) => {
     const original = originalEditValue(rawRow, col);
     const key = cellKey(selected, rawRow, col);
@@ -383,7 +387,10 @@ function SheetView({
       className: `artifact-sheet-input${isNumber ? ' is-number' : ''}${multiline ? ' is-multiline' : ''}`,
       value: current.value,
       autoFocus: true,
-      'aria-label': `Row ${current.row + 1}, Column ${columnName(current.col)}`,
+      'aria-label': t('attachmentData.cellAria', {
+        row: current.row + 1,
+        column: columnName(current.col),
+      }),
       onBlur: () => finishEdit(current),
     };
     if (multiline) {
@@ -442,22 +449,22 @@ function SheetView({
           <div className="artifact-sheet-toolbar-group">
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addRow}>
               <PlusIcon size="sm" />
-              Row
+              {t('attachmentData.row')}
             </Button>
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addColumn}>
               <PlusIcon size="sm" />
-              Column
+              {t('attachmentData.column')}
             </Button>
             {dirtyCount > 0 && (
               <span className="artifact-sheet-dirty" role="status">
-                {dirtyCount} {dirtyCount === 1 ? 'change' : 'changes'}
+                {t('attachmentData.changes', { count: dirtyCount })}
               </span>
             )}
           </div>
           {dirtyCount > 0 && (
             <div className="artifact-sheet-toolbar-group">
               <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={discard}>
-                Discard
+                {t('settings:dialog.discard')}
               </Button>
               <Button
                 type="button"
@@ -466,7 +473,7 @@ function SheetView({
                 disabled={saving}
                 onClick={() => void save()}
               >
-                {saving ? 'Saving…' : 'Save version'}
+                {saving ? t('settings:dialog.saving') : t('attachmentData.saveVersion')}
               </Button>
             </div>
           )}
@@ -490,7 +497,7 @@ function SheetView({
           <table>
             <thead>
               <tr>
-                <th aria-label="Row number" />
+                <th aria-label={t('attachmentData.rowNumber')} />
                 {colIndices.map((rawCol, index) => {
                   const heading = headings[index];
                   const canEdit = editable && sheet.header && !isCellReadOnly(0, rawCol);
@@ -572,7 +579,9 @@ function SheetView({
             </tbody>
           </table>
           {total > rowIndices.length && (
-            <p className="artifact-sheet-limit">Showing the first {baseRows.length} rows.</p>
+            <p className="artifact-sheet-limit">
+              {t('attachmentData.rowLimit', { count: baseRows.length })}
+            </p>
           )}
         </div>
       ) : (
@@ -583,7 +592,7 @@ function SheetView({
           aria-labelledby={multiple ? `${tabsId}-${selected}` : undefined}
           tabIndex={multiple ? 0 : undefined}
         >
-          <span role="status">This sheet is empty.</span>
+          <span role="status">{t('attachmentData.sheetEmpty')}</span>
         </div>
       )}
       {multiple && (
@@ -592,7 +601,7 @@ function SheetView({
           panelId={`${tabsId}-content`}
           className="artifact-sheet-tabs"
           size="compact"
-          label="Sheets"
+          label={t('attachmentData.sheets')}
           value={String(selected)}
           items={sheets.map((item, index) => ({ value: String(index), label: item.name }))}
           onValueChange={(value) => {
@@ -623,7 +632,7 @@ async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
       range &&
       (!Number.isFinite(range.e.r) || !Number.isFinite(range.e.c) || range.e.r < 0 || range.e.c < 0)
     )
-      throw new Error('Invalid spreadsheet range');
+      throw new Error(i18n.t('attachmentData.invalidRange'));
     const readOnlyCells = new Set<string>();
     const editRows: (string | undefined)[][] = [];
     const maxRow = range ? Math.min(range.e.r, previewRows - 1) : -1;
@@ -769,7 +778,7 @@ function MarkdownView({ text }: { text: string }) {
                 <span>{children}</span>
               );
             },
-            img: ({ alt }) => <span>{alt || 'Image'}</span>,
+            img: ({ alt }) => <span>{alt || i18n.t('common:message.image')}</span>,
             pre: ({ children }) => {
               const code = children as ReactElement<{ className?: string; children?: ReactNode }>;
               const language = /language-([\w+-]+)/.exec(code?.props?.className ?? '')?.[1];
@@ -815,7 +824,7 @@ function DocumentView({
       .then(({ html, words }) => {
         if (!active) return;
         setHtml(html);
-        onDetail(`${formatNumber(words)} ${words === 1 ? 'word' : 'words'}`);
+        onDetail(i18n.t('settings:botPanel.words', { count: words }));
       })
       .catch(() => {
         if (active) onError();
@@ -823,7 +832,7 @@ function DocumentView({
     return () => {
       active = false;
     };
-  }, [buffer, onDetail, onError]);
+  }, [buffer, onDetail, onError, i18n.language]);
   const page = useMemo(() => (html === null ? null : documentFrame(html, stage)), [html, stage]);
   return page === null ? (
     <PreviewLoading />
@@ -849,6 +858,7 @@ export default function AttachmentData({
   onDetail(detail: string): void;
   onSaved?(artifact: Artifact): void;
 }) {
+  const { t } = useTranslation('common');
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [content, setContent] = useState<
     | { kind: 'text'; text: string; utf8: boolean }
@@ -875,14 +885,14 @@ export default function AttachmentData({
           signal: controller.signal,
           credentials: 'same-origin',
         });
-        if (!response.ok) throw new Error('File unavailable');
+        if (!response.ok) throw new Error(i18n.t('attachmentData.fileUnavailable'));
         const data = await response.arrayBuffer();
-        if (data.byteLength > limits[kind]) throw new Error('File too large');
+        if (data.byteLength > limits[kind]) throw new Error(i18n.t('attachmentData.fileTooLarge'));
         if (
           ['spreadsheet', 'document', 'presentation'].includes(kind) &&
           (await expandedSize(data)) > expandedBytes
         )
-          throw new Error('File too large');
+          throw new Error(i18n.t('attachmentData.fileTooLarge'));
         const next =
           kind === 'spreadsheet'
             ? {
@@ -941,15 +951,15 @@ export default function AttachmentData({
   useEffect(() => {
     if (content?.kind === 'archive') {
       const files = content.entries.filter((entry) => !entry.folder);
-      onDetail(`${formatNumber(files.length)} ${files.length === 1 ? 'file' : 'files'}`);
+      onDetail(t('attachmentData.fileCount', { count: files.length }));
     } else if (source !== null && (kind === 'text' || mode === 'code')) {
       const lines = source.replace(/\r?\n$/, '').split('\n').length;
-      onDetail(`${formatNumber(lines)} ${lines === 1 ? 'line' : 'lines'}`);
+      onDetail(t('attachmentData.lineCount', { count: lines }));
     } else if (source !== null && kind === 'markdown') {
       const words = source.split(/\s+/).filter(Boolean).length;
-      onDetail(`${formatNumber(words)} ${words === 1 ? 'word' : 'words'}`);
+      onDetail(t('settings:botPanel.words', { count: words }));
     } else if (kind === 'html') onDetail('');
-  }, [content, source, kind, mode, onDetail]);
+  }, [content, source, kind, mode, onDetail, t]);
   const frame = useMemo(
     () => (kind === 'html' && text !== null ? sandboxedDocument(text, escapeForwarder) : null),
     [kind, text],
@@ -988,7 +998,7 @@ export default function AttachmentData({
           : buffer
             ? await applyWorkbookEdits(buffer, edits, addedRows, addedCols)
             : null;
-      if (!bytes) throw new Error('The file is not ready to save.');
+      if (!bytes) throw new Error(i18n.t('attachmentData.notReadyToSave'));
       const saved = await saveEditedArtifact(item.id, item.name, item.mimeType ?? '', bytes);
       onSaved?.(saved);
     },
@@ -1000,9 +1010,9 @@ export default function AttachmentData({
         item={item}
         message={
           left
-            ? 'This page tried to open a website'
+            ? t('attachmentData.linkBlocked')
             : item.size > limits[kind]
-              ? 'This file is too large to preview'
+              ? t('attachmentData.tooLarge')
               : undefined
         }
       />
@@ -1033,14 +1043,14 @@ export default function AttachmentData({
     return content.entries.length ? (
       <ArchiveView entries={content.entries} />
     ) : (
-      <PreviewUnavailable item={item} message="This archive is empty" />
+      <PreviewUnavailable item={item} message={i18n.t('attachmentData.archiveEmpty')} />
     );
   if (source === null) return <PreviewLoading />;
   if (!source.trim())
     return (
       <div className="artifact-empty" role="status">
         <FileTextIcon size="xl" aria-hidden="true" />
-        This file is empty.
+        {t('attachmentData.fileEmpty')}
       </div>
     );
   if (kind === 'n8n-workflow' && mode === 'preview')

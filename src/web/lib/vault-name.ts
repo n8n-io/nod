@@ -1,5 +1,6 @@
+import i18n from './i18n';
 export function suggestLoginName(origin: string, existingNames: readonly string[] = []) {
-  let base = 'Website login';
+  let base = i18n.t('vault:suggestLogin');
   try {
     const url = new URL(origin);
     if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) {
@@ -21,6 +22,6 @@ export function originLabel(origin: string) {
   try {
     return new URL(origin).host;
   } catch {
-    return 'Website';
+    return i18n.t('common:vaultActivity.website');
   }
 }

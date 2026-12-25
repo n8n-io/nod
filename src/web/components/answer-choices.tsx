@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { choiceAnswerText } from '../../shared/answer-text';
 import type {
   AnswerChoices as AnswerChoicesValue,
@@ -37,6 +38,7 @@ export function AnswerChoices({
   onDismiss,
 }: AnswerChoicesProps) {
   const id = useId();
+  const { t } = useTranslation('common');
   const root = useRef<HTMLElement>(null);
   const mounted = useRef(true);
   const pending = useRef(false);
@@ -109,7 +111,7 @@ export function AnswerChoices({
           );
         return;
       }
-      if (mounted.current) setError('Your answer could not be sent. Try again.');
+      if (mounted.current) setError(t('actionCard.answerSendFailed'));
     } catch (cause) {
       if (mounted.current) setError(errorMessage(cause));
     }
@@ -143,7 +145,7 @@ export function AnswerChoices({
         if (mounted.current) setSubmitted('unavailable');
         return;
       }
-      if (mounted.current) setError('Could not dismiss this prompt. Try again.');
+      if (mounted.current) setError(t('actionCard.dismissFailed'));
     } catch (cause) {
       if (mounted.current) setError(errorMessage(cause));
     }
@@ -172,7 +174,7 @@ export function AnswerChoices({
           )}
           {multiple && (
             <p className="choice-card-count" aria-live="polite">
-              {count ? `${count} selected` : 'Pick one or more'}
+              {count ? t('actionCard.selectedCount', { count }) : t('actionCard.pickOneOrMore')}
             </p>
           )}
         </div>
@@ -214,8 +216,8 @@ export function AnswerChoices({
             className="answer-choices-write"
             value={text}
             maxLength={4000}
-            placeholder="Type your own answer"
-            aria-label="Type your own answer"
+            placeholder={t('actionCard.typeOwn')}
+            aria-label={t('actionCard.typeOwn')}
             readOnly={locked}
             onChange={(event) => {
               setText(event.target.value);
@@ -242,7 +244,7 @@ export function AnswerChoices({
             aria-disabled={locked || undefined}
             onClick={() => void dismiss()}
           >
-            Dismiss
+            {t('actionCard.dismiss')}
           </button>
         )}
         {(multiple || typed) && (
@@ -252,7 +254,7 @@ export function AnswerChoices({
             aria-disabled={locked || !count}
             onClick={finish}
           >
-            Send
+            {t('send')}
           </button>
         )}
       </div>

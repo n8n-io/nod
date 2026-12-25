@@ -1,3 +1,4 @@
+import './lib/i18n';
 import './ui/dialog.css';
 import './ui/motion.css';
 import './components/setup-progress.css';
@@ -7,6 +8,7 @@ import './components/model-failure.css';
 import './components/private-entry.css';
 import './theme.css';
 import './tones.css';
+import './rtl.css';
 import './pages/secondary-pages.css';
 import './components/desktop-update-toast.css';
 import './components/connect-row.css';

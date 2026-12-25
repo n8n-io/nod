@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Menu } from '@base-ui/react/menu';
 import { Toolbar } from '@base-ui/react/toolbar';
 import type { Editor } from '@tiptap/core';
@@ -23,12 +24,12 @@ import { isPrimaryModifier, shortcutLabel } from '../lib/navigation';
 import './editor-formatting.css';
 
 const styles = [
-  ['paragraph', 'Text', 'T'],
-  ['heading1', 'Heading 1', 'H₁'],
-  ['heading2', 'Heading 2', 'H₂'],
-  ['heading3', 'Heading 3', 'H₃'],
-  ['orderedList', 'Numbered list', ListNumbersIcon],
-  ['bulletList', 'Bulleted list', ListBulletsIcon],
+  ['paragraph', 'format.paragraph', 'T'],
+  ['heading1', 'format.heading1', 'H₁'],
+  ['heading2', 'format.heading2', 'H₂'],
+  ['heading3', 'format.heading3', 'H₃'],
+  ['orderedList', 'format.orderedList', ListNumbersIcon],
+  ['bulletList', 'format.bulletList', ListBulletsIcon],
 ] as const;
 
 function activeBlock(editor: Editor) {
@@ -50,6 +51,7 @@ export function FormattingMenu({
   controls: FormattingControls;
   underlineShortcut: boolean;
 }) {
+  const { t } = useTranslation('common');
   const id = useId();
   const pluginKey = `formatting-${id}`;
   const [panel, setPanel] = useState<'styles' | 'link' | null>(null);
@@ -270,11 +272,15 @@ export function FormattingMenu({
       {panel === 'link' ? (
         <EditorLink editor={editor} closePanel={closePanel} />
       ) : (
-        <Toolbar.Root ref={bar} className="editor-format-bar" aria-label="Text formatting">
-          <Tooltip content="Link" shortcut={shortcutLabel('k', mac)}>
+        <Toolbar.Root
+          ref={bar}
+          className="editor-format-bar"
+          aria-label={t('format.formattingAria')}
+        >
+          <Tooltip content={t('format.link')} shortcut={shortcutLabel('k', mac)}>
             <Toolbar.Button
               className="editor-format-tool"
-              aria-label="Link"
+              aria-label={t('format.link')}
               aria-pressed={state.link}
               onMouseDown={(event) => event.preventDefault()}
               onClick={openLink}
@@ -284,9 +290,9 @@ export function FormattingMenu({
           </Tooltip>
           {(
             [
-              ['bold', 'Bold', 'B', TextBIcon, 'toggleBold'],
-              ['italic', 'Italic', 'I', TextItalicIcon, 'toggleItalic'],
-              ['underline', 'Underline', 'U', TextUnderlineIcon, 'toggleUnderline'],
+              ['bold', t('format.bold'), 'B', TextBIcon, 'toggleBold'],
+              ['italic', t('format.italic'), 'I', TextItalicIcon, 'toggleItalic'],
+              ['underline', t('format.underline'), 'U', TextUnderlineIcon, 'toggleUnderline'],
             ] as const
           ).map(([mark, label, key, Icon, command]) => (
             <Tooltip
@@ -333,16 +339,16 @@ export function FormattingMenu({
             <Toolbar.Button
               render={<Menu.Trigger />}
               className="editor-style-trigger"
-              aria-label="Text style"
+              aria-label={t('format.textStyle')}
               onMouseDown={(event) => event.preventDefault()}
             >
-              {styles.find(([value]) => value === state.block)?.[1] ?? 'Text'}
+              {t(styles.find(([value]) => value === state.block)?.[1] ?? 'format.paragraph')}
               <CaretDownIcon size="sm" />
             </Toolbar.Button>
             <Menu.Portal container={toolbar}>
               <Menu.Positioner anchor={bar} side="top" align="end" sideOffset={6}>
                 <Menu.Popup
-                  aria-label="Text style"
+                  aria-label={t('format.textStyle')}
                   className="editor-style-menu"
                   data-keyboard-focus={keyboardFocus}
                   finalFocus={false}
@@ -360,7 +366,7 @@ export function FormattingMenu({
                         <span className="editor-style-icon">
                           {typeof Icon === 'string' ? Icon : <Icon />}
                         </span>
-                        <span>{label}</span>
+                        <span>{t(label)}</span>
                         {state.block === value && <CheckIcon size="sm" />}
                       </Menu.RadioItem>
                     ))}

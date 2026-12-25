@@ -1,4 +1,5 @@
 import * as React from 'react';
+import i18n from '../lib/i18n';
 import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { Popover } from '@base-ui/react/popover';
@@ -121,7 +122,7 @@ export function DialogContent({
         {children}
         <DialogPrimitive.Close
           className="button button-ghost button-icon dialog-close"
-          aria-label="Close"
+          aria-label={i18n.t('close')}
         >
           <XIcon />
         </DialogPrimitive.Close>
@@ -146,7 +147,7 @@ export function SearchField({
   className,
   inputRef,
   onClear,
-  clearLabel = 'Clear search',
+  clearLabel = i18n.t('clearSearch'),
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & {
   inputRef?: React.Ref<HTMLInputElement>;
@@ -185,7 +186,7 @@ export function Toggle<Value extends string>(props: TogglePrimitive.Props<Value>
   );
 }
 
-export function Loading({ label = 'Loading…' }: { label?: string }) {
+export function Loading({ label = i18n.t('common:loading') }: { label?: string }) {
   const element = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const page = element.current?.closest<HTMLElement>('.secondary-page');
