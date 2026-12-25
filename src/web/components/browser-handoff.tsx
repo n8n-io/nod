@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Keyboard, LockKeyhole, Maximize2, Minimize2, RotateCw } from '../ui/icons';
+import {
+  ArrowLeftIcon,
+  KeyboardIcon,
+  LockKeyIcon,
+  ArrowsOutSimpleIcon,
+  ArrowsInSimpleIcon,
+  ArrowClockwiseIcon,
+} from '../ui/icons';
 import type { BrowserHandoffInput } from '../../shared/browser-handoff';
 import i18n from '../lib/i18n';
 import { ApiError, api, apiStream, errorMessage } from '../lib/api';
@@ -694,7 +701,7 @@ export function BrowserHandoff({
       aria-label={expanded ? t('browserHandoff.shrink') : t('browserHandoff.enlarge')}
       title={expanded ? t('browserHandoff.shrink') : t('browserHandoff.enlarge')}
     >
-      {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+      {expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}
     </Button>
   );
   const panel = (
@@ -713,7 +720,7 @@ export function BrowserHandoff({
       <div className="browser-handoff-header">
         <BrandMark small />
         <span className="browser-handoff-title">
-          {origin?.startsWith('https:') && <LockKeyhole size={14} aria-hidden="true" />}
+          {origin?.startsWith('https:') && <LockKeyIcon size="sm" aria-hidden="true" />}
           <span>{origin ? new URL(origin).host : t('browserHandoff.browserFallback')}</span>
         </span>
         <span className="browser-handoff-state" role="status" aria-live="polite">
@@ -820,7 +827,7 @@ export function BrowserHandoff({
             aria-label={t('browserHandoff.back')}
             title={t('browserHandoff.back')}
           >
-            <ArrowLeft size={16} />
+            <ArrowLeftIcon />
           </Button>
           <Button
             variant="ghost"
@@ -832,7 +839,7 @@ export function BrowserHandoff({
             }
             title={t('browserHandoff.reload')}
           >
-            <RotateCw size={16} className={loading ? 'spin' : undefined} />
+            <ArrowClockwiseIcon className={loading ? 'spin' : undefined} />
           </Button>
           {touch && (
             <Button
@@ -843,7 +850,7 @@ export function BrowserHandoff({
               aria-label={t('browserHandoff.keyboard')}
               title={t('browserHandoff.keyboard')}
             >
-              <Keyboard size={16} />
+              <KeyboardIcon />
             </Button>
           )}
         </div>

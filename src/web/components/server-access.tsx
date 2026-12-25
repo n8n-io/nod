@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EyeOff } from 'lucide-react';
+import { EyeSlashIcon } from '../ui/core-icons';
 import { languages, type LanguageCode } from '../../shared/locales';
 import { currentLanguage, setUiLanguage } from '../lib/i18n';
 import { connectToServer, sessionStore } from '../lib/session';
@@ -109,7 +109,7 @@ export function AccessTemplate() {
         <ServerAccess onConnected={sessionStore.refresh} />
       </template>
       <template id="hide-token">
-        <EyeOff size={18} aria-hidden="true" />
+        <EyeSlashIcon aria-hidden="true" />
       </template>
       <template id="access-error">
         <Notice>{null}</Notice>

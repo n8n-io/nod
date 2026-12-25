@@ -7,7 +7,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { clsx as cn } from 'clsx';
 import { PasswordInput } from './password-input';
 import { Tooltip, type TooltipProps } from './tooltip';
-import { X } from './core-icons';
+import { XIcon } from './core-icons';
 
 const buttonVariants = cva('button', {
   variants: {
@@ -139,7 +139,7 @@ export function Notice({
           aria-label={i18n.t('dismissNotification')}
           onClick={onDismiss}
         >
-          <X size={16} aria-hidden="true" />
+          <XIcon aria-hidden="true" />
         </Button>
       )}
     </div>

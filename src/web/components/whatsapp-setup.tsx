@@ -4,7 +4,7 @@ import type { TFunction } from 'i18next';
 import { QRCodeSVG } from 'qrcode.react';
 import type { ChannelLinkStatus, ChannelSetupSummary } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
-import { Check, LoaderCircle } from '../ui/icons';
+import { CheckIcon, CircleNotchIcon } from '../ui/icons';
 import { Checkbox } from '../ui/check-controls';
 import { Button, Notice } from '../ui/ui';
 import './whatsapp-setup.css';
@@ -39,7 +39,7 @@ function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) 
       <div className="whatsapp-viewfinder-code">
         {done ? (
           <span className="whatsapp-viewfinder-check">
-            <Check size={40} aria-hidden="true" />
+            <CheckIcon size="2xl" aria-hidden="true" />
           </span>
         ) : (
           children
@@ -49,10 +49,10 @@ function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) 
   );
 }
 
-function Waiting({ children }: { children: ReactNode }) {
+function Waiting({ spinner = true, children }: { spinner?: boolean; children: ReactNode }) {
   return (
     <p className="whatsapp-pill" role="status">
-      <LoaderCircle className="whatsapp-spinner" size={16} aria-hidden="true" />
+      {spinner && <CircleNotchIcon className="whatsapp-spinner" aria-hidden="true" />}
       {children}
     </p>
   );
@@ -337,13 +337,13 @@ export function WhatsAppSetup({
           <ol className="whatsapp-link-steps" data-done={step === 'linked' || undefined}>
             <li>
               <span className="whatsapp-step-marker">
-                {step === 'linked' ? <Check size={14} aria-hidden="true" /> : 1}
+                {step === 'linked' ? <CheckIcon size="sm" aria-hidden="true" /> : 1}
               </span>
               <span>{t('whatsapp.stepPhone')}</span>
             </li>
             <li>
               <span className="whatsapp-step-marker">
-                {step === 'linked' ? <Check size={14} aria-hidden="true" /> : 2}
+                {step === 'linked' ? <CheckIcon size="sm" aria-hidden="true" /> : 2}
               </span>
               <div>
                 {t('whatsapp.stepDevicesLead')} <strong>{t('whatsapp.linkedDevices')}</strong>.
@@ -357,7 +357,7 @@ export function WhatsAppSetup({
             </li>
             <li>
               <span className="whatsapp-step-marker">
-                {step === 'linked' ? <Check size={14} aria-hidden="true" /> : 3}
+                {step === 'linked' ? <CheckIcon size="sm" aria-hidden="true" /> : 3}
               </span>
               <span>
                 {t('whatsapp.stepScanLead')} <strong>{t('whatsapp.linkADevice')}</strong>{' '}
@@ -381,7 +381,7 @@ export function WhatsAppSetup({
                   title={t('whatsapp.qrLinkTitle')}
                 />
               ) : (
-                <LoaderCircle className="whatsapp-spinner" size={28} aria-hidden="true" />
+                <CircleNotchIcon className="whatsapp-spinner" size="lg" aria-hidden="true" />
               )}
             </Viewfinder>
             {step === 'linked' ? (
@@ -397,7 +397,7 @@ export function WhatsAppSetup({
                 {t('whatsapp.scanAgain')}
               </p>
             ) : (
-              <Waiting>
+              <Waiting spinner={Boolean(qr && state === 'awaiting_scan')}>
                 {qr && state === 'awaiting_scan'
                   ? t('whatsapp.waitingScan')
                   : sawCode.current
@@ -453,7 +453,7 @@ export function WhatsAppSetup({
                   imageSettings={{ src: '/favicon.png', height: 32, width: 32, excavate: true }}
                 />
               ) : (
-                <LoaderCircle className="whatsapp-spinner" size={28} aria-hidden="true" />
+                <CircleNotchIcon className="whatsapp-spinner" size="lg" aria-hidden="true" />
               )}
             </Viewfinder>
             {step === 'done' ? (

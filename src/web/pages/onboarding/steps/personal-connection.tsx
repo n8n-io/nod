@@ -235,7 +235,7 @@ export function PersonalConnection({
                 key={slug}
                 data-provider={slug}
                 data-connected={Boolean(account)}
-                logo={<ServiceLogo slug={slug} logoUrl={service?.logoUrl} size={28} />}
+                logo={<ServiceLogo slug={slug} logoUrl={service?.logoUrl} size="lg" />}
                 name={name}
                 details={[
                   (account ?? reconnect)?.accountEmail && (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tooltip } from '@base-ui/react/tooltip';
-import { ArrowUp } from '../ui/core-icons';
+import { ArrowUpIcon } from '../ui/core-icons';
 import {
   type DesktopUpdateStatus,
   desktopUpdateStatus,
@@ -143,7 +143,7 @@ export function DesktopUpdateButton({ rail = false }: { rail?: boolean }) {
           />
         }
       >
-        <ArrowUp size={15} aria-hidden="true" />
+        <ArrowUpIcon size="nav" aria-hidden="true" />
         <span>{label}</span>
       </Tooltip.Trigger>
       <Tooltip.Portal>

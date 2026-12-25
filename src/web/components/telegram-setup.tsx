@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, ExternalLink, LoaderCircle } from '../ui/icons';
+import { CheckIcon, ArrowSquareOutIcon, CircleNotchIcon } from '../ui/icons';
 import { QRCodeSVG } from 'qrcode.react';
 import type { ChannelSetupSummary } from '../../shared/contracts';
 import { telegramState } from '../hooks/use-channel-settings';
@@ -30,7 +30,7 @@ export function TelegramLink({
           render={<a data-telegram-primary href={url} target="_blank" rel="noopener noreferrer" />}
         >
           {t('telegram.openApp')}
-          <ExternalLink size={14} />
+          <ArrowSquareOutIcon size="sm" />
         </Button>
       </div>
     </div>
@@ -116,7 +116,7 @@ export function TelegramSetup({
                 aria-current={active ? 'step' : undefined}
               >
                 <span className="telegram-setup-marker" aria-hidden="true">
-                  {done ? <Check size={14} /> : step}
+                  {done ? <CheckIcon size="sm" /> : step}
                 </span>
                 <div className="telegram-setup-step">
                   <strong>{title}</strong>
@@ -248,7 +248,7 @@ export function TelegramSetup({
                                 </div>
                               )}
                               <p className="telegram-setup-waiting" role="status">
-                                <LoaderCircle size={14} aria-hidden="true" />
+                                <CircleNotchIcon size="sm" aria-hidden="true" />
                                 {t('telegram.waitingStart')}
                               </p>
                               <p>{t('telegram.linkExpires')}</p>

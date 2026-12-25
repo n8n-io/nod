@@ -15,21 +15,7 @@ import { AttachTargets } from '../components/file-actions';
 import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
-import {
-  Ellipsis,
-  File,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  Folder,
-  LayoutGrid,
-  List,
-  ListSort,
-  Presentation,
-  Search,
-  Trash2,
-  type IconComponent,
-} from '../ui/icons';
+import { DotsThreeIcon, GridFourIcon, ListBulletsIcon, FilterIcon, TrashIcon } from '../ui/icons';
 import { PageHeader } from '../components/page-title';
 import {
   AlertDialog,
@@ -60,18 +46,9 @@ const typeLabelKeys: Record<ArtifactType, string> = {
   images: 'typeImages',
   files: 'typeFiles',
 };
-const typeIcons: Record<ArtifactType, IconComponent> = {
-  docs: FileText,
-  slides: Presentation,
-  data: FileSpreadsheet,
-  images: FileImage,
-  files: File,
-};
-
-function EmptyState({ icon: Icon, children }: { icon: IconComponent; children: string }) {
+function EmptyState({ children }: { children: string }) {
   return (
     <div className="artifacts-empty">
-      <Icon size={32} />
       <p>{children}</p>
     </div>
   );
@@ -136,7 +113,7 @@ function ArtifactCards({
                     <FileGlyph
                       name={entry.artifact.name}
                       mimeType={entry.artifact.mimeType}
-                      size={20}
+                      size="md"
                     />
                   </span>
                 ) : kind === 'image' ? (
@@ -150,14 +127,18 @@ function ArtifactCards({
                     <FileGlyph
                       name={entry.artifact.name}
                       mimeType={entry.artifact.mimeType}
-                      size={32}
+                      size="xl"
                     />
                   </span>
                 )}
                 <span className="artifacts-card-details">
                   <span className="artifacts-card-title">{entry.title}</span>
                   <span className="artifacts-card-meta">
-                    {t(`artifacts.${typeLabelKeys[entry.type]}`)} ·{' '}
+                    {kind === 'audio'
+                      ? 'Audio'
+                      : kind === 'video'
+                        ? t('common:attachment.video')
+                        : t(`artifacts.${typeLabelKeys[entry.type]}`)}{' '}
                     {t('artifacts.version', { version: entry.version })} ·{' '}
                     <time dateTime={entry.createdAt}>
                       {formatDateTime(entry.createdAt, format)}
@@ -170,7 +151,7 @@ function ArtifactCards({
                 className="artifacts-card-menu"
                 trigger={
                   <Button variant="ghost" size="icon" title={t('artifacts.options')}>
-                    <Ellipsis size={18} aria-hidden="true" />
+                    <DotsThreeIcon aria-hidden="true" />
                   </Button>
                 }
               >
@@ -182,7 +163,7 @@ function ArtifactCards({
                       onDelete(entry);
                     }}
                   >
-                    <Trash2 size={16} aria-hidden="true" />
+                    <TrashIcon aria-hidden="true" />
                     {t('artifacts.delete')}
                   </ActionMenuItem>
                 )}
@@ -381,7 +362,7 @@ export function Artifacts({
                   size="icon"
                   title={t('artifacts.sortTitle', { label: t(`artifacts.${sortLabelKeys[sort]}`) })}
                 >
-                  <ListSort size={18} />
+                  <FilterIcon />
                 </Button>
               }
             >
@@ -418,7 +399,7 @@ export function Artifacts({
                 aria-label={t('artifacts.grid')}
                 title={t('artifacts.grid')}
               >
-                <LayoutGrid size={18} />
+                <GridFourIcon />
               </Toggle>
               <Toggle
                 value="list"
@@ -426,7 +407,7 @@ export function Artifacts({
                 aria-label={t('artifacts.list')}
                 title={t('artifacts.list')}
               >
-                <List size={18} />
+                <ListBulletsIcon />
               </Toggle>
             </ToggleGroup>
           </div>
@@ -443,15 +424,13 @@ export function Artifacts({
                 <Loading label={t('artifacts.loading')} />
               </div>
             ) : !shown.length && search ? (
-              <EmptyState icon={Search}>{t('artifacts.noMatches', { query: search })}</EmptyState>
+              <EmptyState>{t('artifacts.noMatches', { query: search })}</EmptyState>
             ) : !shown.length && type ? (
-              <EmptyState icon={typeIcons[type]}>
+              <EmptyState>
                 {t('artifacts.noneInType', { type: t(`artifacts.${typeLabelKeys[type]}`) })}
               </EmptyState>
             ) : !shown.length ? (
-              <EmptyState icon={Folder}>
-                {`${t('artifacts.emptyTitle')}. ${t('artifacts.emptyBody')}`}
-              </EmptyState>
+              <EmptyState>{`${t('artifacts.emptyTitle')}. ${t('artifacts.emptyBody')}`}</EmptyState>
             ) : (
               <>
                 <ArtifactCards

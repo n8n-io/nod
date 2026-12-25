@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink } from '../ui/icons';
+import { ArrowSquareOutIcon } from '../ui/icons';
 import { NodGlyph } from '../ui/motion';
 import { ServiceLogo } from './service-logo';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/ui';
@@ -99,7 +99,7 @@ export function AppConnectionDialog({
                   <span />
                 </span>
                 <span className="app-connect-logo">
-                  <ServiceLogo slug={signIn.service} logoUrl={signIn.logoUrl} size={36} />
+                  <ServiceLogo slug={signIn.service} logoUrl={signIn.logoUrl} size="xl" />
                 </span>
               </div>
               <DialogTitle ref={title} tabIndex={-1}>
@@ -134,7 +134,7 @@ export function AppConnectionDialog({
                     <a href={signIn.url} target="_blank" rel="noreferrer" onClick={onOpened} />
                   }
                 >
-                  {t('apps.openSignInWindow')} <ExternalLink size={16} aria-hidden="true" />
+                  {t('apps.openSignInWindow')} <ArrowSquareOutIcon aria-hidden="true" />
                 </Button>
               ) : !outcome && onRetry && !opening ? (
                 <Button variant="outline" onClick={onRetry}>

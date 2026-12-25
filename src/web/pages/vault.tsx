@@ -1,7 +1,14 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { IcuTrans, useTranslation } from 'react-i18next';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
-import { ChevronRight, CreditCard, Globe, Import, Plus, Vault as VaultIcon } from '../ui/icons';
+import {
+  CaretRightIcon,
+  CreditCardIcon,
+  GlobeIcon,
+  TrayArrowDownIcon,
+  PlusIcon,
+  VaultIcon,
+} from '../ui/icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { usePageData } from '../hooks/use-page-data';
 import { VaultDetails } from '../components/vault-details';
@@ -185,13 +192,13 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
         onClick={() => open(item)}
       >
         <span className="vault-item-icon" aria-hidden="true">
-          <VaultEntryIcon entry={item} size={24} />
+          <VaultEntryIcon entry={item} size="lg" />
         </span>
         <span className="vault-item-text">
           <strong>{item.label}</strong>
           <span>{subtitle(item, t)}</span>
         </span>
-        <ChevronRight className="vault-item-chevron" size={16} aria-hidden="true" />
+        <CaretRightIcon className="vault-item-chevron" aria-hidden="true" />
       </button>
     );
   }
@@ -257,17 +264,17 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               finalFocus={() => !openingDialog.current}
               trigger={
                 <button ref={newTrigger} type="button" className="button button-primary button-sm">
-                  <Plus size={16} aria-hidden="true" />
+                  <PlusIcon aria-hidden="true" />
                   {t('add')}
                 </button>
               }
             >
               <ActionMenuItem onClick={() => start('login')}>
-                <Globe size={16} aria-hidden="true" />
+                <GlobeIcon aria-hidden="true" />
                 {t('loginName')}
               </ActionMenuItem>
               <ActionMenuItem onClick={() => start('card')}>
-                <CreditCard size={16} aria-hidden="true" />
+                <CreditCardIcon aria-hidden="true" />
                 {t('paymentCard')}
               </ActionMenuItem>
               <ActionMenuItem
@@ -278,7 +285,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
                   setImporting(true);
                 }}
               >
-                <Import size={16} aria-hidden="true" />
+                <TrayArrowDownIcon aria-hidden="true" />
                 {t('importPasswords')}
               </ActionMenuItem>
             </ActionMenu>
@@ -289,7 +296,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
       <div className="vault-layout">
         {!pageMode && empty && (
           <div className="vault-empty">
-            <VaultIcon size={32} aria-hidden="true" />
+            <VaultIcon size="xl" aria-hidden="true" />
             <p>
               <IcuTrans
                 i18nKey="empty"

@@ -69,6 +69,7 @@ starting('loaded');
 if (!managedAddress(new URL(publicOrigin))) console.warn(managedAddressError);
 const { app } = await createApplication(createDefaultAdapters(process.env, computer), {
   starting,
+  modelRefresh: true,
 });
 closeApplication = () => app.close();
 const savedLanguage = await pool.query<{ language: string | null }>(

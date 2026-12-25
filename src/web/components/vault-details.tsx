@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import i18n from '../lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { Copy, Eye, EyeOff } from '../ui/icons';
+import { CopyIcon, EyeIcon, EyeSlashIcon } from '../ui/icons';
 import type {
   VaultEntry,
   VaultEntryDetails,
@@ -432,7 +432,7 @@ export function VaultDetails({
               value === undefined ? void performAction('show', name) : hideRevealed()
             }
           >
-            {value === undefined ? <Eye size={16} /> : <EyeOff size={16} />}
+            {value === undefined ? <EyeIcon /> : <EyeSlashIcon />}
           </Button>
           <Button
             type="button"
@@ -442,7 +442,7 @@ export function VaultDetails({
             disabled={saving || busy !== null}
             onClick={() => void performAction('copy', name)}
           >
-            <Copy size={16} aria-hidden="true" />
+            <CopyIcon aria-hidden="true" />
           </Button>
         </div>
       </>
@@ -476,7 +476,7 @@ export function VaultDetails({
       disabled={saving || busy !== null}
       onClick={onClick}
     >
-      <Copy size={16} aria-hidden="true" />
+      <CopyIcon aria-hidden="true" />
     </Button>
   );
   const field = (label: string, value: React.ReactNode, actions?: React.ReactNode) => (
@@ -543,7 +543,7 @@ export function VaultDetails({
       </div>
       <div className="vault-hero">
         <span className="vault-hero-icon" aria-hidden="true">
-          <VaultEntryIcon entry={entry} size={56} />
+          <VaultEntryIcon entry={entry} size="xl" />
         </span>
         <VaultTitle>{name}</VaultTitle>
         <p>

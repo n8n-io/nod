@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, X } from '../ui/common-icons';
+import { CheckIcon, XIcon } from '../ui/common-icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { pageDataCache } from '../lib/page-data-cache';
 import { Button } from '../ui/ui';
@@ -48,7 +48,7 @@ function NewPaymentCard({ onClose }: { onClose(): void }) {
       {saved ? (
         <div className="credential-complete" role="status">
           <div className="success-mark">
-            <Check size={24} />
+            <CheckIcon size="lg" />
           </div>
           <h2>{t('vaultEntry.cardSaved')}</h2>
           <p>{t('vaultEntry.cardSavedBody')}</p>
@@ -188,7 +188,7 @@ export function PrivateEntryWorkspace({
                 aria-label={t('vaultEntry.closeAria')}
                 onClick={close}
               >
-                <X size={18} aria-hidden="true" />
+                <XIcon aria-hidden="true" />
               </Button>
             </div>
             <Suspense fallback={null}>

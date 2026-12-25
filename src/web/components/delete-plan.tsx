@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Trash2 } from '../ui/icons';
+import { TrashIcon } from '../ui/icons';
 import {
   AlertDialog,
   AlertDialogTrigger,
@@ -130,7 +130,7 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
           />
         }
       >
-        <Trash2 size={16} aria-hidden="true" />
+        <TrashIcon aria-hidden="true" />
       </AlertDialogTrigger>
       <DialogContent
         className="delete-plan-dialog"

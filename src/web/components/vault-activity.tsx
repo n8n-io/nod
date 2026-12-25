@@ -2,7 +2,6 @@ import { Tooltip } from '../ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { CircleHelp, CreditCard, Hash, KeyRound, Pause } from '../ui/icons';
 import type { VaultActivity, VaultActivityEntry } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
 import { formatDayLabel, formatTime, useDateFormat, type DateFormat } from '../lib/date-format';
@@ -10,18 +9,6 @@ import { Button, Notice } from '../ui/ui';
 import { becauseText } from '../../shared/trust';
 import { vaultActivityTitle } from '../../shared/vault-activity';
 import './vault-details.css';
-
-const icons = {
-  sign_in: KeyRound,
-  session: KeyRound,
-  code: Hash,
-  held: Pause,
-  asked: CircleHelp,
-  card: CreditCard,
-  uncertain: Pause,
-  permission: KeyRound,
-  reveal: KeyRound,
-};
 
 function pill(entry: VaultActivityEntry, t: TFunction<'common'>): [string, string] {
   if (entry.action === 'asked') return [t('vaultActivity.notUsed'), 'is-held'];
@@ -48,13 +35,9 @@ export function VaultUse({
   const { t } = useTranslation('common');
   const savedFormat = useDateFormat();
   const displayFormat = format ?? savedFormat;
-  const Icon = icons[entry.action];
   const [text, tone] = pill(entry, t);
   const content = (
     <>
-      <span className={`vault-glyph is-${entry.action}`} aria-hidden="true">
-        <Icon size={14} />
-      </span>
       <span className="vault-use-text">
         <b>{vaultActivityTitle(entry, displayFormat.locale, t)}</b>
         <span>{[formatTime(entry.at, displayFormat), entry.task].filter(Boolean).join(' · ')}</span>

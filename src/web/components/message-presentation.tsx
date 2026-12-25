@@ -5,7 +5,13 @@ import { ApiError, errorMessage } from '../lib/api';
 import { botPath, ChatBots } from '../lib/bots';
 import { navigate } from '../lib/navigation';
 import { presentationSchema, type Presentation } from '../../shared/presentation';
-import { ArrowRight, Check, ChevronDown, ExternalLink, LoaderCircle, Maximize2 } from '../ui/icons';
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  CaretDownIcon,
+  ArrowSquareOutIcon,
+  ArrowsOutSimpleIcon,
+} from '../ui/icons';
 import { useArtifactDrawer } from './artifact-context';
 import { useAnalyticsView } from '../hooks/use-analytics-view';
 import { captureAnalytics } from '../lib/analytics';
@@ -148,7 +154,7 @@ function PassCard({
               <Suspense fallback={null}>
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
-              <Check size={14} aria-hidden="true" />
+              <CheckIcon size="sm" aria-hidden="true" />
               {t('presentation.sentTo', { name: bot.name })}
             </a>
           </div>
@@ -164,14 +170,7 @@ function PassCard({
               <Suspense fallback={null}>
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
-              {sending ? (
-                <>
-                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                  {t('presentation.sending')}
-                </>
-              ) : (
-                t('presentation.sendTo', { name: bot.name })
-              )}
+              {sending ? t('presentation.sending') : t('presentation.sendTo', { name: bot.name })}
             </button>
           </div>
         ) : null
@@ -267,7 +266,7 @@ export function MessagePresentation({
           });
         }}
       >
-        <Maximize2 size={16} aria-hidden="true" />
+        <ArrowsOutSimpleIcon aria-hidden="true" />
       </Button>
     ) : null;
   return (
@@ -301,7 +300,7 @@ export function MessagePresentation({
         <details className="presentation-sources">
           <summary>
             {visual.sources.length ? t('presentation.sources') : t('presentation.dataDetails')}
-            <ChevronDown size={14} aria-hidden="true" />
+            <CaretDownIcon size="sm" aria-hidden="true" />
           </summary>
           <div>
             {visual.asOf && <p>{t('presentation.asOf', { date: visual.asOf })}</p>}
@@ -316,7 +315,7 @@ export function MessagePresentation({
                       referrerPolicy="no-referrer"
                     >
                       {source.label}
-                      <ExternalLink size={12} aria-hidden="true" />
+                      <ArrowSquareOutIcon size="xs" aria-hidden="true" />
                     </a>
                   </li>
                 ))}
@@ -536,7 +535,7 @@ function Diagram({ visual }: { visual: Visual<'diagram'> }) {
               {connections.map((edge, index) => (
                 <li key={index}>
                   {nodes.get(edge.from)!.label}
-                  <ArrowRight size={13} aria-label={t('common:server.approvals.fieldTo')} />
+                  <ArrowRightIcon size="sm" aria-label={t('common:server.approvals.fieldTo')} />
                   {nodes.get(edge.to)!.label}
                   {edge.label && <span>{edge.label}</span>}
                 </li>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, ExternalLink, MapPin, UserRound } from '../ui/icons';
+import { DownloadSimpleIcon, ArrowSquareOutIcon, MapPinIcon } from '../ui/icons';
 import type { contactCards, SharedLocation } from '../../shared/channel-content';
 import { textPreviewBytes } from '../lib/attachment-kind';
 import { apiBytes } from '../lib/api';
@@ -78,7 +78,7 @@ export function SharedMessageCard({
             />
           ) : (
             <button type="button" className="shared-location-preview" onClick={() => setMap(true)}>
-              <MapPin size={32} aria-hidden="true" />
+              <MapPinIcon size="xl" aria-hidden="true" />
               <span>{t('sharedCard.viewMap')}</span>
               <small>{t('sharedCard.loadOsm')}</small>
             </button>
@@ -90,33 +90,28 @@ export function SharedMessageCard({
               {lat.toFixed(5)}, {lon.toFixed(5)}
             </span>
             <a href={mapUrl} target="_blank" rel="noopener noreferrer">
-              {t('sharedCard.openOsm')} <ExternalLink size={12} aria-hidden="true" />
+              {t('sharedCard.openOsm')} <ArrowSquareOutIcon size="xs" aria-hidden="true" />
             </a>
           </div>
         </>
       ) : content && 'contacts' in content ? (
         content.contacts.slice(0, 3).map((contact, index) => (
           <div className="shared-contact" key={index}>
-            <span className="shared-contact-avatar" aria-hidden="true">
-              <UserRound size={22} />
-            </span>
-            <div>
-              <strong>{contact.name}</strong>
-              {contact.organization && <span>{contact.organization}</span>}
-              {contact.title && <span>{contact.title}</span>}
-              {contact.phones.map((phone, index) => (
-                <span key={index}>{phone}</span>
-              ))}
-              {contact.emails.map((email, index) => (
-                <span key={index}>{email}</span>
-              ))}
-              {contact.addresses.map((address, index) => (
-                <span key={index}>{address}</span>
-              ))}
-              {contact.urls.map((url, index) => (
-                <span key={index}>{url}</span>
-              ))}
-            </div>
+            <strong>{contact.name}</strong>
+            {contact.organization && <span>{contact.organization}</span>}
+            {contact.title && <span>{contact.title}</span>}
+            {contact.phones.map((phone, index) => (
+              <span key={index}>{phone}</span>
+            ))}
+            {contact.emails.map((email, index) => (
+              <span key={index}>{email}</span>
+            ))}
+            {contact.addresses.map((address, index) => (
+              <span key={index}>{address}</span>
+            ))}
+            {contact.urls.map((url, index) => (
+              <span key={index}>{url}</span>
+            ))}
           </div>
         ))
       ) : (
@@ -131,7 +126,7 @@ export function SharedMessageCard({
         className="shared-message-download"
         render={<a href={item.url} download={item.name} />}
       >
-        <Download size={14} aria-hidden="true" />
+        <DownloadSimpleIcon size="sm" aria-hidden="true" />
         {locationFile ? t('sharedCard.locationFile') : t('sharedCard.saveContact')}
       </Button>
     </div>

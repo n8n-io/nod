@@ -3,16 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { Collapsible } from '@base-ui/react/collapsible';
 import { NumberField } from '@base-ui/react/number-field';
 import {
-  ArrowLeft,
-  CalendarClock,
-  ChevronRight,
-  Download,
-  LoaderCircle,
-  MessageCircle,
-  PenLine,
-  ScanSearch,
-  Undo2,
-  Zap,
+  ArrowLeftIcon,
+  CaretRightIcon,
+  DownloadSimpleIcon,
+  CircleNotchIcon,
+  PencilSimpleIcon,
 } from '../ui/icons';
 import {
   becauseText,
@@ -57,14 +52,14 @@ import './usage.css';
 import '../components/vault-details.css';
 
 const day = 86_400_000;
-const sources: Record<TrustSource, { icon: typeof Zap; labelKey: string | null }> = {
-  chat: { icon: MessageCircle, labelKey: null },
-  task: { icon: MessageCircle, labelKey: 'usage.sourceTask' },
-  started: { icon: ScanSearch, labelKey: 'usage.sourceStarted' },
-  schedule: { icon: CalendarClock, labelKey: 'usage.sourceSchedule' },
-  event: { icon: Zap, labelKey: null },
-  check: { icon: ScanSearch, labelKey: 'usage.sourceCheck' },
-  resume: { icon: Undo2, labelKey: null },
+const sources: Record<TrustSource, string | null> = {
+  chat: null,
+  task: 'usage.sourceTask',
+  started: 'usage.sourceStarted',
+  schedule: 'usage.sourceSchedule',
+  event: null,
+  check: 'usage.sourceCheck',
+  resume: null,
 };
 
 function date(ms: number, format: DateFormat, month: 'long' | 'short' = 'long') {
@@ -307,7 +302,7 @@ function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown
           aria-label={t('usage.editLimit', { label, amount })}
         >
           {amount}
-          <PenLine size={16} aria-hidden="true" />
+          <PencilSimpleIcon size="nav" aria-hidden="true" />
         </DialogTrigger>
         <DialogContent className="usage-limit-dialog">
           <LimitForm
@@ -343,7 +338,7 @@ function UsageOverview({
   const history = (
     <button type="button" className="usage-history-open" onClick={onHistory}>
       {t('usage.spendingHistory')}
-      <ChevronRight size={16} aria-hidden="true" />
+      <CaretRightIcon aria-hidden="true" />
     </button>
   );
   return (
@@ -607,14 +602,13 @@ function TrustRow({
   format: DateFormat;
 }) {
   const { t } = useTranslation('common');
-  const { icon: Icon, labelKey } = sources[entry.source];
+  const labelKey = sources[entry.source];
   const changes = [
     ...new Set(entry.actions.filter((action) => !action.read).map((action) => action.label)),
   ];
   return (
     <Collapsible.Root>
       <Collapsible.Trigger className="vault-use usage-row">
-        <Icon size={16} aria-hidden="true" />
         <span className="vault-use-text">
           <b>{entry.title}</b>
           <span className={entry.error ? 'is-error' : undefined}>
@@ -647,7 +641,7 @@ function TrustRow({
         ) : (
           <span />
         )}
-        <ChevronRight size={16} className="usage-chevron" aria-hidden="true" />
+        <CaretRightIcon className="usage-chevron" aria-hidden="true" />
       </Collapsible.Trigger>
       <Collapsible.Panel>
         <TrustLog entry={entry} showCosts={showCosts} format={format} />
@@ -816,7 +810,7 @@ function Statement({
         <div ref={sentinel} className="usage-load-more" role="status" aria-live="polite">
           {loading && (
             <>
-              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+              <CircleNotchIcon className="spin" aria-hidden="true" />
               <span>{t('usage.loadingActivity')}</span>
             </>
           )}
@@ -938,7 +932,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
             aria-label={t('usage.backToUsage')}
             onClick={() => navigate('/usage')}
           >
-            <ArrowLeft size={16} aria-hidden="true" />
+            <ArrowLeftIcon aria-hidden="true" />
           </Button>
           <h2 ref={title} className="settings-page-title" id={titleId} tabIndex={-1}>
             {t('usage.spendingHistory')}
@@ -953,7 +947,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
               }).click()
             }
           >
-            <Download size={16} aria-hidden="true" />
+            <DownloadSimpleIcon aria-hidden="true" />
             {t('usage.export')}
           </Button>
         </header>

@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { Task, TaskStatus } from '../../shared/contracts';
+import { taskCancelReasons } from '../../shared/task-status';
 
 export const taskLabelKeys: Record<TaskStatus, string> = {
   queued: 'settings:tasks.status.queued',
@@ -16,7 +17,8 @@ export function useTaskHeadline() {
   const { t } = useTranslation('settings');
   return (task: Task) => {
     if (task.status === 'done') return task.result || t('tasks.finishedWithoutResult');
-    if (task.status === 'cancelled') return task.result || task.now;
+    if (task.status === 'cancelled')
+      return task.result || (task.cancelReason ? taskCancelReasons[task.cancelReason] : task.now);
     if (task.status === 'needs_you') return task.question ?? t('tasks.replyToContinue');
     if (task.status === 'failed') return t('tasks.failedHeadline');
     return task.now;

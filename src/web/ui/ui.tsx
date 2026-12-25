@@ -5,7 +5,7 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { Popover } from '@base-ui/react/popover';
 import { Toggle as TogglePrimitive } from '@base-ui/react/toggle';
 import { ToggleGroup as ToggleGroupPrimitive } from '@base-ui/react/toggle-group';
-import { LoaderCircle, Search, X } from './common-icons';
+import { CircleNotchIcon, MagnifyingGlassIcon, XIcon } from './common-icons';
 import { clsx as cn } from 'clsx';
 import { useUnmountOnClose } from './unmount-on-close';
 import { Button, Input } from './controls';
@@ -124,7 +124,7 @@ export function DialogContent({
           className="button button-ghost button-icon dialog-close"
           aria-label={i18n.t('close')}
         >
-          <X size={16} />
+          <XIcon />
         </DialogPrimitive.Close>
       </DialogPrimitive.Popup>
     </DialogPrimitive.Portal>
@@ -156,11 +156,11 @@ export function SearchField({
 }) {
   return (
     <div className={cn('search-field', className)}>
-      <Search size={16} aria-hidden="true" />
+      <MagnifyingGlassIcon aria-hidden="true" />
       <Input ref={inputRef} {...props} />
       {onClear && props.value ? (
         <Button type="button" variant="ghost" size="icon" aria-label={clearLabel} onClick={onClear}>
-          <X size={16} aria-hidden="true" />
+          <XIcon aria-hidden="true" />
         </Button>
       ) : null}
     </div>
@@ -211,7 +211,7 @@ export function Loading({ label = i18n.t('common:loading') }: { label?: string }
         ))}
       </span>
       <span className="loading-label">
-        <LoaderCircle size={16} className="spin" />
+        <CircleNotchIcon className="spin" />
         <span>{label}</span>
       </span>
     </div>

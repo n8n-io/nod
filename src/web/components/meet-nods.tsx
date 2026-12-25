@@ -4,7 +4,7 @@ import type { ClayAvatarConfig } from '../../shared/clay-avatar';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { useClayAvailable } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
-import { CalendarClock, MessageCircle, Users } from '../ui/icons';
+import { BrainIcon, CalendarDotsIcon, ChatCircleIcon } from '../ui/icons';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/ui';
 import './meet-nods.css';
 
@@ -19,17 +19,17 @@ const avatars: ClayAvatarConfig[] = [
 
 const features = (t: (key: string) => string) => [
   {
-    icon: MessageCircle,
+    icon: ChatCircleIcon,
     title: t('meetNods.feature1Title'),
     text: t('meetNods.feature1Body'),
   },
   {
-    icon: CalendarClock,
+    icon: CalendarDotsIcon,
     title: t('meetNods.feature2Title'),
     text: t('meetNods.feature2Body'),
   },
   {
-    icon: Users,
+    icon: BrainIcon,
     title: t('meetNods.feature3Title'),
     text: t('meetNods.feature3Body'),
   },
@@ -81,7 +81,7 @@ export default function MeetNods({ onDone, onCreate }: { onDone(): void; onCreat
             {features(t).map(({ icon: Icon, title, text }) => (
               <li key={title}>
                 <span>
-                  <Icon size={18} aria-hidden="true" />
+                  <Icon aria-hidden="true" />
                 </span>
                 <div>
                   <b>{title}</b>

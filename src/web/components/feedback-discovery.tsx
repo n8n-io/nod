@@ -1,7 +1,7 @@
 import { useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Popover } from '@base-ui/react/popover';
-import { Bug, X } from '../ui/common-icons';
+import { BugIcon, XIcon } from '../ui/common-icons';
 import { BrandMark } from './brand';
 import { Button, PopoverPositioner } from '../ui/ui';
 import { useUnmountOnClose } from '../ui/unmount-on-close';
@@ -40,7 +40,7 @@ export function FeedbackLauncher({
           onFeedback();
         }}
       >
-        <Bug size={16} aria-hidden="true" />
+        <BugIcon aria-hidden="true" />
       </Button>
       <Popover.Root
         open={shown}
@@ -89,7 +89,7 @@ export function FeedbackLauncher({
                   launcher.current?.focus({ preventScroll: true });
                 }}
               >
-                <X size={14} aria-hidden="true" />
+                <XIcon size="sm" aria-hidden="true" />
               </button>
             </Popover.Popup>
           </PopoverPositioner>

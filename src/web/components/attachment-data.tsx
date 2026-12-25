@@ -13,7 +13,7 @@ import {
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { remarkLinkDestinations } from '../lib/markdown';
-import { ExternalLink, FileText, Folder, Plus } from '../ui/icons';
+import { ArrowSquareOutIcon, FileTextIcon, FolderIcon, PlusIcon } from '../ui/icons';
 import { safeMessageLink } from '../lib/message-links';
 import { formatNumber } from '../lib/date-format';
 import { fileSize, textPreviewBytes } from '../lib/attachment-kind';
@@ -105,7 +105,7 @@ function SpreadsheetLink({ href }: { href: string }) {
         aria-label={t('attachmentData.openHost', { host: url.hostname })}
       >
         {url.hostname}
-        <ExternalLink size={16} aria-hidden="true" />
+        <ArrowSquareOutIcon aria-hidden="true" />
       </a>
     </Tooltip>
   );
@@ -448,11 +448,11 @@ function SheetView({
         <div className="artifact-sheet-toolbar">
           <div className="artifact-sheet-toolbar-group">
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addRow}>
-              <Plus size={14} />
+              <PlusIcon size="sm" />
               {t('attachmentData.row')}
             </Button>
             <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addColumn}>
-              <Plus size={14} />
+              <PlusIcon size="sm" />
               {t('attachmentData.column')}
             </Button>
             {dirtyCount > 0 && (
@@ -744,7 +744,7 @@ function ArchiveView({ entries }: { entries: Entry[] }) {
           return (
             <li key={entry.path} style={{ paddingLeft: `${12 + (parts.length - 1) * 20}px` }}>
               {entry.folder ? (
-                <Folder size={16} aria-hidden="true" />
+                <FolderIcon aria-hidden="true" />
               ) : (
                 <FileGlyph name={name} mimeType="" />
               )}
@@ -1049,7 +1049,7 @@ export default function AttachmentData({
   if (!source.trim())
     return (
       <div className="artifact-empty" role="status">
-        <FileText size={32} aria-hidden="true" />
+        <FileTextIcon size="xl" aria-hidden="true" />
         {t('attachmentData.fileEmpty')}
       </div>
     );

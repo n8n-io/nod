@@ -1,5 +1,4 @@
-import i18n from '../lib/i18n';
-import { Maximize2, Play } from '../ui/icons';
+import { ArrowsOutSimpleIcon } from '../ui/icons';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileActions, fileDrag, prepareFile } from './file-actions';
@@ -45,19 +44,9 @@ function AttachmentThumbnail({ image }: { image: ImagePreview }) {
         className={vectorImage(image.mimeType ?? '', image.name) ? 'is-vector' : undefined}
       />
     );
-  if (kind === 'video')
-    return (
-      <>
-        <AttachmentVideo item={image} preview />
-        <span className="attachment-media-label" aria-hidden="true">
-          <Play size={24} />
-          {i18n.t('common:attachment.video')}
-        </span>
-      </>
-    );
   return (
     <span className="attachment-media-thumbnail" aria-hidden="true">
-      <FileGlyph name={image.name} mimeType={image.mimeType ?? ''} size={24} />
+      <FileGlyph name={image.name} mimeType={image.mimeType ?? ''} size="lg" />
       <span className="attachment-document-name">{image.name}</span>
     </span>
   );
@@ -148,7 +137,7 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                     })
                   }
                 >
-                  <Maximize2 size={16} />
+                  <ArrowsOutSimpleIcon />
                 </Button>
               </div>
               {index === 3 && images.length > visible.length && (

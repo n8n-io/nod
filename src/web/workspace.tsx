@@ -2,7 +2,7 @@ import i18n from './lib/i18n';
 import { plainText } from '../shared/plain-text';
 import { useTranslation } from 'react-i18next';
 import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft } from './ui/common-icons';
+import { ArrowLeftIcon } from './ui/common-icons';
 import { ChatTop, BotNav, PanelProvider, NewBotDialog, Toasts, newBot } from './components/bots';
 import {
   ChatBots,
@@ -422,7 +422,7 @@ export default function WorkspaceView({
                     <div className="empty-state">
                       <h1>{t('pageNotFound')}</h1>
                       <Button variant="outline" onClick={() => navigate('/')}>
-                        <ArrowLeft size={16} />
+                        <ArrowLeftIcon />
                         {t('backToChat')}
                       </Button>
                     </div>

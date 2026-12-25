@@ -2,13 +2,11 @@ import { Fragment, useEffect, useId, useRef, useState, type MouseEvent } from 'r
 import i18n from '../lib/i18n';
 import { useTranslation } from 'react-i18next';
 import {
-  ChevronDown,
-  ChevronRight,
-  LoaderCircle,
-  MessageCircle,
-  Play,
-  Sparkles,
-  Square,
+  CaretDownIcon,
+  CaretRightIcon,
+  CircleNotchIcon,
+  ChatCircleIcon,
+  PlayIcon,
 } from '../ui/icons';
 import type { Activity, Schedule, ScheduleHistory, ScheduleRun } from '../../shared/contracts';
 import { StatusIcon, statusLabelKeys } from '../components/turn-status';
@@ -296,7 +294,7 @@ export function ScheduleRow({
                 aria-label={t('schedules.openQuestion', { title: schedule.title })}
                 onClick={() => focusMessage(questionMessageId)}
               >
-                <MessageCircle size={12} aria-hidden="true" />
+                <ChatCircleIcon size="xs" aria-hidden="true" />
                 {t('common:turnStatus.waiting')}
               </button>
             ) : (
@@ -331,18 +329,18 @@ export function ScheduleRow({
             else void runNow();
           }}
         >
-          {starting ? (
-            <LoaderCircle size={16} className="spin" aria-hidden="true" />
+          {starting || (activeStatus && activeStatus !== 'waiting') ? (
+            <CircleNotchIcon className="spin" aria-hidden="true" />
           ) : activeStatus ? (
             <StatusIcon status={activeStatus} />
           ) : (
-            <Play size={16} aria-hidden="true" />
+            <PlayIcon aria-hidden="true" />
           )}
         </Button>
         {onOpen ? (
-          <ChevronRight size={16} className="schedule-row-chevron" aria-hidden="true" />
+          <CaretRightIcon className="schedule-row-chevron" aria-hidden="true" />
         ) : (
-          <ChevronDown size={16} className="schedule-row-chevron" aria-hidden="true" />
+          <CaretDownIcon className="schedule-row-chevron" aria-hidden="true" />
         )}
       </div>
       {live && (
@@ -382,11 +380,6 @@ export function ScheduleRow({
                     aria-busy={stopping}
                     onClick={() => void stopRun()}
                   >
-                    {stopping ? (
-                      <LoaderCircle size={16} className="spin" aria-hidden="true" />
-                    ) : (
-                      <Square size={16} aria-hidden="true" />
-                    )}
                     {stopping ? t('schedules.stopping') : t('schedules.stopRun')}
                   </Button>
                 )}
@@ -405,7 +398,6 @@ export function ScheduleRow({
                     )
                   }
                 >
-                  <Sparkles size={16} aria-hidden="true" />
                   {t('schedules.askNod')}
                 </Button>
                 <DeletePlan id={schedule.id} title={schedule.title} />
@@ -467,11 +459,6 @@ export function ScheduleDetail({
             aria-busy={stopping}
             onClick={() => void stopRun()}
           >
-            {stopping ? (
-              <LoaderCircle size={16} className="spin" aria-hidden="true" />
-            ) : (
-              <Square size={16} aria-hidden="true" />
-            )}
             {stopping ? t('schedules.stopping') : t('schedules.stopRun')}
           </Button>
         ) : (
@@ -490,9 +477,9 @@ export function ScheduleDetail({
             }}
           >
             {starting ? (
-              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+              <CircleNotchIcon className="spin" aria-hidden="true" />
             ) : (
-              <Play size={16} aria-hidden="true" />
+              <PlayIcon aria-hidden="true" />
             )}
             {questionMessageId ? t('schedules.answerQuestion') : runLabel}
           </Button>
@@ -505,7 +492,6 @@ export function ScheduleDetail({
             onAsk(scheduleAskText(schedule, date, scheduleLabel(schedule.cron ?? '', dateFormat)))
           }
         >
-          <Sparkles size={16} aria-hidden="true" />
           {askLabel}
         </Button>
         <span className="schedule-detail-gap" />

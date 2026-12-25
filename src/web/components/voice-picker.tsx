@@ -4,7 +4,14 @@ import type { TFunction } from 'i18next';
 import { Menu } from '@base-ui/react/menu';
 import { Progress } from '@base-ui/react/progress';
 import type { SpeechVoice } from '../../shared/speech';
-import { Check, ChevronDown, Download, LoaderCircle, Play, RefreshCw, Square } from '../ui/icons';
+import {
+  CheckIcon,
+  CaretDownIcon,
+  DownloadSimpleIcon,
+  CircleNotchIcon,
+  PlayIcon,
+  StopIcon,
+} from '../ui/icons';
 import { ActionMenuItem, ActionMenuPopup, useActionMenu } from '../ui/action-menu';
 import { ModelProviderLogo } from './models';
 import { Button, SearchField } from '../ui/ui';
@@ -69,11 +76,11 @@ export function VoiceSample({
       })
     : t('voicePicker.previewVoice');
   const icon = loading ? (
-    <LoaderCircle size={16} className="voice-preview-loading" />
+    <CircleNotchIcon className="voice-preview-loading" />
   ) : playing ? (
-    <Square size={14} solid />
+    <StopIcon size="sm" />
   ) : (
-    <Play size={16} solid />
+    <PlayIcon />
   );
   const props = {
     type: 'button',
@@ -227,7 +234,7 @@ export function VoicePicker({
               : t('voicePicker.triggerChoose')
             : (selected?.name ?? t('voicePicker.triggerUnavailable'))}
         </span>
-        <ChevronDown size={12} />
+        <CaretDownIcon size="xs" />
       </Menu.Trigger>
       <ActionMenuPopup
         menu={menu}
@@ -269,7 +276,7 @@ export function VoicePicker({
               <span>{t('voicePicker.automatic')}</span>
               <small>{t('voicePicker.automaticHint')}</small>
             </span>
-            {value === null && <Check size={16} />}
+            {value === null && <CheckIcon />}
           </ActionMenuItem>
         )}
         {groups.map((group) => (
@@ -307,7 +314,7 @@ export function VoicePicker({
                       <span>{voice.name}</span>
                       <small>{voice.description}</small>
                     </span>
-                    {voice.id === value && <Check size={16} />}
+                    {voice.id === value && <CheckIcon />}
                   </ActionMenuItem>
                   <VoiceSample
                     voice={voice}
@@ -356,7 +363,7 @@ export function VoicePicker({
                   )}
                   onClick={downloading ? onCancelPreparation : onPrepare}
                 >
-                  {!downloading && <Download size={14} />}
+                  {!downloading && <DownloadSimpleIcon size="sm" />}
                   {t(
                     downloading
                       ? 'voicePicker.cancel'
@@ -424,7 +431,6 @@ export function VoicePicker({
           disabled={refreshing || disabled}
           onClick={onRefresh}
         >
-          <RefreshCw size={14} className={refreshing ? 'voice-preview-loading' : undefined} />
           {refreshing ? t('voicePicker.refreshing') : t('voicePicker.refresh')}
         </ActionMenuItem>
         {error && (

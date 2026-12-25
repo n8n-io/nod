@@ -13,15 +13,15 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  CodeXml,
-  Copy,
-  Eye,
-  Maximize2,
-  Minimize2,
-  X,
+  CheckIcon,
+  CaretLeftIcon,
+  CaretRightIcon,
+  CodeIcon,
+  CopyIcon,
+  EyeIcon,
+  ArrowsOutSimpleIcon,
+  ArrowsInSimpleIcon,
+  XIcon,
 } from '../ui/icons';
 import { attachmentKind, fileSize, fileType, vectorImage } from '../lib/attachment-kind';
 import { localPreviewUrl, ownedArtifactUrl } from '../lib/attachment-url';
@@ -620,7 +620,7 @@ export default function ArtifactDrawer({
                         value === 'preview' ? t('artifactDrawer.preview') : t('artifactDrawer.code')
                       }
                     >
-                      {value === 'preview' ? <Eye size={16} /> : <CodeXml size={16} />}
+                      {value === 'preview' ? <EyeIcon /> : <CodeIcon />}
                     </Toggle>
                   </Tooltip>
                 ))}
@@ -637,7 +637,7 @@ export default function ArtifactDrawer({
                   disabled={index <= 0}
                   onClick={() => move(index - 1)}
                 >
-                  <ChevronLeft size={16} />
+                  <CaretLeftIcon />
                 </Button>
                 <span aria-live="polite">
                   {index + 1} / {items.length}
@@ -651,7 +651,7 @@ export default function ArtifactDrawer({
                   disabled={index >= items.length - 1}
                   onClick={() => move(index + 1)}
                 >
-                  <ChevronRight size={16} />
+                  <CaretRightIcon />
                 </Button>
               </div>
             )}
@@ -663,7 +663,7 @@ export default function ArtifactDrawer({
                 title={copied ? t('message.copied') : t('artifactDrawer.copyContents')}
                 onClick={() => void copy()}
               >
-                {copied ? <Check size={16} /> : <Copy size={16} />}
+                {copied ? <CheckIcon /> : <CopyIcon />}
               </Button>
             )}
             {!current.presentation && <FileActions item={current} location="drawer" />}
@@ -676,7 +676,7 @@ export default function ArtifactDrawer({
               title={expanded ? t('artifactDrawer.showChat') : t('artifactDrawer.fullWidth')}
               onClick={() => setExpanded((value) => !value)}
             >
-              {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              {expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}
             </Button>
             {dockable && (
               <Button
@@ -688,7 +688,7 @@ export default function ArtifactDrawer({
                 title={expanded ? besideLabel : i18n.t('common:artifactDrawer.fullWidth')}
                 onClick={() => setExpanded((value) => !value)}
               >
-                {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                {expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}
               </Button>
             )}
             <Button
@@ -699,7 +699,7 @@ export default function ArtifactDrawer({
               shortcut="Esc"
               onClick={close}
             >
-              <X size={16} />
+              <XIcon />
             </Button>
           </div>
         </header>

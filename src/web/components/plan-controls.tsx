@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Toast } from '@base-ui/react/toast';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { LoaderCircle, Pencil, Plus } from '../ui/icons';
+import { CircleNotchIcon, PencilSimpleIcon, PlusIcon } from '../ui/icons';
 import type { PhoneOffer, Schedule } from '../../shared/contracts';
 import { Checkbox, Switch } from '../ui/check-controls';
 import {
@@ -292,9 +292,7 @@ export function PauseSwitch({ schedule, change }: { schedule: Schedule; change: 
   const { t } = useTranslation('settings');
   return (
     <>
-      {change.busy && (
-        <LoaderCircle size={16} className="spin" aria-label={t('schedules.savingAria')} />
-      )}
+      {change.busy && <CircleNotchIcon className="spin" aria-label={t('schedules.savingAria')} />}
       {change.uncertain && (
         <>
           <Button
@@ -362,7 +360,7 @@ export function ScheduleEditor({
           />
         }
       >
-        <Pencil size={16} aria-hidden="true" />
+        <PencilSimpleIcon size="nav" aria-hidden="true" />
         {t('schedules.editSchedule')}
       </DialogTrigger>
       {editing && (
@@ -970,7 +968,7 @@ export function NewPlan({ onAsk }: { onAsk(text: string): void }) {
   const { t } = useTranslation('settings');
   return (
     <Button size="sm" onClick={() => onAsk(newPlanPrompt())}>
-      <Plus size={16} aria-hidden="true" />
+      <PlusIcon aria-hidden="true" />
       {t('schedules.newSchedule')}
     </Button>
   );

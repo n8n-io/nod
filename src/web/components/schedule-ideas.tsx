@@ -185,7 +185,7 @@ export function ScheduleIdeas({ first, onAsk }: { first: boolean; onAsk(text: st
             >
               <span className="task-title">{idea.titleKey ? t(idea.titleKey) : idea.title}</span>
               <span className="task-meta">
-                {idea.app && <ServiceLogo slug={idea.app} size={16} />}
+                {idea.app && <ServiceLogo slug={idea.app} size="md" />}
                 <span>
                   {idea.whenKey ? t(idea.whenKey) : idea.when}
                   {app ? ` · ${t('apps.connectNamed', { name })}` : ''}

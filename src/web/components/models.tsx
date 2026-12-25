@@ -4,19 +4,19 @@ import { IcuTrans, useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import {
-  Brain,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  CircleAlert,
-  Ellipsis,
-  ExternalLink,
-  FileAudio,
-  FileImage,
-  KeyRound,
-  Plus,
-  SlidersHorizontal,
+  BrainIcon,
+  CheckIcon,
+  CaretDownIcon,
+  CaretRightIcon,
+  WarningCircleIcon,
+  DotsThreeIcon,
+  ArrowSquareOutIcon,
+  EyeIcon,
+  MicrophoneIcon,
+  KeyIcon,
+  PlusIcon,
 } from '../ui/icons';
+import { iconSizes, type IconSize } from '../ui/core-icons';
 import type {
   ModelChoice,
   ModelConnection,
@@ -163,17 +163,17 @@ function offersSignIn(provider: ModelProvider) {
 
 export function ModelProviderLogo({
   provider,
-  size = 16,
+  size = 'md',
 }: {
   provider: ModelProvider;
-  size?: number;
+  size?: IconSize;
 }) {
   return (
     <span
       className="model-provider-logo"
       style={{
-        width: size,
-        height: size,
+        width: iconSizes[size],
+        height: iconSizes[size],
         maskImage: `url('/logos/${modelProviderLogos[provider] ?? 'server'}.svg')`,
       }}
       aria-hidden="true"
@@ -646,7 +646,7 @@ function ModelChoices() {
             : t('models.chat')
         }
       >
-        <ModelPicker manageConnections={false} usage={work?.lanes.chat} />
+        <ModelPicker usage={work?.lanes.chat} />
       </SettingRow>
       {chat &&
         backupLabels.slice(0, Math.min(backups.length + 1, 3)).map((label, index) => {
@@ -659,7 +659,6 @@ function ModelChoices() {
               description={index ? t('models.backupTakesOver') : t('models.chatTakesOver')}
             >
               <ModelPicker
-                manageConnections={false}
                 target={backupTarget(data, index)}
                 value={
                   !choice
@@ -678,7 +677,6 @@ function ModelChoices() {
         description={light ? t('models.lightDescription') : t('models.scheduleDescription')}
       >
         <ModelPicker
-          manageConnections={false}
           target={laneTarget(
             data,
             'schedule',
@@ -768,7 +766,7 @@ function ModelOverrides() {
             onClick={() => openWork(row.kind, row.id, row.botId)}
           >
             {modelOf(data, row.model)?.name ?? t('models.modelUnavailable')}
-            <ChevronRight size={14} aria-hidden="true" />
+            <CaretRightIcon size="sm" aria-hidden="true" />
           </Button>
         </SettingRow>
       ))}
@@ -952,7 +950,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           );
           return (
             <div className="model-service" key={provider}>
-              <ModelProviderLogo provider={provider} size={24} />
+              <ModelProviderLogo provider={provider} size="lg" />
               <div className="model-service-identity">
                 <strong>{modelProviderNames[provider]}</strong>
                 <span>
@@ -972,7 +970,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
               </div>
               <span className="model-service-status" data-attention={attention || undefined}>
                 {attention ? (
-                  <CircleAlert size={14} aria-hidden="true" />
+                  <WarningCircleIcon size="sm" aria-hidden="true" />
                 ) : (
                   <span className="model-service-dot" aria-hidden="true" />
                 )}
@@ -993,7 +991,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                       models.setError('');
                     }}
                   >
-                    <Ellipsis size={16} aria-hidden="true" />
+                    <DotsThreeIcon aria-hidden="true" />
                   </Button>
                 }
               >
@@ -1122,7 +1120,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           finalFocus={() => (trigger.current?.isConnected ? trigger.current : false)}
         >
           <DialogTitle tabIndex={-1} className="model-dialog-title">
-            {panelProvider && <ModelProviderLogo provider={panelProvider} size={24} />}
+            {panelProvider && <ModelProviderLogo provider={panelProvider} size="lg" />}
             {panel?.type === 'providers'
               ? t('models.addProvider')
               : panel?.type === 'connect'
@@ -1153,12 +1151,12 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     key={provider}
                     onClick={() => startConnection(provider)}
                   >
-                    <ModelProviderLogo provider={provider} size={22} />
+                    <ModelProviderLogo provider={provider} size="md" />
                     <span>
                       <strong>{modelProviderNames[provider]}</strong>
                       <span>{providerDescription(provider, t)}</span>
                     </span>
-                    <Plus size={16} />
+                    <PlusIcon />
                   </button>
                 ))}
                 {!listedProviders.length && (
@@ -1205,7 +1203,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                     disabled={busy}
                     onClick={() => setKeyForm(true)}
                   >
-                    <KeyRound size={16} />
+                    <KeyIcon />
                     {t('models.useApiKey')}
                   </Button>
                 </div>
@@ -1310,7 +1308,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                 {flow.signIn.url && (
                   <Button type="button" variant="secondary" size="sm" onClick={flow.reopen}>
                     {t('models.openSignIn')}
-                    <ExternalLink size={16} />
+                    <ArrowSquareOutIcon />
                   </Button>
                 )}
                 <Button
@@ -1413,7 +1411,6 @@ export function workPrice(usage: WorkUsage | undefined, model: ModelChoice | und
 }
 
 export function ModelPicker({
-  manageConnections = true,
   surface = 'settings',
   label,
   target,
@@ -1421,7 +1418,6 @@ export function ModelPicker({
   appearance = 'button',
   value,
 }: {
-  manageConnections?: boolean;
   surface?: 'settings' | 'onboarding';
   label?: string;
   target?: ModelTarget;
@@ -1610,7 +1606,7 @@ export function ModelPicker({
                 model?.name ??
                 (canChoose ? t('models.chooseAModel') : t('models.connectAModel'))}
             </span>
-            {model || value ? <ChevronDown size={12} /> : <Plus size={16} />}
+            {model || value ? <CaretDownIcon size="xs" /> : <PlusIcon />}
           </>
         )}
       </Button>
@@ -1739,7 +1735,7 @@ export function ModelPicker({
                               </span>
                             )}
                             <span className="model-option-status" aria-hidden="true">
-                              {selectedKey === item.key && <Check size={15} />}
+                              {selectedKey === item.key && <CheckIcon />}
                             </span>
                           </Autocomplete.Item>
                         );
@@ -1808,21 +1804,21 @@ export function ModelPicker({
                               {item.images && (
                                 <Tooltip content={t('models.readsImages')}>
                                   <span role="img" aria-label={t('models.readsImages')}>
-                                    <FileImage size={14} />
+                                    <EyeIcon size="sm" />
                                   </span>
                                 </Tooltip>
                               )}
                               {item.audio && (
                                 <Tooltip content={t('models.audioInput')}>
                                   <span role="img" aria-label={t('models.audioInput')}>
-                                    <FileAudio size={14} />
+                                    <MicrophoneIcon size="sm" />
                                   </span>
                                 </Tooltip>
                               )}
                               {item.efforts.some((effort) => effort !== 'off') && (
                                 <Tooltip content={t('models.extraThinking')}>
                                   <span role="img" aria-label={t('models.extraThinking')}>
-                                    <Brain size={14} />
+                                    <BrainIcon size="sm" />
                                   </span>
                                 </Tooltip>
                               )}
@@ -1840,7 +1836,7 @@ export function ModelPicker({
                               </span>
                             )}
                             <span className="model-option-status" aria-hidden="true">
-                              {selectedKey === key && <Check size={15} />}
+                              {selectedKey === key && <CheckIcon />}
                             </span>
                           </Autocomplete.Item>
                         );
@@ -1879,20 +1875,6 @@ export function ModelPicker({
                     ? t('models.pricesRouterNote')
                     : ''}
             </span>
-            {manageConnections && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setOpen(false);
-                  setManage(true);
-                }}
-              >
-                <SlidersHorizontal size={15} />
-                {t('models.manageConnections')}
-              </Button>
-            )}
           </div>
           {(targetError || models.error) && <Notice>{targetError || models.error}</Notice>}
         </DialogContent>

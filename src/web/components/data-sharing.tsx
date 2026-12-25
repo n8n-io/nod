@@ -1,14 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowUpRight,
-  ChartColumn,
-  Globe2,
-  LockKeyhole,
-  MessageSquareText,
-  type IconComponent,
-} from '../ui/icons';
-import {
   Button,
   Dialog,
   DialogClose,
@@ -21,27 +13,14 @@ import './data-sharing.css';
 
 export const dataSharingDetailsUrl = 'https://nod.n8n.io/docs/trust/privacy/';
 
-function Item({
-  icon: Icon,
-  title,
-  state,
-  children,
-}: {
-  icon: IconComponent;
-  title: string;
-  state?: string;
-  children: ReactNode;
-}) {
+function Item({ title, state, children }: { title: string; state?: string; children: ReactNode }) {
   return (
     <li>
-      <Icon size={20} aria-hidden="true" />
-      <div>
-        <p className="data-sharing-title">
-          <strong>{title}</strong>
-          {state && <span>{state}</span>}
-        </p>
-        <p>{children}</p>
-      </div>
+      <p className="data-sharing-title">
+        <strong>{title}</strong>
+        {state && <span>{state}</span>}
+      </p>
+      <p>{children}</p>
     </li>
   );
 }
@@ -69,21 +48,17 @@ export function DataSharing({
         <DialogDescription>{d('intro')}</DialogDescription>
         <ul>
           {usage !== undefined && (
-            <Item icon={ChartColumn} title={d('usageData')} state={state(usage, d)}>
+            <Item title={d('usageData')} state={state(usage, d)}>
               {d('usageBody')}
             </Item>
           )}
           {traces !== undefined && (
-            <Item icon={MessageSquareText} title={d('traces')} state={state(traces, d)}>
+            <Item title={d('traces')} state={state(traces, d)}>
               {d('tracesBody')}
             </Item>
           )}
-          <Item icon={Globe2} title={d('models')}>
-            {d('modelsBody')}
-          </Item>
-          <Item icon={LockKeyhole} title={d('savedSecrets')}>
-            {d('savedSecretsBody')}
-          </Item>
+          <Item title={d('models')}>{d('modelsBody')}</Item>
+          <Item title={d('savedSecrets')}>{d('savedSecretsBody')}</Item>
         </ul>
         <p>{d('composio')}</p>
         <p>{d('regions')}</p>
@@ -91,7 +66,7 @@ export function DataSharing({
         <p>{d('stops')}</p>
         <div className="data-sharing-actions">
           <a href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
-            {d('fullDetails')} <ArrowUpRight size={14} aria-hidden="true" />
+            {d('fullDetails')}
           </a>
           <DialogClose render={<Button />}>{d('gotIt')}</DialogClose>
         </div>

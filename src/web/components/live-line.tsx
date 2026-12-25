@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Activity } from '../../shared/contracts';
-import { Check, ChevronDown } from '../ui/common-icons';
+import { CheckIcon, CaretDownIcon } from '../ui/common-icons';
 import './live-line.css';
 
 const htmlEntities = new Map<string, string>([
@@ -178,13 +178,13 @@ export function LiveLine({
     <details className="live-line" key={item.turnId}>
       <summary aria-labelledby={labelId}>
         {current}
-        <ChevronDown size={14} aria-hidden="true" />
+        <CaretDownIcon size="sm" aria-hidden="true" />
       </summary>
       {recent.length > 0 && (
         <ol aria-label={t('liveLine.recentActivity')}>
           {recent.map((entry) => (
             <li key={entry.id}>
-              <Check size={12} aria-hidden="true" />
+              <CheckIcon size="xs" aria-hidden="true" />
               <span>
                 {plainText(entry.summary)}
                 {entry.site && <span className="live-line-site"> · {entry.site}</span>}

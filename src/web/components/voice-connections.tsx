@@ -3,7 +3,7 @@ import { useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SpeechVoice } from '../../shared/speech';
 import { useModelSignIn, useModels } from '../hooks/use-models';
-import { Check, ExternalLink, LoaderCircle, RefreshCw } from '../ui/icons';
+import { CheckIcon, ArrowSquareOutIcon } from '../ui/icons';
 import { modelProviderNames } from '../../shared/models';
 import { ModelKeyHelp } from './models';
 import { useSettingsDraft } from './settings-drafts';
@@ -146,7 +146,7 @@ export function VoiceConnections({
             {connected && keyProvider !== provider && (
               <>
                 <p className="voice-connection-status">
-                  {available && <Check size={14} aria-hidden="true" />}
+                  {available && <CheckIcon size="sm" aria-hidden="true" />}
                   {available
                     ? t('voiceConnections.usesConnection', {
                         provider: modelProviderNames[provider],
@@ -163,7 +163,7 @@ export function VoiceConnections({
                       target="_blank"
                       rel="noreferrer"
                     >
-                      {t('voiceConnections.browseVoices')} <ExternalLink size={13} />
+                      {t('voiceConnections.browseVoices')} <ArrowSquareOutIcon size="sm" />
                     </a>
                     <Button
                       type="button"
@@ -177,10 +177,6 @@ export function VoiceConnections({
                         void onRefresh().finally(() => setRefreshing(false));
                       }}
                     >
-                      <RefreshCw
-                        size={14}
-                        className={refreshing ? 'voice-preview-loading' : undefined}
-                      />
                       {i18n.t('common:voicePicker.refresh')}
                     </Button>
                   </div>
@@ -201,16 +197,11 @@ export function VoiceConnections({
                       void flow.connect('openrouter');
                     }}
                   >
-                    {flow.pending && !flow.signIn ? (
-                      <>
-                        <LoaderCircle size={14} className="voice-preview-loading" />
-                        {t('voiceConnections.openingSignIn')}
-                      </>
-                    ) : connected ? (
-                      t('voiceConnections.connectAnother')
-                    ) : (
-                      t('voiceConnections.signInOpenrouter')
-                    )}
+                    {flow.pending && !flow.signIn
+                      ? t('voiceConnections.openingSignIn')
+                      : connected
+                        ? t('voiceConnections.connectAnother')
+                        : t('voiceConnections.signInOpenrouter')}
                   </Button>
                 )}
                 <Button
@@ -379,7 +370,7 @@ export function VoiceConnections({
                     disabled={disabled || flow.pending || models.busy}
                     onClick={flow.reopen}
                   >
-                    {t('voiceConnections.openSignIn')} <ExternalLink size={14} />
+                    {t('voiceConnections.openSignIn')} <ArrowSquareOutIcon size="sm" />
                   </Button>
                   <Button
                     type="button"

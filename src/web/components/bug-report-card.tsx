@@ -10,7 +10,7 @@ import { sessionStore } from '../lib/session';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import { ActionCard } from './action-card';
 import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics';
-import { AlertCircle, Bug, Check, CircleAlert, Send } from '../ui/icons';
+import { WarningCircleIcon, BugIcon, CheckIcon, PaperPlaneTiltIcon } from '../ui/icons';
 import { NoticeDetails } from './model-failure';
 import { Button } from '../ui/ui';
 import './feedback.css';
@@ -141,13 +141,13 @@ export function BugReportCard({
     <ActionCard
       label={title}
       title={title}
-      logo={<Bug size={20} className="bug-report-card-icon" aria-hidden="true" />}
+      logo={<BugIcon className="bug-report-card-icon" aria-hidden="true" />}
       settled={!!sent}
       footer={
         sent?.status === 'unknown' ? (
           <div className="action-card-note" role="status">
             <p className="action-card-note-title">
-              <AlertCircle size={16} aria-hidden="true" />
+              <WarningCircleIcon aria-hidden="true" />
               {t('bugReport.deliveryUnconfirmed')}
             </p>
             {sent.message && <p>{sent.message}</p>}
@@ -172,7 +172,7 @@ export function BugReportCard({
         ) : sent?.status === 'partial' ? (
           <div className="action-card-note" role="status">
             <p className="action-card-note-title">
-              <AlertCircle size={16} aria-hidden="true" />
+              <WarningCircleIcon aria-hidden="true" />
               {t('bugReport.sentWithoutReport')}
             </p>
             {sent.message && <p>{sent.message}</p>}
@@ -220,7 +220,7 @@ export function BugReportCard({
         ) : sent ? (
           <div className="action-card-footer">
             <span className="action-card-status" data-state="done" role="status">
-              <Check size={16} aria-hidden="true" />
+              <CheckIcon aria-hidden="true" />
               {t('bugReport.sentToTeam')}
             </span>
             {sent.issueUrl && (
@@ -245,7 +245,7 @@ export function BugReportCard({
               <p className="bug-report-card-note">{t('bugReport.notEnabled')}</p>
             )}
             <Button type="button" disabled={busy || !draft?.enabled} onClick={() => void send()}>
-              <Send size={16} aria-hidden="true" />
+              <PaperPlaneTiltIcon aria-hidden="true" />
               {busy ? t('presentation.sending') : t('bugReport.sendReport')}
             </Button>
           </div>
@@ -294,7 +294,7 @@ export function BugReportNotice({
   return (
     <section className="chat-notice" aria-label={t('bugReport.noticeAria')}>
       <header className="chat-notice-header">
-        <CircleAlert size={16} className="chat-notice-icon" aria-hidden="true" />
+        <WarningCircleIcon className="chat-notice-icon" aria-hidden="true" />
         <span className="chat-notice-title">{t('bugReport.noticeTitle')}</span>
       </header>
       <p className="chat-notice-text">{t('bugReport.noticeBody')}</p>

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Tooltip } from '../ui/tooltip';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ExternalLink } from '../ui/icons';
+import { ArrowSquareOutIcon } from '../ui/icons';
 import { ServiceLogo } from './service-logo';
 import { AppConnectionDialog, type AppSignIn } from './app-connection-dialog';
 import { api, ApiError, errorMessage } from '../lib/api';
@@ -557,7 +557,7 @@ export function AppDiscoveryDialog({
                 className="app-discovery-setup"
                 render={<a href={discovery.setupUrl} target="_blank" rel="noopener noreferrer" />}
               >
-                {t('apps.openSetupGuide')} <ExternalLink size={16} aria-hidden="true" />
+                {t('apps.openSetupGuide')} <ArrowSquareOutIcon aria-hidden="true" />
               </Button>
             )}
           </details>

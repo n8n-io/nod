@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowUpRight, Check, Copy } from '../ui/icons';
+import { ArrowUpRightIcon, CheckIcon, CopyIcon } from '../ui/icons';
 import type { AccountControls, AccountTab } from './account-menu';
 import { Switch } from '../ui/check-controls';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from '../ui/ui';
@@ -539,9 +539,9 @@ export function AccountSettings({
                             }}
                           >
                             {analyticsIdCopied ? (
-                              <Check size={14} aria-hidden="true" />
+                              <CheckIcon size="sm" aria-hidden="true" />
                             ) : (
-                              <Copy size={14} aria-hidden="true" />
+                              <CopyIcon size="sm" aria-hidden="true" />
                             )}
                             {analyticsIdCopied ? t('common:feedback.copied') : t('common:copy')}
                           </Button>
@@ -660,7 +660,7 @@ export function AccountSettings({
                     <dt>{change.label}</dt>
                     <dd>
                       <span>{change.before || t('dialog.notSet')}</span>
-                      <ArrowUpRight size={14} aria-hidden="true" />
+                      <ArrowUpRightIcon size="sm" aria-hidden="true" />
                       <strong>{change.after || t('dialog.notSet')}</strong>
                     </dd>
                   </div>

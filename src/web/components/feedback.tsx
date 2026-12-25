@@ -11,7 +11,7 @@ import { Toast } from '@base-ui/react/toast';
 import { useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
 import { serverText } from '../lib/server-text';
-import { Bug, Check, Copy, Lightbulb, MessageCircle, Paperclip, Send, X } from '../ui/icons';
+import { CheckIcon, CopyIcon, PaperclipIcon, PaperPlaneTiltIcon, XIcon } from '../ui/icons';
 import {
   feedbackAttachmentAccept,
   feedbackAttachmentMimeType,
@@ -46,9 +46,9 @@ import './feedback.css';
 import './editor-formatting.css';
 
 const categories = [
-  { id: 'bug', titleKey: 'feedback.bug', icon: Bug },
-  { id: 'feature', titleKey: 'feedback.idea', icon: Lightbulb },
-  { id: 'other', titleKey: 'feedback.other', icon: MessageCircle },
+  { id: 'bug', titleKey: 'feedback.bug' },
+  { id: 'feature', titleKey: 'feedback.idea' },
+  { id: 'other', titleKey: 'feedback.other' },
 ] as const;
 
 async function encodeAttachment(file: File): Promise<SubmittedAttachment> {
@@ -88,10 +88,10 @@ function FeedbackToasts() {
   const { toasts } = Toast.useToastManager();
   return toasts.map((toast) => (
     <Toast.Root key={toast.id} toast={toast} className="feedback-toast">
-      <Check size={16} aria-hidden="true" />
+      <CheckIcon aria-hidden="true" />
       <Toast.Description render={<span />} />
       <Toast.Close aria-label={t('feedback.dismissToast')}>
-        <X size={16} aria-hidden="true" />
+        <XIcon aria-hidden="true" />
       </Toast.Close>
     </Toast.Root>
   ));
@@ -738,7 +738,7 @@ function FeedbackDraftDialog({
       disabled={frozen || copyStatus === 'copying'}
       onClick={() => void copyReport()}
     >
-      <Copy size={16} aria-hidden="true" />
+      <CopyIcon aria-hidden="true" />
       {t(
         copyStatus === 'copying'
           ? 'feedback.copying'
@@ -818,7 +818,6 @@ function FeedbackDraftDialog({
                           setPreview(false);
                         }}
                       >
-                        <item.icon size={16} aria-hidden="true" />
                         {t(item.titleKey)}
                       </button>
                     ))}
@@ -879,7 +878,7 @@ function FeedbackDraftDialog({
                         disabled={frozen}
                         onClick={() => fileInput.current?.click()}
                       >
-                        <Paperclip size={16} aria-hidden="true" />
+                        <PaperclipIcon aria-hidden="true" />
                       </Button>
                     </div>
                   </div>
@@ -1061,7 +1060,7 @@ function FeedbackDraftDialog({
                   (includeReport && (!report || reportLoading))
                 }
               >
-                <Send size={16} aria-hidden="true" />
+                <PaperPlaneTiltIcon aria-hidden="true" />
                 {busy === 'sending' ? t('feedback.sending') : t('feedback.sendFeedback')}
               </Button>
             </footer>

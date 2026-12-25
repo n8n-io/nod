@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Toggle } from '@base-ui/react/toggle';
 import { Toolbar } from '@base-ui/react/toolbar';
-import { Plus } from '../ui/icons';
+import { PlusIcon } from '../ui/icons';
 import { reactionEmoji } from '../../shared/emoji';
 import { reactionName } from '../lib/reactions';
 import { Loading } from '../ui/ui';
@@ -67,7 +67,7 @@ export default function ReactionPicker({
           aria-label={t('reactions.moreEmoji')}
           onClick={onExpand}
         >
-          <Plus size={19} aria-hidden="true" />
+          <PlusIcon aria-hidden="true" />
         </Toolbar.Button>
       </Tooltip>
     </Toolbar.Root>

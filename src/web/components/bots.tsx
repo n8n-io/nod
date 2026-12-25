@@ -21,13 +21,13 @@ import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../
 import { botActivity, botPath, botsChanged, toast, type Bot } from '../lib/bots';
 import { clayRoles } from '../lib/clay-avatar';
 import {
-  Blocks,
-  FileText,
-  LoaderCircle,
-  Plus,
-  Send,
-  Settings,
-  X,
+  SquaresFourIcon,
+  FileTextIcon,
+  CircleNotchIcon,
+  PlusIcon,
+  PaperPlaneTiltIcon,
+  GearIcon,
+  XIcon,
   type IconComponent,
 } from '../ui/common-icons';
 import { Tooltip } from '../ui/tooltip';
@@ -264,9 +264,9 @@ function BotScroll({ children }: { children: ReactNode }) {
 }
 
 const sidebarIcons: Partial<Record<(typeof sidebarItems)[number]['path'], IconComponent>> = {
-  '/apps': Blocks,
-  '/channels': Send,
-  '/artifacts': FileText,
+  '/apps': SquaresFourIcon,
+  '/channels': PaperPlaneTiltIcon,
+  '/artifacts': FileTextIcon,
 };
 const sidebarFootItems = sidebarItems.flatMap((item) => {
   const icon = sidebarIcons[item.path];
@@ -366,7 +366,7 @@ export function BotNav({
           aria-label={t('newNod')}
           onClick={() => newBot('sidebar')}
         >
-          <Plus size={16} aria-hidden="true" />
+          <PlusIcon aria-hidden="true" />
         </Button>
       </div>
       <Tooltip
@@ -489,7 +489,7 @@ export function BotNav({
             aria-current={path === item.path ? 'page' : undefined}
             onClick={link(item.path)}
           >
-            <item.icon size={16} aria-hidden="true" />
+            <item.icon size="nav" aria-hidden="true" />
             <span>{t(item.labelKey)}</span>
           </a>
         ))}
@@ -498,7 +498,7 @@ export function BotNav({
           className="bot-foot-item"
           onClick={(event) => onSettings(event.currentTarget)}
         >
-          <Settings size={16} aria-hidden="true" />
+          <GearIcon size="nav" aria-hidden="true" />
           <span>{t('common:settings')}</span>
         </button>
         {desktopSettingsAvailable() && (
@@ -570,7 +570,7 @@ export function ChatTop({
                 </>
               ) : (
                 <>
-                  <LoaderCircle size={12} className="spin" aria-hidden="true" />
+                  <CircleNotchIcon size="xs" className="spin" aria-hidden="true" />
                   {t('runningCount', { count: panel.running })}
                 </>
               )}
@@ -825,7 +825,7 @@ function BotPanel({
   const { t } = useTranslation('nav');
   const close = (
     <Button variant="ghost" size="icon" aria-label={t('closeSettings')} onClick={onClose}>
-      <X size={16} aria-hidden="true" />
+      <XIcon aria-hidden="true" />
     </Button>
   );
   return (

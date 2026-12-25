@@ -3,7 +3,7 @@ import { useEffect, type CSSProperties } from 'react';
 import { IcuTrans, useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { dataSharingDetailsUrl } from '../../../components/data-sharing';
-import { LockKeyhole, MousePointerClick, ShieldCheck, Sparkles } from '../../../ui/icons';
+import { LockKeyIcon, CursorIcon, ShieldCheckIcon, PaperPlaneTiltIcon } from '../../../ui/icons';
 import { Button } from '../../../ui/ui';
 import { appPages } from '../../../../shared/app-links';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
@@ -14,24 +14,24 @@ import './welcome.css';
 function differentiators(local: boolean, t: TFunction<'common'>) {
   return [
     {
-      icon: MousePointerClick,
+      icon: CursorIcon,
       title: t('onboarding.welcome.point1Title'),
       text: t('onboarding.welcome.point1Text'),
     },
     {
-      icon: Sparkles,
+      icon: PaperPlaneTiltIcon,
       title: t('onboarding.welcome.point2Title'),
       text: t('onboarding.welcome.point2Text', { page: appPages['/settings/notifications'] }),
     },
     {
-      icon: LockKeyhole,
+      icon: LockKeyIcon,
       title: t(
         local ? 'onboarding.welcome.point3TitleComputer' : 'onboarding.welcome.point3TitleServer',
       ),
       text: t('onboarding.welcome.point3Text'),
     },
     {
-      icon: ShieldCheck,
+      icon: ShieldCheckIcon,
       title: t('onboarding.welcome.point4Title'),
       text: t('onboarding.welcome.point4Text'),
     },
@@ -74,7 +74,7 @@ export function Welcome({
               style={{ '--point-delay': `${200 + index * 90}ms` } as CSSProperties}
             >
               <span className="ob-welcome-point-icon" aria-hidden="true">
-                <Icon size={18} />
+                <Icon />
               </span>
               <span>
                 <strong>{title}</strong>

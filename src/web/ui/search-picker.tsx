@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from 'react-i18next';
 import { Combobox } from '@base-ui/react/combobox';
 import { actionMenuTabTarget } from './action-menu';
-import { Check, ChevronDown } from './icons';
+import { CheckIcon, CaretDownIcon } from './icons';
 import { Button, SearchField } from './ui';
 import { Tooltip } from './tooltip';
 import { useUnmountOnClose } from './unmount-on-close';
@@ -140,7 +140,7 @@ export function SearchPicker(props: SearchPickerProps) {
               {props.value.length}
             </span>
           )}
-          <ChevronDown size={12} aria-hidden="true" />
+          <CaretDownIcon size="xs" aria-hidden="true" />
         </Combobox.Trigger>
       </Tooltip>
       <Combobox.Portal>
@@ -222,12 +222,12 @@ export function SearchPicker(props: SearchPickerProps) {
                 >
                   {props.multiple && (
                     <span className="search-picker-checkbox" aria-hidden="true">
-                      {selectedValues.includes(value) && <Check size={12} />}
+                      {selectedValues.includes(value) && <CheckIcon size="xs" />}
                     </span>
                   )}
                   <span className="search-picker-option-label">{labelOf(value)}</span>
                   {!props.multiple && selectedValues.includes(value) && (
-                    <Check size={16} aria-hidden="true" />
+                    <CheckIcon aria-hidden="true" />
                   )}
                 </Combobox.Item>
               )}

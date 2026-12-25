@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Editor } from '@tiptap/core';
 import { safeMessageLink } from '../lib/message-links';
-import { Check, Link2, Unlink, X } from '../ui/common-icons';
+import { CheckIcon, LinkIcon, LinkBreakIcon, XIcon } from '../ui/common-icons';
 import './editor-link.css';
 import './editor-formatting.css';
 
@@ -34,7 +34,7 @@ export function EditorLink({ editor, closePanel }: { editor: Editor; closePanel(
   }
   return (
     <div className="editor-link-panel">
-      <Link2 size={16} />
+      <LinkIcon />
       <input
         ref={urlInput}
         onKeyDown={(event) => {
@@ -72,7 +72,7 @@ export function EditorLink({ editor, closePanel }: { editor: Editor; closePanel(
             closePanel();
           }}
         >
-          <Unlink size={16} />
+          <LinkBreakIcon />
         </button>
       )}
       <button
@@ -82,7 +82,7 @@ export function EditorLink({ editor, closePanel }: { editor: Editor; closePanel(
         disabled={!url.trim()}
         onClick={applyLink}
       >
-        <Check size={16} />
+        <CheckIcon />
       </button>
       <button
         type="button"
@@ -90,7 +90,7 @@ export function EditorLink({ editor, closePanel }: { editor: Editor; closePanel(
         aria-label={t('link.cancel')}
         onClick={closePanel}
       >
-        <X size={15} />
+        <XIcon />
       </button>
       {linkError && (
         <div id={`${id}-link-error`} className="editor-link-error" role="alert">

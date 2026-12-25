@@ -2,7 +2,7 @@ import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChatBot, ChatBots, focusMessage } from '../lib/bots';
 import { BotAvatar } from './bot-avatar';
-import { ArrowDown } from 'lucide-react';
+import { ArrowDownIcon } from '../ui/common-icons';
 import { parseClayAvatar } from '../../shared/clay-avatar';
 import type { Task } from '../../shared/contracts';
 import './task-stack.css';
@@ -81,7 +81,7 @@ export function TaskChip({
       {action && (
         <span className="task-chip-action">
           {action}
-          <ArrowDown size={14} aria-hidden="true" />
+          <ArrowDownIcon size="sm" aria-hidden="true" />
         </span>
       )}
     </>

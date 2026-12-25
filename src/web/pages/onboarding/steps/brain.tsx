@@ -7,7 +7,14 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle } from '../../../ui/icons';
+import {
+  CheckIcon,
+  CaretDownIcon,
+  CaretLeftIcon,
+  CaretRightIcon,
+  CircleNotchIcon,
+} from '../../../ui/icons';
+import type { IconSize } from '../../../ui/core-icons';
 import type { ModelConnection, ModelProvider, ModelsResponse } from '../../../../shared/models';
 import { describeModelFailure } from '../../../../shared/model-quota';
 import { modelKeyError } from '../../../../shared/model-keys';
@@ -237,7 +244,7 @@ function useConnect() {
 
 type Connect = ReturnType<typeof useConnect>;
 
-function Logo({ provider, size = 20 }: { provider: ModelProvider; size?: number }) {
+function Logo({ provider, size = 'md' }: { provider: ModelProvider; size?: IconSize }) {
   return <ModelProviderLogo provider={provider} size={size} />;
 }
 
@@ -252,7 +259,7 @@ function Problem({ children }: { children?: string }) {
 function Spinner() {
   return (
     <span className="ob-brain-icon">
-      <LoaderCircle size={18} className="spin" aria-hidden="true" />
+      <CircleNotchIcon className="spin" aria-hidden="true" />
     </span>
   );
 }
@@ -269,7 +276,7 @@ function ConnectButton({
   const { t } = useTranslation('common');
   return (
     <Button type="submit" variant="outline" disabled={checking || disabled}>
-      {checking && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
+      {checking && <CircleNotchIcon className="spin" aria-hidden="true" />}
       {checking
         ? t(saved ? 'onboarding.brain.saving' : 'onboarding.brain.connecting')
         : saved
@@ -505,7 +512,7 @@ function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) 
     <div className="ob-brain-signin">
       <div className="ob-brain-oauth">
         <Button disabled={c.locked} autoFocus onClick={() => c.signIn(provider)}>
-          <Logo provider={provider} size={18} />
+          <Logo provider={provider} />
           {t(
             provider === 'openai'
               ? 'onboarding.brain.signInChatgpt'
@@ -616,7 +623,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
     <div className="ob-brain-connected">
       <div className="ob-brain-status">
         <span className="ob-brain-icon ob-brain-done" aria-hidden="true">
-          <Check size={18} strokeWidth={2.5} />
+          <CheckIcon />
         </span>
         <div className="ob-brain-status-text">
           <p className="ob-brain-title">
@@ -647,7 +654,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
           <span className="ob-brain-model-label">
             {t(choosing ? 'onboarding.brain.modelLabel' : 'onboarding.brain.usingLabel')}
           </span>
-          <ModelPicker manageConnections={false} surface="onboarding" />
+          <ModelPicker surface="onboarding" />
           {c.data?.selection?.connectionId === source.id &&
             c.data.selection.modelId === c.recommendation?.id && (
               <span className="model-option-recommended">{t('onboarding.brain.recommended')}</span>
@@ -662,7 +669,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
             void c.models.change(`/api/models/connections/${source.id}/refresh`, 'POST')
           }
         >
-          {c.models.busy && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
+          {c.models.busy && <CircleNotchIcon className="spin" aria-hidden="true" />}
           {t('onboarding.brain.loadModels')}
         </Button>
       )}
@@ -828,10 +835,10 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                         : t('settings:apps.connected')
                     }
                   >
-                    <Check size={12} aria-hidden="true" />
+                    <CheckIcon size="xs" aria-hidden="true" />
                   </span>
                 )}
-                <ChevronRight size={12} aria-hidden="true" />
+                <CaretRightIcon size="xs" aria-hidden="true" />
               </button>
             </li>
           );
@@ -848,18 +855,18 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
               onClick={() => setExpanded(true)}
             >
               <span className="ob-brain-lead" aria-hidden="true">
-                <ChevronDown size={12} />
+                <CaretDownIcon size="xs" />
               </span>
               <span className="ob-brain-provider-name">{t('onboarding.brain.moreProviders')}</span>
               <span className="ob-brain-more-logos" aria-hidden="true">
-                <Logo provider="deepseek" size={16} />
-                <Logo provider="mistral" size={16} />
-                <Logo provider="groq" size={16} />
-                <Logo provider="huggingface" size={16} />
-                <Logo provider="cloudflare-workers-ai" size={16} />
-                <Logo provider="qwen-token-plan" size={16} />
-                <Logo provider="xai" size={16} />
-                <Logo provider="kimi-coding" size={16} />
+                <Logo provider="deepseek" />
+                <Logo provider="mistral" />
+                <Logo provider="groq" />
+                <Logo provider="huggingface" />
+                <Logo provider="cloudflare-workers-ai" />
+                <Logo provider="qwen-token-plan" />
+                <Logo provider="xai" />
+                <Logo provider="kimi-coding" />
               </span>
             </button>
           </li>
@@ -940,7 +947,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                         disabled={c.locked}
                         onClick={back}
                       >
-                        <ChevronLeft size={16} aria-hidden="true" />
+                        <CaretLeftIcon aria-hidden="true" />
                       </button>
                       <h3>
                         <Logo provider={entry!.provider} />

@@ -10,7 +10,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { useDateFormat } from '../lib/date-format';
 import { newPlanPrompt, scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
-import { CalendarClock, Check, ChevronRight, ListChecks } from '../ui/common-icons';
+import { CalendarDotsIcon, CheckIcon, CaretRightIcon, ListChecksIcon } from '../ui/common-icons';
 import { Loading, Notice } from '../ui/ui';
 import './bot-work.css';
 
@@ -96,7 +96,7 @@ export function WorkRow({
         )}
       </span>
       {end}
-      <ChevronRight size={14} aria-hidden="true" className="work-row-chevron" />
+      <CaretRightIcon size="sm" aria-hidden="true" className="work-row-chevron" />
     </button>
   );
 }
@@ -221,20 +221,20 @@ export function PanelWork({
             {more > 0 && (
               <button type="button" className="work-more" onClick={() => onOpen({ kind: 'tasks' })}>
                 {t('tasks.moreOpen', { count: more })}
-                <ChevronRight size={14} aria-hidden="true" />
+                <CaretRightIcon size="sm" aria-hidden="true" />
               </button>
             )}
           </div>
         ) : (
           <EmptyCard
-            icon={<ListChecks size={16} />}
+            icon={<ListChecksIcon />}
             title={work.done.length ? t('tasks.nothingRunning') : t('tasks.emptyPanelTitle')}
             text={t('tasks.emptyPanelText', { name })}
           />
         )}
         {work.doneToday.length > 0 && (
           <button type="button" className="work-done" onClick={() => onOpen({ kind: 'tasks' })}>
-            <Check size={14} aria-hidden="true" />
+            <CheckIcon size="sm" aria-hidden="true" />
             {t('tasks.doneToday', { count: work.doneToday.length })}
           </button>
         )}
@@ -271,13 +271,13 @@ export function PanelWork({
                 onClick={() => onOpen({ kind: 'schedules' })}
               >
                 {t('common:showAll', { count: allPlans.length })}
-                <ChevronRight size={14} aria-hidden="true" />
+                <CaretRightIcon size="sm" aria-hidden="true" />
               </button>
             )}
           </div>
         ) : (
           <EmptyCard
-            icon={<CalendarClock size={16} />}
+            icon={<CalendarDotsIcon />}
             title={t('tasks.emptyTitle')}
             text={t('schedules.emptyPanelText', { name })}
             onClick={() => onAsk(newPlanPrompt())}

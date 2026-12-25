@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bug } from '../../ui/icons';
+import { BugIcon } from '../../ui/icons';
 import { onboardingSteps, type OnboardingStep } from '../../../shared/onboarding';
 import { Button } from '../../ui/ui';
 
@@ -56,7 +56,7 @@ export function OnboardingFrame({
                 onClick={onFeedback}
                 aria-label={t('feedback.reportBug')}
               >
-                <Bug size={16} aria-hidden="true" />
+                <BugIcon aria-hidden="true" />
                 <span className="ob-header-label">{t('feedback.reportBug')}</span>
               </Button>
             )}

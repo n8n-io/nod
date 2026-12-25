@@ -12,7 +12,7 @@ import {
 import { api, errorMessage } from '../lib/api';
 import { browserDateFormat, formatDateTime, formatTime, useDateFormat } from '../lib/date-format';
 import { schedulesPath, uncertainScheduleMutation } from '../lib/schedule-reconciliation';
-import { Check, CircleAlert, Play, Server } from '../ui/icons';
+import { CheckIcon, WarningCircleIcon } from '../ui/icons';
 import { ModelFailureFix, modelFailureBlocksRetry, NoticeDetails } from './model-failure';
 import { Button } from '../ui/ui';
 import './schedule-run.css';
@@ -75,7 +75,6 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
         disabled={state === 'busy'}
         onClick={() => void start()}
       >
-        <Play size={14} aria-hidden="true" />
         {state === 'busy' ? t('schedules.starting') : t('schedules.runNow')}
       </Button>
       {error && (
@@ -161,9 +160,9 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
     >
       <header className="chat-notice-header">
         {settled ? (
-          <Check size={16} className="chat-notice-icon" aria-hidden="true" />
+          <CheckIcon className="chat-notice-icon" aria-hidden="true" />
         ) : (
-          <CircleAlert size={16} className="chat-notice-icon" aria-hidden="true" />
+          <WarningCircleIcon className="chat-notice-icon" aria-hidden="true" />
         )}
         <span className="chat-notice-title">{headline}</span>
       </header>
@@ -213,7 +212,6 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
               rel="noreferrer"
               onClick={followed('server')}
             >
-              <Server size={14} aria-hidden="true" />
               {t('schedules.sleepDocLink')}
             </a>
           )}
