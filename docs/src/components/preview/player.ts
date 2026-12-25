@@ -1,5 +1,5 @@
-import docIcon from '../../assets/icons/sheet.svg?raw';
-import sheetIcon from '../../assets/icons/table.svg?raw';
+import docIcon from '../../assets/preview/icons/sheet.svg?raw';
+import sheetIcon from '../../assets/preview/icons/table.svg?raw';
 import type {
   PreviewArtifact,
   PreviewChat,

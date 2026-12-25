@@ -1126,8 +1126,10 @@ body.lp {
   font-weight: 500;
   letter-spacing: -0.01em;
 }
-.lp-feature-list li h3 .icon {
+.lp-feature-list li h3 img {
   flex: none;
+  width: 20px;
+  height: 20px;
 }
 .lp-feature-list li h3 + p {
   padding-left: 28px;

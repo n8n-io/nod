@@ -1,0 +1,17 @@
+---
+import type { SvgComponent } from 'astro/types';
+
+const icons = import.meta.glob<SvgComponent>('../../assets/preview/icons/*.svg', { eager: true, import: 'default' });
+const sizes = { xs: 12, nav: 16, md: 20 };
+
+type Props = {
+  name: string;
+  size?: keyof typeof sizes;
+};
+
+const { name, size = 'md' } = Astro.props;
+const Drawing = icons[`../../assets/preview/icons/${name}.svg`];
+if (!Drawing) throw new Error(`Icon "${name}" has no file in docs/src/assets/preview/icons`);
+---
+
+<Drawing width={sizes[size]} height={sizes[size]} aria-hidden="true" class="icon" />

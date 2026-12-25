@@ -6,12 +6,16 @@ import n8nLogo from '../assets/landing/n8n-logo.svg?url';
 import githubIcon from '../assets/landing/github.svg?url';
 import appleIcon from '../assets/landing/apple.svg?url';
 import windowsIcon from '../assets/landing/windows.svg?url';
+import chatBubbleIcon from '../assets/landing/chat-bubble.svg?url';
+import eyesIcon from '../assets/landing/eyes.svg?url';
+import pencilComposeIcon from '../assets/landing/pencil-compose.svg?url';
+import graduationCapIcon from '../assets/landing/graduation-cap.svg?url';
+import downloadIcon from '../assets/landing/download.svg?url';
 import heroVideoPoster from '../assets/landing/update-video-poster.jpg';
 import socialImage from '../assets/landing/og.png';
 import ApproveEachDemo from '../components/preview/demos/approve-each-demo.astro';
 import SharedMemoryDemo from '../components/preview/demos/shared-memory-demo.astro';
 import ConversationDemo from '../components/preview/demos/conversation-demo.astro';
-import Icon from '../components/icon.astro';
 import SplitWorkDemo from '../components/preview/demos/split-work-demo.astro';
 import { gtmSnippet } from '../gtm.mjs';
 import { formatStars } from '../scripts/star-count.js';
@@ -229,19 +233,19 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
         </div>
         <ol class="lp-feature-list">
         <li>
-          <h3><Icon name="chat" />Tell it once</h3>
+          <h3><img src={chatBubbleIcon} alt="" />Tell it once</h3>
           <p>Say Anna handles invoices now, and it remembers from then on.</p>
         </li>
         <li>
-          <h3><Icon name="eye" />Every note, visible</h3>
+          <h3><img src={eyesIcon} alt="" />Every note, visible</h3>
           <p>See, edit or forget each one, with the message it came from.</p>
         </li>
         <li>
-          <h3><Icon name="note-pencil" />Drafts that sound like you</h3>
+          <h3><img src={pencilComposeIcon} alt="" />Drafts that sound like you</h3>
           <p>Learns your style from sent emails, no names or numbers.</p>
         </li>
         <li>
-          <h3><Icon name="graduation-cap" />It learns how to do a task</h3>
+          <h3><img src={graduationCapIcon} alt="" />It learns how to do a task</h3>
           <p>Reuses the steps and fixes them when a site changes.</p>
         </li>
       </ol>
@@ -320,7 +324,7 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
               quality={80}
               loading="lazy"
             />
-            <span class="lp-video-play-icon"><Icon name="play" /></span>
+            <span class="lp-video-play-icon"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 2.5v11l9-5.5z"></path></svg></span>
           </button>
           <div id="heroVideo" data-youtube="q_fcHitARB4" hidden></div>
         </div>
@@ -337,27 +341,27 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
         <div class="lp-roadmap-connector" id="roadmapConnector" aria-hidden="true"></div>
         <ol class="lp-feature-list single-col">
           <li>
-            <span class="lp-number-badge"><span class="lp-circle-grey"><Icon name="lightning" /></span></span>
+            <span class="lp-number-badge"><span class="lp-circle-grey"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.297 1.092C7.62-.332 9.994.782 9.745 2.71l-.392 3.04h4.277c1.747 0 2.654 2.083 1.464 3.363l-5.391 5.795c-1.325 1.424-3.697.31-3.448-1.618l.391-3.04H2.37C.623 10.25-.284 8.167.905 6.888zm1.96 1.426a.5.5 0 0 0-.862-.404L2.004 7.909a.5.5 0 0 0 .366.841h5.982l-.108.846-.502 3.887a.5.5 0 0 0 .862.404l5.392-5.796a.5.5 0 0 0-.366-.84H7.647l.109-.846z"></path></svg></span></span>
             <p><b>Answers 41% faster.</b> The typical reply now takes 15 seconds instead of 26.</p>
           </li>
           <li>
-            <span class="lp-number-badge"><span class="lp-circle-grey"><Icon name="cards" /></span></span>
+            <span class="lp-number-badge"><span class="lp-circle-grey"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M15 1v10h-4v4H1V5h4V1zM2.5 6.5v7h7V11H5V6.5zm4-4v7h7v-7z"></path></svg></span></span>
             <p><b>Answers you can act on.</b> Questions, approvals and now lists and drafts come as cards.</p>
           </li>
           <li>
-            <span class="lp-number-badge"><span class="lp-circle-grey"><Icon name="key" /></span></span>
+            <span class="lp-number-badge"><span class="lp-circle-grey"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12.5 1.25a3.25 3.25 0 0 1 3.25 3.25v7a3.25 3.25 0 0 1-6.5 0V8.75h-3v5.75h-1.5V8.75h-3v5.75H.25V7.25h9V4.5a3.25 3.25 0 0 1 3.25-3.25m0 1.5a1.75 1.75 0 0 0-1.75 1.75v7a1.75 1.75 0 1 0 3.5 0v-7a1.75 1.75 0 0 0-1.75-1.75"></path></svg></span></span>
             <p><b>Sign-ins that last.</b> Nod's browser now keeps website sign-ins between tasks.</p>
           </li>
           <li>
-            <span class="lp-number-badge"><span class="lp-circle-grey"><Icon name="checklist" /></span></span>
+            <span class="lp-number-badge"><span class="lp-circle-grey"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2.417 12c.598 0 1.083.485 1.083 1.083v.334c0 .598-.485 1.083-1.083 1.083h-.334A1.083 1.083 0 0 1 1 13.417v-.334C1 12.485 1.485 12 2.083 12zM15 14H5.75v-1.5H15zM2.417 6.75c.598 0 1.083.485 1.083 1.083v.334c0 .598-.485 1.083-1.083 1.083h-.334A1.083 1.083 0 0 1 1 8.167v-.334c0-.598.485-1.083 1.083-1.083zM15 8.75H5.75v-1.5H15zM2.417 1.5c.598 0 1.083.485 1.083 1.083v.334C3.5 3.515 3.015 4 2.417 4h-.334A1.083 1.083 0 0 1 1 2.917v-.334C1 1.985 1.485 1.5 2.083 1.5zM15 3.5H5.75V2H15z"></path></svg></span></span>
             <p><b>Every step on record.</b> Usage now shows each step, and tasks show where they stand.</p>
           </li>
           <li>
-            <span class="lp-number-badge"><span class="lp-circle-grey"><Icon name="moon" /></span></span>
+            <span class="lp-number-badge"><span class="lp-circle-grey"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8.75.25a7 7 0 0 1 5.818 3.107L15.9 5.346l-2.228-.872a3.3 3.3 0 0 0-.878-.21l-.312-.014h-.964A3.27 3.27 0 0 0 8.25 7.518v.964l.004.168a3.27 3.27 0 0 0 3.264 3.1h.964l.311-.015q.462-.045.879-.21l2.228-.872-1.332 1.988A7 7 0 0 1 8.75 15.75h-1.5a7 7 0 0 1-7-7v-1.5a7 7 0 0 1 7-7zm-1.5 1.5a5.5 5.5 0 0 0-5.5 5.5v1.5a5.5 5.5 0 0 0 5.5 5.5h1.5a5.47 5.47 0 0 0 3.16-1h-.392A4.77 4.77 0 0 1 6.75 8.482v-.964a4.77 4.77 0 0 1 4.768-4.768h.393c-.894-.63-1.984-1-3.161-1z"></path></svg></span></span>
             <p><b>Runs with the window closed.</b> Schedules and chat replies keep going from the tray.</p>
           </li>
           <li>
-            <span class="lp-number-badge"><span class="lp-circle-grey"><Icon name="monitor" /></span></span>
+            <span class="lp-number-badge"><span class="lp-circle-grey"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M15 11H8.75v2.5H12V15H4v-1.5h3.25V11H1V1h14zM2.5 9.5h11v-7h-11z"></path></svg></span></span>
             <p><b>Lighter, and on Linux.</b> Ready to chat in seconds, with 37% less memory on 8 GB laptops.</p>
           </li>
         </ol>
@@ -468,7 +472,7 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
           <h2>Give Nod its first job</h2>
           <span class="lp-cta-nod-wrap">
             <span class="lp-cta-nod" aria-hidden="true"><img src={nodStamp.src} width="76" height="76" alt="" loading="lazy" decoding="async" /></span>
-            <a class="lp-download-btn lp-final-cta-btn mono" href={installGuide} data-download><Icon name="download" class="lp-btn-icon" />Start nodding</a>
+            <a class="lp-download-btn lp-final-cta-btn mono" href={installGuide} data-download><img class="lp-btn-icon" src={downloadIcon} alt="" />Start nodding</a>
           </span>
         </div>
       </section>
@@ -482,13 +486,17 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
           <li>
             <a class="lp-labs-link" href="https://blog.n8n.io/meet-nod/" target="_blank" rel="noopener">
               <span class="lp-labs-link-title">Read the launch post</span>
-              <Icon name="external" class="lp-labs-link-arrow" />
+              <svg class="lp-labs-link-arrow" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true"
+                ><path d="M4.5 11.5l7-7M5.5 4.5h6v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg
+              >
             </a>
           </li>
           <li>
             <a class="lp-labs-link" href="https://community.n8n.io/c/n8n-labs/48" target="_blank" rel="noopener">
               <span class="lp-labs-link-title">Tell us what you think</span>
-              <Icon name="external" class="lp-labs-link-arrow" />
+              <svg class="lp-labs-link-arrow" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true"
+                ><path d="M4.5 11.5l7-7M5.5 4.5h6v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg
+              >
             </a>
           </li>
         </ul>

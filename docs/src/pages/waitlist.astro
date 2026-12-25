@@ -118,7 +118,7 @@ const favicon = `${import.meta.env.BASE_URL.replace(/\/?$/, '/')}favicon.png`;
         <input class="trap" id="website" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
         <button class="go-btn" id="go" type="submit">
           <span id="go-label">Join the waitlist</span>
-          <svg id="go-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8H13.5M9 3.5L13.5 8L9 12.5"/></svg>
+          <svg id="go-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
         </button>
       </form>
       <label class="consent" id="consent-row"><input type="checkbox" id="consent" name="consent" required><span id="consent-text">I consent to n8n GmbH emailing me about early access to Nod and about its other products, features and events. I can withdraw this consent at any time with effect for the future via the unsubscribe link in every email or at privacy@n8n.io. You can find additional information in our <a href="https://n8n.io/legal/privacy/" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
@@ -364,7 +364,7 @@ const favicon = `${import.meta.env.BASE_URL.replace(/\/?$/, '/')}favicon.png`;
     $('#go-label').textContent = on ? 'Saving' : 'Join the waitlist';
     $('#go-icon').outerHTML = on
       ? '<span class="spin" id="go-icon" aria-hidden="true"></span>'
-      : '<svg id="go-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8H13.5M9 3.5L13.5 8L9 12.5"/></svg>';
+      : '<svg id="go-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>';
   };
 
   const fail = (text) => {

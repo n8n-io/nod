@@ -140,7 +140,7 @@ Leave an icon out when the words beside it say the same thing, such as **Run now
 
 Don't set an icon's width, height or stroke in CSS. To add a Nod icon, put its path, drawn in a 16 by 16 box, in `src/web/ui/nod-icons.ts` and wrap it with `nodIcon` in `src/web/ui/icons.tsx`. Don't install an icon package; `pnpm lint` fails when a file imports Phosphor or Lucide. The Icons page of the style guide, opened with `pnpm style-guide`, shows every icon, with a slider for the size and each name on hover. It lists the drawn icons under Nod. The n8n workflows group lists every icon the workflow preview and workflow files use, and an icon that is also used elsewhere appears under Nod too. The logo shown for a model provider without its own is `public/logos/server.svg`. Icons for workflow nodes are set in `src/web/components/n8n-node-icons.ts`.
 
-The website has its own icons, one SVG file each in `docs/src/assets/icons`, shown with `docs/src/components/icon.astro`. Changing an app icon doesn't change them, so update the website's file too if both should match.
+The landing page uses n8n icons instead, except in its scripted copies of the app. Those show Nod icons from their own files in `docs/src/assets/preview/icons`, so update the file there when you change the same icon in the app.
 
 Don't show a construction grid. Keep the existing reduced-motion behaviour. The brand guide doesn't define motion for product interfaces yet.
 
