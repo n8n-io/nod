@@ -121,7 +121,7 @@ Let the operating system control font smoothing in the desktop app, the setup wi
 
 Pick a size by role, not by its pixel value, and don't write a pixel size for interface text. The page itself uses `--font-size-body`, so set a size only where text differs from it.
 
-Text fields use the same sizes on phones. iOS normally zooms in when a field smaller than 16 px gets focus, so `public/theme-init.js` adds `maximum-scale=1` to the page's viewport on iPhones and iPads. Safari still allows pinch zoom there. Don't add it to the HTML, because Android would then block pinch zoom.
+Text fields use the same sizes on phones. iOS normally zooms in when a field smaller than 16 px gets focus, so `public/theme-init.js` adds `maximum-scale=1` to the page's viewport in Safari on iPhones and iPads, which still allows pinch zoom. Don't add it to the HTML or widen the check, because Android and browsers inside other iOS apps would then block pinch zoom. Those iOS browsers zoom in on focus instead.
 
 Don't set `letter-spacing` on interface text. San Francisco and Inter both tighten themselves as text gets larger, so extra spacing is applied twice. The exceptions are the Nod wordmark, masked passwords, codes and reference numbers, and short uppercase labels or initials.
 
