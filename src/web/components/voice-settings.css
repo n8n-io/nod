@@ -65,7 +65,7 @@
   margin: 0 -6px 6px;
   padding: 8px 10px;
   border-radius: 18px 18px 0 0;
-  background: var(--color-bg-overlay);
+  background: var(--surface-overlay);
 }
 .voice-choice-group + .voice-choice-group,
 .voice-download-panel {
