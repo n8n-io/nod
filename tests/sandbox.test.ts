@@ -432,7 +432,10 @@ test('a bot session runs every command as its own user in its own folder', async
   assert.match(calls[0]!.script, /chmod 1777 \/workspace\/thread\/team \/workspace\/thread\/bots$/);
   assert.match(calls[1]!.script, /stat -c %u "\$p"\)" = "\$\(id -u\)" \] \|\| echo "\$p"/);
   assert.match(calls[1]!.script, /\[ "\$\(stat -c %u [^)]+\)" = "\$\(id -u\)" \] && ln/);
-  assert.match(calls[1]!.script, new RegExp(`mkdir -p /workspace/thread/bots/${bot.id}/\\.home`));
+  assert.match(
+    calls[1]!.script,
+    new RegExp(`mkdir -p /workspace/thread/bots/${bot.id}/\\.home/\\.config`),
+  );
   const note = `team/${bot.id}.md`;
   for (const held of [1, 2]) {
     const steps: Array<{ bot?: string; script: string }> = [];
@@ -481,6 +484,7 @@ test('a bot session runs every command as its own user in its own folder', async
   const launch = launches[0]!;
   assert.equal(launch[launch.indexOf('--user') + 1], '100007:1003');
   assert.ok(launch.includes(`HOME=/workspace/thread/bots/${bot.id}/.home`));
+  assert.ok(launch.includes(`XDG_CONFIG_HOME=/workspace/thread/bots/${bot.id}/.home/.config`));
   assert.throws(
     () =>
       workspace.open({
@@ -1483,6 +1487,7 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
     const botHome = `/workspace/${botThread}/bots/${botId}/.home`;
     const botEnv = [
       `HOME=${botHome}`,
+      `XDG_CONFIG_HOME=${botHome}/.config`,
       `NPM_CONFIG_PREFIX=${botHome}/.local`,
       `PIPX_HOME=${botHome}/.local/pipx`,
       `PIPX_BIN_DIR=${botHome}/.local/bin`,
@@ -1513,7 +1518,8 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
       { WorkingDir: '/' },
       { Env: [] },
       { Env: [...botEnv, 'EXTRA=1'] },
-      { Env: [...botEnv.slice(0, 4), 'PATH=/tmp/evil'] },
+      { Env: [botEnv[0]!, 'XDG_CONFIG_HOME=/tmp/evil', ...botEnv.slice(2)] },
+      { Env: [...botEnv.slice(0, 5), 'PATH=/tmp/evil'] },
       { User: 'node', Env: botEnv },
     ])
       assert.equal(

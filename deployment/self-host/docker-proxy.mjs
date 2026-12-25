@@ -208,17 +208,18 @@ function isBotUser(user) {
 }
 
 function allowedBotEnv(env, workdir) {
-  if (!Array.isArray(env) || env.length !== 5 || env.some((value) => typeof value !== 'string'))
+  if (!Array.isArray(env) || env.length !== 6 || env.some((value) => typeof value !== 'string'))
     return false;
   const match = /^HOME=(\/workspace\/([0-9a-f-]{36})\/bots\/[0-9a-f-]{36}\/\.home)$/.exec(env[0]);
   if (!match) return false;
   const [, home, thread] = match;
   if (workdir !== '/var/tmp' && workdir !== `/workspace/${thread}`) return false;
   return (
-    env[1] === `NPM_CONFIG_PREFIX=${home}/.local` &&
-    env[2] === `PIPX_HOME=${home}/.local/pipx` &&
-    env[3] === `PIPX_BIN_DIR=${home}/.local/bin` &&
-    env[4] ===
+    env[1] === `XDG_CONFIG_HOME=${home}/.config` &&
+    env[2] === `NPM_CONFIG_PREFIX=${home}/.local` &&
+    env[3] === `PIPX_HOME=${home}/.local/pipx` &&
+    env[4] === `PIPX_BIN_DIR=${home}/.local/bin` &&
+    env[5] ===
       `PATH=${home}/.local/bin:/opt/nod-artifacts/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`
   );
 }
