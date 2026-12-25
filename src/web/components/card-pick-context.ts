@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 
 export interface CardPick {
+  answer?: string;
   chosen: number[];
   written: string;
   multiple?: boolean;
