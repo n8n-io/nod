@@ -110,13 +110,23 @@ For web startup, Nod uses a small copy of Geist Mono from `src/web/fonts`. It co
 
 Let the operating system control font smoothing in the desktop app, the setup window and document previews. Check text at the default zoom level.
 
-| Use                         | Size                   | Line height            |
-| --------------------------- | ---------------------- | ---------------------- |
-| Page title                  | 32 px; 28 px on phones | 36 px; 32 px on phones |
-| Sign-in story title         | 40 px                  | 42 px                  |
-| Message and long text       | 16 px                  | 1.6                    |
-| Control and supporting text | 14 px                  | At least 18 px         |
-| Small graphic detail        | 10 px                  | At least 14 px         |
+| Use                                              | Variable              | Size                   |
+| ------------------------------------------------ | --------------------- | ---------------------- |
+| Welcome and sign-in titles, large single numbers | `--font-size-display` | 32 px; 28 px on phones |
+| Page and dialog titles                           | `--font-size-title`   | 22 px                  |
+| Section, card and chat headings                  | `--font-size-heading` | 15 px                  |
+| Messages and the composer                        | `--font-size-chat`    | 15 px                  |
+| Controls, rows and paragraphs                    | `--font-size-body`    | 14 px                  |
+| Details, badges, hints and chart labels          | `--font-size-caption` | 12 px                  |
+
+Pick a size by role, not by its pixel value, and don't write a pixel size for interface text. The page itself uses `--font-size-body`, so set a size only where text differs from it.
+
+A few sizes stay as numbers:
+
+- Text fields that take typing on a phone, including the composer, use 16 px so iOS doesn't zoom in when they get focus.
+- Emoji, avatar letters and the text drawn inside the n8n workflow canvas follow the size of their graphic.
+- Code in a message is sized in `em`, so it follows the text around it.
+- Document and slide previews keep the sizes of the document.
 
 Turn on standard ligatures, balance short headings, and let paragraphs wrap naturally. Keep code, passwords, URLs and user content in their original case. Don't apply the brand's uppercase capsule style to technical data.
 
@@ -228,7 +238,7 @@ flowchart TD
 ```
 
 - Run `pnpm run check:ui` to verify that every component in `src/web` imports the CSS classes and `@keyframes` it uses along its lazy-load paths and has no conflicting selectors across independent stylesheets.
-- Run `pnpm style-guide`, or open `/style-guide.html` while `pnpm dev` runs, to see the colour tokens, the surfaces, each border on each surface, and every shared component with its variants and its hover, focus, pressed and disabled states, in light and dark. The style guide lives in `src/web/style-guide` and uses made-up data. Each of its pages has its own file, and `parts.tsx` lists the pages and their sections. Add a component or variant there when you add one to `src/web/ui`. Production builds only include `index.html`, `chat.html` and `access.html`, so the style guide never ships.
+- Run `pnpm style-guide`, or open `/style-guide.html` while `pnpm dev` runs, to see the colour tokens, the surfaces, each border on each surface, the text sizes, and every shared component with its variants and its hover, focus, pressed and disabled states, in light and dark. The style guide lives in `src/web/style-guide` and uses made-up data. Each of its pages has its own file, and `parts.tsx` lists the pages and their sections. Add a component or variant there when you add one to `src/web/ui`. Production builds only include `index.html`, `chat.html` and `access.html`, so the style guide never ships.
 - Check light and dark themes at desktop and phone sizes.
 - Open menus and dialogs. Check selected tabs, keyboard focus, disabled controls, long text, tables and errors.
 - Check empty and populated states.
