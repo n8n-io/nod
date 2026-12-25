@@ -484,7 +484,6 @@
 .np .day-divider span {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-body);
-  font-weight: 500;
   line-height: 1.5;
   white-space: nowrap;
 }
