@@ -3197,7 +3197,7 @@ export function Chat({
             aria-pressed={tracing}
             onClick={() => toggleTrace(!tracing)}
           >
-            <PathIcon />
+            <PathIcon size="nav" />
           </Button>
         </Tooltip>
       )}

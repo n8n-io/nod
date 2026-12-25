@@ -125,7 +125,7 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
           aria-keyshortcuts={desktop ? `${mac ? 'Meta' : 'Control'}+F` : undefined}
           onClick={() => open('find')}
         >
-          <MagnifyingGlassIcon />
+          <MagnifyingGlassIcon size="nav" />
         </Button>
       </span>
       <Dialog
