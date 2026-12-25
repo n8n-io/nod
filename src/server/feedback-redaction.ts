@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { parse } from 'tldts';
 import { secretField, secretTextSpans } from './redaction.ts';
 import {
@@ -152,6 +153,17 @@ export function createFeedbackRedactor(options: { secrets: string[]; profile: Pe
         tail ? '[url]' : '[host]',
       );
     });
+    redactionMatches(
+      input,
+      /(?<![\p{L}\p{N}_.:@-])(localhost|\d{1,3}(?:\.\d{1,3}){3}|\[([0-9a-f:.]+)(?:%[\w.~-]+)?\])(?::\d{1,5})?(?=[/?#])/giu,
+      (match) => {
+        if (match[1].toLowerCase() !== 'localhost' && !isIP(match[2] ?? match[1])) return;
+        const tailPattern = new RegExp(linkTail);
+        tailPattern.lastIndex = match.index + match[0].length;
+        const tail = tailPattern.exec(input)?.[0] ?? '';
+        addRedactionSpan(spans, match.index, match.index + match[0].length + tail.length, '[url]');
+      },
+    );
     redactionMatches(input, /[^\s<>"']*%[0-9a-f]{2}[^\s<>"']*/gi, (match) => {
       const encoded = match[0];
       let sensitive = true;
