@@ -239,7 +239,7 @@
   font-size: 13px;
   font-weight: 400;
 }
-.settings-segmented .button:is(:hover, :active):not(:disabled, [data-pressed]) {
+.settings-segmented .button[aria-pressed='false']:is(:hover, :active):not(:disabled) {
   background: transparent;
 }
 .settings-segmented button.button[data-pressed] {
