@@ -1,0 +1,23 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "type": "mcp",
+  "source": "https://anyvideototext.com/mcp-server",
+  "tool": {
+    "name": "my_account",
+    "description": "Show this account's credit balance and how many free transcripts and summaries are left today. Free transcripts are only used when the account has no credits. Use it to explain a limit or to check before a long video (1 credit per started 10 minutes).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  "input": {},
+  "output": {
+    "credits": 0,
+    "freeTranscriptsLeftToday": 3,
+    "freeSummariesLeftToday": 5
+  }
+}
