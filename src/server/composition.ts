@@ -1648,6 +1648,7 @@ async function initializeApplication(
         oauth: createDiscoveredOAuth(
           ownerFetch(origin, publicHttps),
           async (link) => (await signIn(link)).url.href,
+          async () => true,
         ),
       };
     },
