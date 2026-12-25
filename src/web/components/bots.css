@@ -383,7 +383,7 @@
   flex-direction: column;
   width: var(--bot-panel-width);
   min-height: 0;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-faint);
   background: var(--surface-base);
   transition:
     margin-right var(--bot-panel-duration) var(--ease-enter),
