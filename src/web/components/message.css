@@ -311,6 +311,13 @@ button.message-work:is(:hover, :focus-visible) {
   background: transparent;
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .copy-block {
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+  }
+}
 .selection-reply {
   gap: 6px;
   max-width: calc(100vw - 16px);
