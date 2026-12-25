@@ -2,10 +2,26 @@ import type { Presentation } from './presentation';
 import type { TaskSuggestions } from './onboarding';
 import type { AskReason, TrustBecause, TrustCheck } from './trust';
 import type { AnswerChoices } from './answer-choices';
-import type { ModelIssue, ModelSelection, WorkKind } from './models';
+import type { ModelIssue, ModelSelection } from './models';
 import type { Bot } from './bots';
 import type { ArtifactType } from './attachment-kind';
-export type TurnStatus = 'queued' | 'running' | 'succeeded' | 'waiting' | 'failed' | 'cancelled';
+import type { z } from 'zod';
+import type {
+  turnStatus,
+  phoneOffer,
+  taskStatus,
+  taskCancelReason,
+  taskWait,
+  task,
+  taskDetail,
+  schedule,
+  scheduleObservation,
+  channelBlockReason,
+  scheduleRunDelivery,
+  scheduleRun,
+  scheduleHistory,
+} from './work-contracts';
+export type TurnStatus = z.infer<typeof turnStatus>;
 export interface Artifact {
   id: string;
   name: string;
@@ -294,13 +310,8 @@ export interface AppState {
   sleepNotice?: true;
   configuration: Configuration;
 }
-export type PhoneOfferTrigger = 'schedule' | 'first_answer';
-export interface PhoneOffer {
-  turnId?: string;
-  messageId?: string;
-  trigger?: PhoneOfferTrigger;
-  channels: ChannelProvider[];
-}
+export type PhoneOffer = z.infer<typeof phoneOffer>;
+export type PhoneOfferTrigger = NonNullable<PhoneOffer['trigger']>;
 export interface MessageHistoryPage {
   messages: Message[];
   hasMore: boolean;
@@ -311,69 +322,12 @@ export interface CurrentBrowser {
   status: string;
   lastActivityAt: string;
 }
-export type TaskStatus =
-  'queued' | 'working' | 'needs_you' | 'waiting' | 'scheduled' | 'failed' | 'done' | 'cancelled';
-export type TaskCancelReason =
-  | 'owner_stopped'
-  | 'owner_stopped_all'
-  | 'owner_stopped_bot'
-  | 'question_dismissed'
-  | 'nod_stopped'
-  | 'nod_stopped_all'
-  | 'nod_closed'
-  | 'chat_cleared'
-  | 'bot_removed'
-  | 'schedule_changed';
-export interface TaskWait {
-  who: string;
-  via: string;
-}
+export type TaskStatus = z.infer<typeof taskStatus>;
+export type TaskCancelReason = z.infer<typeof taskCancelReason>;
+export type TaskWait = z.infer<typeof taskWait>;
+export type Task = z.infer<typeof task>;
+export type TaskDetail = z.infer<typeof taskDetail>;
 export type BotMention = { botId: string; name: string; offset: number; displayOffset?: number };
-export interface Task {
-  delegation?: {
-    messageId: string;
-    resultId: string | null;
-    name: string;
-    parentId: string | null;
-  };
-  id: string;
-  title: string;
-  doneWhen: string;
-  now: string;
-  result: string;
-  status: TaskStatus;
-  question: string | null;
-  questionMessageId?: string | null;
-  finishMessageId?: string | null;
-  browserHandoff?: boolean;
-  waitingFor: TaskWait[];
-  nextCheck: string | null;
-  createdAt: string;
-  updatedAt: string;
-  closedAt: string | null;
-  cancelReason?: TaskCancelReason | null;
-  messageId?: string | null;
-  steps?: string[];
-  stepIndex?: number;
-  revision?: number;
-  appliedRevision?: number;
-  model?: ModelSelection | null;
-  botId?: string | null;
-  work?: WorkKind;
-  scheduleModel?: ModelSelection;
-}
-export interface TaskDetail {
-  task: Task;
-  events: Array<{
-    id: string;
-    type: string;
-    summary: string;
-    site: string | null;
-    runId: string | null;
-    parentRunId: string | null;
-    createdAt: string;
-  }>;
-}
 export interface WorkspaceCommand {
   id: string;
   command: string;
@@ -384,74 +338,12 @@ export interface WorkspaceCommand {
   startedAt: string;
   finishedAt: string | null;
 }
-export interface Schedule {
-  id: string;
-  title: string;
-  prompt: string;
-  kind: 'once' | 'recurring';
-  cron: string | null;
-  runAt: string | null;
-  timeZone: string;
-  enabled: boolean;
-  needsInstruction?: boolean;
-  revision: number;
-  nextRun: string | null;
-  lastRun: ScheduleRun | null;
-  activeRun: {
-    runId: string;
-    turnId: string;
-    status: 'queued' | 'running' | 'waiting';
-    questionMessageId: string | null;
-  } | null;
-  baselineObservation: ScheduleObservation | null;
-  watch: string[] | null;
-  model: ModelSelection | null;
-  monthlyUsd: number | null;
-  runUsd: number | null;
-  botId?: string | null;
-}
-export type ScheduleObservation = {
-  sourceUrl: string;
-  summary: string;
-  checkedAt: string;
-} & ({ status: 'verified'; value: string } | { status: 'unavailable'; value: null });
-export interface ScheduleRun {
-  id: string;
-  scheduleId: string;
-  title: string;
-  turnId: string;
-  scheduledFor: string;
-  timeZone: string;
-  createdAt: string;
-  status: TurnStatus;
-  error: string | null;
-  modelFailed?: boolean;
-  observation: ScheduleObservation | null;
-  messageId: string | null;
-  messagePreview: string | null;
-  messageText: string | null;
-  attachmentMessageId: string | null;
-  quiet?: boolean;
-  costUsd?: number | null;
-  delivery?: ScheduleRunDelivery | null;
-}
-export type ChannelBlockReason =
-  | 'message_owner_changed'
-  | 'question_closed'
-  | 'channel_access_changed'
-  | 'reply_window_closed'
-  | 'message_changed'
-  | 'presentation_unavailable'
-  | 'thread_changed';
-export interface ScheduleRunDelivery {
-  target: 'web' | ChannelProvider;
-  result: 'sent' | 'blocked' | 'not_routed' | 'waiting' | 'not_confirmed' | 'nothing_sent';
-  reason: ChannelBlockReason | null;
-}
-export interface ScheduleHistory {
-  runs: ScheduleRun[];
-  nextCursor: string | null;
-}
+export type Schedule = z.infer<typeof schedule>;
+export type ScheduleObservation = z.infer<typeof scheduleObservation>;
+export type ScheduleRun = z.infer<typeof scheduleRun>;
+export type ScheduleHistory = z.infer<typeof scheduleHistory>;
+export type ChannelBlockReason = z.infer<typeof channelBlockReason>;
+export type ScheduleRunDelivery = z.infer<typeof scheduleRunDelivery>;
 export type HourCycle = 'auto' | 'h12' | 'h23';
 export type SpeechReplyMode = 'auto' | 'voice' | 'always' | 'never';
 export interface Preferences {
