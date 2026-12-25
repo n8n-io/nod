@@ -1196,7 +1196,10 @@ export function createProactivity(options: {
           const result = (await read(turn, request, signal, scope, false, scope)) as z.infer<
             typeof observation
           >;
-          if (result.records.some((record) => record.error)) {
+          const records = result.records.some((record) => !record.error)
+            ? result.records.filter((record) => !record.error)
+            : result.records;
+          if (records.some((record) => record.error)) {
             await withTurnLock({ turnId: turn.turnId, signal }, (client) =>
               client.query(
                 `UPDATE proactive_sources s SET ${restoredScan},next_poll=${backoff('failures')},failures=failures+1
@@ -1206,9 +1209,10 @@ export function createProactivity(options: {
             );
             break;
           }
+          const batch = records === result.records ? result : { ...result, records };
           changed ||=
-            Boolean(result.events.length) ||
-            result.records.some((record) => {
+            Boolean(batch.events.length) ||
+            batch.records.some((record) => {
               const previous = before.get(JSON.stringify([sourceId, record.id]));
               return (
                 previous?.version !== record.version ||
@@ -1216,10 +1220,10 @@ export function createProactivity(options: {
                 previous.source_revision !== source.revision
               );
             });
-          const { remainingReads: _, ...snapshot } = result;
+          const { remainingReads: _, ...snapshot } = batch;
           bytes += Buffer.byteLength(JSON.stringify(snapshot));
           reads.push({ read: request, result: snapshot });
-          if (!result.nextCursor) break;
+          if (!batch.nextCursor) break;
         } catch (error) {
           signal.throwIfAborted();
           logFailure('proactivity_source_read', error, { turnId: turn.turnId });
