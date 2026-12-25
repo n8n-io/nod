@@ -12,7 +12,7 @@
     ?.setAttribute('content', theme === 'dark' ? '#1e1b21' : '#fdfcfe');
   const { platform, maxTouchPoints, userAgent } = navigator;
   const ios = /iPhone|iPad|iPod/.test(platform) || (platform === 'MacIntel' && maxTouchPoints > 1);
-  if (ios && /Version\/\S+ .*Safari\//.test(userAgent))
+  if (ios && /\(KHTML, like Gecko\) Version\/\S+ (Mobile\/\S+ )?Safari\/\S+$/.test(userAgent))
     document
       .querySelector('meta[name="viewport"]')
       ?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1');
