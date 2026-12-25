@@ -229,8 +229,10 @@ export function createMemoryService(options: {
         if (input.clear) {
           tree.entries = [];
           tree.archive = [];
-          tree.skills = [];
-          tree.skillArchive = [];
+          if (!chat) {
+            tree.skills = [];
+            tree.skillArchive = [];
+          }
         }
         tree.reflected = mark;
         tree.retries = 0;

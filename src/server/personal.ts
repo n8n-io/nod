@@ -339,12 +339,9 @@ export function createPersonalService(dependencies: PersonalDependencies) {
     }
     if (action === 'memory_control') {
       if (!memory) throw new Error('Memory is unavailable.');
-      const result = await memory.control(
-        args,
-        await turnChat(provenance?.turnId, options?.client ?? pool),
-        options?.client,
-      );
-      if (result.cleared) {
+      const chat = await turnChat(provenance?.turnId, options?.client ?? pool);
+      const result = await memory.control(args, chat, options?.client);
+      if (result.cleared && !chat) {
         await addedSkills?.clear(options?.client);
         remembered('clear', 'agent');
       }
