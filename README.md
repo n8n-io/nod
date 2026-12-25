@@ -31,6 +31,10 @@
 </p>
 
 <p align="center">
+  <sub><a href="README.vi.md">Đọc bằng Tiếng Việt</a></sub>
+</p>
+
+<p align="center">
   <sub><a href="#on-your-machine">On your machine</a> · <a href="#hard-ones">The hard ones</a> · <a href="#memory">Memory</a> · <a href="#your-rules">Your rules</a> · <a href="#benchmarks">Measured</a> · <a href="#under-the-hood">Under the hood</a> · <a href="#next-on-the-list">Next</a> · <a href="#straight-answers">Answers</a> · <a href="#get-nod">Get Nod</a> · <a href="#build-with-us">Build with us</a></sub>
 </p>
 
