@@ -1,6 +1,6 @@
 .composer-editor {
   min-height: 40px;
-  max-height: 240px;
+  max-height: min(240px, 36dvh);
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding: 0 4px 8px;
