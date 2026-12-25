@@ -562,9 +562,9 @@ function SheetView({
           {total > rowIndices.length && (
             <p className="artifact-sheet-limit">Showing the first {baseRows.length} rows.</p>
           )}
-          {sheet.columns > previewColumns && (
+          {sheet.columns > baseWidth && (
             <p className="artifact-sheet-limit">
-              Showing the first {previewColumns} of {sheet.columns} columns.
+              Showing the first {baseWidth} of {sheet.columns} columns.
             </p>
           )}
         </div>
