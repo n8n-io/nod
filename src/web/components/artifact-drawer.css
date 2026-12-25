@@ -147,23 +147,14 @@
   min-width: 100px;
 }
 
-.artifact-drawer-title h2,
-.artifact-drawer-title > span {
+.artifact-drawer-title h2 {
   overflow: hidden;
   margin: 0;
   font-size: var(--font-size-body);
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.artifact-drawer-title h2 {
   font-weight: 500;
-}
-
-.artifact-drawer-title > span {
-  color: var(--color-text-tertiary);
-  font-variant-numeric: tabular-nums;
 }
 
 .artifact-drawer-picker {
