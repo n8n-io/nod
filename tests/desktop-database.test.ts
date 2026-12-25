@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, readdir, rename, rm, stat, symlink } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, rename, rm, rmdir, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { createServer } from 'node:net';
@@ -355,7 +355,7 @@ test(
 );
 
 test(
-  'an existing database starts again without its empty runtime folders, but never without data folders',
+  'an existing database starts again without its empty folders, but never without data folders',
   { skip: !existsSync(binaries) },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'nod-empty-folders-'));
@@ -379,15 +379,17 @@ test(
       }
     };
     const data = join(root, 'database', 'data');
+    const directories = async () =>
+      (await readdir(data, { recursive: true, withFileTypes: true }))
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => join(entry.parentPath, entry.name));
     const folders = async () =>
       Object.fromEntries(
         await Promise.all(
-          (await readdir(data, { withFileTypes: true }))
-            .filter((entry) => entry.isDirectory())
-            .map(async (entry) => {
-              const { ino, mode } = await stat(join(data, entry.name), { bigint: true });
-              return [entry.name, `${ino}:${mode}`];
-            }),
+          (await directories()).map(async (path) => {
+            const { ino, mode } = await stat(path, { bigint: true });
+            return [path, `${ino}:${mode}`];
+          }),
         ),
       );
     const created = await open();
@@ -397,30 +399,56 @@ test(
     );
     await created.close();
 
+    const empty = [
+      'pg_notify',
+      'pg_snapshots',
+      'pg_dynshmem',
+      'pg_twophase',
+      'pg_replslot',
+      'pg_commit_ts',
+      join('pg_logical', 'snapshots'),
+      join('pg_logical', 'mappings'),
+    ];
+    for (const name of empty) await chmod(join(data, name), 0o750);
     const healthy = await folders();
     await (await open()).close();
     assert.deepEqual(await folders(), healthy);
 
-    const runtime = ['pg_notify', 'pg_snapshots', 'pg_dynshmem'];
-    for (const name of runtime) await rm(join(data, name), { recursive: true });
-    const restored = await open();
-    assert.deepEqual(await query(restored, 'SELECT value FROM synthetic'), [{ value: 'kept' }]);
-    await restored.close();
     const expectedMode = (await stat(data)).mode & 0o777;
-    for (const name of runtime) {
+    for (const name of empty) {
+      await rm(join(data, name), { recursive: true });
+      const restored = await open();
+      assert.deepEqual(
+        await query(restored, 'SELECT value FROM synthetic'),
+        [{ value: 'kept' }],
+        name,
+      );
+      await restored.close();
       const folder = await stat(join(data, name));
-      assert.ok(folder.isDirectory());
-      if (process.platform !== 'win32') assert.equal(folder.mode & 0o777, expectedMode);
+      assert.ok(folder.isDirectory(), name);
+      if (process.platform !== 'win32') assert.equal(folder.mode & 0o777, expectedMode, name);
     }
 
-    for (const name of ['pg_twophase', 'pg_xact']) {
+    for (const path of (await directories()).sort((a, b) => b.length - a.length))
+      await rmdir(path).catch(() => {});
+    const cleaned = await open();
+    await query(cleaned, "INSERT INTO synthetic VALUES ('added')");
+    await cleaned.close();
+    const relaunched = await open();
+    assert.deepEqual(await query(relaunched, 'SELECT value FROM synthetic ORDER BY value'), [
+      { value: 'added' },
+      { value: 'kept' },
+    ]);
+    await relaunched.close();
+
+    for (const name of ['pg_wal', 'pg_xact', 'pg_multixact', 'pg_logical']) {
       const kept = join(root, `${name}.kept`);
       await rename(join(data, name), kept);
-      await assert.rejects(open(), { code: 'NOD_DATABASE_START_FAILED' });
-      assert.equal(existsSync(join(data, name)), false);
+      await assert.rejects(open(), { code: 'NOD_DATABASE_START_FAILED' }, name);
+      assert.equal(existsSync(join(data, name)), false, name);
       await rename(kept, join(data, name));
     }
     const reopened = await open();
-    assert.deepEqual(await query(reopened, 'SELECT value FROM synthetic'), [{ value: 'kept' }]);
+    assert.equal((await query(reopened, 'SELECT value FROM synthetic')).length, 2);
   },
 );

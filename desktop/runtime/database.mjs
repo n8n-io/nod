@@ -289,11 +289,20 @@ async function lockOwner(data) {
   };
 }
 
-const runtimeFolders = ['pg_notify', 'pg_snapshots', 'pg_dynshmem'];
+const emptyFolders = [
+  'pg_notify',
+  'pg_snapshots',
+  'pg_dynshmem',
+  'pg_twophase',
+  'pg_replslot',
+  'pg_commit_ts',
+  'pg_logical/snapshots',
+  'pg_logical/mappings',
+];
 
-async function restoreRuntimeFolders(data) {
+async function restoreEmptyFolders(data) {
   const mode = (await stat(data)).mode & 0o777;
-  for (const name of runtimeFolders) {
+  for (const name of emptyFolders) {
     const folder = join(data, name);
     try {
       await mkdir(folder, { mode });
@@ -423,11 +432,11 @@ export async function openDatabase({ dataRoot, resourcesPath, signal, onEvent })
   }
   await stopLeftover({ data, password: state.password, pgCtl, env, signal }).catch(() => {});
   const running = async () => alive((await lockOwner(data))?.pid);
-  if (!(await running())) await restoreRuntimeFolders(data);
   let port;
   const start = async (abort) => {
     abort?.throwIfAborted();
     await rm(log, { force: true }).catch(() => {});
+    if (!(await running())) await restoreEmptyFolders(data);
     const output = await open(`${log}.start`, 'w');
     try {
       const code = await new Promise((resolveStart, reject) => {
