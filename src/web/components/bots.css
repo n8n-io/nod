@@ -100,11 +100,11 @@
   cursor: pointer;
 }
 @media (hover: hover) and (pointer: fine) {
-  :is(.bot-brand, .bot-item):hover {
+  :is(.bot-brand, .bot-item, .bot-foot-item):hover {
     background: var(--color-bg-strong);
   }
 }
-:is(.bot-brand, .bot-item)[aria-current='page'] {
+:is(.bot-brand, .bot-item, .bot-foot-item)[aria-current='page'] {
   background: color-mix(in srgb, var(--color-bg-strong), var(--color-text) 4%);
 }
 :is(.bot-brand, .bot-item):focus-visible {
@@ -272,13 +272,7 @@
   text-align: left;
   cursor: pointer;
 }
-@media (hover: hover) and (pointer: fine) {
-  .bot-foot-item:hover {
-    background: var(--color-bg-strong);
-  }
-}
 .bot-foot-item[aria-current='page'] {
-  background: var(--accent-soft);
   color: var(--color-text);
 }
 .chat-route:not([hidden]),

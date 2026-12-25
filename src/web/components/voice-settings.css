@@ -13,7 +13,7 @@
   display: flex;
   justify-content: flex-end;
 }
-@container account-settings (max-width: 560px) {
+@container account-settings (max-width: 480px) {
   .voice-microphone-control {
     justify-content: flex-start;
   }
@@ -230,7 +230,7 @@
 .voice-spoken-row .voice-reply-options {
   max-width: 100%;
 }
-@container account-settings (max-width: 560px) {
+@container account-settings (max-width: 480px) {
   .voice-settings .voice-reply-options {
     width: auto;
   }

@@ -1,7 +1,7 @@
 .dialog-content.settings-dialog {
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
-  width: min(1040px, calc(100vw - 48px));
+  width: min(950px, calc(100vw - 48px));
   height: min(820px, calc(var(--dialog-viewport-height) - 48px));
   max-height: none;
   padding: 0;
