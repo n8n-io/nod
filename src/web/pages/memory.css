@@ -457,7 +457,6 @@ textarea.memory-skill-body {
   font-size: var(--font-size-title);
   font-weight: 550;
   line-height: 1.4;
-  letter-spacing: -0.4px;
   overflow-wrap: anywhere;
   outline: none;
 }

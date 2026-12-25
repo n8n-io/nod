@@ -1024,7 +1024,6 @@ select.input {
   border-radius: var(--control-radius);
   font-size: var(--font-size-display);
   font-weight: 500;
-  letter-spacing: 0;
 }
 .content-page {
   padding: var(--page-top) var(--page-inline) 64px;
@@ -1042,7 +1041,6 @@ select.input {
 }
 .page-heading h1 {
   font-size: var(--font-size-title);
-  letter-spacing: 0;
   font-weight: 500;
   line-height: 1.125;
 }
@@ -1085,7 +1083,6 @@ select.input {
 }
 .dialog-heading h2 {
   font-size: var(--font-size-title);
-  letter-spacing: -0.6px;
   font-weight: 500;
 }
 .dialog-heading p {
@@ -1140,7 +1137,6 @@ select.input {
 }
 .credential-card h1 {
   font-size: var(--font-size-display);
-  letter-spacing: -0.8px;
   font-weight: 500;
   line-height: 1.35;
 }
@@ -1393,7 +1389,7 @@ select.input {
 .ghost-user-bubble {
   display: grid;
   align-items: center;
-  min-height: 42px;
+  min-height: 38px;
 }
 .ghost-user-bubble .skeleton {
   background: color-mix(in srgb, var(--chat-sent-foreground) 10%, transparent);
@@ -1422,11 +1418,6 @@ select.input {
   line-height: 1.6;
   color: var(--color-text-placeholder);
   opacity: 0.6;
-}
-@media (max-width: 640px) {
-  .ghost-composer p {
-    font-size: 16px;
-  }
 }
 .ghost-composer .button {
   opacity: 0.6;

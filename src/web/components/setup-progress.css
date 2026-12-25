@@ -41,7 +41,6 @@
   margin: 0;
   font-size: var(--font-size-title);
   font-weight: 500;
-  letter-spacing: normal;
   line-height: 1.5;
   text-wrap: balance;
 }

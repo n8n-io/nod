@@ -17,7 +17,6 @@
 .app-manage-heading h2 {
   font-size: var(--font-size-title);
   line-height: 1.4;
-  letter-spacing: -0.4px;
   overflow-wrap: anywhere;
 }
 .app-manage-heading h2:focus-visible {

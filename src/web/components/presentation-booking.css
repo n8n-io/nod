@@ -39,7 +39,6 @@
   margin: 0;
   font-size: var(--font-size-heading);
   font-weight: 600;
-  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 .booking-status {

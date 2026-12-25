@@ -46,7 +46,6 @@ body:has(.artifact-drawer.is-overlay) .feedback-discovery-hint {
   font-size: var(--font-size-heading);
   line-height: 24px;
   font-weight: 550;
-  letter-spacing: -0.25px;
 }
 
 .feedback-discovery-hint p {

@@ -368,7 +368,7 @@
 .chat-page .message .message-body {
   --message-background: var(--color-bg-subtle);
   flex: 0 1 auto;
-  padding: 8px 16px;
+  padding: var(--chat-bubble-padding);
   border-radius: var(--chat-radius);
   background: var(--message-background);
   color: var(--color-text);
@@ -379,7 +379,6 @@
 }
 .chat-page .message-user .message-body {
   --message-background: var(--chat-sent);
-  padding: 8px 16px;
   color: var(--chat-sent-foreground);
 }
 .chat-page .message-bubble {
@@ -513,8 +512,8 @@
 .task-bubble {
   max-width: min(82%, 640px);
   margin: 0;
-  padding: 8px 16px;
-  border-radius: 22px;
+  padding: var(--chat-bubble-padding);
+  border-radius: var(--chat-radius);
   background: var(--color-bg-subtle);
   font-size: var(--font-size-chat);
   line-height: 1.6;
@@ -537,7 +536,7 @@
   background: var(--surface-raised);
   color: var(--color-text);
   font: inherit;
-  font-size: 0.85em;
+  font-size: var(--font-size-caption);
   font-weight: 500;
   line-height: 1;
   vertical-align: middle;

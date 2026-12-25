@@ -234,7 +234,6 @@
   text-overflow: ellipsis;
   font-size: var(--font-size-title);
   font-weight: 550;
-  letter-spacing: -0.04em;
   white-space: nowrap;
 }
 .chart-donut-centre > span {

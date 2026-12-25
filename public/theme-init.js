@@ -10,4 +10,9 @@
   document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', theme === 'dark' ? '#1e1b21' : '#fdfcfe');
+  const { platform, maxTouchPoints } = navigator;
+  if (/iPhone|iPad|iPod/.test(platform) || (platform === 'MacIntel' && maxTouchPoints > 1))
+    document
+      .querySelector('meta[name="viewport"]')
+      ?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1');
 })();

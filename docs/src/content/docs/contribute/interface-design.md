@@ -121,9 +121,12 @@ Let the operating system control font smoothing in the desktop app, the setup wi
 
 Pick a size by role, not by its pixel value, and don't write a pixel size for interface text. The page itself uses `--font-size-body`, so set a size only where text differs from it.
 
+Text fields use the same sizes on phones. iOS normally zooms in when a field smaller than 16 px gets focus, so `public/theme-init.js` adds `maximum-scale=1` to the page's viewport on iPhones and iPads. Safari still allows pinch zoom there. Don't add it to the HTML, because Android would then block pinch zoom.
+
+Don't set `letter-spacing` on interface text. San Francisco and Inter both tighten themselves as text gets larger, so extra spacing is applied twice. The exceptions are the Nod wordmark, masked passwords, codes and reference numbers, and short uppercase labels or initials.
+
 A few sizes stay as numbers:
 
-- Text fields that take typing on a phone, including the composer, use 16 px so iOS doesn't zoom in when they get focus.
 - Emoji, avatar letters and the text drawn inside the n8n workflow canvas follow the size of their graphic.
 - Code in a message is sized in `em`, so it follows the text around it.
 - Document and slide previews keep the sizes of the document.

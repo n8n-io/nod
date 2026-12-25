@@ -68,7 +68,6 @@
   font-size: var(--font-size-heading);
   line-height: 21px;
   font-weight: 550;
-  letter-spacing: -0.2px;
 }
 
 .survey-question legend {

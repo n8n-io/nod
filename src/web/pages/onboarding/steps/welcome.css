@@ -39,7 +39,6 @@
   font-size: var(--font-size-title);
   font-weight: 400;
   line-height: 1.43;
-  letter-spacing: -0.45px;
 }
 
 .ob-welcome-note {
@@ -68,9 +67,6 @@
   .ob-welcome-mark {
     width: 44px;
     height: 44px;
-  }
-  .ob-welcome-copy {
-    letter-spacing: -0.3px;
   }
 }
 

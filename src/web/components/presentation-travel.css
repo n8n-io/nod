@@ -112,7 +112,6 @@
   font-size: var(--font-size-title);
   font-weight: 550;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.025em;
   line-height: 1.15;
 }
 .flight-airport .flight-airport-code {
@@ -589,7 +588,6 @@
 .seat-number {
   font-size: var(--font-size-display);
   font-weight: 600;
-  letter-spacing: -0.04em;
   line-height: 1.2;
 }
 .seat-location,

@@ -104,7 +104,6 @@ a svg {
 @media (max-width: 640px) {
   .input {
     min-height: 44px;
-    font-size: 16px;
   }
 }
 .input[data-popup-open],
@@ -221,7 +220,6 @@ a svg {
   font-size: var(--font-size-display);
   font-weight: 500;
   line-height: 1.2;
-  letter-spacing: -0.035em;
 }
 
 .server-access-header p {

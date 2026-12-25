@@ -24,7 +24,7 @@
   margin: 2px 0 0;
   max-width: 560px;
   color: var(--color-text-tertiary);
-  font-size: var(--font-size-caption);
+  font-size: var(--font-size-body);
   line-height: 1.5;
 }
 .setting-row-control {

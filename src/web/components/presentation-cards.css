@@ -325,13 +325,11 @@ img:is(.card-thumb[data-logo], .card-contender-image) {
   font-size: var(--font-size-heading);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
 }
 .card-tile-value small {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   font-weight: 400;
-  letter-spacing: 0;
 }
 @container (max-width: 440px) {
   .card-tiles,
@@ -360,14 +358,12 @@ img:is(.card-thumb[data-logo], .card-contender-image) {
   font-size: var(--font-size-title);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
   line-height: 1.2;
 }
 .card-stats dd.card-stat-sub {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   font-weight: 400;
-  letter-spacing: 0;
 }
 .card-day + .card-day {
   margin-top: 10px;
@@ -456,7 +452,6 @@ a.card-row {
   font-size: var(--font-size-heading);
   font-weight: 600;
   line-height: 1.35;
-  letter-spacing: -0.01em;
   overflow-wrap: break-word;
 }
 .card-sub,
@@ -526,7 +521,6 @@ a.card-row {
   font-size: var(--font-size-heading);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
 }
 .card-times sup {
   margin-left: 1px;

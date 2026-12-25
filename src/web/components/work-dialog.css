@@ -28,7 +28,6 @@
   overflow: hidden;
   font-size: var(--font-size-heading);
   font-weight: 600;
-  letter-spacing: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
 }

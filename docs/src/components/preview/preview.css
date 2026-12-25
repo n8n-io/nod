@@ -528,7 +528,7 @@
 
 .np .message-body {
   max-width: 100%;
-  padding: 8px 16px;
+  padding: var(--chat-bubble-padding);
   border-radius: var(--chat-radius);
   background: var(--color-bg-subtle);
 }
@@ -568,7 +568,7 @@
   width: fit-content;
   max-width: 100%;
   margin-bottom: 8px;
-  padding: 8px 16px;
+  padding: var(--chat-bubble-padding);
   border-radius: var(--chat-radius);
   background: var(--color-bg-subtle);
 }

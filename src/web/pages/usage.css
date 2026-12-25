@@ -90,7 +90,6 @@
   color: var(--color-text);
   font-size: var(--font-size-display);
   font-weight: 550;
-  letter-spacing: -0.65px;
   line-height: 1.2;
 }
 .usage-total strong,

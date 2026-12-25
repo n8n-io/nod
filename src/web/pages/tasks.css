@@ -623,7 +623,6 @@ button.task-status[data-status='needs_you']:hover,
 .tasks-ideas .statement-summary {
   font-size: var(--font-size-body);
   line-height: 1.6;
-  letter-spacing: normal;
 }
 [role='tabpanel'] > .tasks-ideas {
   padding-top: var(--secondary-empty-inset);
@@ -657,7 +656,6 @@ button.task-status[data-status='needs_you']:hover,
   margin: 0 0 4px;
   font-size: var(--font-size-title);
   font-weight: 500;
-  letter-spacing: -0.2px;
 }
 .schedule-empty p {
   margin: 0;

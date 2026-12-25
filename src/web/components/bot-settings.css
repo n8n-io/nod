@@ -31,11 +31,6 @@
   font-size: var(--font-size-heading);
   font-weight: 600;
 }
-@media (max-width: 640px) {
-  .panel-name {
-    font-size: 16px;
-  }
-}
 .panel-name:hover,
 .panel-name:focus {
   background: var(--fill-hover);
