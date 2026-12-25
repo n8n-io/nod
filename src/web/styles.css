@@ -743,7 +743,7 @@ select.input {
   content: '';
   flex: 1;
   height: 1px;
-  background: var(--border);
+  background: var(--border-faint);
 }
 .day-divider span {
   flex: none;

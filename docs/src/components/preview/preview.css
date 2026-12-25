@@ -478,7 +478,7 @@
   content: '';
   flex: 1 1 0%;
   height: 1px;
-  background: var(--border);
+  background: var(--border-faint);
 }
 
 .np .day-divider span {
