@@ -17,6 +17,7 @@ import { api, ApiError, errorMessage } from '../lib/api';
 import { connectionUrl, openSignInWindow, readSetup } from '../lib/connection-url';
 import { searchApps } from '../lib/app-search';
 import { navigate } from '../lib/navigation';
+import { parseMcpInstallSearch, type McpInstallPrefill } from '../../shared/app-links';
 import { desktopLinksAvailable, openConnection } from '../lib/desktop';
 import {
   connectionGroups,
@@ -129,16 +130,27 @@ export function Apps({
       report(): void;
     }
   >();
-  const [manualMcp, setManualMcp] = useState(false);
+  const [manualMcp, setManualMcp] = useState<{
+    key: number;
+    name?: string;
+    endpoint?: string;
+  } | null>(null);
+  const manualMcpSeq = useRef(0);
   const manualMcpTrigger = useRef<HTMLButtonElement>(null);
   const manualMcpOrigin = useRef<HTMLButtonElement | null>(null);
   const manualMcpAnalytics = useRef<ReturnType<typeof appConnectionAnalytics> | null>(null);
-  function openManualMcp(trigger: HTMLButtonElement) {
+  const manualMcpSaving = useRef(false);
+  const disconnecting = useRef(false);
+  const pendingNav = useRef<McpInstallPrefill | string | null>(null);
+  function openManualMcp(trigger: HTMLButtonElement | null, prefill?: McpInstallPrefill) {
     setConnectedApp('');
     captureAnalytics('app_connect_clicked', { entry: 'apps', result: 'opened' });
     manualMcpAnalytics.current = appConnectionAnalytics('apps');
     manualMcpOrigin.current = trigger;
-    setManualMcp(true);
+    setManualMcp({
+      key: ++manualMcpSeq.current,
+      ...(prefill ? { name: prefill.name, endpoint: prefill.url } : {}),
+    });
   }
   const [manageService, setManageService] = useState<string | null>(null);
   const [pointerRestoredService, setPointerRestoredService] = useState<string | null>(null);
@@ -146,7 +158,21 @@ export function Apps({
     new URLSearchParams(window.location.search).get('connect'),
   );
   useEffect(() => {
-    const sync = () => setDiscoveryId(new URLSearchParams(window.location.search).get('connect'));
+    const sync = () => {
+      const next = new URLSearchParams(window.location.search).get('connect');
+      if (manualMcpSaving.current) {
+        if (next) pendingNav.current = next;
+        else if (typeof pendingNav.current === 'string') pendingNav.current = null;
+        return;
+      }
+      if (typeof pendingNav.current === 'string') pendingNav.current = null;
+      setDiscoveryId(next);
+      if (next) {
+        pendingNav.current = null;
+        manualMcpAnalytics.current = null;
+        setManualMcp(null);
+      }
+    };
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);
@@ -157,6 +183,45 @@ export function Apps({
   const manageKeyboard = useRef(false);
   const dialogService = useRef('');
   const actionRequest = useRef<AbortController | null>(null);
+  function openMcpInstall(prefill: McpInstallPrefill) {
+    pendingNav.current = null;
+    actionRequest.current?.abort();
+    actionRequest.current = null;
+    setBusy('');
+    setSignIn(undefined);
+    setDiscoveryId(null);
+    setManageService(null);
+    setChannelChoice(null);
+    openManualMcp(null, prefill);
+  }
+  function flushPendingNav() {
+    if (disconnecting.current || manualMcpSaving.current) return;
+    const pending = pendingNav.current;
+    if (!pending) return;
+    pendingNav.current = null;
+    if (typeof pending === 'string') {
+      manualMcpAnalytics.current = null;
+      setDiscoveryId(pending);
+      setManualMcp(null);
+      return;
+    }
+    openMcpInstall(pending);
+  }
+  useEffect(() => {
+    const consumeMcpInstall = () => {
+      const prefill = parseMcpInstallSearch(window.location.search);
+      if (!prefill) return;
+      window.history.replaceState(null, '', '/apps');
+      if (disconnecting.current || manualMcpSaving.current) {
+        pendingNav.current = prefill;
+        return;
+      }
+      openMcpInstall(prefill);
+    };
+    consumeMcpInstall();
+    window.addEventListener('popstate', consumeMcpInstall);
+    return () => window.removeEventListener('popstate', consumeMcpInstall);
+  }, []);
   const locked = Boolean(busy);
   const groups = connectionGroups(connections ?? [], catalog ?? []).map((group) => ({
     ...group,
@@ -473,6 +538,7 @@ export function Apps({
     const capture = analyticsForCurrentSession();
     const request = new AbortController();
     actionRequest.current = request;
+    disconnecting.current = true;
     setBusy(`disconnect:${connection.connectionId}`);
     try {
       const result = await api<{ ok?: boolean; warning?: string }>(
@@ -505,8 +571,12 @@ export function Apps({
       void refresh();
       throw cause;
     } finally {
+      disconnecting.current = false;
       if (actionRequest.current === request) actionRequest.current = null;
-      if (!request.signal.aborted) setBusy('');
+      if (!request.signal.aborted) {
+        setBusy('');
+        flushPendingNav();
+      }
     }
   }
   async function rename(service: string, name: string) {
@@ -949,17 +1019,29 @@ export function Apps({
         />
         {manualMcp && (
           <ManualMcpDialog
+            key={manualMcp.key}
+            initialName={manualMcp.name}
+            initialEndpoint={manualMcp.endpoint}
+            initialAuth="oauth"
+            onSavingChange={(saving, created) => {
+              manualMcpSaving.current = saving;
+              if (!saving && !created) flushPendingNav();
+            }}
             onClose={() => {
+              manualMcpSaving.current = false;
+              pendingNav.current = null;
               manualMcpAnalytics.current = null;
-              setManualMcp(false);
+              setManualMcp(null);
             }}
             onCreated={(id) => {
+              manualMcpSaving.current = false;
+              if (typeof pendingNav.current === 'string') pendingNav.current = null;
               manualMcpAnalytics.current?.transfer(id);
               manualMcpAnalytics.current = null;
               window.history.pushState(null, '', `/apps?connect=${id}`);
               dialogService.current = '';
               setDiscoveryId(id);
-              setManualMcp(false);
+              setManualMcp(null);
             }}
             returnFocus={() => manualMcpOrigin.current ?? manualMcpTrigger.current}
           />
@@ -985,6 +1067,7 @@ export function Apps({
               window.history.replaceState(null, '', '/apps');
               setDiscoveryId(null);
               void refresh();
+              flushPendingNav();
             }}
             onConnected={(name) => {
               window.history.replaceState(null, '', '/apps');
@@ -992,6 +1075,7 @@ export function Apps({
               setConnectedApp(name);
               void refresh();
               void refreshCatalog();
+              flushPendingNav();
             }}
           />
         )}

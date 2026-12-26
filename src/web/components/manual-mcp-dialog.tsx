@@ -18,20 +18,30 @@ const authOptions = [
   { value: 'oauth', label: 'Sign in through your browser' },
   { value: 'bearer', label: 'Access token' },
   { value: 'x-api-key', label: 'API key' },
-];
+] as const;
+
+type ManualMcpAuth = (typeof authOptions)[number]['value'];
 
 export function ManualMcpDialog({
+  initialName = '',
+  initialEndpoint = '',
+  initialAuth = 'oauth',
   onClose,
   onCreated,
+  onSavingChange,
   returnFocus,
 }: {
+  initialName?: string;
+  initialEndpoint?: string;
+  initialAuth?: ManualMcpAuth;
   onClose(): void;
   onCreated(id: string): void;
+  onSavingChange?(saving: boolean, created?: boolean): void;
   returnFocus(): HTMLElement | null;
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [auth, setAuth] = useState('oauth');
+  const [auth, setAuth] = useState<ManualMcpAuth>(initialAuth);
   const request = useRef<AbortController | null>(null);
   const continuing = useRef(false);
   useEffect(() => () => request.current?.abort(), []);
@@ -43,7 +53,9 @@ export function ManualMcpDialog({
     const controller = new AbortController();
     request.current = controller;
     setSaving(true);
+    onSavingChange?.(true);
     setError('');
+    let created = false;
     try {
       const result = await api<{ id: string }>('/api/apps/mcp', {
         method: 'POST',
@@ -52,12 +64,14 @@ export function ManualMcpDialog({
       });
       if (controller.signal.aborted) return;
       continuing.current = true;
+      created = true;
       onCreated(result.id);
     } catch (cause) {
       if (!controller.signal.aborted) setError(errorMessage(cause));
     } finally {
       if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setSaving(false);
+      onSavingChange?.(false, created);
     }
   }
 
@@ -81,6 +95,7 @@ export function ManualMcpDialog({
           <Field label="Name">
             <Input
               name="name"
+              defaultValue={initialName}
               placeholder="My workspace"
               required
               maxLength={80}
@@ -90,6 +105,7 @@ export function ManualMcpDialog({
           <Field label="Server URL">
             <Input
               name="endpoint"
+              defaultValue={initialEndpoint}
               placeholder="https://example.com/mcp"
               required
               maxLength={2048}

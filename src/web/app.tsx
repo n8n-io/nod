@@ -239,18 +239,36 @@ function AuthenticatedApp({
     [],
   );
   const pendingDesktopPage = useRef<string | null>(null);
+  const onboardingRef = useRef(onboarding);
+  onboardingRef.current = onboarding;
   useEffect(() => {
+    const openDesktopDestination = (destination: string) => {
+      if (appPagePath(destination)) openPage(destination);
+      else navigate(destination);
+    };
     if (!onboarding && pendingDesktopPage.current) {
       const destination = pendingDesktopPage.current;
       pendingDesktopPage.current = null;
-      openPage(destination);
+      openDesktopDestination(destination);
     }
     return subscribeDesktopNavigation((path) => {
-      const destination = appPagePath(path);
-      if (!destination) return;
-      if (onboarding) {
-        if (destination !== '/apps') pendingDesktopPage.current = destination;
-      } else openPage(destination);
+      const page = appPagePath(path);
+      if (page) {
+        if (onboardingRef.current) {
+          if (page !== '/apps') pendingDesktopPage.current = page;
+        } else openPage(page);
+        return;
+      }
+      if (!path.startsWith('/apps?') || path.includes('#')) return;
+      void import('../shared/mcp-install-link.mjs').then(
+        ({ mcpInstallPath, parseMcpInstallSearch }) => {
+          const prefill = parseMcpInstallSearch(path.slice('/apps'.length));
+          if (!prefill) return;
+          const destination = mcpInstallPath(prefill);
+          if (onboardingRef.current) pendingDesktopPage.current = destination;
+          else navigate(destination);
+        },
+      );
     });
   }, [onboarding]);
   useEffect(() => {

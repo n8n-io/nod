@@ -1,7 +1,9 @@
 const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 
-export function appOpenPath(value, pages) {
+export function appOpenPath(value, pages, resolveMcpInstall) {
   if (typeof value !== 'string') return null;
+  const mcpPath = resolveMcpInstall?.(value);
+  if (mcpPath) return mcpPath;
   const path = value.slice('nod://open'.length);
   return value === `nod://open${path}` &&
     (Object.hasOwn(pages, path) || new RegExp(`^/prepared/${uuid}$`, 'i').test(path))

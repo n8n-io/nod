@@ -103,11 +103,17 @@ const posthogConfig = JSON.parse(
 );
 const posthogHost = posthogConfig.host;
 const appContentPolicy = desktopContentPolicy(posthogHost);
-let pendingAppPath = process.argv.map((value) => appOpenPath(value, appPages)).find(Boolean);
+let resolveAppOpenPath;
+const queuedAppUrls = [...process.argv];
+let pendingAppPath;
 let appLinksReady = false;
 app.on('open-url', (event, value) => {
   event.preventDefault();
-  const path = appOpenPath(value, appPages);
+  if (!resolveAppOpenPath) {
+    queuedAppUrls.push(value);
+    return;
+  }
+  const path = resolveAppOpenPath(value);
   if (!path) return;
   pendingAppPath = path;
   if (appLinksReady) showEngine();
@@ -380,6 +386,14 @@ const { createLiteralMasker } = await import(
 const { startupStatusFacts, startupEventFacts, startupErrorFacts } = await import(
   pathToFileURL(join(engineRoot, 'src/shared/startup-feedback-facts.mjs')).href
 );
+const { mcpInstallOpenPath } = await import(
+  pathToFileURL(join(engineRoot, 'src/shared/mcp-install-link.mjs')).href
+);
+resolveAppOpenPath = (value) => appOpenPath(value, appPages, mcpInstallOpenPath);
+for (const value of queuedAppUrls.splice(0)) {
+  const path = resolveAppOpenPath(value);
+  if (path) pendingAppPath = path;
+}
 const knownSecrets = new Set(environmentSecrets(process.env));
 const startupFeedback = createStartupFeedbackClient({
   fork: (...args) => utilityProcess.fork(...args),
@@ -4097,7 +4111,7 @@ else {
       return void app.quit();
     }
     if (launchedInBackground(argv)) return;
-    const path = argv.map((value) => appOpenPath(value, appPages)).find(Boolean);
+    const path = argv.map((value) => resolveAppOpenPath(value)).find(Boolean);
     if (path) pendingAppPath = path;
     showEngine();
   });

@@ -56,6 +56,7 @@ import {
 import { createMacEncryption } from '../main/mac-encryption.mjs';
 import { computerNames, replaceComputer, waitFor } from '../runtime/index.mjs';
 import { appOpenPath, appWindowPath } from '../main/app-links.mjs';
+import { mcpInstallOpenPath, mcpInstallTarget } from '../../src/shared/mcp-install-link.mjs';
 import { trustSystemCertificates } from '../main/system-certificates.mjs';
 import { createStartupFeedbackClient } from '../main/feedback-client.mjs';
 import appPages from '../../src/shared/app-pages.json' with { type: 'json' };
@@ -127,6 +128,74 @@ test('app windows keep their access on every in-app page and no other', () => {
   ])
     assert.equal(appWindowPath(path, appPages), false, path);
   assert.equal(appOpenPath(`nod://open${bot}`, appPages), null);
+});
+
+test('MCP install deep links validate http(s) URLs and normalize prefill params', () => {
+  assert.deepEqual(
+    mcpInstallTarget(
+      'nod://mcp/install?name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp-server%2Fhttp',
+    ),
+    { name: 'n8n', url: 'https://example.com/mcp-server/http' },
+  );
+  assert.equal(
+    appOpenPath(
+      'nod://mcp/install?name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp-server%2Fhttp',
+      appPages,
+      mcpInstallOpenPath,
+    ),
+    '/apps?mcpInstall=1&name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp-server%2Fhttp',
+  );
+  assert.equal(
+    appOpenPath(
+      'nod://mcp/install?name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp&connect=evil&auth=bearer',
+      appPages,
+      mcpInstallOpenPath,
+    ),
+    '/apps?mcpInstall=1&name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp',
+  );
+  assert.deepEqual(
+    mcpInstallTarget(
+      'nod://mcp/install?name=%20%20My%20Server%20%20&url=http%3A%2F%2Flocalhost%3A5678%2Fmcp',
+    ),
+    { name: 'My Server', url: 'http://localhost:5678/mcp' },
+  );
+  assert.deepEqual(mcpInstallTarget('nod://mcp/install?url=https%3A%2F%2Fn8n.example.test%2Fmcp'), {
+    name: 'n8n.example.test',
+    url: 'https://n8n.example.test/mcp',
+  });
+  assert.deepEqual(
+    mcpInstallTarget('nod://mcp/install?name=%20%20&url=https%3A%2F%2Fn8n.example.test%2Fmcp'),
+    { name: 'n8n.example.test', url: 'https://n8n.example.test/mcp' },
+  );
+  assert.equal(
+    mcpInstallTarget(
+      `nod://mcp/install?name=${'a'.repeat(120)}&url=https%3A%2F%2Fexample.com%2Fmcp`,
+    )?.name.length,
+    80,
+  );
+  for (const value of [
+    undefined,
+    'nod://mcp/install',
+    'nod://mcp/install?name=n8n',
+    'nod://mcp/install?name=n8n&url=',
+    'nod://mcp/install?name=n8n&url=not-a-url',
+    'nod://mcp/install?name=n8n&url=javascript%3Aalert(1)',
+    'nod://mcp/install?name=n8n&url=file%3A%2F%2F%2Fetc%2Fpasswd',
+    'nod://mcp/install?name=n8n&url=ftp%3A%2F%2Fexample.com%2Fmcp',
+    'nod://mcp/install?name=n8n&url=data%3Atext%2Fhtml%2Chi',
+    'nod://mcp/install?name=n8n&url=https%3A%2F%2Fuser%3Apass%40example.com%2Fmcp',
+    `nod://mcp/install?name=n8n&url=https%3A%2F%2Fexample.com%2F${'x'.repeat(2050)}`,
+    `nod://mcp/install?name=n8n&url=${encodeURIComponent(`https://example.com/${'界'.repeat(350)}`)}`,
+    'nod://mcp/install?name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp#frag',
+    'nod://mcp/other?url=https%3A%2F%2Fexample.com%2Fmcp',
+    'nod://mcp/install/extra?url=https%3A%2F%2Fexample.com%2Fmcp',
+    'nod://mcp@evil.test/install?url=https%3A%2F%2Fexample.com%2Fmcp',
+    'nod://mcp:443/install?url=https%3A%2F%2Fexample.com%2Fmcp',
+    'https://mcp/install?url=https%3A%2F%2Fexample.com%2Fmcp',
+  ]) {
+    assert.equal(mcpInstallTarget(value), null, String(value));
+    assert.equal(appOpenPath(value, appPages, mcpInstallOpenPath), null, String(value));
+  }
 });
 import {
   createDesktopUpdater,
@@ -742,6 +811,7 @@ async function runningDesktop(
     startupStatusFacts,
     startupEventFacts,
     startupErrorFacts,
+    mcpInstallOpenPath,
     computerNames,
     installWsl:
       installWsl ??
@@ -1162,6 +1232,7 @@ async function runningDesktop(
       /^const \{ startupStatusFacts, startupEventFacts, startupErrorFacts \} = await import\([\s\S]*?\);\n/m,
       '',
     )
+    .replace(/^const \{ mcpInstallOpenPath \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^  const \{ computerNames \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^  const \{ installWsl \} = await import\([\s\S]*?\);\n/m, '')
     .replaceAll(
@@ -3388,6 +3459,14 @@ test('app links wait for the owned renderer and open only a named screen', async
     assert.equal(window.sent.filter(([name]) => name === 'nod:navigate').length, 1);
     f.openLink('nod://open/channels');
     assert.deepEqual(window.sent.at(-1), ['nod:navigate', '/channels']);
+    f.openLink('nod://mcp/install?name=bad&url=javascript%3Aalert(1)');
+    f.showEngine();
+    assert.deepEqual(window.sent.at(-1), ['nod:navigate', '/channels']);
+    f.openLink('nod://mcp/install?name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp-server%2Fhttp');
+    assert.deepEqual(window.sent.at(-1), [
+      'nod:navigate',
+      '/apps?mcpInstall=1&name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp-server%2Fhttp',
+    ]);
   } finally {
     f.crash();
     await f.close();

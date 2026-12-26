@@ -13336,6 +13336,491 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     });
     assert.equal(result.exitCode, 0, result.stderr || result.stdout);
   });
+
+  test('MCP install deep links prefill ManualMcpDialog without auto-submitting and clear the query string', async () => {
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { registerHooks } from 'node:module';
+      import { JSDOM } from 'jsdom';
+      registerHooks({
+        load(url, context, nextLoad) {
+          if (url.endsWith('.css')) return { format: 'module', shortCircuit: true, source: '' };
+          return nextLoad(url, context);
+        },
+      });
+      const initialPath = '/apps?mcpInstall=1&name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp-server%2Fhttp';
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid' + initialPath,
+        pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document, location: dom.window.location,
+        history: dom.window.history, localStorage: dom.window.localStorage,
+        IS_REACT_ACT_ENVIRONMENT: true,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement',
+        'FormData', 'Event', 'CustomEvent', 'PopStateEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      window.HTMLElement.prototype.scrollTo = function() {};
+      const requests = [];
+      const mcpBodies = [];
+      let appsList = [];
+      let holdNextMcpPost = null;
+      let holdNextDisconnect = null;
+      let disconnectAborted = false;
+      let mcpPostAborted = false;
+      globalThis.fetch = async (path, options = {}) => {
+        requests.push([path, options.method ?? 'GET']);
+        if (path === '/api/apps') return Response.json(appsList);
+        if (path === '/api/apps/catalog') return Response.json([]);
+        if (path === '/api/apps/mcp' && options.method === 'POST') {
+          mcpBodies.push(JSON.parse(options.body));
+          if (holdNextMcpPost) {
+            const gate = holdNextMcpPost;
+            holdNextMcpPost = null;
+            options.signal?.addEventListener('abort', () => {
+              mcpPostAborted = true;
+            });
+            await gate.promise;
+          }
+          return Response.json({ id: 'mcp-created-' + mcpBodies.length });
+        }
+        if (path.endsWith('/disconnect') && options.method === 'POST') {
+          if (holdNextDisconnect) {
+            const gate = holdNextDisconnect;
+            holdNextDisconnect = null;
+            options.signal?.addEventListener('abort', () => {
+              disconnectAborted = true;
+            });
+            await gate.promise;
+          }
+          appsList = [];
+          return Response.json({ ok: true, warning: 'Revoke manually.' });
+        }
+        if (path.startsWith('/api/apps/mcp/')) {
+          return Response.json({
+            id: path.split('/').pop(),
+            name: 'Synthetic MCP',
+            endpoint: 'https://example.com/mcp',
+            auth: 'oauth',
+            status: 'ready',
+          });
+        }
+        throw new Error('Unexpected request: ' + path);
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { Apps } = await import('./src/web/pages/apps.tsx');
+      const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
+      const { setRequestAccount } = await import('./src/web/lib/api.ts');
+      const { desktopNavigationPath, parseMcpInstallSearch, appPagePath } = await import('./src/shared/app-links.ts');
+      setRequestAccount('synthetic-owner');
+      assert.equal(appPagePath(initialPath), null);
+      assert.equal(desktopNavigationPath(initialPath), initialPath);
+      assert.equal(desktopNavigationPath('/apps'), '/apps');
+      assert.equal(desktopNavigationPath('/settings/models'), '/settings/models');
+      assert.equal(
+        desktopNavigationPath('/apps?mcpInstall=1&name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp&connect=evil&auth=bearer'),
+        '/apps?mcpInstall=1&name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp',
+      );
+      assert.equal(
+        desktopNavigationPath('/apps?mcpInstall=1&name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp#frag'),
+        null,
+      );
+      assert.equal(
+        parseMcpInstallSearch('?mcpInstall=1&name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp#frag'),
+        null,
+      );
+      assert.equal(desktopNavigationPath('/apps?mcpInstall=1&url=javascript%3Aalert(1)'), null);
+      assert.equal(
+        desktopNavigationPath('/apps?mcpInstall=1&url=https%3A%2F%2Fuser%3Apass%40example.com%2Fmcp'),
+        null,
+      );
+      assert.equal(
+        desktopNavigationPath('/apps?mcpInstall=1&url=https%3A%2F%2Fexample.com%2F' + 'x'.repeat(2050)),
+        null,
+      );
+      assert.equal(
+        desktopNavigationPath(
+          '/apps?mcpInstall=1&url=' + encodeURIComponent('https://example.com/' + '界'.repeat(350)),
+        ),
+        null,
+      );
+      assert.equal(desktopNavigationPath('/apps?mcpInstall=0&url=https%3A%2F%2Fexample.com%2Fmcp'), null);
+      assert.equal(desktopNavigationPath('/apps?url=https%3A%2F%2Fexample.com%2Fmcp'), null);
+      assert.equal(desktopNavigationPath('/settings?mcpInstall=1&url=https%3A%2F%2Fexample.com%2Fmcp'), null);
+      assert.equal(parseMcpInstallSearch('?mcpInstall=1&url=file%3A%2F%2F%2Fetc%2Fpasswd'), null);
+      assert.equal(
+        parseMcpInstallSearch('?mcpInstall=1&name=' + 'a'.repeat(120) + '&url=https%3A%2F%2Fexample.com%2Fmcp')?.name.length,
+        80,
+      );
+      assert.deepEqual(
+        parseMcpInstallSearch('?mcpInstall=1&url=https%3A%2F%2Fn8n.example.test%2Fmcp'),
+        { name: 'n8n.example.test', url: 'https://n8n.example.test/mcp' },
+      );
+      const root = createRoot(document.querySelector('#root'));
+      const settle = async check => {
+        for (let i = 0; i < 100 && !check(); i++)
+          await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
+        assert.ok(check(), 'Expected MCP dialog state to settle');
+      };
+      try {
+        await act(async () => root.render(createElement(Apps, { onAsk() {} })));
+        await settle(() => document.querySelector('input[name="endpoint"]'));
+        assert.equal(window.location.pathname + window.location.search, '/apps');
+        assert.equal(document.querySelector('input[name="name"]').value, 'n8n');
+        assert.equal(
+          document.querySelector('input[name="endpoint"]').value,
+          'https://example.com/mcp-server/http',
+        );
+        assert.equal(
+          document.querySelector('[role="dialog"]')?.textContent.includes('Sign in through your browser'),
+          true,
+        );
+        assert.equal(
+          requests.some(([path, method]) => path === '/api/apps/mcp' && method === 'POST'),
+          false,
+        );
+
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            '/apps?mcpInstall=1&name=second&url=http%3A%2F%2Flocalhost%3A5678%2Fmcp',
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        await settle(() => document.querySelector('input[name="name"]')?.value === 'second');
+        assert.equal(window.location.pathname + window.location.search, '/apps');
+        assert.equal(
+          document.querySelector('input[name="endpoint"]').value,
+          'http://localhost:5678/mcp',
+        );
+        assert.equal(
+          requests.some(([path, method]) => path === '/api/apps/mcp' && method === 'POST'),
+          false,
+        );
+
+        await act(async () => {
+          document.querySelector('[role="dialog"] button[type="submit"]').click();
+        });
+        await settle(() => mcpBodies.length === 1 && window.location.search === '?connect=mcp-created-1');
+        assert.deepEqual(mcpBodies[0], {
+          name: 'second',
+          endpoint: 'http://localhost:5678/mcp',
+          auth: 'oauth',
+        });
+
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            '/apps?mcpInstall=1&name=third&url=https%3A%2F%2Fexample.com%2Fmcp',
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        await settle(() => document.querySelector('input[name="name"]')?.value === 'third');
+        await act(async () => {
+          const nameInput = document.querySelector('input[name="name"]');
+          const endpointInput = document.querySelector('input[name="endpoint"]');
+          const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setVal.call(nameInput, 'Edited Server');
+          nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+          setVal.call(endpointInput, 'https://edited.example.test/mcp');
+          endpointInput.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('[role="dialog"] button[type="submit"]').click();
+        });
+        await settle(() => mcpBodies.length === 2 && window.location.search === '?connect=mcp-created-2');
+        assert.deepEqual(mcpBodies[1], {
+          name: 'Edited Server',
+          endpoint: 'https://edited.example.test/mcp',
+          auth: 'oauth',
+        });
+
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            '/apps?mcpInstall=1&name=back-check&url=https%3A%2F%2Fback.example.test%2Fmcp',
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        await settle(() => document.querySelector('input[name="name"]')?.value === 'back-check');
+        await act(async () => {
+          window.history.replaceState(null, '', '/apps?connect=mcp-created-2');
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        await settle(() => document.querySelector('input[name="endpoint"]') === null);
+        assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
+
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            '/apps?mcpInstall=1&name=first-inflight&url=https%3A%2F%2Ffirst.example.test%2Fmcp',
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        await settle(() => document.querySelector('input[name="name"]')?.value === 'first-inflight');
+        let releaseMcpPost;
+        holdNextMcpPost = { promise: new Promise(resolve => { releaseMcpPost = resolve; }) };
+        await act(async () => {
+          document.querySelector('[role="dialog"] button[type="submit"]').click();
+        });
+        await settle(() => mcpBodies.length === 3);
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            '/apps?mcpInstall=1&name=queued-after-save&url=https%3A%2F%2Fqueued.example.test%2Fmcp',
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        assert.equal(mcpPostAborted, false);
+        assert.equal(document.querySelector('input[name="name"]')?.value, 'first-inflight');
+        await act(async () => {
+          releaseMcpPost();
+        });
+        await settle(() => window.location.search === '?connect=mcp-created-3');
+        assert.equal(document.querySelector('input[name="endpoint"]'), null);
+        await act(async () => {
+          const closeButton = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
+            button => button.textContent?.includes('Close') || button.getAttribute('aria-label')?.includes('Close'),
+          );
+          if (closeButton) closeButton.click();
+          else document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        });
+        await settle(() => document.querySelector('input[name="name"]')?.value === 'queued-after-save');
+        assert.equal(
+          document.querySelector('input[name="endpoint"]').value,
+          'https://queued.example.test/mcp',
+        );
+        let releaseBackSave;
+        holdNextMcpPost = { promise: new Promise(resolve => { releaseBackSave = resolve; }) };
+        await act(async () => {
+          document.querySelector('[role="dialog"] button[type="submit"]').click();
+        });
+        await settle(() => mcpBodies.length === 4);
+        await act(async () => {
+          window.history.replaceState(null, '', '/apps?connect=mcp-created-2');
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        assert.equal(mcpPostAborted, false);
+        assert.equal(document.querySelector('input[name="name"]')?.value, 'queued-after-save');
+        await act(async () => {
+          releaseBackSave();
+        });
+        await settle(() => window.location.search === '?connect=mcp-created-4');
+        assert.equal(document.querySelector('input[name="endpoint"]'), null);
+
+        await act(async () => root.unmount());
+        pageDataCache.clear();
+        appsList = [
+          {
+            slug: 'mcp_demo',
+            name: 'Demo MCP',
+            connectionId: 'conn-1',
+            status: 'connected',
+            direct: true,
+            canDisconnect: true,
+            connectedAt: '2026-12-21T10:00:00.000Z',
+          },
+        ];
+        const rootDisconnect = createRoot(document.querySelector('#root'));
+        window.history.replaceState(null, '', '/apps');
+        await act(async () => rootDisconnect.render(createElement(Apps, { onAsk() {} })));
+        await settle(() => document.querySelector('[data-manage-service="mcp_demo"]'));
+        await act(async () => {
+          document.querySelector('[data-manage-service="mcp_demo"]').click();
+        });
+        await settle(() => document.querySelector('[data-disconnect-account="conn-1"]'));
+        let releaseDisconnect;
+        holdNextDisconnect = { promise: new Promise(resolve => { releaseDisconnect = resolve; }) };
+        await act(async () => {
+          document.querySelector('[data-disconnect-account="conn-1"]').click();
+        });
+        await settle(() =>
+          Array.from(document.querySelectorAll('[role="alertdialog"] button')).some(
+            button => button.textContent?.trim() === 'Disconnect',
+          ),
+        );
+        await act(async () => {
+          Array.from(document.querySelectorAll('[role="alertdialog"] button'))
+            .find(button => button.textContent?.trim() === 'Disconnect')
+            .click();
+        });
+        await settle(() => requests.some(([path]) => path.endsWith('/disconnect')));
+        await act(async () => {
+          window.history.pushState(
+            null,
+            '',
+            '/apps?mcpInstall=1&name=queued-after-disconnect&url=https%3A%2F%2Fafter-disconnect.example.test%2Fmcp',
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        assert.equal(disconnectAborted, false);
+        assert.equal(document.querySelector('input[name="endpoint"]'), null);
+        await act(async () => {
+          releaseDisconnect();
+        });
+        await settle(() => document.querySelector('input[name="name"]')?.value === 'queued-after-disconnect');
+        assert.equal(document.body.textContent?.includes('Revoke manually.'), true);
+        assert.equal(document.querySelector('[data-manage-service="mcp_demo"]'), null);
+        await act(async () => rootDisconnect.unmount());
+        pageDataCache.clear();
+        appsList = [];
+        const root2 = createRoot(document.querySelector('#root'));
+        window.history.replaceState(null, '', '/apps?mcpInstall=1&url=javascript%3Aalert(1)');
+        await act(async () => root2.render(createElement(Apps, { onAsk() {} })));
+        await act(async () => new Promise(resolve => setTimeout(resolve, 40)));
+        assert.equal(document.querySelector('input[name="endpoint"]'), null);
+        await act(async () => root2.unmount());
+      } finally {
+        pageDataCache.clear();
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stderr || result.stdout);
+  });
+
+  test('AuthenticatedApp routes desktop MCP install links across pages, on /apps, and after onboarding', async () => {
+    const result = await runProcess(process.execPath, ['--import', 'tsx', '--input-type=module'], {
+      timeoutMs: 60_000,
+      input: String.raw`
+      import assert from 'node:assert/strict';
+      import { registerHooks } from 'node:module';
+      import { JSDOM } from 'jsdom';
+      registerHooks({
+        load(url, context, nextLoad) {
+          if (url.endsWith('.css')) return { format: 'module', shortCircuit: true, source: '' };
+          return nextLoad(url, context);
+        },
+      });
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'https://nod.fixture.invalid/',
+        pretendToBeVisual: true,
+      });
+      Object.assign(globalThis, {
+        window: dom.window, document: dom.window.document, location: dom.window.location,
+        history: dom.window.history, localStorage: dom.window.localStorage,
+        IS_REACT_ACT_ENVIRONMENT: true,
+        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+        requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+        cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+      });
+      for (const name of ['Node', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement',
+        'FormData', 'Event', 'CustomEvent', 'PopStateEvent', 'MutationObserver', 'NodeFilter', 'DocumentFragment'])
+        globalThis[name] = dom.window[name];
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      window.HTMLElement.prototype.scrollTo = function() {};
+      const listeners = new Set();
+      window.nodDesktop = {
+        onNavigate(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        onOpenSettings() { return () => {}; },
+        onPreferences() { return () => {}; },
+        getPreferences() { return Promise.resolve({}); },
+        onStatus() { return () => {}; },
+        onFeedbackRequested() { return () => {}; },
+      };
+      globalThis.fetch = async (path) => {
+        if (path === '/api/apps' || path === '/api/apps/catalog') return Response.json([]);
+        if (path.startsWith('/api/chat')) return Response.json({ messages: [], running: false });
+        if (path === '/api/bots') return Response.json([]);
+        if (path === '/api/approvals') return Response.json([]);
+        if (path === '/api/schedules') return Response.json([]);
+        return Response.json({});
+      };
+      const { createElement, act } = await import('react');
+      const { createRoot } = await import('react-dom/client');
+      const { App } = await import('./src/web/app.tsx');
+      const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
+      const { setRequestAccount } = await import('./src/web/lib/api.ts');
+      setRequestAccount('synthetic-owner');
+      const makeSessionState = (onboardingCompleted) => ({
+        loading: false,
+        error: '',
+        session: {
+          mode: 'local',
+          user: { id: 'synthetic-owner', name: 'Owner', email: 'owner@nod.fixture.invalid' },
+          capabilities: { traces: false },
+          settings: {
+            onboardingCompleted,
+            modelProvider: 'anthropic',
+            hasApiKey: true,
+          },
+        },
+        refresh: async () => {},
+        update: async () => {},
+      });
+      const root = createRoot(document.querySelector('#root'));
+      const settle = async check => {
+        for (let i = 0; i < 100 && !check(); i++)
+          await act(async () => new Promise(resolve => setTimeout(resolve, 10)));
+        assert.ok(check(), 'Expected desktop navigation state to settle');
+      };
+      const emit = async (path) => {
+        await act(async () => {
+          for (const listener of listeners) listener(path);
+        });
+      };
+      try {
+        await act(async () => root.render(createElement(App, { sessionState: makeSessionState(true) })));
+        await settle(() => listeners.size > 0);
+
+        await emit('/apps?mcpInstall=1&url=javascript%3Aalert(1)');
+        await act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+        assert.equal(window.location.pathname, '/');
+
+        await emit('/apps?mcpInstall=1&name=n8n&url=https%3A%2F%2Fexample.com%2Fmcp');
+        await settle(() => document.querySelector('input[name="name"]')?.value === 'n8n');
+        assert.equal(window.location.pathname + window.location.search, '/apps');
+        assert.equal(document.querySelector('input[name="endpoint"]')?.value, 'https://example.com/mcp');
+
+        await emit('/apps?mcpInstall=1&name=second&url=http%3A%2F%2Flocalhost%3A5678%2Fmcp');
+        await settle(() => document.querySelector('input[name="name"]')?.value === 'second');
+        assert.equal(document.querySelector('input[name="endpoint"]')?.value, 'http://localhost:5678/mcp');
+
+        await act(async () => root.unmount());
+        window.history.replaceState(null, '', '/');
+        const root2 = createRoot(document.querySelector('#root'));
+        await act(async () => root2.render(createElement(App, { sessionState: makeSessionState(false) })));
+        await settle(() => listeners.size > 0);
+
+        await emit('/apps?mcpInstall=1&name=deferred&url=https%3A%2F%2Fdeferred.example.test%2Fmcp');
+        await act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+        assert.equal(window.location.pathname, '/onboarding');
+
+        await act(async () => {
+          window.history.replaceState(null, '', '/');
+          window.dispatchEvent(new PopStateEvent('popstate'));
+          root2.render(createElement(App, { sessionState: makeSessionState(true) }));
+        });
+        await settle(() => document.querySelector('input[name="name"]')?.value === 'deferred');
+        assert.equal(
+          document.querySelector('input[name="endpoint"]')?.value,
+          'https://deferred.example.test/mcp',
+        );
+        await act(async () => root2.unmount());
+      } finally {
+        pageDataCache.clear();
+        dom.window.close();
+      }
+    `,
+    });
+    assert.equal(result.exitCode, 0, result.stderr || result.stdout);
+  });
 });
 
 test('a child process that writes more than its output limit rejects with an output-limit error', async () => {
