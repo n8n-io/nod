@@ -1279,6 +1279,14 @@ export function createProactivity(options: {
             }),
           },
         }));
+        if (
+          changedSources.some(
+            ({ result }) =>
+              result.records.some((record) => record.available && record.data.truncated === true) ||
+              (result.events.length > 0 && !result.records.length),
+          )
+        )
+          return canContinue() ? valid : false;
         if (routineTasksOnly) {
           const changedTasks = changedSources.flatMap(({ result }) => result.records);
           const allRoutineTasks =
