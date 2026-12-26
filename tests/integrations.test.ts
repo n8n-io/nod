@@ -10345,7 +10345,7 @@ test(
 );
 
 test(
-  'MCP OAuth follows the challenge and completes with a public client ID or an HTTPS client document',
+  'MCP OAuth follows the challenge and offers its client document only from a public host',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
     const database = await hostedDatabase();
@@ -10396,13 +10396,15 @@ test(
             token_endpoint: issuer + '/token',
             response_types_supported: ['code'],
             code_challenge_methods_supported: ['S256'],
-            client_id_metadata_document_supported: client === document,
-            ...(client === 'synthetic-allowed'
+            client_id_metadata_document_supported: client !== 'synthetic-allowed',
+            ...(['synthetic-allowed', 'synthetic-automatic'].includes(client)
               ? { registration_endpoint: issuer + '/register' }
               : {}),
           });
         if (request.url === issuer + '/register') {
           registrations++;
+          if (client === 'synthetic-automatic')
+            return Response.json({ ...(await request.json()), client_id: client }, { status: 201 });
           return Response.json(
             {
               error: 'invalid_client_metadata',
@@ -10423,6 +10425,10 @@ test(
         return Response.json({ access_token: 'synthetic-access', token_type: 'Bearer' });
       },
       async (url) => url,
+      async (hostname) => {
+        assert.equal(hostname, host);
+        return client === document || client === 'synthetic-allowed';
+      },
     );
     const sample = bundledApps.get('notion')!;
     assert(sample.kind === 'mcp');
@@ -10443,11 +10449,11 @@ test(
       },
     });
     discovered.registerRoutes(app);
-    for (client of ['synthetic-registered', 'synthetic-allowed', document]) {
+    for (client of ['synthetic-registered', 'synthetic-allowed', 'synthetic-automatic', document]) {
       const start = await discovered.authorize('example');
       assert.ok(start.url);
       let consent = new URL(start.url, baseUrl);
-      if (client !== document) {
+      if (client === 'synthetic-registered' || client === 'synthetic-allowed') {
         assert.equal(consent.pathname, '/apps');
         const setup = '/api/apps/discovery/' + consent.searchParams.get('connect');
         assert.equal((await app.inject({ url: setup, headers: { host } })).statusCode, 401);
@@ -10466,7 +10472,7 @@ test(
         });
         assert.equal(retry.statusCode, 200, retry.body);
         consent = new URL(retry.json().url);
-      } else {
+      } else if (client === document) {
         const url = '/oauth/client-metadata.json';
         assert.equal(
           (await app.inject({ url, headers: { host: 'other.example.test' } })).statusCode,
@@ -10494,9 +10500,9 @@ test(
       const result = await discovered.completeOAuth({ state, code: 'synthetic-code' });
       assert.equal(result?.outcome, 'connected');
     }
-    assert.equal(probes, 5);
-    assert.equal(registrations, 1);
-    assert.equal(exchanges, 3);
+    assert.equal(probes, 6);
+    assert.equal(registrations, 2);
+    assert.equal(exchanges, 4);
   },
 );
 

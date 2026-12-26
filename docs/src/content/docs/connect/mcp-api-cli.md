@@ -49,7 +49,7 @@ Leave **Client ID** empty to let Nod register with the service. If the service r
 
 A service that requires a client secret cannot use this method. If it blocks the callback host, ask the administrator which hosts it permits.
 
-Nod uses the discovery address in the server's sign-in challenge when available. On a [self-hosted HTTPS domain](/deploy/self-host/#connect-apps-on-the-server), a service that accepts a client metadata document can read it at `/oauth/client-metadata.json`. The service must be able to reach that address. If it cannot, use a registered client ID.
+Nod uses the discovery address in the server's sign-in challenge when available. On a [self-hosted HTTPS domain](/deploy/self-host/#connect-apps-on-the-server), a service that accepts a client metadata document can read it at `/oauth/client-metadata.json`. For a public MCP server, Nod offers that document only when its own host name resolves to a public address from Nod's server. On a private host, such as a Tailscale name, Nod registers with the service instead. If the service has no registration, or a firewall stops it from reaching the document, use a registered client ID.
 
 ### Manage a custom server
 

@@ -36,10 +36,16 @@ function loadMcpAuth() {
 }
 
 const publicSignIn = async (link: string) => (await publicHttps(link)).url.href;
+const publicHost = (hostname: string) =>
+  publicHttps(`https://${hostname}`).then(
+    () => true,
+    () => false,
+  );
 
 export function createDiscoveredOAuth(
   fetchFn: FetchLike = safeRemoteFetch,
   signInLink: (link: string) => Promise<string> = publicSignIn,
+  reachable: (hostname: string) => Promise<boolean> = publicHost,
 ): DiscoveredOAuth {
   const bound =
     (signal?: AbortSignal): FetchLike =>
@@ -160,7 +166,11 @@ export function createDiscoveredOAuth(
         source.kind === 'mcp'
           ? {
               resourceMetadataUrl: await challenge(endpoint, signal),
-              clientMetadataUrl: source.clientMetadataUrl,
+              clientMetadataUrl:
+                source.clientMetadataUrl &&
+                (await reachable(new URL(source.clientMetadataUrl).hostname))
+                  ? source.clientMetadataUrl
+                  : undefined,
             }
           : undefined;
       const result = await run(endpoint, saved, { state, ...discovery }, signal);
