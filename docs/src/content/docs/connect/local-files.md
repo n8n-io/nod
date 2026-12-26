@@ -74,6 +74,8 @@ Nod checks the file's identity, size and change times before and after an approv
 
 An input/output failure after reading starts can leave the result uncertain, even when no content reaches chat. Nod keeps the specific error and blocks another attempt in that request. Start a new request to try again.
 
+If a file ends before Nod has read the expected bytes, Read and Copy to Nod report the incomplete read. An edit stops before replacing the original file.
+
 ## Limits
 
 - On Windows, `desktop.ini`, `Thumbs.db` and the Recycle Bin count as hidden; Nod doesn't read Windows' hidden attribute. To change an item, Nod needs its full name, not a short name such as `DOCUME~1`.
