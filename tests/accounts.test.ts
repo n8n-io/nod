@@ -1547,10 +1547,13 @@ test('pure decision checks bind the evaluated model, preserve target checks and 
   probabilities = { permission: 0.93 };
   assert.equal(await allowed(), undefined);
   Object.assign(input, { standingInstruction: 'Set the monthly limit to EUR 100.' });
-  source = 'standing';
+  source = 'ask';
   probabilities = { preparation: 0.99 };
   input.action.name = 'NOD_limits_update';
   assert.equal(await allowed(), undefined);
+  assert.equal(offered.includes('standing'), false);
+  source = 'standing';
+  await assert.rejects(allowed(), { code: 'decision_validation' });
   source = 'message:0';
   input.action.name = 'send_email';
   probabilities = {};

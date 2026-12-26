@@ -70,7 +70,7 @@ Nod compiles a deterministic recall plan with no model calls. It extracts entiti
 
 Words are split by script, so languages written without spaces work too. A word that few notes contain counts for more, which lets short words such as "TV" find their note. In a message over 200 characters, Nod also ranks notes and searches for the last question and the closing sentence on their own, so the surrounding text doesn't hide what the owner asks.
 
-When a request touches people, dates, IDs or external actions across multiple connected personal channels, the packet also includes a read-only cross-channel `precheck` hint so Pi checks connected sources for newer updates or privacy, custody and do-not-share restrictions before proposing an external write.
+When a request touches people, dates, IDs or external actions across multiple connected personal channels, the packet also includes a read-only cross-channel `precheck` hint so Pi checks connected sources for newer updates or privacy, custody and do-not-share restrictions before proposing an external write. In compact mode, Nod keeps these checks and the relevant channels ahead of search statistics, even when the searches found no matches.
 
 The full note index stays available. The selected evidence appears next to the current request, with sources and dates. A note marked **Not sure** can still have an exact source. That label records repetition; it does not prove the note is false.
 
@@ -78,9 +78,15 @@ For totals and comparisons, Nod can select up to 100 facts and 100 messages (wit
 
 During long-session compaction, Nod builds a deterministic `<action-ledger>` block (capped at 4,000 characters) that preserves exact IDs, amounts, dates, contacts, restrictions and tool outcomes across compactions. The written summary is carried into the next compaction in full, so the goals and rules at its start are kept. Restrictions come only from messages the owner sent, never from schedules, app content or Nod's own notices. An outcome is what the tool call returned: an action that asked for confirmation stays `pending` there even after it runs, and a script whose steps can't be judged is `unknown`. Values that hold a secret are left out, and host paths are replaced. The ledger is a record and never permission for an action.
 
+When recent chat already contains the exact text of a recalled message, Nod can point to it rather than sending a second copy. It checks the message ID, role and full text, keeps the source and dates, and never substitutes a shortened excerpt.
+
 On a resumed conversation turn, Nod skips unchanged facts and messages it already sent in that session and notes how many it left out. If a selected fact or message has changed since Nod last sent it, Nod sends it again. This includes a change back to a previous value. If the full message is in recent chat, Nod compares the full text. A search that finds another excerpt from that same message does not add the source again. Without the full message, Nod sends a new excerpt if it differs from the last one. Items cut by the 32,000-character packet budget stay queued for a later turn. Scheduled, proactive, and other automatic turns always carry the full packet and clear the session record, and compaction, a new session (such as after `/clear`) or a server restart resets it too.
 
 `history_search` returns `totalMatches`, `nextCursor` and `complete`. Continue with `cursor: nextCursor`, keeping the same query, dates and order. `before` limits the message date; it is not a relevance-page cursor. `order` can be `relevance` or `newest`. Dates filter when messages were sent, not when their events happened. A reset conversation is not searched.
+
+For a long pasted report, Nod can represent repeated rows as a template and ordered numeric columns. Different lines stay in place. If the whole message would become rows, Nod keeps the original text instead. The compact form does not replace the message or create a personal memory note. The model is told to read the original for exact row details and to inspect every page for a comprehensive review.
+
+To read an original message in pages, call `history_search` with `around` set to its message ID and `offset: 0`. Follow `nextOffset` until it is null. Direct calls return shorter pages when needed so the text and cursor fit together. Codemode can read up to 8,000 UTF-16 code units at a time. Neither method splits a surrogate pair or changes which messages Nod can read.
 
 Counts need all relevant searches, event dates, duplicate removal and the requested conditions.
 
@@ -117,7 +123,7 @@ This is one call to the memory model per save, about $0.0002 with GPT-6 Luna, ma
 
 So a fact from a web page, an email, a tool result or Nod's own reply can't be saved, even when it fools Pi, and neither can an event or scheduled run, or a session that started from one.
 
-Nod saves notes without a notice in chat, Telegram or WhatsApp. The memory model keeps an exception as a separate note. For example, a different start time on Fridays keeps the usual start time for the other days. A correction can replace a note if the whole note is out of date.
+Nod saves notes without a notice in chat, Telegram or WhatsApp. The memory model keeps an exception as a separate note. For example, a different start time on Fridays keeps the usual start time for the other days. When you correct a fact or report a completed change, Nod can archive the old note and save the new one. A note about where you live now can replace an outdated address, but not a record of a past move, a future plan or another person's address.
 
 A note that repeats an existing one adds the new message as evidence to it, and confirms it if it was only learned in the background.
 

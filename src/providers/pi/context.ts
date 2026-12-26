@@ -71,7 +71,7 @@ export function toolResultView(messages: SessionContext['messages'], started: nu
       if (message.role === 'assistant') {
         for (const part of message.content) if (part.type === 'toolCall') calls.set(part.id, part);
       } else if (message.role !== 'system') {
-        previous.clear();
+        if (message.role !== 'user') previous.clear();
         recent.length = 0;
       }
       return message;
@@ -123,6 +123,118 @@ export function toolResultView(messages: SessionContext['messages'], started: nu
   });
 }
 
+const tableKey = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
+
+function flatTable(data: unknown) {
+  const body = isRecord(data) ? (data.data ?? data) : data;
+  if (!isRecord(body) && !Array.isArray(body)) return;
+  const lists = Array.isArray(body)
+    ? []
+    : Object.keys(body).filter((key) => Array.isArray(body[key]) && body[key].length >= 4);
+  const [key] = lists;
+  if (lists.length > 1 || (key && !tableKey.test(key))) return;
+  const list = key && isRecord(body) ? body[key] : body;
+  if (!Array.isArray(list) || list.length < 4) return;
+  if (!list.every(isRecord)) return;
+  const path = '$' + (body === data ? '' : '.data') + (key ? '.' + key : '');
+  const columns = Object.keys(list[0]);
+  if (
+    columns.length < 2 ||
+    columns.length > 24 ||
+    !list.every((row) => {
+      const keys = Object.keys(row);
+      return keys.length === columns.length && keys.every((key, i) => key === columns[i]);
+    })
+  )
+    return;
+  const group = (values: unknown[]) =>
+    columns.length > 12
+      ? Array.from({ length: Math.ceil(values.length / 6) }, (_, i) =>
+          values.slice(i * 6, i * 6 + 6),
+        )
+      : values;
+  const table = {
+    columns: group(columns),
+    rows: list.map((row) => group(columns.map((key) => row[key]))),
+  };
+  return (
+    `The array of objects at ${path} is shown as a table. Each row follows the column order.` +
+    (columns.length > 12 ? ' Match each group of values to the same group of column names.' : '') +
+    '\n' +
+    JSON.stringify(data, (_, value) => (value === list ? table : value))
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function tableRow(item: Record<string, unknown>) {
+  const cells: unknown[] = [];
+  const strings = new Map<string, number>();
+  function fields(record: Record<string, unknown>, level: number): Record<string, unknown> {
+    return Object.fromEntries(
+      Object.entries(record).map(([key, cell]) => {
+        if (isRecord(cell) && level < 3) return [key, fields(cell, level + 1)];
+        if (typeof cell === 'string' && cell.trim().length >= 8) {
+          const same = strings.get(cell);
+          if (same) return [key, same];
+          strings.set(cell, cells.length + 1);
+        }
+        cells.push(cell);
+        return [key, cells.length];
+      }),
+    );
+  }
+  return { shape: JSON.stringify(fields(item, 0)), cells };
+}
+
+function nestedTables(data: unknown, source: string) {
+  if (/"\$row\d+"/.test(source)) return;
+  const schemas = new Map<string, string>();
+  let rows = 0;
+  function visit(value: unknown, depth: number): unknown {
+    if (depth > 8 || schemas.size > 12) return value;
+    if (isRecord(value))
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [
+          key,
+          tableKey.test(key) ? visit(item, depth + 1) : item,
+        ]),
+      );
+    if (!Array.isArray(value) || !value.length || !value.every(isRecord)) return value;
+    if (
+      !value.every((item) => {
+        const width = Object.keys(item).length;
+        return width >= 2 && width <= 24;
+      })
+    )
+      return value;
+    return value.map((item) => {
+      const { shape, cells } = tableRow(item);
+      if (cells.length > 24 || schemas.size > 12) return item;
+      const tag = schemas.get(shape) ?? '$row' + (schemas.size + 1);
+      schemas.set(shape, tag);
+      rows++;
+      return [tag, ...cells.map((cell) => (Array.isArray(cell) ? visit(cell, depth + 1) : cell))];
+    });
+  }
+  const result = visit(data, 0);
+  if (rows < 4 || rows === schemas.size || schemas.size > 12) return;
+  const fields = Object.fromEntries([...schemas].map(([shape, tag]) => [tag, JSON.parse(shape)]));
+  return (
+    'Arrays starting with a $row tag are records. Each field number selects a value after the tag (1 = first). Repeated numbers mean the same value.\n' +
+    JSON.stringify({ fields, result })
+  );
+}
+
+function tokenPieces(text: string) {
+  return text.match(/\p{L}+|\p{N}{1,3}|\$|[^\p{L}\p{N}\s$]+/gu)?.length ?? 0;
+}
+
+const tables = new WeakSet<ToolResultMessage>();
+export const isTableResult = (message: ToolResultMessage) => tables.has(message);
+
 export function appResult(message: ToolResultMessage): ToolResultMessage {
   const { toolName: tool, content } = message;
   const [part] = content;
@@ -131,7 +243,7 @@ export function appResult(message: ToolResultMessage): ToolResultMessage {
     content.length !== 1 ||
     part?.type !== 'text' ||
     (tool !== 'apps' && !tool.startsWith('mcp__')) ||
-    part.text.length < 4096
+    part.text.length < 1536
   )
     return message;
   const { text } = part;
@@ -143,51 +255,30 @@ export function appResult(message: ToolResultMessage): ToolResultMessage {
   try {
     const data = JSON.parse(source);
     if (JSON.stringify(data) !== source) return message;
-    const body = data?.data ?? data;
-    if (!body || typeof body !== 'object') return message;
-    const lists = Array.isArray(body)
-      ? []
-      : Object.keys(body).filter((key) => Array.isArray(body[key]) && body[key].length >= 10);
-    const [key] = lists;
-    if (lists.length > 1 || (key && !/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(key))) return message;
-    const list = key ? body[key] : body;
-    if (!Array.isArray(list) || list.length < 10) return message;
-    if (list.some((item) => !item || typeof item !== 'object' || Array.isArray(item)))
-      return message;
-    const path = '$' + (body === data ? '' : '.data') + (key ? '.' + key : '');
-    const columns = Object.keys(list[0]);
     if (
-      columns.length < 2 ||
-      columns.length > 24 ||
-      !list.every(
-        (row) =>
-          Object.keys(row).length === columns.length &&
-          columns.every((key) => Object.hasOwn(row, key)),
-      )
+      !data ||
+      typeof data !== 'object' ||
+      /untrusted_tool_result/i.test(text.slice(open.length, end))
     )
       return message;
-    const group = (values: unknown[]) =>
-      columns.length > 12
-        ? Array.from({ length: Math.ceil(values.length / 6) }, (_, i) =>
-            values.slice(i * 6, i * 6 + 6),
-          )
-        : values;
+    let view = source;
+    for (const candidate of [flatTable(data), nestedTables(data, source)]) {
+      if (
+        candidate &&
+        candidate.length < source.length * 0.8 &&
+        candidate.length < view.length &&
+        Buffer.byteLength(candidate) < Buffer.byteLength(view) &&
+        tokenPieces(candidate) < tokenPieces(view) * 0.9
+      )
+        view = candidate;
+    }
+    if (view === source) return message;
     const table = {
-      columns: group(columns),
-      rows: list.map((row) => group(columns.map((key) => row[key]))),
-    };
-    const view =
-      `The array of objects at ${path} is shown as a table. Each row follows the column order.` +
-      (columns.length > 12
-        ? ' Match each group of values to the same group of column names.'
-        : '') +
-      '\n' +
-      JSON.stringify(data, (_, value) => (value === list ? table : value));
-    if (view.length >= source.length * 0.8) return message;
-    return {
       ...message,
       content: [{ ...part, text: text.slice(0, start) + view + text.slice(end) }],
     };
+    tables.add(table);
+    return table;
   } catch {
     return message;
   }

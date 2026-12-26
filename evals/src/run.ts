@@ -454,11 +454,12 @@ export async function runSuite(options: RunOptions) {
   const optionalProductRate = options.optionalProductRate ?? 1;
   if (existing.length && !options.resume)
     throw new Error(`Run ${label} already exists. Choose another --label or pass --resume.`);
+  let previous: Partial<RunManifest> | undefined;
   if (existing.length) {
-    const saved = JSON.parse(
+    previous = JSON.parse(
       await readFile(join(directory, 'manifest.json'), 'utf8'),
     ) as Partial<RunManifest>;
-    ({ effort } = validateResumeManifest(label, saved, {
+    ({ effort } = validateResumeManifest(label, previous, {
       model,
       backgroundModel: options.backgroundModel,
       effort,
@@ -488,11 +489,14 @@ export async function runSuite(options: RunOptions) {
     const pkg = JSON.parse(await readFile(join(source, 'package.json'), 'utf8')) as {
       dependencies: Record<string, string>;
     };
+    const commit = refCommit ?? git('rev-parse', 'HEAD');
     const manifest: RunManifest = {
       label,
       startedAt: new Date().toISOString(),
-      commit: refCommit ?? git('rev-parse', 'HEAD'),
-      dirty: options.ref ? false : git('status', '--porcelain', '--', 'src', 'evals').length > 0,
+      commit,
+      dirty:
+        Boolean(previous && (previous.dirty || previous.commit !== commit)) ||
+        (!options.ref && git('status', '--porcelain', '--', 'src', 'evals').length > 0),
       ...(options.ref ? { ref: options.ref } : {}),
       model,
       ...(options.backgroundModel ? { backgroundModel: options.backgroundModel } : {}),

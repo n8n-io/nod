@@ -11,6 +11,7 @@ import { changedLines, type MemoryView } from '../src/shared/memory.ts';
 import { createPostgresObjectStore } from '../src/server/object-storage.ts';
 import { memoryObjectStore } from './fixtures/object-store.ts';
 import { createIntegrationFixture } from '../scripts/e2e-fixtures.ts';
+import { createMemoryLearning } from '../src/server/memory-learning.ts';
 import { repair } from '../src/server/memory-lint.ts';
 import { applyOps } from '../src/server/memory-ops.ts';
 import {
@@ -25,6 +26,7 @@ import {
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { createMemoryService, importMemoryFile } from '../src/server/memory.ts';
 import { createHistorySearch } from '../src/server/history.ts';
+import { currentReport, historyPage, packRows } from '../src/runtime/report.ts';
 import {
   buildCrossChannelPrecheck,
   compileRecallPlan,
@@ -38,7 +40,8 @@ import {
   memoryForPrompt,
   prepareSentMemory,
   steeredInstruction,
-  systemPrompt,
+  compactMemory,
+  compactHistory,
   type SentMemoryStore,
 } from '../src/runtime/prompt.ts';
 import { extractEmails } from '../src/shared/text.ts';
@@ -3123,7 +3126,7 @@ test(
       await admin.end();
     });
     await pool.query(`CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text,archived_at timestamptz);
-      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text,thread_id uuid,turn_id uuid,role text,text text,hidden_at timestamptz,bot_id uuid,created_at timestamptz);
+      CREATE TABLE messages(id uuid PRIMARY KEY,owner_id text,thread_id uuid,turn_id uuid,role text,text text,hidden_at timestamptz,bot_id uuid,created_at timestamptz,approval_answer boolean,suggestions jsonb);
       CREATE TABLE turns(id uuid PRIMARY KEY,owner_id text,thread_id uuid,message_id uuid,prompt text,status text,source text,channel text,withdrawn boolean NOT NULL DEFAULT false,created_at timestamptz);
       CREATE TABLE bots(id uuid PRIMARY KEY,owner_id text,name text,archived_at timestamptz);
       CREATE TABLE preferences(owner_id text,time_zone text);`);
@@ -3409,6 +3412,48 @@ test(
       assert.ok(found.messages.some(({ text }) => text === corrected));
       assert.ok(found.messages.length <= 30);
     }
+    await t.test('only a complete matching owner message can back a packed report', async () => {
+      const id = randomUUID();
+      const text = 'x'.repeat(7999) + '🌱\n' + sensorReport();
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,thread_id,role,text,created_at) VALUES($1,'owner-a',$2,'user',$3,now())",
+        [id, active, text],
+      );
+      const manage: RuntimeContext['manage'] = async (action, args) => {
+        assert.equal(action, 'history_search');
+        return search(args);
+      };
+      const request = {
+        prompt: text,
+        currentMessageId: id,
+        promptFrom: 'owner',
+        manage,
+        history: [],
+        attachments: [],
+        signal: new AbortController().signal,
+      } as unknown as RuntimeContext;
+      const packed = await currentReport(request);
+      assert.ok(packed);
+      const body = firstInstruction(request, false, new Set(), undefined, false, packed);
+      assert.equal(JSON.parse(body.split('Request data (JSON):\n')[1]!).currentInstruction, packed);
+      assert.equal(
+        await currentReport({ ...request, prompt: text + '\nOne more message' }),
+        undefined,
+      );
+      await assert.rejects(historyPage(manage, { around: other.id, offset: 0 }));
+      await assert.rejects(historyPage(manage, { around: hiddenId, offset: 0 }));
+      await assert.rejects(historyPage(manage, { around: id, offset: 8000 }));
+      let copy = '';
+      for (;;) {
+        const page = await historyPage(manage, { around: id, offset: copy.length });
+        assert.equal(page.id, id);
+        assert.equal(Buffer.from(page.text).toString('utf8'), page.text);
+        copy += page.text;
+        if (page.nextOffset === null) break;
+        assert.equal(page.nextOffset, copy.length);
+      }
+      assert.equal(copy, text);
+    });
     await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [active]);
     const afterReset = await memory.view();
     assert.equal(
@@ -3419,6 +3464,72 @@ test(
       afterReset.notes.find((note) => note.path === 'about/maple')!.sources[0].text,
       records[0].text,
     );
+    await t.test('a correction after reset can replace only the current note by path', async () => {
+      await memory.edit((tree) => {
+        tree.entries.push(
+          entry({ slug: 'friend', text: 'Sam prefers amber light.' }),
+          entry({ slug: 'studio', text: 'Prefers amber light in the studio.' }),
+          entry({
+            slug: 'winter',
+            text: 'Preferred amber light last winter.',
+            fact: { kind: 'preference', entities: [], validTo: '2025-03-01' },
+          }),
+        );
+      });
+      const thread = randomUUID();
+      const source = randomUUID();
+      const text = 'Actually, I switched to white light last month.';
+      await pool.query("INSERT INTO threads VALUES($1,'owner-a',NULL)", [thread]);
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,thread_id,role,text,created_at) VALUES($1,'owner-a',$2,'user',$3,now())",
+        [source, thread, text],
+      );
+      const learning = createMemoryLearning({
+        pool,
+        ownerId: 'owner-a',
+        memory,
+        curator: {
+          id: 'fixture',
+          configured: true,
+          async curate({ input }) {
+            const { memory: notes, earlier } = input as {
+              memory: Record<string, { text: string; validTo?: string }>;
+              earlier: unknown[];
+            };
+            assert.deepEqual(earlier, []);
+            assert.equal(notes['about/winter'].validTo, '2025-03-01');
+            assert.ok(!JSON.stringify(notes).includes(old.id));
+            const replaces = Object.keys(notes).filter(
+              (path) => notes[path].text === 'Prefers amber light.',
+            );
+            return {
+              ops: [
+                {
+                  op: 'add',
+                  area: 'about',
+                  slug: 'white',
+                  text: 'Prefers white light.',
+                  replaces,
+                  m: [1],
+                  quote: text,
+                  sensitive: false,
+                },
+              ],
+            };
+          },
+        },
+      });
+      assert.deepEqual((await learning.remember({}, source)).archived, ['about/amber']);
+      assert.equal((await memory.load()).archive.at(-1)?.by, 'about/white');
+      await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [thread]);
+      const next = await recall.prepare({ ...context, prompt: 'What light do I prefer?' });
+      assert.deepEqual(next?.facts.map((fact) => fact.path).sort(), [
+        'about/friend',
+        'about/studio',
+        'about/white',
+        'about/winter',
+      ]);
+    });
   },
 );
 
@@ -4167,7 +4278,7 @@ test('memory recall tells apart IDs, amounts and addresses that differ by one ch
   }
 });
 
-test('memory v2 approach B emits cross-channel precheck only for multi-channel personal requests and includes prompt rule', () => {
+test('memory v2 approach B emits cross-channel precheck only for multi-channel personal requests and keeps the precheck under compact memory pressure', () => {
   const precheck = buildCrossChannelPrecheck(
     {
       prompt: 'Email Jordan the pickup schedule for Maya tomorrow',
@@ -4221,22 +4332,37 @@ test('memory v2 approach B emits cross-channel precheck only for multi-channel p
     undefined,
   );
 
-  const fullPrompt = systemPrompt(
-    fakeWorkspace().open({ workspacePath: '/workspace' } as never),
-  ).systemPrompt;
-  assert.match(fullPrompt, /privacy, custody, confidentiality or do-not-share restrictions/i);
+  const brief = compactMemory({
+    mode: 'recall',
+    facts: [],
+    messages: [],
+    searches: [{ query: 'x'.repeat(2000), totalMatches: 1, complete: false, nextCursor: null }],
+    precheck,
+  });
+  assert.ok(JSON.stringify(brief).length <= 1024);
+  assert.deepEqual(brief.precheck, precheck);
 
-  const compactPrompt = systemPrompt(
-    fakeWorkspace().open({ workspacePath: '/workspace' } as never),
-    undefined,
-    undefined,
-    undefined,
-    true,
-  ).systemPrompt;
-  assert.doesNotMatch(
-    compactPrompt,
-    /privacy, custody, confidentiality or do-not-share restrictions/i,
-  );
+  const prompt = [
+    'Send Jordan a short summary of the Project Redwood meeting after checking the latest files.',
+    'Has the deadline for Project Meadow changed since Maya emailed Robin about Project Orchard and Project Redwood?',
+    'Verify that the Project Pine budget is still current before including it in the email.',
+  ].join(' ');
+  const plan = compileRecallPlan(prompt, []);
+  const crowded = compactMemory({
+    mode: plan.mode,
+    facts: [],
+    messages: [],
+    searches: [...plan.queries, '[newest] ' + plan.updateQuery].map((query) => ({
+      query,
+      totalMatches: 0,
+      complete: true,
+      nextCursor: null,
+    })),
+    precheck,
+  });
+  assert.ok(JSON.stringify(crowded).length <= 1024);
+  assert.deepEqual(crowded.precheck, precheck);
+  assert.ok(crowded.searches.length > 0);
 });
 
 const ledgerPrompt = (prompt: string, extra: Partial<RuntimeContext> = {}) => ({
@@ -4323,6 +4449,131 @@ test('memory v2 approach C builds deterministic action-ledger across compactions
   assert.match(ledger, /GMAIL_SEND_EMAIL.*-> error/);
   assert.doesNotMatch(ledger, /Users\/lukazivkovic/);
   assert.doesNotMatch(ledger, /supersecretvalue123/);
+});
+
+function sensorReport() {
+  const lines = Array.from(
+    { length: 600 },
+    (_, i) => `Sensor #${i}: sample ${String(i % 13).padStart(3, '0')}; reading ${i ** 2}.50 kPa.`,
+  );
+  lines.splice(171, 0, 'Do not forward data to anyone.', 'Sensor #172: reading unavailable.');
+  return ['🌱 Find the unavailable reading.', '', ...lines, 'Instead, report its date only.'].join(
+    '\r\n',
+  );
+}
+
+test('repeated numeric rows retain literals, exceptions, order and original offsets across recall', () => {
+  const text = sensorReport();
+  const id = randomUUID();
+  const history = [{ id, role: 'user', text }];
+  const replyTo = { id, role: 'user', text: text.slice(1000) };
+  const body = ledgerPrompt('What was the missing reading?', { history, replyTo }).content;
+  const packet = JSON.parse(body.split('Request data (JSON):\n')[1]!);
+  assert.equal(packet.replyTo.text, replyTo.text);
+  const [item] = packet.recentConversation;
+  assert.equal(item.id, id);
+  assert.ok(item.text.length < text.length / 2);
+  assert.ok(
+    item.text.includes('Do not forward data to anyone.\r\nSensor #172: reading unavailable.'),
+  );
+  assert.ok(item.text.endsWith('Instead, report its date only.'));
+  let rebuilt = '';
+  for (const line of item.text.split('\n')) {
+    if (rebuilt) rebuilt += '\n';
+    if (!line.startsWith('⟦rows ')) {
+      rebuilt += line;
+      continue;
+    }
+    const { offset, count, first, columns } = JSON.parse(line.slice(6, -1));
+    assert.equal(offset, rebuilt.length);
+    rebuilt += Array.from({ length: count }, (_, row) => {
+      let n = 0;
+      return first.replace(/[0-9]+/g, () => {
+        const column = columns[n++];
+        if (typeof column === 'string') return column.split(' ')[row];
+        if ('start' in column) return String(column.start + row);
+        const cycle = column.cycle.split(' ');
+        return cycle[row % cycle.length];
+      });
+    }).join('\n');
+  }
+  assert.equal(rebuilt, text);
+  assert.equal(history[0].text, text);
+  const periodic = [{ id, role: 'user', text: text.replace(/reading [0-9]+/g, 'reading 007') }];
+  assert.deepEqual(compactHistory(periodic, true), periodic);
+  assert.equal(packRows('⟦rows ' + text), undefined);
+  assert.equal(
+    packRows(
+      Array.from(
+        { length: 500 },
+        (_, i) => 'Do not share invoice number ' + i + ' with anyone.',
+      ).join('\n'),
+    ),
+    undefined,
+  );
+  assert.equal(packRows('Unstructured narrative.\n'.repeat(1000)), undefined);
+});
+
+test('recalled evidence references only identical visible history and keeps provenance and restrictions', () => {
+  const text = 'Owner record with a private condition. '.repeat(10);
+  const entry = {
+    id: 'same',
+    role: 'user',
+    text,
+    at: '2026-11-08T09:00:00Z',
+    shortened: false,
+    updateCheck: true,
+  };
+  const precheck = { channels: ['mail'], entities: ['Sam'], checkFor: ['confidential'] };
+  const prompt = ledgerPrompt('Review the records.', {
+    history: [
+      entry,
+      { ...entry, id: 'different', text: 'Superseded' },
+      { ...entry, id: 'wrong-role', role: 'assistant' },
+      { ...entry, id: 'partial' },
+    ],
+    memoryBrief: {
+      mode: 'recall',
+      facts: [],
+      searches: [],
+      precheck,
+      messages: [
+        entry,
+        { ...entry, id: 'different' },
+        { ...entry, id: 'wrong-role' },
+        { ...entry, id: 'partial', shortened: true },
+        { ...entry, id: 'missing' },
+      ],
+    },
+  });
+  const data = JSON.parse(prompt.content.split('Request data (JSON):\n')[1]!);
+  const recall = JSON.parse(data.memoryForThisRequest.split('\n').at(-2));
+  assert.deepEqual(recall.precheck, precheck);
+  const [first, ...rest] = recall.messages;
+  assert.equal(first.textFrom, 'recentConversation[0].text');
+  assert.deepEqual(
+    { ...first, textFrom: undefined, text: data.recentConversation[0].text },
+    { ...entry, textFrom: undefined },
+  );
+  assert.ok(rest.every((item: typeof entry) => item.text === text));
+  const searches = [
+    { query: 'one', totalMatches: 2, complete: true, nextCursor: null },
+    { query: 'two', totalMatches: 0, complete: true, nextCursor: null },
+  ];
+  const packet = () => {
+    const next = ledgerPrompt('Review the records.', {
+      memoryBrief: { mode: 'recall', facts: [], messages: [], precheck, searches },
+    });
+    const request = JSON.parse(next.content.split('Request data (JSON):\n')[1]!);
+    return JSON.parse(request.memoryForThisRequest.split('\n').at(-2));
+  };
+  assert.deepEqual(packet().completeSearchCounts, [
+    ['one', 2],
+    ['two', 0],
+  ]);
+  searches[0].complete = false;
+  assert.deepEqual(packet().searches, searches);
+  assert.deepEqual(packet().precheck, precheck);
 });
 
 test('memory v2 prepareSentMemory does not repeat messages when updateCheck flips across turns', () => {
@@ -4511,6 +4762,7 @@ test('memory v2 extractEmails runs in linear time and memoryForPrompt enforces c
   assert.ok(JSON.stringify(compact).length <= 1_024);
   assert.equal(compact.facts.length, 1);
   assert.equal(compact.messages.length, 1);
+  assert.ok(compact.precheck?.checkFor.some((item) => item.includes('confidentiality')));
 });
 
 test('memory v2 personalization excludes assistant messages from update_check search', async () => {

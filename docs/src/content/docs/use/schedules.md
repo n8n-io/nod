@@ -11,6 +11,8 @@ When you ask, Nod also notices new email and activity in your connected apps and
 
 ## Create a schedule
 
+If you describe a recurring problem, Nod may offer to keep helping with it, even the first time you ask. The offer alone doesn’t set anything up.
+
 Ask in chat. For example:
 
 - "Every weekday at 8:00, summarize my calendar and anything urgent in my inbox."

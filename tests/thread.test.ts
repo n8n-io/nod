@@ -3220,6 +3220,26 @@ test(
           ).rows[0].count,
           1,
         );
+        const preferences = createPreferencesStore(db.pool, ownerId);
+        const original = await preferences.get();
+        try {
+          for (const proactivePaused of [true, false]) {
+            await preferences.update({ notificationRule: '', proactivePaused });
+            const question = await thread.submitUserMessage('Is automatic preparation paused?');
+            await waitFor(settled(question.turnId));
+            const context = ran(question.turnId)!;
+            for (const compact of [false, true]) {
+              const request = firstInstruction(context, false, new Set(), undefined, compact);
+              const data = JSON.parse(
+                request.split('Request data (JSON):\n')[1]!.split('\n\n')[0]!,
+              );
+              assert.equal(data.notificationRule, '');
+              assert.equal(data.proactivePaused, proactivePaused);
+            }
+          }
+        } finally {
+          await preferences.update(original);
+        }
         failConnectedApps = true;
         const unavailable = await thread.submitUserMessage('connection inventory unavailable');
         await waitFor(settled(unavailable.turnId));
@@ -3290,6 +3310,170 @@ test(
             dependencies.runTurn = originalRun;
             dependencies.spendingLimit = originalLimit;
           }
+        },
+      );
+
+      await t.test(
+        'scheduled read plans bind fresh model calls to the last successful run and refuse writes',
+        async (t) => {
+          const { runTurn, integration, scheduleCache, scheduleTools } = dependencies;
+          const apps = currentApps;
+          const schedule = randomUUID();
+          const connectionId = randomUUID();
+          const prompt = 'Look for new synthetic records';
+          await db.pool.query(
+            "INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone) VALUES($1,$2,'Synthetic',$3,'*/3 * * * *','UTC')",
+            [schedule, ownerId, prompt],
+          );
+          t.after(async () => {
+            Object.assign(dependencies, { runTurn, integration, scheduleCache, scheduleTools });
+            currentApps = apps;
+            await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=$1', [schedule]);
+            await db.pool.query('DELETE FROM schedules WHERE id=$1', [schedule]);
+          });
+          currentApps = [
+            {
+              slug: 'synthetic',
+              name: 'Synthetic',
+              status: 'connected',
+              connectionId,
+              access: ['api'],
+              triggersEnabled: false,
+            },
+          ];
+          const actions = ['SYNTHETIC_LIST', 'SYNTHETIC_DETAIL'];
+          let binding = randomUUID();
+          let version = 1;
+          const inputSchema = {
+            type: 'object',
+            properties: { query: { type: 'string' } },
+            required: ['query'],
+            additionalProperties: false,
+          };
+          dependencies.scheduleCache = personal.scheduleCache;
+          dependencies.scheduleTools = {
+            binding: async () => binding,
+            toolSchema: (action) =>
+              actions.includes(action) ? { version, inputSchema } : undefined,
+          };
+          const sent: unknown[] = [];
+          let read = true;
+          let changeSchema = false;
+          let reconnect = false;
+          const { ScheduledAppReadError } = await import('../src/ports/integrations.ts');
+          dependencies.integration = async (_turn, action, args, options) => {
+            await options.admit?.(false, read);
+            if (changeSchema) version++;
+            if (reconnect) binding = randomUUID();
+            await options.scheduleRead?.beforeDispatch();
+            sent.push([action, args, options.scheduleRead?.binding]);
+            return { record: sent.length };
+          };
+          const fire = async (
+            perform: (context: RuntimeContext) => Promise<void>,
+            text = prompt,
+          ) => {
+            let failure: unknown;
+            dependencies.runTurn = async (context) => {
+              await perform(context).catch((error) => {
+                failure = error;
+              });
+              return { status: 'succeeded' };
+            };
+            const id = await transaction(async (client) => {
+              const turn = await thread.enqueueTurn(text, {
+                source: 'schedule',
+                sourceId: randomUUID(),
+                background: true,
+                client,
+              });
+              await client.query(
+                "INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone) VALUES($1,$2,$3,0,$4,'Synthetic',$5,now(),'UTC')",
+                [randomUUID(), ownerId, schedule, randomUUID(), turn],
+              );
+              return turn;
+            }, db.pool);
+            await waitFor(settled(id));
+            if (failure) throw failure;
+            assert.equal(await turnStatus(id), 'succeeded');
+          };
+          const learn = async (context: RuntimeContext) => {
+            assert.equal(context.scheduleReadPlan, undefined);
+            for (const action of actions)
+              await context.integration(action, {
+                connectionId,
+                query: 'private synthetic argument',
+              });
+          };
+          const first = { step: 1, input: { query: 'fresh' } };
+          await fire(learn);
+          await fire(async (context) => {
+            assert.deepEqual(
+              context.scheduleReadPlan,
+              actions.map((action) => ({ action, connectionId, inputSchema })),
+            );
+            assert.equal(sent.length, 2);
+            assert.deepEqual(await context.integration('SCHEDULE_READ', first), { record: 3 });
+            await context.integration('SCHEDULE_READ', { step: 2, input: { query: 'new detail' } });
+            assert.deepEqual(sent.slice(2), [
+              [actions[0], { connectionId, query: 'fresh' }, binding],
+              [actions[1], { connectionId, query: 'new detail' }, binding],
+            ]);
+          });
+          await fire(async (context) => {
+            assert.equal(context.scheduleReadPlan?.length, 2);
+            read = false;
+            await assert.rejects(context.integration('SCHEDULE_READ', first));
+            read = true;
+            await assert.rejects(context.integration('SCHEDULE_READ', first));
+            assert.equal(sent.length, 4);
+          });
+          await fire(learn);
+          binding = randomUUID();
+          await fire(learn);
+          version++;
+          await fire(learn);
+          await fire(learn, 'Different synthetic instruction');
+          await fire(learn);
+          await fire(async (context) => {
+            assert.equal(context.scheduleReadPlan?.length, 2);
+            binding = randomUUID();
+            await assert.rejects(context.integration('SCHEDULE_READ', first));
+          });
+          for (const badArgs of [
+            { step: 2, input: { query: 'out of order' } },
+            { step: 1, input: { query: 42 } },
+            { step: 1, input: { connectionId: randomUUID(), query: 'override' } },
+          ]) {
+            await fire(learn);
+            await fire(async (context) => {
+              assert.equal(context.scheduleReadPlan?.length, 2);
+              const before = sent.length;
+              await assert.rejects(
+                context.integration('SCHEDULE_READ', badArgs),
+                ScheduledAppReadError,
+              );
+              assert.equal(sent.length, before);
+            });
+          }
+          await fire(learn);
+          await fire(async (context) => {
+            const before = sent.length;
+            reconnect = true;
+            await assert.rejects(
+              context.integration('SCHEDULE_READ', first),
+              ScheduledAppReadError,
+            );
+            reconnect = false;
+            assert.equal(sent.length, before);
+          });
+          await fire(learn);
+          await fire(async (context) => {
+            const before = sent.length;
+            changeSchema = true;
+            await assert.rejects(context.integration('SCHEDULE_READ', first));
+            assert.equal(sent.length, before);
+          });
         },
       );
 

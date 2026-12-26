@@ -16,6 +16,7 @@ import type {
 } from '../shared/contracts.ts';
 import { channelBlockReasons } from './channels.ts';
 import { abortTurns, cancelTurns, lockThread, type enqueueTurn } from './thread.ts';
+import type { ScheduleScope } from './schedule-read-plan.ts';
 import { modelSelectionInput } from './models.ts';
 import {
   canReuseWorkCost,
@@ -407,10 +408,25 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     return row?.key ?? undefined;
   }
 
-  async function scheduleCache(turnId: string): Promise<'short' | 'long' | undefined> {
+  async function scheduleCache(
+    turnId: string,
+    scope?: (value: ScheduleScope) => void,
+  ): Promise<'short' | 'long' | undefined> {
     const row = (
-      await pool.query<{ cron: string; timeZone: string; scheduledFor: Date }>(
-        `SELECT s.cron,s.time_zone AS "timeZone",r.scheduled_for AS "scheduledFor"
+      await pool.query<{
+        cron: string;
+        timeZone: string;
+        scheduledFor: Date;
+        id: string;
+        revision: number;
+        authority: unknown;
+        previous: string | null;
+      }>(
+        `SELECT s.cron,s.time_zone AS "timeZone",r.scheduled_for AS "scheduledFor",s.id,s.revision,r.authority,
+           (SELECT CASE WHEN u.status='succeeded' AND u.outside_action_at IS NULL AND NOT p.model_failed THEN p.turn_id END
+            FROM schedule_runs p LEFT JOIN turns u ON u.id=p.turn_id AND u.owner_id=p.owner_id
+            WHERE p.owner_id=r.owner_id AND p.schedule_id=r.schedule_id
+              AND (p.created_at,p.id)<(r.created_at,r.id) ORDER BY p.created_at DESC,p.id DESC LIMIT 1) AS previous
          FROM schedule_runs r JOIN schedules s ON s.id=r.schedule_id AND s.owner_id=r.owner_id
          WHERE r.turn_id=$1 AND r.owner_id=$2 AND r.schedule_revision=s.revision
            AND s.enabled AND s.kind='recurring' AND s.cron IS NOT NULL`,
@@ -425,6 +441,12 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     })[0];
     const gap = next ? next.getTime() - row.scheduledFor.getTime() : Number.NaN;
     if (!Number.isFinite(gap) || gap <= 0 || gap > 55 * 60_000) return;
+    scope?.({
+      key: createHash('sha256')
+        .update(JSON.stringify([ownerId, row.id, row.revision, row.authority]))
+        .digest('hex'),
+      previous: row.previous ?? undefined,
+    });
     return gap > 5 * 60_000 ? 'long' : 'short';
   }
 

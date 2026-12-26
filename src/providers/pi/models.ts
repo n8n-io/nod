@@ -1348,6 +1348,7 @@ export async function createPiModelRuntime(
     readAudio,
     reportCacheUsage,
     sharedSystemPrompt,
+    sharedDelivery,
     helperContext,
     automatic = false,
   }: {
@@ -1355,6 +1356,7 @@ export async function createPiModelRuntime(
     readAudio?: AgentSessionOptions['readAudio'];
     reportCacheUsage?: (usage: ProviderUsageEvent) => void;
     sharedSystemPrompt?: string;
+    sharedDelivery?: boolean;
     helperContext?: () => string | undefined;
     automatic?: boolean;
   } = {},
@@ -1525,7 +1527,7 @@ export async function createPiModelRuntime(
     const sharePrefix = options?.cacheRetention !== 'none';
     const caching = sharePrefix && !subscription;
     const { context: sent, prefixes } = sharePrefix
-      ? cachePrefixes(original, target, sharedSystemPrompt)
+      ? cachePrefixes(original, target, sharedSystemPrompt, sharedDelivery)
       : { context: original, prefixes: [] };
     const usage = audio?.active ? audioUsage() : undefined;
     const cacheWarm = options?.maxTokens === 1 && options.maxRetries === 0;

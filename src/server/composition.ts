@@ -2435,7 +2435,7 @@ async function initializeApplication(
     pool,
     ownerId,
     review: async (instructions, input, signal, question, responseSchema) => {
-      if (question) {
+      if (question && question.name !== 'readOnly') {
         const values = question.choices.map(({ value }) => JSON.stringify(value)).join(', ');
         instructions +=
           question.name === 'retiredReply' || question.name === 'repeatedAction'
@@ -2741,6 +2741,7 @@ async function initializeApplication(
       spendingLimit: ledger.reachedLimit,
       checkIn: ledger.checkIn,
       scheduleCache: personal.scheduleCache,
+      scheduleTools: integrations,
       scheduleDefault: personal.scheduleDefault,
       skipTurn: async (sourceId) =>
         sourceId.startsWith('proactivity:') && !(await proactivity.canRun()),
@@ -3221,8 +3222,10 @@ async function initializeApplication(
               input,
               turn,
               options.signal,
-              binding,
+              options.scheduleRead?.binding ?? binding,
               work,
+              false,
+              options.scheduleRead?.beforeDispatch,
             );
           } catch (error) {
             const interactiveFailure =
@@ -3271,7 +3274,8 @@ async function initializeApplication(
                 Boolean(transient),
               );
             };
-            const failure = scheduledRead ? transientAppFailure(error) : undefined;
+            const failure =
+              scheduledRead && !options.scheduleRead ? transientAppFailure(error) : undefined;
             if (!failure)
               throw scheduledRead && !options.signal?.aborted ? readFailure(error) : error;
             const paused = () => !failure.coded && composioPaused();

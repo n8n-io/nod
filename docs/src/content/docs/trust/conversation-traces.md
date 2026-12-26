@@ -47,6 +47,7 @@ Nod excludes:
 - The request to a small model that writes the short line about your request in the chat's status line.
 - Attention and review tasks.
 - Codemode scripts and results.
+- Requests containing compact report rows omit that message. Nod also omits compact app tables and results from the memory tool, including pages of chat history.
 - Usage events, which have their own switch.
 
 Each trace includes the Nod version as `app_version` metadata when a valid release version or source revision is available.

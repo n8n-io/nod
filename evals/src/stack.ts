@@ -176,8 +176,10 @@ export async function startStack(options: {
   backgroundModel?: string;
   integrations: IntegrationProvider;
   desktop?: import('../../src/ports/desktop.ts').DesktopControl;
+  chrome?: import('../../src/ports/chrome.ts').ChromeBridge;
   observations?: import('../../src/ports/proactivity.ts').ObservationProvider[];
   proactiveBaseline?: boolean;
+  compactContext?: boolean;
   siteHosts: string[];
   siteUpstreamPort: number;
   hermetic: boolean;
@@ -494,7 +496,22 @@ export async function startStack(options: {
             provider: model.provider,
             model: model.name,
             apiKey: model.apiKey,
-            resolve: (choice) => models.resolve(false, choice),
+            resolve: async (choice) => {
+              const access = await models.resolve(false, choice);
+              if (!options.compactContext) return access;
+              const { definition } = access;
+              const { spec } = definition;
+              const window = spec.contextWindow;
+              if (typeof window !== 'number' || !Number.isFinite(window) || window <= 0)
+                throw new Error('Cannot cap a model without a valid context window.');
+              return {
+                ...access,
+                definition: {
+                  ...definition,
+                  spec: { ...spec, contextWindow: Math.min(window, 32_768) },
+                },
+              };
+            },
             resolveLight: (choice) => models.resolveClassification(false, choice),
             sessionRoot,
           }),
@@ -595,6 +612,7 @@ export async function startStack(options: {
             }
           : createPublicLinkPreviewProvider(),
         ...(options.desktop ? { desktop: options.desktop } : {}),
+        chrome: options.chrome,
         model: { provider: model.provider, name: model.name, configured: true },
         ...(home
           ? {
