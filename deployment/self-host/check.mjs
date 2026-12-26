@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import http from 'node:http';
@@ -422,7 +422,10 @@ try {
       .trim()
       .split('\n')
       .sort();
+    const savedEnv = join(scratch, 'saved.env');
+    await cp(envFile, savedEnv);
     await shell('backup.sh', backup);
+    assert.equal(existsSync(join(backup, '.env')), false);
     assert.equal(
       await readFile(join(backup, 'source-commit'), 'utf8'),
       await readFile(join(directory, 'source-revision'), 'utf8'),
@@ -438,7 +441,7 @@ try {
     installations.push({ directory, envFile, project: restoredProject });
     await cp(bundle, directory, { recursive: true, mode: constants.COPYFILE_FICLONE });
     environment.COMPOSE_PROJECT_NAME = restoredProject;
-    await shell('restore.sh', backup, restoredProject);
+    await shell('restore.sh', '--env-file', savedEnv, backup, restoredProject);
     await shell('install.sh');
     assert.equal((await request(replacement)).status, 200);
     await command(
