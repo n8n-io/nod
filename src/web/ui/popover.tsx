@@ -1,5 +1,5 @@
 import { Popover } from '@base-ui/react/popover';
-import { useClosingRoot } from './closing-root';
+import { useClosingRoot } from '../lib/closing-root';
 
 export function PopoverRoot({ onOpenChange, ...props }: Popover.Root.Props) {
   return <Popover.Root {...props} {...useClosingRoot(props.open, onOpenChange)} />;

@@ -6,7 +6,7 @@ import { Button } from './button';
 import { SearchField } from './search-field';
 import './select.css';
 import { Tooltip } from './tooltip';
-import { useUnmountOnClose } from './unmount-on-close';
+import { useUnmountOnClose } from '../lib/unmount-on-close';
 import './search-picker.css';
 
 function searchText(value: string) {

@@ -4,7 +4,7 @@ import { BugIcon, XIcon } from '../ui/common-icons';
 import { BrandMark } from './brand';
 import { Button } from '../ui/button';
 import { PopoverPositioner } from '../ui/popover';
-import { useUnmountOnClose } from '../ui/unmount-on-close';
+import { useUnmountOnClose } from '../lib/unmount-on-close';
 import './feedback-discovery.css';
 
 export function FeedbackLauncher({

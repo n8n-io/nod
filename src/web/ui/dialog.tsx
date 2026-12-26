@@ -4,7 +4,7 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { clsx as cn } from 'clsx';
 import { buttonVariants } from './button';
 import { XIcon } from './core-icons';
-import { useClosingRoot } from './closing-root';
+import { useClosingRoot } from '../lib/closing-root';
 import './dialog.css';
 
 export function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {

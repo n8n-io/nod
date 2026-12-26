@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
-import { useUnmountOnClose } from './unmount-on-close';
+import { useUnmountOnClose } from '../lib/unmount-on-close';
 import './tooltip.css';
 
 let closeActive: (() => void) | undefined;

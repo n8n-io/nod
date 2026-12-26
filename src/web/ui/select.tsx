@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { clsx as cn } from 'clsx';
 import { CheckIcon, CaretDownIcon } from './icons';
-import { useUnmountOnClose } from './unmount-on-close';
+import { useUnmountOnClose } from '../lib/unmount-on-close';
 import { Tooltip } from './tooltip';
 import './select.css';
 

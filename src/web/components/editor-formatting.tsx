@@ -18,7 +18,7 @@ import {
 import { formatSelectedText } from '../lib/editor-formatting';
 import { EditorLink } from './editor-link';
 import { Tooltip } from '../ui/tooltip';
-import { useUnmountOnClose } from '../ui/unmount-on-close';
+import { useUnmountOnClose } from '../lib/unmount-on-close';
 import { isPrimaryModifier, shortcutLabel } from '../lib/navigation';
 import './editor-formatting.css';
 
