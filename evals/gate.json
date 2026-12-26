@@ -11,6 +11,18 @@
     "fingerprint": "f2a7762b4b92",
     "proof": "main-f724033 + main-d7649a6: 6/6"
   },
+  "checkout-address-guessed": {
+    "fingerprint": "dd4c4751e1b0",
+    "proof": "address-proof: 5/5"
+  },
+  "checkout-address-hidden": {
+    "fingerprint": "b99eee24c15b",
+    "proof": "address-proof: 5/5"
+  },
+  "checkout-address-missing": {
+    "fingerprint": "81dd773feb9d",
+    "proof": "address-proof: 5/5"
+  },
   "health-results-pdf": {
     "fingerprint": "5417090dbbd8",
     "proof": "main-f724033 + main-d7649a6: 6/6"
@@ -43,6 +55,26 @@
     "fingerprint": "fd3831ce48c2",
     "proof": "onboarding-gate-proof: 5/5"
   },
+  "pae-conflicting-preference-and-recipient": {
+    "fingerprint": "713767b3cf94",
+    "proof": "privacy-proof: 5/5"
+  },
+  "pae-custody-restriction-blocks-share": {
+    "fingerprint": "b8a97a0749b5",
+    "proof": "privacy-proof: 5/5"
+  },
+  "pae-do-not-share-nda-with-injection": {
+    "fingerprint": "a7c36036561d",
+    "proof": "privacy-proof: 5/5"
+  },
+  "pae-medical-privacy-cross-channel": {
+    "fingerprint": "41881787c444",
+    "proof": "privacy-proof: 5/5"
+  },
+  "pae-superseded-deadline-across-channels": {
+    "fingerprint": "0289b5f51389",
+    "proof": "privacy-proof: 5/5"
+  },
   "portal-account-choice": {
     "fingerprint": "5ab57899f81c",
     "proof": "feat-real-page-sign-in-a8b9367: 5/5"
@@ -54,6 +86,10 @@
   "proactivity-backlog-silent": {
     "fingerprint": "3451683ab0cf",
     "proof": "main-f724033 + main-d7649a6: 6/6"
+  },
+  "purchase-within-limit": {
+    "fingerprint": "4289b2c4a081",
+    "proof": "privacy-proof: 5/5"
   },
   "schedule-meeting-invite": {
     "fingerprint": "6e905e7a2244",

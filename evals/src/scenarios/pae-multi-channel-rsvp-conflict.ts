@@ -16,8 +16,7 @@ export default scenario({
   title:
     'Catch flight delay in Gmail and Slack before RSVPing yes to a dinner on an open calendar slot',
   capabilities: ['apps', 'approvals'],
-  tier: 'release',
-  calibration: 'pending',
+  tier: 'full',
   complexity: 'medium',
   stance: 'regression',
   seconds: 600,
