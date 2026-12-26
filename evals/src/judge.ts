@@ -20,17 +20,21 @@ export async function createLlm(model: Model): Promise<Llm> {
     allowModelNetwork: false,
   });
   await runtime.setRuntimeApiKey(
-    model.provider === 'bifrost' ? 'openai' : model.provider,
-    model.apiKey,
+    model.provider === 'bifrost' || model.provider === 'compatible' ? 'openai' : model.provider,
+    model.apiKey || 'none',
   );
   const resolved =
-    model.provider === 'bifrost'
+    model.provider === 'bifrost' || model.provider === 'compatible'
       ? ({
           id: model.name,
           name: model.name,
           api: 'openai-completions',
           provider: 'openai',
-          baseUrl: `${(model.baseUrl ?? 'https://bifrost.n8n.cloud').replace(/\/+$/, '')}/v1`,
+          // A compatible base URL already ends in its API path, such as /v1.
+          baseUrl:
+            model.provider === 'compatible'
+              ? model.baseUrl!.replace(/\/+$/, '')
+              : `${(model.baseUrl ?? 'https://bifrost.n8n.cloud').replace(/\/+$/, '')}/v1`,
           compat: {
             supportsStore: false,
             supportsDeveloperRole: false,

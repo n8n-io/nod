@@ -38,7 +38,7 @@ export async function loadWaitingTurnSql(source: string): Promise<(alias: string
   return legacy.waitingTurnSql ?? ((alias) => `${alias}.status='waiting'`);
 }
 
-export type Provider = 'openai' | 'anthropic' | 'openrouter' | 'bifrost';
+export type Provider = 'openai' | 'anthropic' | 'openrouter' | 'bifrost' | 'compatible';
 
 export interface Model {
   provider: Provider;
@@ -53,6 +53,7 @@ export const keyVariables: Record<Provider, string> = {
   anthropic: 'ANTHROPIC_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
   bifrost: 'BIFROST_API_KEY',
+  compatible: 'OPENAI_COMPATIBLE_API_KEY',
 };
 
 export const defaultBifrostBaseUrl = 'https://bifrost.n8n.cloud';
@@ -73,11 +74,23 @@ function selectModel(
     provider !== 'openai' &&
     provider !== 'anthropic' &&
     provider !== 'openrouter' &&
-    provider !== 'bifrost'
+    provider !== 'bifrost' &&
+    provider !== 'compatible'
   )
     throw new Error(
-      'Choose the openai, anthropic, openrouter or bifrost provider, for example openai/gpt-6.1-sol or bifrost/anthropic/claude-opus-5-5.',
+      'Choose the openai, anthropic, openrouter, bifrost or compatible provider, for example openai/gpt-6.1-sol or compatible/qwen3.8-27b.',
     );
+  if (provider === 'compatible') {
+    // A local or self-hosted OpenAI-compatible server: the address is required, the key is optional.
+    const baseUrl = environment.OPENAI_COMPATIBLE_BASE_URL;
+    if (!baseUrl)
+      throw new Error(
+        'Set OPENAI_COMPATIBLE_BASE_URL to run compatible models, for example http://localhost:11434/v1.',
+      );
+    if (!name)
+      throw new Error('Name the model the server offers, for example compatible/qwen3.8-27b.');
+    return { provider, name, apiKey: environment.OPENAI_COMPATIBLE_API_KEY ?? '', baseUrl };
+  }
   const apiKey = environment[keyVariables[provider]];
   if (!apiKey) throw new Error(`Set ${keyVariables[provider]} to run ${provider} models.`);
   if ((provider === 'openrouter' || provider === 'bifrost') && !name)
@@ -223,8 +236,11 @@ export async function startStack(options: {
   process.env.NOD_DATA_ROOT = join(directory, '.local');
   process.env.NODE_ENV = 'production';
   process.env.DEV_INSPECTOR = 'true';
-  process.env[keyVariables[model.provider]] = model.apiKey;
-  if (model.baseUrl) process.env.BIFROST_BASE_URL = model.baseUrl;
+  if (model.apiKey) process.env[keyVariables[model.provider]] = model.apiKey;
+  if (model.baseUrl)
+    process.env[
+      model.provider === 'compatible' ? 'OPENAI_COMPATIBLE_BASE_URL' : 'BIFROST_BASE_URL'
+    ] = model.baseUrl;
   process.chdir(appSource);
 
   let containerStarted = false;
@@ -428,7 +444,13 @@ export async function startStack(options: {
           [model.provider]:
             model.provider === 'bifrost'
               ? { type: 'endpoint', url: model.baseUrl ?? defaultBifrostBaseUrl, key: model.apiKey }
-              : { type: 'api_key', key: model.apiKey },
+              : model.provider === 'compatible'
+                ? {
+                    type: 'endpoint',
+                    url: model.baseUrl!,
+                    ...(model.apiKey ? { key: model.apiKey } : {}),
+                  }
+                : { type: 'api_key', key: model.apiKey },
         },
       },
     });
@@ -540,7 +562,11 @@ export async function startStack(options: {
               ).createOpenAIRelevanceClassifier({ apiKey: environment.OPENAI_API_KEY }),
             }
           : {}),
-        ...((typesafe || (model.provider !== 'anthropic' && model.provider !== 'bifrost')) &&
+        // Like production, a compatible (local) model has no decision service: checks use the selected model.
+        ...((typesafe ||
+          (model.provider !== 'anthropic' &&
+            model.provider !== 'bifrost' &&
+            model.provider !== 'compatible')) &&
         existsSync(join(appSource, 'src/providers/decisions.ts'))
           ? {
               decisions: (

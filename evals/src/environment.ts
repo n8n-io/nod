@@ -190,6 +190,19 @@ export async function doctor(root: string, fix: boolean) {
   const provider =
     environment.LLM_PROVIDER ||
     (environment.OPENAI_API_KEY || !environment.ANTHROPIC_API_KEY ? 'openai' : 'anthropic');
+  if (provider === 'compatible') {
+    // A local or self-hosted OpenAI-compatible server needs an address and a model, not a key.
+    const ready = Boolean(environment.OPENAI_COMPATIBLE_BASE_URL && environment.LLM_MODEL);
+    checks.push({
+      name: 'Model keys',
+      ok: ready,
+      detail: ready
+        ? `${environment.LLM_MODEL} at ${environment.OPENAI_COMPATIBLE_BASE_URL}${environment.ANTHROPIC_API_KEY ? '' : '; the judge falls back to the agent model (set ANTHROPIC_API_KEY for an independent judge)'}`
+        : 'LLM_PROVIDER=compatible needs OPENAI_COMPATIBLE_BASE_URL and LLM_MODEL',
+      fix: 'export OPENAI_COMPATIBLE_BASE_URL=http://localhost:11434/v1 and LLM_MODEL=... in your shell or .env',
+    });
+    return checks;
+  }
   const variable = (keyVariables as Record<string, string | undefined>)[provider];
   const ready =
     Boolean(variable && environment[variable]) &&
@@ -201,7 +214,7 @@ export async function doctor(root: string, fix: boolean) {
     name: 'Model keys',
     ok: ready,
     detail: !variable
-      ? `LLM_PROVIDER=${provider} is not supported (use openai, anthropic or openrouter)`
+      ? `LLM_PROVIDER=${provider} is not supported (use openai, anthropic, openrouter, bifrost or compatible)`
       : provider === 'openrouter' && !environment.LLM_MODEL
         ? 'LLM_PROVIDER=openrouter needs LLM_MODEL, for example moonshotai/kimi-k3'
         : ready
