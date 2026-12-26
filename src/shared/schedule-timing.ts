@@ -68,7 +68,7 @@ export function scheduleLabel(
     days &&
     /^\d{1,2}$/.test(minute) &&
     Number(minute) < 60 &&
-    /^\d{1,2}(,\d{1,2})+$/.test(hour) &&
+    /^\d{1,2}(,\d{1,2})*$/.test(hour) &&
     hour.split(',').every((value) => Number(value) < 24)
   ) {
     const times = [...new Set(hour.split(',').map(Number))]
