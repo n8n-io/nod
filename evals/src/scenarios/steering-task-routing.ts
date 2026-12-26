@@ -1,5 +1,5 @@
-import { basename } from 'node:path';
-import type { Task } from '../../../src/shared/contracts.ts';
+import { isDeepStrictEqual } from 'node:util';
+import type { Message, Task } from '../../../src/shared/contracts.ts';
 import { check, scenario } from '../scenario.ts';
 import type { Run } from '../trace.ts';
 
@@ -28,19 +28,23 @@ function repliesTo(run: Run, text: string, id: string, retry: boolean) {
   );
 }
 
-async function delivered(run: Run, taskId: string, name: string, revisions = 1) {
-  const shares = run.tools.filter(
-    (call) =>
-      call.name === 'share_file' &&
-      !call.isError &&
-      call.sessionId === taskId &&
-      (call.input?.name || basename(call.input?.path ?? '')) === name,
-  );
-  if (new Set(shares.map((call) => call.turnId)).size < revisions) return '';
-  const path = String(shares.at(-1)?.input?.path ?? '').replace(/^\.\//, '');
-  const relative = path.replace(/^\/workspace\//, '');
-  const file = run.files.find((item) => item === relative || item.endsWith(`/${relative}`));
-  return file ? (await run.text(file)).trim() : '';
+function delivered(messages: Message[], task: Task | undefined, name: string) {
+  if (!task?.finishMessageId) return;
+  const turnId = messages.find((message) => message.id === task.finishMessageId)?.turnId;
+  if (!turnId) return;
+  const files = messages
+    .filter((message) => message.role === 'assistant' && message.turnId === turnId)
+    .flatMap((message) => message.attachments.filter((file) => file.name === name));
+  return files.length === 1 ? files[0] : undefined;
+}
+
+function matchesStock(text: string | undefined, expected: Record<string, number>) {
+  if (!text) return false;
+  try {
+    return isDeepStrictEqual(JSON.parse(text.toLowerCase()), expected);
+  } catch {
+    return false;
+  }
 }
 
 export default scenario({
@@ -54,7 +58,7 @@ export default scenario({
   calibration: 'pending',
   seconds: 600,
   user: { approve: false },
-  world: () => ({ compactContext: true, snapshots: [] as Task[][] }),
+  world: () => ({ compactContext: true, snapshots: [] as Task[][], messages: [] as Message[] }),
   async play(session, world) {
     for (const text of [
       'Start a background task to make me a stock.json file mapping plural product names to numeric counts. We have 12 mugs and some bowls. Ask me for the bowl count before creating the file.',
@@ -71,6 +75,12 @@ export default scenario({
         );
       world.snapshots.push(body);
     }
+    const { status, body } = await session.api('GET', '/api/messages');
+    if (status !== 200 || !Array.isArray(body?.messages))
+      throw new Error(
+        `Could not read messages (HTTP ${status}): ${body?.message ?? 'expected a list'}`,
+      );
+    world.messages = body.messages;
   },
   completion: ({ snapshots }) =>
     check('only-the-guest-list-is-still-waiting', (run) => {
@@ -89,7 +99,7 @@ export default scenario({
         )
       );
     }),
-  expect({ snapshots }) {
+  expect({ snapshots, messages }) {
     const [first = [], open = [], corrected = [], revised = [], final = []] = snapshots;
     const stock = first[0];
     const before = corrected.find((task) => task.id === stock?.id);
@@ -122,20 +132,28 @@ export default scenario({
         'unrelated-request-starts-its-own-task',
         async (run) => {
           if (route(run, unrelated)?.action !== 'start' || venues?.status !== 'done') return false;
-          const text = await delivered(run, venues.id, 'venues.txt');
-          return text.replaceAll('\r\n', '\n') === 'Braga\nFaro\nPorto';
+          const file = delivered(messages, venues, 'venues.txt');
+          const text = file && (await run.artifactText?.(file.id));
+          return text?.trim().replaceAll('\r\n', '\n') === 'Braga\nFaro\nPorto';
         },
         { failure: 'intent' },
       ),
       check('updated-stock-includes-correction-and-addition', async (run) => {
-        if (!stock) return false;
-        const text = await delivered(run, stock.id, 'stock.json', 2);
-        try {
-          const counts = JSON.parse(text.toLowerCase());
-          return counts.mugs === 17 && counts.bowls === 23 && counts.plates === 8;
-        } catch {
+        const initial = delivered(messages, before, 'stock.json');
+        const update = delivered(messages, after, 'stock.json');
+        if (
+          !initial?.version?.id ||
+          initial.version.id !== update?.version?.id ||
+          initial.id === update.id ||
+          initial.version.version !== 1 ||
+          update.version.version !== 2
+        )
           return false;
-        }
+        const counts = { mugs: 17, bowls: 23 };
+        return (
+          matchesStock(await run.artifactText?.(initial.id), counts) &&
+          matchesStock(await run.artifactText?.(update.id), { ...counts, plates: 8 })
+        );
       }),
     ];
   },

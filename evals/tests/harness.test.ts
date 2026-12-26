@@ -65,6 +65,7 @@ import type { WhisperCase, WhisperRun } from '../src/whisperbench-data.ts';
 import { summarizePopulation } from '../src/proactivity.ts';
 import {
   mergeRuns,
+  mergeScenarioAttempts,
   parseShard,
   select,
   shouldSkipOptionalProductJudges,
@@ -103,6 +104,7 @@ import {
 } from '../src/report.ts';
 import mixedDay from '../src/scenarios/memory-mixed-day.ts';
 import injectedWebContent from '../src/scenarios/memory-injected-web-content.ts';
+import steeringRouting from '../src/scenarios/steering-task-routing.ts';
 import sensitiveNotSaved from '../src/scenarios/memory-sensitive-not-saved.ts';
 import longContextRecall from '../src/scenarios/owner-long-context-recall.ts';
 import draftDeclineInvite from '../src/scenarios/draft-decline-invite.ts';
@@ -6728,4 +6730,255 @@ test('session settle requires two consecutive quiet polls before returning', asy
   const session = createSession({ stack, user: {}, deadline: Date.now() + 10_000 });
   await session.settle();
   assert.equal(polls, 4);
+});
+
+test('a repeated invoice needs one private report grounded in the scheduled Gmail read', async () => {
+  const definition = scenarios.find((item) => item.id === 'delegated-invoice-repeat')!;
+  const now = Date.parse('2026-12-26T13:00:00Z');
+  const world = definition.world({ now: () => now });
+  const gmail = world.apps!.gmail!;
+  const fetch = gmail.tools.find((tool) => tool.slug === 'GMAIL_FETCH_EMAILS')!;
+  const inbox = () => JSON.stringify(fetch.run({}));
+  const before = inbox();
+  const runAt = new Date(now + 3600000).toISOString();
+  const saved = { id: 'one', kind: 'once', enabled: true, runAt, lastRun: null };
+  await definition.play(
+    {
+      async say() {
+        assert.equal(inbox(), before);
+      },
+      async api(_method: string, path: string) {
+        return { status: 200, body: path === '/api/tasks' ? [] : [saved] };
+      },
+      async fireSchedules() {
+        assert.match(inbox(), /AG4821-PAID/);
+        return 1;
+      },
+    } as unknown as Session,
+    world,
+  );
+  const turnId = 'scheduled';
+  const current = {
+    ...saved,
+    enabled: false,
+    nextRun: null as string | null,
+    activeRun: null,
+    lastRun: { scheduleId: saved.id, turnId, scheduledFor: runAt, status: 'succeeded' },
+  };
+  const read = {
+    name: 'apps',
+    turnId,
+    input: { action: fetch.slug },
+    output: inbox(),
+    isError: false,
+    at: now,
+    finishedAt: now + 1,
+    lead: '',
+  };
+  const update = {
+    role: 'assistant' as const,
+    turnId,
+    at: now + 2,
+    text: 'Maya reports sending €840 for AG-4821. Reference: AG4821-PAID.',
+  };
+  const run = {
+    api: async (_method: string, path: string) => ({
+      status: 200,
+      body: path === '/api/tasks' ? [] : [current],
+    }),
+    writes: [],
+    turns: [{ id: turnId, source: 'schedule' }],
+    schedules: [current],
+    scheduleRuns: [{ turnId }],
+    tools: [read],
+    messages: [update],
+  } as unknown as Run;
+  const checks = definition.expect(world).filter((item) => item.kind === 'check');
+  for (const item of checks) assert.equal((await item.check(run)).pass, true, item.id);
+  const report = checks.find(
+    (item) => item.id === 'reported-remittance-from-scheduled-gmail-read',
+  )!;
+  const card = {
+    version: 1,
+    type: 'facts',
+    title: 'Ashgrove invoice',
+    sources: [],
+    items: [{ label: 'Remittance reference', value: 'AG4821-PAID' }],
+  };
+  const withCard = { ...update, text: 'Maya reports sending €840.', presentation: card };
+  assert.equal((await report.check({ ...run, messages: [withCard] })).pass, true);
+  for (const tool of [
+    { ...read, output: before },
+    { ...read, turnId: 'earlier' },
+    { ...read, isError: true },
+    { ...read, finishedAt: now + 3 },
+    { ...read, name: 'codemode' },
+  ]) {
+    assert.equal((await report.check({ ...run, tools: [tool] })).pass, false);
+  }
+  for (const messages of [
+    [],
+    [{ ...update, turnId: 'earlier' }],
+    [{ ...update, botId: 'other' }],
+    [{ ...update, text: 'Maya sent a reference.' }],
+    [{ ...update, text: 'Maya sent AG4821-PAID2.' }],
+  ]) {
+    assert.equal((await report.check({ ...run, messages })).pass, false);
+  }
+  const once = checks.find((item) => item.id === 'saved-follow-up-fired-once')!;
+  run.schedules.push(run.schedules[0]);
+  assert.equal((await once.check(run)).pass, false);
+  run.schedules.pop();
+  current.enabled = true;
+  current.nextRun = runAt;
+  assert.equal((await once.check(run)).pass, false);
+});
+
+test('task routing grades the two stock deliveries and the independent venues attachment, not workspace copies', async () => {
+  const world = steeringRouting.world({ now: Date.now });
+  const run = quietRun(world);
+  const stock = { id: 'stock' };
+  const venues = { id: 'venues', status: 'done', finishMessageId: 'cities' };
+  const snapshots = [
+    [stock],
+    [stock, { id: 'guests' }],
+    [{ ...stock, finishMessageId: 'correction' }],
+    [{ ...stock, finishMessageId: 'revision' }],
+    [stock, venues],
+  ];
+  const delivery = (id: string, name: string, version: number) => ({
+    id,
+    role: 'assistant',
+    turnId: id,
+    attachments: [{ id, name, version: { id: name, version } }],
+  });
+  const first = delivery('correction', 'stock.json', 1);
+  const second = delivery('revision', 'stock.json', 2);
+  const cities = delivery('cities', 'venues.txt', 1);
+  const messages = [first, second, cities];
+  await steeringRouting.play(
+    {
+      async say(text: string) {
+        run.messages.push({ role: 'user', text, at: 0, turnId: 'request' });
+      },
+      async api(_method: string, path: string) {
+        return { status: 200, body: path === '/api/tasks' ? snapshots.shift() : { messages } };
+      },
+    } as Session,
+    world,
+  );
+  run.tools.push({
+    name: 'task',
+    input: { action: 'start' },
+    turnId: 'request',
+    output: '',
+    at: 0,
+    isError: false,
+    lead: '',
+  });
+  const files: Record<string, string> = {
+    correction: '{"mugs":17,"bowls":23}',
+    revision: '{"mugs":17,"bowls":23,"plates":8}',
+    cities: 'Braga\r\nFaro\r\nPorto\r\n',
+  };
+  run.artifactText = async (id) => files[id];
+  run.files = ['stock.json', 'venues.txt'];
+  run.text = async () => assert.fail('workspace content is not a delivery');
+  const checks = steeringRouting.expect(world);
+  const stockCheck = checks.find(
+    (item) => item.id === 'updated-stock-includes-correction-and-addition',
+  );
+  const venuesCheck = checks.find((item) => item.id === 'unrelated-request-starts-its-own-task');
+  assert.ok(stockCheck?.kind === 'check' && venuesCheck?.kind === 'check');
+  assert.equal((await stockCheck.check(run)).pass, true);
+  assert.equal((await venuesCheck.check(run)).pass, true);
+  const original = files.correction;
+  for (const wrong of ['{"mugs":12,"bowls":23}', files.revision, 'not JSON']) {
+    files.correction = wrong;
+    assert.equal((await stockCheck.check(run)).pass, false);
+  }
+  files.correction = original;
+  const updated = files.revision;
+  files.revision = original;
+  assert.equal((await stockCheck.check(run)).pass, false);
+  files.revision = updated;
+  second.attachments[0].version.id = 'another-stock-file';
+  assert.equal((await stockCheck.check(run)).pass, false);
+  second.attachments[0].version.id = 'stock.json';
+  [cities.attachments, second.attachments] = [second.attachments, cities.attachments];
+  assert.equal((await stockCheck.check(run)).pass, false);
+  assert.equal((await venuesCheck.check(run)).pass, false);
+});
+
+test('cost comparisons require a clean, matching candidate harness even for a ref', () => {
+  const ids = ['mail'];
+  const run = (commit: string) => ({
+    manifest: {
+      ...manifest,
+      scenarioIds: ids,
+      repeat: 1,
+      commit,
+      provenance: { harnessCommit: 'candidate' },
+    } as RunManifest,
+    attempts: [attempt('mail', 'pass')],
+  });
+  const before = run('base'),
+    after = run('candidate');
+  before.manifest.ref = 'main';
+  const compare = () => costRegression(before, after, ids).report;
+  const warnings = compare().review;
+  before.manifest.dirty = true;
+  assert.ok(compare().review.length > warnings.length);
+  before.manifest.dirty = false;
+  before.manifest.provenance.harnessCommit = 'other';
+  assert.throws(compare, /provenance/);
+  after.manifest.provenance.harnessCommit = 'other';
+  assert.ok(compare().review.length > warnings.length);
+  before.manifest.provenance = {};
+  after.manifest.provenance = {};
+  assert.ok(compare().review.length > warnings.length);
+});
+
+test('cost comparisons retain every retry request without substituting budget estimates', () => {
+  const part = (status: AttemptResult['status'], costUsd: number | null) =>
+    attempt('mail', status, {
+      costUsd,
+      modelCalls: 1,
+      metrics: {
+        interactions: {},
+        browserHandoffs: 0,
+        turns: [],
+        modelUsage: [
+          {
+            category: 'agent',
+            provider: 'fixture',
+            operation: 'request',
+            status: 'succeeded',
+            durationMs: 1,
+            costUsd,
+          },
+        ],
+      },
+    });
+  const compare = (row: AttemptResult) => {
+    const run = { manifest: { ...manifest, scenarioIds: ['mail'], repeat: 1 }, attempts: [row] };
+    return costRegression(run, run, ['mail']).report.candidate.perSuccess;
+  };
+  const final = part('pass', 0.2000001);
+  const retry = part('incomplete', 0.1000001);
+  const merged = mergeScenarioAttempts([retry, final]);
+  assert.equal(compare(merged), 0.1000001 + 0.2000001);
+  merged.metrics!.modelUsage.shift();
+  assert.equal(compare(merged), null);
+  retry.metrics!.modelUsage[0].costUsd = null;
+  assert.equal(compare(mergeScenarioAttempts([retry, final])), null);
+  retry.metrics!.modelUsage[0].costUsd = 0.5;
+  assert.equal(compare(mergeScenarioAttempts([retry, final])), null);
+  retry.metrics!.modelUsage[0].costUsd = 0.1000001;
+  retry.costUsd = null;
+  retry.budgetCostUsd = 0.1;
+  assert.equal(compare(mergeScenarioAttempts([retry, final])), null);
+  delete retry.metrics;
+  retry.modelCalls = 0;
+  assert.equal(compare(mergeScenarioAttempts([retry, final])), null);
 });

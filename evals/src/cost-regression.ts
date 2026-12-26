@@ -302,8 +302,15 @@ export function costRegression(
   const blockers: string[] = [];
   const review: string[] = [];
   const incomplete: string[] = [...missing];
-  if (before.manifest.dirty || after.manifest.dirty || panel?.manifest.dirty)
-    review.push('Uncommitted sources: reproduce on clean revisions.');
+  if (
+    before.manifest.dirty !== false ||
+    after.manifest.dirty !== false ||
+    (panel && panel.manifest.dirty !== false)
+  )
+    review.push('Unverified or uncommitted sources: reproduce on clean revisions.');
+  const harness = after.manifest.provenance?.harnessCommit;
+  if (!harness || harness !== after.manifest.commit)
+    review.push('Run both versions with the evaluation harness at the candidate revision.');
   const guards = new Map(ids.map((id) => [id, requiredGuards(id)]));
   const decisions = panel ? decisionParity(panel, before.manifest, after.manifest) : null;
   if (!decisions) review.push('Decision panel missing.');
