@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { KeepOutList } from './keep-out-list';
-import { Switch } from '../ui/check-controls';
+import { Switch } from '../ui/switch';
 import { SettingRow } from '../ui/setting-row';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';

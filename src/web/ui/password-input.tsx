@@ -1,28 +1,25 @@
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type InputHTMLAttributes,
-} from 'react';
-import { EyeIcon, EyeSlashIcon } from './core-icons';
+import { useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Input as InputPrimitive } from '@base-ui/react/input';
 import { clsx as cn } from 'clsx';
-import type { Size } from './button';
-import { Tooltip } from './tooltip';
+import { Button, type Size } from './button';
+import { EyeIcon, EyeSlashIcon } from './core-icons';
+import { FieldLabel } from './field';
 
-export const PasswordInput = forwardRef<
-  HTMLInputElement,
-  Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & { revealLabel?: string; size?: Size }
->(({ className, disabled, revealLabel, size, ...props }, ref) => {
+export function PasswordInput({
+  className,
+  disabled,
+  revealLabel,
+  size,
+  ...props
+}: Omit<ComponentProps<'input'>, 'size'> & { revealLabel?: string; size?: Size }) {
   const [visible, setVisible] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  useImperativeHandle(ref, () => input.current!, []);
-  const label = revealLabel ?? (props.name === 'password' ? 'password' : 'value');
+  const wrapper = useRef<HTMLSpanElement>(null);
+  const fieldLabel = useContext(FieldLabel);
+  const secret = revealLabel ?? fieldLabel ?? (props.name === 'password' ? 'password' : 'value');
+  const label = `${visible ? 'Hide' : 'Show'} ${secret}`;
   useEffect(() => {
     const hide = () => setVisible(false);
-    const form = input.current?.form;
+    const form = wrapper.current?.closest('form');
     window.addEventListener('blur', hide);
     document.addEventListener('visibilitychange', hide);
     form?.addEventListener('reset', hide);
@@ -32,37 +29,31 @@ export const PasswordInput = forwardRef<
       form?.removeEventListener('reset', hide);
     };
   }, []);
-  useEffect(() => {
-    if (disabled) setVisible(false);
-  }, [disabled]);
+  useEffect(() => setVisible(false), [disabled]);
   return (
-    <span className="password-input" data-size={size}>
+    <span className="password-input" data-size={size} ref={wrapper}>
       <InputPrimitive
         {...props}
-        ref={input}
         className={cn('input', className)}
         type={visible ? 'text' : 'password'}
         disabled={disabled}
         data-secret-input
         data-analytics-private
       />
-      <Tooltip content={`${visible ? 'Hide' : 'Show'} ${label}`}>
-        <button
-          type="button"
-          data-size="sm"
-          className="button button-ghost button-square password-input-toggle"
-          disabled={disabled}
-          aria-label={`${visible ? 'Hide' : 'Show'} ${label}`}
-          aria-pressed={visible}
-          onClick={(event) => {
-            event.preventDefault();
-            setVisible((current) => !current);
-          }}
-        >
-          {visible ? <EyeSlashIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
-        </button>
-      </Tooltip>
+      <Button
+        type="button"
+        variant="ghost"
+        square
+        size="sm"
+        className="password-input-toggle"
+        disabled={disabled}
+        title={label}
+        aria-label={label}
+        aria-pressed={visible}
+        onClick={() => setVisible(!visible)}
+      >
+        {visible ? <EyeSlashIcon /> : <EyeIcon />}
+      </Button>
     </span>
   );
-});
-PasswordInput.displayName = 'PasswordInput';
+}

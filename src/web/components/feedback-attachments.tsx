@@ -35,7 +35,8 @@ import {
 } from '../lib/feedback-attachment';
 import { Button } from '../ui/button';
 import { AlertDialog, Dialog, DialogContent, DialogTitle } from '../ui/dialog';
-import { Toggle, ToggleGroup } from '../ui/toggle-group';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { isPrimaryModifier } from '../lib/navigation';
 import './feedback-attachments.css';
 

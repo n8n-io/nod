@@ -958,108 +958,101 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                   </Button>
                 }
               >
-                {(close) =>
-                  accounts.flatMap((connection) => {
-                    const account = accounts.length > 1 ? connectionName(connection) : undefined;
-                    const actions: Array<{
-                      label: string;
-                      note?: string;
-                      destructive?: boolean;
-                      disabled?: boolean;
-                      run?(): void;
-                    }> = [];
-                    if (connection.status === 'reconnect' && !connection.managed)
-                      actions.push({
-                        label:
-                          connection.method !== 'api_key'
-                            ? 'Reconnect'
-                            : usesServerAddress(connection.provider)
-                              ? 'Add server'
-                              : 'Add key',
-                        run: () =>
-                          startConnection(
-                            connection.provider,
-                            connection.method !== 'api_key' ? connection.id : undefined,
-                          ),
-                      });
-                    if (
-                      connection.status === 'connected' ||
-                      connection.status === 'loading' ||
-                      (connection.managed && connection.status === 'reconnect')
-                    )
-                      actions.push({
-                        label:
-                          connection.status === 'connected'
-                            ? 'Reload models'
-                            : connection.status === 'loading'
-                              ? 'Load models'
-                              : 'Try again',
-                        run: () =>
-                          void models.change(
-                            `/api/models/connections/${connection.id}/refresh`,
-                            'POST',
-                          ),
-                      });
-                    if (
-                      connection.provider === 'compatible' &&
-                      connection.status === 'connected' &&
-                      connection.models.length > 0
-                    )
-                      actions.push({
-                        label: 'Pricing',
-                        run: () => {
-                          const selected =
-                            data.selection?.connectionId === connection.id
-                              ? connection.models.find(
-                                  (item) => item.id === data.selection?.modelId,
-                                )
-                              : undefined;
-                          setPanel({
-                            type: 'pricing',
-                            provider: 'compatible',
-                            connection,
-                            model: selected ?? connection.models[0]!,
-                            dirty: false,
-                          });
+                {accounts.flatMap((connection) => {
+                  const account = accounts.length > 1 ? connectionName(connection) : undefined;
+                  const actions: Array<{
+                    label: string;
+                    note?: string;
+                    destructive?: boolean;
+                    disabled?: boolean;
+                    run?(): void;
+                  }> = [];
+                  if (connection.status === 'reconnect' && !connection.managed)
+                    actions.push({
+                      label:
+                        connection.method !== 'api_key'
+                          ? 'Reconnect'
+                          : usesServerAddress(connection.provider)
+                            ? 'Add server'
+                            : 'Add key',
+                      run: () =>
+                        startConnection(
+                          connection.provider,
+                          connection.method !== 'api_key' ? connection.id : undefined,
+                        ),
+                    });
+                  if (
+                    connection.status === 'connected' ||
+                    connection.status === 'loading' ||
+                    (connection.managed && connection.status === 'reconnect')
+                  )
+                    actions.push({
+                      label:
+                        connection.status === 'connected'
+                          ? 'Reload models'
+                          : connection.status === 'loading'
+                            ? 'Load models'
+                            : 'Try again',
+                      run: () =>
+                        void models.change(
+                          `/api/models/connections/${connection.id}/refresh`,
+                          'POST',
+                        ),
+                    });
+                  if (
+                    connection.provider === 'compatible' &&
+                    connection.status === 'connected' &&
+                    connection.models.length > 0
+                  )
+                    actions.push({
+                      label: 'Pricing',
+                      run: () => {
+                        const selected =
+                          data.selection?.connectionId === connection.id
+                            ? connection.models.find((item) => item.id === data.selection?.modelId)
+                            : undefined;
+                        setPanel({
+                          type: 'pricing',
+                          provider: 'compatible',
+                          connection,
+                          model: selected ?? connection.models[0]!,
+                          dirty: false,
+                        });
+                      },
+                    });
+                  actions.push(
+                    connection.managed
+                      ? {
+                          label: 'Remove',
+                          note: `Delete ${serverSetting(connection.provider)} in server settings`,
+                          disabled: true,
+                        }
+                      : {
+                          label: 'Remove',
+                          destructive: true,
+                          run: () =>
+                            void models
+                              .change(`/api/models/connections/${connection.id}`, 'DELETE')
+                              .then((removed) => {
+                                if (removed) addButton.current?.focus();
+                              }),
                         },
-                      });
-                    actions.push(
-                      connection.managed
-                        ? {
-                            label: 'Remove',
-                            note: `Delete ${serverSetting(connection.provider)} in server settings`,
-                            disabled: true,
-                          }
-                        : {
-                            label: 'Remove',
-                            destructive: true,
-                            run: () =>
-                              void models
-                                .change(`/api/models/connections/${connection.id}`, 'DELETE')
-                                .then((removed) => {
-                                  if (removed) addButton.current?.focus();
-                                }),
-                          },
-                    );
-                    return actions.map((action) => (
-                      <ActionMenuItem
-                        key={`${connection.id}-${action.label}`}
-                        destructive={action.destructive}
-                        disabled={action.disabled || busy}
-                        textValue={action.label}
-                        onClick={() => {
-                          close();
-                          action.run?.();
-                        }}
-                      >
-                        <span>
-                          {action.label}
-                          {(action.note ?? account) && <small>{action.note ?? account}</small>}
-                        </span>
-                      </ActionMenuItem>
-                    ));
-                  })
-                }
+                  );
+                  return actions.map((action) => (
+                    <ActionMenuItem
+                      key={`${connection.id}-${action.label}`}
+                      destructive={action.destructive}
+                      disabled={action.disabled || busy}
+                      label={action.label}
+                      onClick={action.run}
+                    >
+                      <span>
+                        {action.label}
+                        {(action.note ?? account) && <small>{action.note ?? account}</small>}
+                      </span>
+                    </ActionMenuItem>
+                  ));
+                })}
               </ActionMenu>
             </div>
           );
@@ -1592,14 +1585,7 @@ export function ModelPicker({
             <div className="model-picker-toolbar">
               <Autocomplete.Input
                 ref={searchInput}
-                render={
-                  <SearchField
-                    onClear={() => {
-                      setSearch('');
-                      searchInput.current?.focus();
-                    }}
-                  />
-                }
+                render={<SearchField onClear={() => setSearch('')} />}
                 placeholder="Search models or accounts"
                 aria-label="Search models or accounts"
                 onKeyDown={(event) => {
@@ -1626,14 +1612,7 @@ export function ModelPicker({
                     (value) => ({ value, label: modelProviderNames[value] }),
                   ),
                 ]}
-                labels={{
-                  choose: 'Filter model providers',
-                  search: 'Search model providers',
-                  placeholder: 'Search providers',
-                  clear: 'Clear provider search',
-                  list: 'Model providers',
-                  empty: 'No matching providers',
-                }}
+                noun="providers"
               />
             </div>
             <div

@@ -95,7 +95,7 @@
 .app-account-actions .account-reconnect {
   color: var(--accent);
 }
-.app-manage-dialog .account-disconnect:hover:not(:disabled) {
+.app-manage-dialog .account-disconnect:hover:not([data-disabled]) {
   color: var(--error);
   background: var(--error-soft);
 }

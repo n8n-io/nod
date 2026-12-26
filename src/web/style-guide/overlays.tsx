@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Popover } from '@base-ui/react/popover';
 import { Button } from '../ui/button';
 import {
   AlertDialog,
@@ -13,9 +12,9 @@ import {
 import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
-import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { Tooltip } from '../ui/tooltip';
-import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
+import { Menu } from '@base-ui/react/menu';
+import { ActionMenu, ActionMenuItem, ActionMenuRadioItem } from '../ui/action-menu';
 import { DotsThreeIcon, PencilSimpleIcon, GearIcon } from '../ui/common-icons';
 import { Section, Grid, Cell } from './parts';
 
@@ -34,16 +33,10 @@ export function OverlaysPage() {
                 </Button>
               }
             >
-              {(close) => (
-                <>
-                  <ActionMenuItem onClick={close}>Rename</ActionMenuItem>
-                  <ActionMenuItem onClick={close}>Duplicate</ActionMenuItem>
-                  <ActionMenuItem disabled>Share (unavailable)</ActionMenuItem>
-                  <ActionMenuItem destructive onClick={close}>
-                    Delete
-                  </ActionMenuItem>
-                </>
-              )}
+              <ActionMenuItem>Rename</ActionMenuItem>
+              <ActionMenuItem>Duplicate</ActionMenuItem>
+              <ActionMenuItem disabled>Share (unavailable)</ActionMenuItem>
+              <ActionMenuItem destructive>Delete</ActionMenuItem>
             </ActionMenu>
           </Cell>
           <Cell label="Checked items">
@@ -52,26 +45,18 @@ export function OverlaysPage() {
               align="start"
               trigger={<Button variant="outline">Sort: {menuChoice}</Button>}
             >
-              {(close) =>
-                ['newest', 'oldest', 'name'].map((choice) => (
-                  <ActionMenuItem
-                    key={choice}
-                    checked={menuChoice === choice}
-                    onClick={() => {
-                      setMenuChoice(choice);
-                      close();
-                    }}
-                  >
+              <Menu.RadioGroup value={menuChoice} onValueChange={setMenuChoice}>
+                {['newest', 'oldest', 'name'].map((choice) => (
+                  <ActionMenuRadioItem key={choice} value={choice}>
                     {choice}
-                  </ActionMenuItem>
-                ))
-              }
+                  </ActionMenuRadioItem>
+                ))}
+              </Menu.RadioGroup>
             </ActionMenu>
           </Cell>
           <Cell label="Disabled trigger">
             <ActionMenu
               label="Disabled menu"
-              disabled
               trigger={
                 <Button variant="outline" disabled>
                   Menu
@@ -128,23 +113,6 @@ export function OverlaysPage() {
                 </div>
               </DialogContent>
             </Dialog>
-          </Cell>
-        </Grid>
-      </Section>
-
-      <Section id="popovers" source="popover.tsx">
-        <Grid>
-          <Cell label="PopoverRoot + PopoverPositioner">
-            <PopoverRoot>
-              <Popover.Trigger render={<Button variant="outline" />}>Open popover</Popover.Trigger>
-              <Popover.Portal>
-                <PopoverPositioner sideOffset={8}>
-                  <Popover.Popup className="statement-pop">
-                    <p>Popover content uses the statement popover surface.</p>
-                  </Popover.Popup>
-                </PopoverPositioner>
-              </Popover.Portal>
-            </PopoverRoot>
           </Cell>
         </Grid>
       </Section>

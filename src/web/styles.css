@@ -63,7 +63,6 @@
   color: var(--color-text);
   box-shadow: var(--shadow-menu);
 }
-.menu > [role^='menuitem'],
 .menu-item {
   display: flex;
   align-items: center;
@@ -80,16 +79,14 @@
   text-align: left;
   text-decoration: none;
   cursor: pointer;
+  user-select: none;
 }
-.menu > [role^='menuitem']:hover:not(:disabled),
-.menu > [role^='menuitem']:focus-visible,
-.menu-item:hover:not(:disabled),
+.menu-item:hover:not([data-disabled]),
 .menu-item:focus-visible,
 .menu-item[data-highlighted] {
   background: var(--fill-hover);
   outline: none;
 }
-.menu > [role^='menuitem']:focus-visible,
 .menu-item:focus-visible {
   outline: 1px solid var(--color-text-tertiary);
   outline-offset: -1px;
@@ -98,8 +95,7 @@
 .menu > [aria-current='page'] {
   background: var(--fill-selected);
 }
-.menu > [role^='menuitem']:disabled,
-.menu-item:disabled {
+.menu-item[data-disabled] {
   opacity: 0.5;
   cursor: default;
 }
@@ -111,7 +107,6 @@
   accent-color: var(--accent);
 }
 @media (max-width: 640px) {
-  .menu > [role^='menuitem'],
   .menu-item {
     min-height: 44px;
   }
@@ -787,11 +782,11 @@
     background 140ms,
     transform 140ms;
 }
-.send-button:active:not(:disabled) {
+.send-button:active:not([data-disabled]) {
   background: var(--primary-pressed);
   transform: scale(0.96);
 }
-.send-button:disabled {
+.send-button[data-disabled] {
   background: var(--fill);
   color: var(--color-text-tertiary);
   box-shadow: none;
@@ -801,7 +796,7 @@
   .send-button {
     transition: background 140ms;
   }
-  .send-button:active:not(:disabled) {
+  .send-button:active:not([data-disabled]) {
     transform: none;
   }
 }
@@ -840,7 +835,7 @@
 .button.jump-latest:not(.has-unseen) {
   background: var(--surface-raised);
 }
-.button.jump-latest:not(.has-unseen):hover:not(:disabled) {
+.button.jump-latest:not(.has-unseen):hover {
   background: linear-gradient(var(--fill-hover) 0 0) var(--surface-raised);
 }
 .jump-latest.has-unseen {
@@ -848,7 +843,7 @@
   background: var(--accent);
   color: var(--color-text-inverse);
 }
-.jump-latest.has-unseen:hover:not(:disabled) {
+.jump-latest.has-unseen:hover {
   background: var(--accent);
 }
 .chat-bottom-fade {

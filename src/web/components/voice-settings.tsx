@@ -346,14 +346,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
                   label: device.label || `Microphone ${index + 1}`,
                 })),
               ]}
-              labels={{
-                choose: 'Choose microphone',
-                search: 'Search microphones',
-                placeholder: 'Search microphones',
-                clear: 'Clear microphone search',
-                list: 'Microphones',
-                empty: 'No microphones found.',
-              }}
+              noun="microphones"
             />
           ) : (
             <Button

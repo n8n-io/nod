@@ -40,7 +40,8 @@ import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics'
 import { FeedbackEditor, type FeedbackEditorHandle } from './feedback-editor';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
-import { Toggle, ToggleGroup } from '../ui/toggle-group';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import './feedback.css';
 import './editor-formatting.css';
 

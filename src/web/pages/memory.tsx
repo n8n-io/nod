@@ -46,14 +46,16 @@ import {
   skillTitle,
 } from '../../shared/memory';
 import { memoryImportPrompt, parseMemoryImport, type ImportedNote } from '../lib/memory-import';
-import { Switch } from '../ui/check-controls';
+import { Switch } from '../ui/switch';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { Field } from '../ui/field';
+import { Input, Textarea } from '../ui/input';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import { SearchField } from '../ui/search-field';
-import { Toggle, ToggleGroup } from '../ui/toggle-group';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import Select from '../ui/select';
 import { SettingRow } from '../ui/setting-row';
 import { useHistoryEntry } from '../hooks/use-history-entry';
@@ -467,8 +469,7 @@ function NoteDetail({
           }}
         >
           <Field label="Note">
-            <textarea
-              className="input"
+            <Textarea
               value={text}
               maxLength={noteChars}
               rows={4}
@@ -477,8 +478,8 @@ function NoteDetail({
             />
           </Field>
           <Field label="Keep until" hint="Optional. After this date, the note moves to Archived.">
-            <input
-              className="input memory-short-input"
+            <Input
+              className="memory-short-input"
               type="date"
               value={expires}
               min={expires === (note.expires ?? '') ? undefined : dayKey(Date.now(), format)}
@@ -747,8 +748,7 @@ function SkillDetail({
           }}
         >
           <Field label="When to use it">
-            <input
-              className="input"
+            <Input
               value={description}
               maxLength={skillDescriptionChars}
               required
@@ -757,8 +757,8 @@ function SkillDetail({
             />
           </Field>
           <Field label="Steps">
-            <textarea
-              className="input memory-skill-body"
+            <Textarea
+              className="memory-skill-body"
               value={body}
               maxLength={skillChars}
               rows={12}
@@ -1127,8 +1127,8 @@ function ImportSkill({
               </details>
             )}
             <Field label="Paste a SKILL.md or another agent’s skill">
-              <textarea
-                className="input memory-skill-body"
+              <Textarea
+                className="memory-skill-body"
                 value={text}
                 rows={usable.length ? 6 : 12}
                 autoFocus
@@ -1176,8 +1176,7 @@ function AddSkill({
         <DialogTitle>New skill</DialogTitle>
         <form className="memory-form" onSubmit={submit}>
           <Field label="Name">
-            <input
-              className="input"
+            <Input
               value={title}
               maxLength={64}
               placeholder="Supplier statement download"
@@ -1187,8 +1186,7 @@ function AddSkill({
             />
           </Field>
           <Field label="When to use it">
-            <input
-              className="input"
+            <Input
               value={description}
               maxLength={skillDescriptionChars}
               placeholder="Use when I ask for a supplier statement"
@@ -1197,8 +1195,8 @@ function AddSkill({
             />
           </Field>
           <Field label="Steps">
-            <textarea
-              className="input memory-skill-body"
+            <Textarea
+              className="memory-skill-body"
               value={body}
               maxLength={skillChars}
               rows={10}
@@ -1256,8 +1254,7 @@ function AddNote({
         <DialogTitle>Add a note</DialogTitle>
         <form className="memory-form" onSubmit={submit}>
           <Field label="Note">
-            <textarea
-              className="input"
+            <Textarea
               value={text}
               maxLength={noteChars}
               rows={3}
@@ -1275,8 +1272,8 @@ function AddNote({
             />
           </Field>
           <Field label="Keep until" hint="Optional. After this date, the note moves to Archived.">
-            <input
-              className="input memory-short-input"
+            <Input
+              className="memory-short-input"
               type="date"
               value={expires}
               min={dayKey(Date.now(), format)}

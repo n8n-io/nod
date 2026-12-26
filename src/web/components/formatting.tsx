@@ -5,7 +5,6 @@ import { errorMessage } from '../lib/api';
 import { isPrimaryModifier } from '../lib/navigation';
 import { Popover } from '@base-ui/react/popover';
 import { Notice } from '../ui/notice';
-import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { EditorLink } from './editor-link';
 
 export type FormattingCommand = 'link' | 'focus';
@@ -121,7 +120,7 @@ export function EditorFormatting({
   }, [active, controls, editor]);
   if (link && editor && active)
     return (
-      <PopoverRoot
+      <Popover.Root
         open
         onOpenChange={(open, details) => {
           if (open) return;
@@ -133,7 +132,7 @@ export function EditorFormatting({
         }}
       >
         <Popover.Portal>
-          <PopoverPositioner
+          <Popover.Positioner
             anchor={editor.view.dom}
             side="top"
             sideOffset={9}
@@ -153,9 +152,9 @@ export function EditorFormatting({
                 }}
               />
             </Popover.Popup>
-          </PopoverPositioner>
+          </Popover.Positioner>
         </Popover.Portal>
-      </PopoverRoot>
+      </Popover.Root>
     );
   if (failure)
     return (

@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { ArrowUpRightIcon, CheckIcon, CopyIcon } from '../ui/icons';
 import type { AccountControls, AccountTab } from './account-menu';
-import { Switch } from '../ui/check-controls';
+import { Switch } from '../ui/switch';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { Notice } from '../ui/notice';

@@ -15,12 +15,3 @@
   flex: none;
   color: var(--color-text-tertiary);
 }
-.select-option-label {
-  flex: 1;
-  min-width: 0;
-}
-.select-option-check {
-  display: flex;
-  flex: none;
-  color: var(--accent);
-}

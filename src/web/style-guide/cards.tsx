@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button } from '../ui/button';
-import { Switch } from '../ui/check-controls';
+import { Switch } from '../ui/switch';
 import { SettingRow } from '../ui/setting-row';
 import { ActionCard } from '../components/action-card';
 import { IntegrationCard } from '../components/integration-card';

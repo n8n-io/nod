@@ -2,11 +2,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Toast } from '@base-ui/react/toast';
 import { CircleNotchIcon, PencilSimpleIcon, PlusIcon } from '../ui/icons';
 import type { PhoneOffer, Schedule } from '../../shared/contracts';
-import { Checkbox, Switch } from '../ui/check-controls';
+import { Checkbox } from '../ui/checkbox';
+import { Switch } from '../ui/switch';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../ui/dialog';
 import { Field } from '../ui/field';
-import { Input } from '../ui/input';
+import { Input, Textarea } from '../ui/input';
 import { Notice } from '../ui/notice';
 import { PhoneOfferCard } from './phone-offer';
 import { SearchPicker, type PickerOption } from '../ui/search-picker';
@@ -252,18 +253,7 @@ function SchedulePicker({
       <span className="field-label" id={id}>
         {label}
       </span>
-      <SearchPicker
-        {...props}
-        labelledBy={id}
-        labels={{
-          choose: `Choose ${label.toLowerCase()}`,
-          search: `Search ${label.toLowerCase()}`,
-          placeholder: 'Search options',
-          clear: 'Clear search',
-          list: label,
-          empty: 'No options found.',
-        }}
-      />
+      <SearchPicker {...props} labelledBy={id} noun="options" />
     </div>
   );
 }
@@ -485,8 +475,7 @@ function ScheduleEditorForm({
           />
         </Field>
         <Field label="What Nod should do">
-          <textarea
-            className="input"
+          <Textarea
             rows={4}
             value={draft.prompt}
             required
@@ -785,8 +774,7 @@ function TaskScheduleForm({
             />
           </Field>
           <Field label="Instructions for each run">
-            <textarea
-              className="input"
+            <Textarea
               rows={5}
               value={draft.prompt}
               disabled={busy}

@@ -183,14 +183,7 @@ export default function ChatSearch({
       <Autocomplete.Root inline open={opened} filter={null} value={query} onValueChange={setQuery}>
         <Autocomplete.Input
           ref={input}
-          render={
-            <SearchField
-              onClear={() => {
-                setQuery('');
-                input.current?.focus();
-              }}
-            />
-          }
+          render={<SearchField onClear={() => setQuery('')} />}
           {...field}
           aria-describedby={`${id}-keys`}
           onKeyDown={(event) => {

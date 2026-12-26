@@ -12,7 +12,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
-import { Menu } from '@base-ui/react/menu';
+import { ContextMenu } from '@base-ui/react/context-menu';
 import type { Activity, Schedule, Task } from '../../shared/contracts';
 import { botEmojis, pickBotName, type BotOpenSource } from '../../shared/bot-profile';
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
@@ -35,8 +35,7 @@ import { sidebarItems } from '../lib/navigation';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { Loading } from '../ui/loading';
-import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from '../ui/action-menu';
-import { pointAnchor } from '../lib/point-anchor';
+import { ActionMenuItem, ActionMenuPopup } from '../ui/action-menu';
 import { sortSchedules, sortWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import { usePageData } from '../hooks/use-page-data';
@@ -72,61 +71,6 @@ function botLine(bot: Bot) {
 
 export function newBot(source: BotOpenSource) {
   window.dispatchEvent(new CustomEvent<BotOpenSource>('nod:new-bot', { detail: source }));
-}
-
-interface BotMenuTarget {
-  bot: Bot;
-  link: HTMLElement;
-  anchor: ReturnType<typeof pointAnchor>;
-  open: boolean;
-}
-
-function BotMenu({
-  target,
-  onClose,
-  onEdit,
-  onRemove,
-}: {
-  target: BotMenuTarget;
-  onClose(): void;
-  onEdit(): void;
-  onRemove(): void;
-}) {
-  const picked = useRef(false);
-  const menu = useActionMenu({
-    open: target.open,
-    onOpenChange(next) {
-      if (!next) onClose();
-    },
-    control: () => target.link,
-    restoreFocus: () => !picked.current,
-    onOpened(popup) {
-      picked.current = false;
-      focusMenuItem(popup.querySelector<HTMLElement>('[role="menuitem"]'));
-    },
-  });
-  const pick = (action: () => void) => () => {
-    picked.current = true;
-    onClose();
-    action();
-  };
-  return (
-    <Menu.Root {...menu.root}>
-      <ActionMenuPopup
-        menu={menu}
-        label={`${target.bot.name} options`}
-        className="action-menu-compact"
-        anchor={target.anchor}
-        align="start"
-        sideOffset={0}
-      >
-        <ActionMenuItem onClick={pick(onEdit)}>Edit nod</ActionMenuItem>
-        <ActionMenuItem destructive onClick={pick(onRemove)}>
-          Remove {target.bot.name}
-        </ActionMenuItem>
-      </ActionMenuPopup>
-    </Menu.Root>
-  );
 }
 
 const navBleed = 1.4;
@@ -249,7 +193,6 @@ export function BotNav({
 }) {
   const known = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
-  const [menu, setMenu] = useState<BotMenuTarget>();
   const [editing, setEditing] = useState<Bot>();
   const [removing, setRemoving] = useState<Bot>();
   const ids = bots.map((bot) => bot.id).join();
@@ -302,8 +245,6 @@ export function BotNav({
     };
     requestAnimationFrame(focus);
   };
-  const openMenu = (bot: Bot, link: HTMLElement, point: { x: number; y: number }) =>
-    setMenu({ bot, link, anchor: pointAnchor(link, point), open: true });
   return (
     <nav className="bot-nav" aria-label="Chats">
       <div className="bot-top">
@@ -360,60 +301,60 @@ export function BotNav({
                     data-bot-id={bot.id}
                     className={fresh.has(bot.id) ? 'bot-fresh' : ''}
                   >
-                    <Tooltip
-                      content={rail ? bot.name : undefined}
-                      detail={botLine(bot)}
-                      side="right"
-                    >
-                      <a
-                        href={botPath(bot.id)}
-                        className="bot-item"
-                        aria-current={active ? 'page' : undefined}
-                        onClick={chatLink(botPath(bot.id))}
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          openMenu(bot, event.currentTarget, {
-                            x: event.clientX,
-                            y: event.clientY,
-                          });
-                        }}
-                        onKeyDown={(event: KeyboardEvent<HTMLAnchorElement>) => {
-                          if (
-                            event.key !== 'ContextMenu' &&
-                            !(event.shiftKey && event.key === 'F10')
-                          )
-                            return;
-                          event.preventDefault();
-                          const box = event.currentTarget.getBoundingClientRect();
-                          openMenu(bot, event.currentTarget, { x: box.left + 24, y: box.bottom });
-                        }}
+                    <ContextMenu.Root>
+                      <Tooltip
+                        content={rail ? bot.name : undefined}
+                        detail={botLine(bot)}
+                        side="right"
                       >
-                        <BotAvatar
-                          name={bot.name}
-                          avatar={bot.avatar}
-                          status={bot.status}
-                          paused={bot.status === 'idle'}
-                          bleed={navBleed}
-                        />
-                        <span className="bot-meta">
-                          <span className="bot-name">{bot.name}</span>
-                          <span className={`bot-sub${isUnread ? ' bot-sub-unread' : ''}`}>
-                            {bot.status === 'working' ? (
-                              <LiveLine item={live} history={false} />
-                            ) : (
-                              botLine(bot)
-                            )}
+                        <ContextMenu.Trigger
+                          render={
+                            <a
+                              href={botPath(bot.id)}
+                              className="bot-item"
+                              aria-current={active ? 'page' : undefined}
+                              onClick={chatLink(botPath(bot.id))}
+                            />
+                          }
+                        >
+                          <BotAvatar
+                            name={bot.name}
+                            avatar={bot.avatar}
+                            status={bot.status}
+                            paused={bot.status === 'idle'}
+                            bleed={navBleed}
+                          />
+                          <span className="bot-meta">
+                            <span className="bot-name">{bot.name}</span>
+                            <span className={`bot-sub${isUnread ? ' bot-sub-unread' : ''}`}>
+                              {bot.status === 'working' ? (
+                                <LiveLine item={live} history={false} />
+                              ) : (
+                                botLine(bot)
+                              )}
+                            </span>
                           </span>
-                        </span>
-                        {bot.status === 'working' && <span className="sr-only">Working</span>}
-                        {bot.status === 'needs_you' && <span className="sr-only">Needs you</span>}
-                        {isUnread && (
-                          <span className="bot-dot" style={dotColor(bot.avatar)}>
-                            <span className="sr-only">Unread</span>
-                          </span>
-                        )}
-                      </a>
-                    </Tooltip>
+                          {bot.status === 'working' && <span className="sr-only">Working</span>}
+                          {bot.status === 'needs_you' && <span className="sr-only">Needs you</span>}
+                          {isUnread && (
+                            <span className="bot-dot" style={dotColor(bot.avatar)}>
+                              <span className="sr-only">Unread</span>
+                            </span>
+                          )}
+                        </ContextMenu.Trigger>
+                      </Tooltip>
+                      <ActionMenuPopup
+                        label={`${bot.name} options`}
+                        className="action-menu-compact"
+                        align="start"
+                        sideOffset={0}
+                      >
+                        <ActionMenuItem onClick={() => setEditing(bot)}>Edit nod</ActionMenuItem>
+                        <ActionMenuItem destructive onClick={() => setRemoving(bot)}>
+                          Remove {bot.name}
+                        </ActionMenuItem>
+                      </ActionMenuPopup>
+                    </ContextMenu.Root>
                   </li>
                 );
               })}
@@ -448,14 +389,6 @@ export function BotNav({
           </Suspense>
         )}
       </div>
-      {menu && (
-        <BotMenu
-          target={menu}
-          onClose={() => setMenu((current) => current && { ...current, open: false })}
-          onEdit={() => setEditing(menu.bot)}
-          onRemove={() => setRemoving(menu.bot)}
-        />
-      )}
       {editing && (
         <Suspense fallback={<PendingDialog onClose={() => setEditing(undefined)} />}>
           <EditBotDialog key={editing.id} bot={editing} onClose={() => setEditing(undefined)} />

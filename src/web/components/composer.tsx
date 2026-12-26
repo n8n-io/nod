@@ -1282,9 +1282,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             <MicrophonePicker
               recorder={recorder}
               disabled={!active || !ready || !recorder.supported || hasRecording}
-              triggerDisabled={microphoneDisabled}
-              hint={microphoneTitle}
-              shortcut={shortcutLabel('d', mac)}
               setupOpen={showAudioSetup}
               onSetupOpenChange={setShowAudioSetup}
               setup={<VoiceSetup error={recorder.error} onRetry={retryAudio} />}
@@ -1296,6 +1293,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 className={`record-button${recorder.phase === 'recording' ? ' is-recording' : ''}${audioFailure ? ' has-error' : ''}`}
                 aria-label={microphoneLabel}
                 aria-description={microphoneTitle}
+                title={showAudioSetup ? undefined : microphoneTitle}
+                shortcut={shortcutLabel('d', mac)}
                 aria-haspopup={canRecord ? 'menu' : 'dialog'}
                 aria-expanded={showAudioSetup || undefined}
                 aria-keyshortcuts={`${mac ? 'Meta+D' : 'Control+D'} Shift+F10 Alt+ArrowDown`}

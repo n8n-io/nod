@@ -3,7 +3,7 @@ import type { FeedbackReceipt, StartupFeedbackContext } from '../../src/shared/f
 import { feedbackLimits } from '../../src/shared/feedback';
 import { Button } from '../../src/web/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../../src/web/ui/dialog';
-import { Checkbox } from '../../src/web/ui/check-controls';
+import { Checkbox } from '../../src/web/ui/checkbox';
 import './feedback.css';
 
 export type StartupFeedbackDesktop = {

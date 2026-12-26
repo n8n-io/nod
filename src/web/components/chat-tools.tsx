@@ -152,12 +152,9 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
           {!ChatSearch || composing ? (
             <SearchField
               {...field}
-              inputRef={pendingInput}
+              ref={pendingInput}
               value={query}
-              onClear={() => {
-                setQuery('');
-                input.current?.focus();
-              }}
+              onClear={() => setQuery('')}
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={() => setComposing(false)}
               onChange={(event) => setQuery(event.target.value)}

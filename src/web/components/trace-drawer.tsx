@@ -2,7 +2,7 @@ import { trackResize } from '../lib/track-resize';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, errorMessage } from '../lib/api';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
-import { Tabs } from '../ui/tabs';
+import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
 import { Button } from '../ui/button';
 import { Loading } from '../ui/loading';
 import { SearchField } from '../ui/search-field';
@@ -724,20 +724,18 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
             </div>
           </dl>
         )}
-        <Tabs
-          id={id}
-          panelId={`${id}-panel`}
-          label="Trace view"
-          items={views}
-          value={view}
-          onValueChange={setView}
-          variant="underline"
-          size="sm"
-          className="trace-tabs"
-        />
-        <div id={`${id}-panel`} role="tabpanel" className="artifact-drawer-body trace-body">
-          {body}
-        </div>
+        <Tabs value={view} onValueChange={setView}>
+          <TabsList
+            label="Trace view"
+            items={views}
+            variant="underline"
+            size="sm"
+            className="trace-tabs"
+          />
+          <TabsPanel value={view} className="artifact-drawer-body trace-body">
+            {body}
+          </TabsPanel>
+        </Tabs>
       </div>
     </aside>
   );

@@ -5,7 +5,7 @@ import type { HourCycle } from '../../shared/contracts';
 import type { AccountControls } from './account-menu';
 import type { useDesktopSettings } from './desktop-settings';
 import { MinusIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
-import { Switch } from '../ui/check-controls';
+import { Switch } from '../ui/switch';
 import { Button } from '../ui/button';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
@@ -35,7 +35,6 @@ import {
   regionLocale,
   regions,
   useBrowserRegion,
-  usesTwelveHourClock,
 } from '../lib/date-format';
 
 const clocks: Array<{ value: HourCycle; label: string }> = [
@@ -48,14 +47,6 @@ const themes: Array<{ value: AccountTheme; label: string; icon: ReactNode }> = [
   { value: 'dark', label: 'Dark', icon: <MoonIcon size="sm" aria-hidden="true" /> },
   { value: 'system', label: 'System', icon: <MonitorIcon size="sm" aria-hidden="true" /> },
 ];
-const regionLabels = {
-  choose: 'Choose region',
-  search: 'Search regions',
-  placeholder: 'Search country or region',
-  clear: 'Clear region search',
-  list: 'Regions',
-  empty: 'No regions found.',
-};
 const fontSizeSteps = [0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 function FontSizeControls() {
@@ -286,9 +277,9 @@ export function GeneralPreferences({
               <SearchPicker
                 value={region}
                 options={regionOptions}
-                labels={regionLabels}
+                noun="regions"
                 labelledBy={`${id}-region`}
-                disabled={busy}
+                readOnly={busy}
                 onChange={(value) => {
                   if (value !== region)
                     void save({ locale: value === 'auto' ? null : regionLocale(value) });
@@ -312,7 +303,7 @@ export function GeneralPreferences({
               <TimeZonePicker
                 value={format.timeZone}
                 labelledBy={`${id}-zone`}
-                disabled={busy}
+                readOnly={busy}
                 onChange={(timeZone) => {
                   if (timeZone !== data.timeZone) void save({ timeZone });
                 }}
@@ -519,19 +510,14 @@ export function QuietHours() {
           />
         </SettingRow>
         {draft.quietHoursEnabled && (
-          <div
-            className="account-quiet-times"
-            data-cycle={usesTwelveHourClock(format) ? 'h12' : 'h23'}
-          >
+          <div className="account-quiet-times">
             <TimePicker
-              id={`${id}-start`}
               label="From"
               format={format}
               value={draft.quietStart}
               onChange={(quietStart) => change({ quietStart }, 600)}
             />
             <TimePicker
-              id={`${id}-end`}
               label="Until"
               format={format}
               value={draft.quietEnd}

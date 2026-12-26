@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { CreditCardIcon, GlobeIcon } from '../ui/icons';
 import type { VaultEntry, VaultEntryDetails, VaultListEntry } from '../../shared/contracts';
 import { api, ApiError } from '../lib/api';
-import { Checkbox } from '../ui/check-controls';
+import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { Field } from '../ui/field';
 import { Input } from '../ui/input';

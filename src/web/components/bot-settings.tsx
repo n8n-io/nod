@@ -14,11 +14,10 @@ import { toast } from './bot-toast';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
-import { Input } from '../ui/input';
+import { Input, Textarea } from '../ui/input';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
-import { PopoverPositioner, PopoverRoot } from '../ui/popover';
-import { Tabs } from '../ui/tabs';
+import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
 import { PanelWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import './bot-settings.css';
@@ -195,7 +194,6 @@ function AvatarMenu({
   onCustomize?(): void;
   onClose(): void;
 }) {
-  const id = useId();
   const file = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<'emoji' | 'upload'>('emoji');
   const [busy, setBusy] = useState(false);
@@ -218,18 +216,9 @@ function AvatarMenu({
           Customize 3D avatar…
         </Button>
       )}
-      <Tabs
-        id={`${id}-tab`}
-        panelId={`${id}-panel`}
-        label="Avatar type"
-        className="avatar-tabs"
-        size="sm"
-        items={avatarTabs}
-        value={tab}
-        onValueChange={setTab}
-      />
-      <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${tab}`}>
-        {tab === 'emoji' ? (
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList label="Avatar type" className="avatar-tabs" size="sm" items={avatarTabs} />
+        <TabsPanel value="emoji">
           <div className="avatar-catalog">
             <Suspense fallback={<Loading />}>
               <EmojiCatalog
@@ -239,7 +228,8 @@ function AvatarMenu({
               />
             </Suspense>
           </div>
-        ) : (
+        </TabsPanel>
+        <TabsPanel value="upload">
           <div className="avatar-upload">
             <input
               ref={file}
@@ -257,8 +247,8 @@ function AvatarMenu({
             </Button>
             <span className="avatar-hint">PNG or JPG, square works best.</span>
           </div>
-        )}
-      </div>
+        </TabsPanel>
+      </Tabs>
       <Popover.Close className="sr-only">Close</Popover.Close>
     </>
   );
@@ -304,7 +294,7 @@ function AvatarField({
   const fallback = parseClayAvatar(avatar) ?? defaultBotClayAvatar;
   return (
     <span className="avatar-wrap">
-      <PopoverRoot
+      <Popover.Root
         open={menuOpen}
         onOpenChange={(next, details) => {
           if (available && details.reason === 'trigger-press') customize();
@@ -334,7 +324,7 @@ function AvatarField({
           </span>
         </Popover.Trigger>
         <Popover.Portal>
-          <PopoverPositioner
+          <Popover.Positioner
             className="avatar-positioner"
             align="start"
             sideOffset={6}
@@ -351,9 +341,9 @@ function AvatarField({
                 onClose={() => setMenuOpen(false)}
               />
             </Popover.Popup>
-          </PopoverPositioner>
+          </Popover.Positioner>
         </Popover.Portal>
-      </PopoverRoot>
+      </Popover.Root>
       {bot
         ? clayOpen && <EditBotDialog bot={bot} onClose={() => setClayOpen(false)} />
         : available && (
@@ -580,8 +570,7 @@ function InstructionsDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
             void save();
           }}
         >
-          <textarea
-            className="input"
+          <Textarea
             value={value}
             rows={10}
             autoFocus
@@ -670,76 +659,69 @@ export function BotPanelContent({
           </div>
         </div>
       </div>
-      <Tabs
-        id="panel-tabs"
-        panelId="panel-body"
-        label={bot ? `${bot.name} panel` : 'Nod panel'}
-        className="panel-tabs"
-        items={[
-          { value: 'work', label: 'Tasks' },
-          { value: 'settings', label: 'Settings' },
-        ]}
-        value={tab}
-        onValueChange={setTab}
-      />
-      <div
-        className="panel-body"
-        id="panel-body"
-        role="tabpanel"
-        aria-labelledby={`panel-tabs-${tab}`}
-      >
-        {tab === 'work' ? (
-          <PanelWork
-            botId={bot?.id}
-            name={bot?.name ?? 'Nod'}
-            tasks={tasks}
-            onOpen={onOpen}
-            onAsk={onAsk}
-          />
-        ) : bot ? (
-          <>
-            <div className="panel-rows">
-              <div className="panel-row">
-                <div className="panel-row-head panel-row-still">
-                  <span>Model</span>
-                  <Suspense fallback={null}>
-                    <BotModel bot={bot} />
-                  </Suspense>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList
+          label={bot ? `${bot.name} panel` : 'Nod panel'}
+          className="panel-tabs"
+          items={[
+            { value: 'work', label: 'Tasks' },
+            { value: 'settings', label: 'Settings' },
+          ]}
+        />
+        <TabsPanel value={tab} className="panel-body">
+          {tab === 'work' ? (
+            <PanelWork
+              botId={bot?.id}
+              name={bot?.name ?? 'Nod'}
+              tasks={tasks}
+              onOpen={onOpen}
+              onAsk={onAsk}
+            />
+          ) : bot ? (
+            <>
+              <div className="panel-rows">
+                <div className="panel-row">
+                  <div className="panel-row-head panel-row-still">
+                    <span>Model</span>
+                    <Suspense fallback={null}>
+                      <BotModel bot={bot} />
+                    </Suspense>
+                  </div>
+                </div>
+                <div className="panel-row">
+                  <InstructionsRow key={bot.id} bot={bot} />
                 </div>
               </div>
-              <div className="panel-row">
-                <InstructionsRow key={bot.id} bot={bot} />
-              </div>
-            </div>
-            <RemoveBotLink key={bot.id} bot={bot} />
-          </>
-        ) : (
-          <>
-            <div className="panel-rows">
-              <div className="panel-row">
-                <div className="panel-row-head panel-row-still">
-                  <span>Model</span>
-                  <span className="panel-row-value">
-                    <NodModelName />
-                  </span>
+              <RemoveBotLink key={bot.id} bot={bot} />
+            </>
+          ) : (
+            <>
+              <div className="panel-rows">
+                <div className="panel-row">
+                  <div className="panel-row-head panel-row-still">
+                    <span>Model</span>
+                    <span className="panel-row-value">
+                      <NodModelName />
+                    </span>
+                  </div>
+                </div>
+                <div className="panel-row">
+                  <div className="panel-row-head panel-row-still">
+                    <span>Apps</span>
+                    <span className="panel-row-value">All connected apps</span>
+                  </div>
+                </div>
+                <div className="panel-row">
+                  <div className="panel-row-head panel-row-still">
+                    <span>Memory</span>
+                    <span className="panel-row-value">Yours</span>
+                  </div>
                 </div>
               </div>
-              <div className="panel-row">
-                <div className="panel-row-head panel-row-still">
-                  <span>Apps</span>
-                  <span className="panel-row-value">All connected apps</span>
-                </div>
-              </div>
-              <div className="panel-row">
-                <div className="panel-row-head panel-row-still">
-                  <span>Memory</span>
-                  <span className="panel-row-value">Yours</span>
-                </div>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+            </>
+          )}
+        </TabsPanel>
+      </Tabs>
     </>
   );
 }
