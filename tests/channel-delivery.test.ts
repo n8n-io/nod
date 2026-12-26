@@ -5141,7 +5141,7 @@ test(
 );
 
 test(
-  'Telegram refusals resend only the refused part, and an unclear or final failure is told once and never resent',
+  'Telegram refusals resend only the refused part, also after a restart, and an unclear, final or too long failure is told once and never resent',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
   async (t) => {
     const { pool, receive, create, transport, schedulesFor, run, notices } =
@@ -5196,7 +5196,7 @@ test(
     let versions = 0;
     let stored = true;
     transport.channels[0]!.supportsAttachments = true;
-    const channels = await create({
+    const options: Parameters<typeof create>[0] = {
       resolveAttachments: async () => {
         if (!stored) throw new Error('Synthetic file was deleted.');
         return [
@@ -5213,7 +5213,12 @@ test(
         if (input.files) return `${input.files.join()} stayed in Nod`;
         return `${`${'x'.repeat(3000)}\n\n`.repeat(versions++)}${input.text}`;
       },
-    });
+    };
+    let channels = await create(options);
+    const restart = async () => {
+      await channels.close();
+      channels = await create(options);
+    };
     const outbox = async () =>
       (
         await pool.query(
@@ -5224,12 +5229,15 @@ test(
     try {
       receive('111', 'owner-wrote', 'synthetic-chat');
       await channels.drain();
-      const schedules = await schedulesFor(channels.ownerChannel, channels.paired);
+      const schedules = await schedulesFor(
+        (client) => channels.ownerChannel(client),
+        () => channels.paired(),
+      );
       const delivery = async (scheduleId: string) =>
         (await schedules.history({ scheduleId })).runs[0]!.delivery;
 
       const long = `${'a'.repeat(3000)}\n\n${'b'.repeat(3000)}`;
-      answers.push('accept', refusal(429, 'Too Many Requests: retry after 1', 0.4));
+      answers.push('accept', refusal(429, 'Too Many Requests: retry after 60', 60));
       const brief = await run(schedules, 'Synthetic long brief', long);
       await channels.drain();
       assert.deepEqual(accepted.splice(0), ['a'.repeat(3000)]);
@@ -5238,7 +5246,10 @@ test(
       await run(schedules, 'Synthetic later brief', 'Later');
       await channels.drain();
       assert.equal(attempts, 2);
-      await sleep(450);
+      await restart();
+      await channels.drain();
+      assert.equal(attempts, 2);
+      await pool.query('UPDATE channel_outbox SET retry_at=now() WHERE retry_at>now()');
       await channels.drain();
       assert.deepEqual(accepted.splice(0), ['b'.repeat(3000), 'Later']);
       assert.equal((await delivery(brief.scheduleId))!.result, 'sent');
@@ -5252,6 +5263,7 @@ test(
       ]);
       await channels.drain();
       stored = false;
+      await restart();
       await sleep(80);
       await channels.drain();
       assert.deepEqual(accepted.splice(0), [
@@ -5297,6 +5309,24 @@ test(
       assert.equal((await delivery(limited.scheduleId))!.result, 'blocked');
       assert.deepEqual(accepted, []);
       assert.equal((await notices()).length, 3);
+
+      attempts = 0;
+      answers.splice(0, answers.length, refusal(429, 'Too Many Requests', 901));
+      const tooLong = await run(schedules, 'Synthetic too long brief', 'Too long');
+      await channels.drain();
+      await channels.drain();
+      assert.equal(attempts, 1);
+      assert.equal((await delivery(tooLong.scheduleId))!.result, 'blocked');
+      assert.deepEqual((await notices()).slice(3), [
+        '“Synthetic too long brief” ran, but its result didn’t reach Telegram: Too Many Requests (HTTP 429). It’s here in Nod.',
+      ]);
+      answers.push(refusal(429, 'Too Many Requests', 900));
+      const longest = await run(schedules, 'Synthetic longest wait brief', 'Longest wait');
+      await channels.drain();
+      await channels.drain();
+      assert.equal(attempts, 2);
+      assert.equal((await delivery(longest.scheduleId))!.result, 'waiting');
+      assert.equal((await notices()).length, 4);
     } finally {
       await channels.close();
     }
