@@ -1,0 +1,27 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Roam Virtual Office",
+  "icon": "./io.n8n.nod/icon.png",
+  "categories": ["Communication"],
+  "connection": {
+    "type": "mcp",
+    "server": "roam",
+    "authentication": ["oauth2"]
+  },
+  "prompts": [
+    "What did we decide about pricing in last week's meetings?",
+    "List the action items from my meetings today.",
+    "Find the chat thread about the launch plan and summarize it.",
+    "Post these notes to the design channel in Roam."
+  ],
+  "requirements": [
+    "A member of a Roam virtual office whose admin allows MCP connections in Administration > Developer.",
+    "By default a Roam admin approves each new connection. Until then, Roam lists its tools but every tool call returns an approval error.",
+    "Nod reads and posts only in the meetings, chats and calendars that member can access."
+  ],
+  "limitations": [
+    "Sign-in grants Roam's default MCP scope set, which includes its write tools. Roam offers no narrower scope choice for an OAuth connection.",
+    "Meetings without a recording have no summary, action items or transcript.",
+    "This app does not start automatic monitoring from its MCP connection alone."
+  ]
+}
