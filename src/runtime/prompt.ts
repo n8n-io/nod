@@ -38,7 +38,7 @@ const parallelReads = 'Run independent reads in parallel. Use direct calls for s
 const crossChannelPrecheckGuide =
   'Before asking the owner or proposing an external send, share, schedule change or commitment, run parallel read-only checks across relevant connected personal sources (notes/Notion/Docs/Drive, mail, messages/Slack, calendar) for the people, dates, IDs and topics in the request. Prefer the newest verified update across channels over older messages or calendar entries. Actively check for and surface privacy, custody, confidentiality or do-not-share restrictions from notes, mail, messages or memory before acting—never share restricted details or assume silence means permission.';
 const listProcessing =
-  'Use codemode for dependent reads and lists. Check fields and follow cursors. A missing field does not mean an empty list. Keep pages in variables. Use store/load for small values. Return only matches, counts and evidence. Codemode has no Intl.';
+  'Use codemode for dependent reads and lists. Every runtime tool is callable in a script except codemode itself and nod_tool_search; ALL_TOOLS lists them and searchTools finds one by topic. Check fields and follow cursors. A missing field does not mean an empty list. Keep pages in variables. Use store/load for small values. Return only matches, counts and evidence. Codemode has no Intl.';
 const delegation =
   'Use delegate when the owner asks for helpers or parallel reads cannot cover slow, independent research or browser work. Give each helper a distinct part. Do not repeat it.';
 
