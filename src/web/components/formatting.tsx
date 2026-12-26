@@ -4,7 +4,8 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { errorMessage } from '../lib/api';
 import { isPrimaryModifier } from '../lib/navigation';
 import { Popover } from '@base-ui/react/popover';
-import { PopoverPositioner, PopoverRoot, Notice } from './ui';
+import { Notice } from '../ui/notice';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { EditorLink } from './editor-link';
 
 export type FormattingCommand = 'link' | 'focus';

@@ -1822,9 +1822,23 @@ test(
           };
           const stuck = await started();
           await wait(stuck);
+          const stuckTask = randomUUID();
+          await db.pool.query(
+            `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+             SELECT $1,owner_id,id,session_id,'Synthetic run task','Synthetic result','Working' FROM turns WHERE id=$2`,
+            [stuckTask, stuck],
+          );
+          await db.pool.query('UPDATE turns SET task_id=$1 WHERE id=$2', [stuckTask, stuck]);
           assert.equal((await active())?.status, 'waiting');
           const next = await started();
           assert.equal(await status(stuck), 'cancelled');
+          assert.deepEqual(
+            (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [stuckTask]))
+              .rows[0],
+            { state: 'cancelled', cancel_reason: 'schedule_changed' },
+          );
+          await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [stuckTask]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [stuckTask]);
           await wait(next);
           const renamed = await request('PATCH', `/api/schedules/${schedule.id}`, {
             title: 'Synthetic renamed check',
@@ -1978,11 +1992,28 @@ test(
               times[0].scheduled_for.toISOString(),
               times[1].scheduled_for.toISOString(),
             );
+            const laterTask = randomUUID();
+            await db.pool.query(
+              `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+               SELECT $1,owner_id,id,session_id,'Synthetic run task','Synthetic result','Working' FROM turns WHERE id=$2`,
+              [laterTask, later],
+            );
+            await db.pool.query('UPDATE turns SET task_id=$1 WHERE id=$2', [laterTask, later]);
             const response = await request(
               'POST',
               `/api/schedules/${schedule.id}/runs/${later}/stop`,
             );
             assert.equal(response.statusCode, 200, response.body);
+            assert.deepEqual(
+              (
+                await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [
+                  laterTask,
+                ])
+              ).rows[0],
+              { state: 'cancelled', cancel_reason: 'owner_stopped' },
+            );
+            await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [laterTask]);
+            await db.pool.query('DELETE FROM tasks WHERE id=$1', [laterTask]);
             const nextJob = await jobFor(schedule.id);
             clock = new Date(nextJob.data.scheduledFor);
             await deliver([nextJob]);
@@ -2514,7 +2545,27 @@ test(
             channels: providers,
           });
 
+          const clearedTask = randomUUID();
+          await db.pool.query(
+            `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+             SELECT $1,owner_id,id,session_id,'Synthetic chat task','Synthetic result','Working' FROM turns WHERE id=$2`,
+            [clearedTask, folded.turnId],
+          );
+          await db.pool.query('UPDATE turns SET task_id=$1 WHERE id=$2', [
+            clearedTask,
+            folded.turnId,
+          ]);
           await thread.clearChatContext(undefined, randomUUID(), { channel: 'web' });
+          assert.deepEqual(
+            (
+              await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [
+                clearedTask,
+              ])
+            ).rows[0],
+            { state: 'cancelled', cancel_reason: 'chat_cleared' },
+          );
+          await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [clearedTask]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [clearedTask]);
           assert.equal(await phoneOffer.pending(), undefined);
 
           const second = await thread.submitUserMessage('Second web question.', [], {
@@ -3881,6 +3932,152 @@ test('waiting scheduled runs open their pending question without starting anothe
   oneTime = { ...oneTime, activeRun: null };
   await act(async () => pageDataCache.refresh('/api/schedules', true));
   assert.equal(inactive.open, true);
+});
+
+test('failed app reads on scheduled runs keep Run now and are not classified as model failures', async (t) => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+    url: 'https://nod.example.test/tasks',
+    pretendToBeVisual: true,
+  });
+  const globals = {
+    window: dom.window,
+    document: dom.window.document,
+    navigator: dom.window.navigator,
+    HTMLElement: dom.window.HTMLElement,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    Event: dom.window.Event,
+    CustomEvent: dom.window.CustomEvent,
+    MutationObserver: dom.window.MutationObserver,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const originals = new Map(
+    Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
+  );
+  for (const [key, value] of Object.entries(globals))
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  const { act, createElement } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { ScheduleRunTrack } = await import('../src/web/components/schedule-run.tsx');
+  const { pageDataCache } = await import('../src/web/lib/page-data-cache.ts');
+  const { Scheduled } = await import('../src/web/pages/tasks.tsx');
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  t.after(async () => {
+    await act(async () => root.unmount());
+    pageDataCache.clear();
+    dom.window.close();
+    for (const [key, value] of originals)
+      if (value) Object.defineProperty(globalThis, key, value);
+      else Reflect.deleteProperty(globalThis, key);
+  });
+
+  const baseNotice = {
+    version: 1 as const,
+    type: 'schedule-run' as const,
+    sources: [],
+    scheduleId: randomUUID(),
+    revision: 1,
+    title: 'Synthetic inbox brief',
+    dueAt: '2035-10-25T09:00:00.000Z',
+    startedAt: '2035-10-25T09:00:05.000Z',
+    timeZone: 'UTC',
+    skipped: [],
+    outcome: 'failed' as const,
+  };
+
+  await act(async () =>
+    root.render(
+      createElement(ScheduleRunTrack, {
+        run: {
+          ...baseNotice,
+          reason: 'upstream HTTP 401: Synthetic app token expired.',
+        },
+      }),
+    ),
+  );
+  assert.match(dom.window.document.body.textContent ?? '', /Run now/);
+  assert.match(dom.window.document.body.textContent ?? '', /Synthetic app token expired/);
+  assert.equal(dom.window.document.querySelector('a[href="/settings/models"]'), null);
+
+  await act(async () =>
+    root.render(
+      createElement(ScheduleRunTrack, {
+        run: {
+          ...baseNotice,
+          reason: 'OpenAI HTTP 401: Invalid API key.',
+          link: 'models',
+        },
+      }),
+    ),
+  );
+  assert.doesNotMatch(dom.window.document.body.textContent ?? '', /Run now/);
+  assert.ok(dom.window.document.querySelector('a[href="/settings/models"]'));
+
+  await act(async () =>
+    root.render(
+      createElement(ScheduleRunTrack, {
+        run: { ...baseNotice, reason: 'Synthetic app is down.', acted: true },
+      }),
+    ),
+  );
+  assert.match(dom.window.document.body.textContent ?? '', /Synthetic app is down/);
+  assert.equal(dom.window.document.querySelector('button'), null);
+
+  pageDataCache.clear();
+  const scheduleId = randomUUID();
+  const appFailedRun: ScheduleRun = {
+    id: randomUUID(),
+    scheduleId,
+    title: 'Synthetic inbox brief',
+    turnId: randomUUID(),
+    scheduledFor: '2035-10-25T09:00:00.000Z',
+    timeZone: 'UTC',
+    createdAt: '2035-10-25T09:00:05.000Z',
+    status: 'failed',
+    error: 'upstream HTTP 401: Synthetic app token expired.',
+    observation: null,
+    messageId: null,
+    messagePreview: null,
+    messageText: null,
+    attachmentMessageId: null,
+  };
+  const schedule: Schedule = {
+    id: scheduleId,
+    title: appFailedRun.title,
+    prompt: 'Summarize unread mail.',
+    kind: 'recurring',
+    cron: '0 9 * * *',
+    runAt: null,
+    timeZone: 'UTC',
+    enabled: true,
+    revision: 1,
+    nextRun: '2035-10-26T09:00:00.000Z',
+    lastRun: appFailedRun,
+    activeRun: null,
+    baselineObservation: null,
+    watch: null,
+    monthlyUsd: null,
+    runUsd: null,
+    model: null,
+  };
+  const historyPath = `/api/schedule-runs?scheduleId=${schedule.id}&limit=10`;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path === '/api/schedules') return Response.json([schedule]);
+    if (path === '/api/tasks') return Response.json([]);
+    assert.equal(path, historyPath);
+    return Response.json({ runs: [appFailedRun], nextCursor: null });
+  });
+  await pageDataCache.refresh('/api/schedules');
+  await act(async () => root.render(createElement(Scheduled, { onAsk: () => {} })));
+  const toggle = dom.window.document.querySelector<HTMLButtonElement>('button.schedule-row-title');
+  assert.ok(toggle);
+  await act(async () => toggle.click());
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  assert.match(dom.window.document.body.textContent ?? '', /Synthetic app token expired/);
+  assert.equal(dom.window.document.querySelector('a[href="/settings/models"]'), null);
 });
 
 test(

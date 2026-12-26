@@ -1,6 +1,6 @@
-import { X } from './icons';
-import { Button } from './ui';
-import { SettingRow } from './setting-row';
+import { XIcon } from '../ui/icons';
+import { Button } from '../ui/button';
+import { SettingRow } from '../ui/setting-row';
 
 export function KeepOutList({
   title,
@@ -28,12 +28,11 @@ export function KeepOutList({
         >
           <Button
             variant="ghost"
-            size="sm"
             aria-label={removeLabel(item)}
             disabled={disabled}
             onClick={() => onRemove(item)}
           >
-            <X size={14} aria-hidden="true" />
+            <XIcon size="sm" aria-hidden="true" />
           </Button>
         </SettingRow>
       ))}

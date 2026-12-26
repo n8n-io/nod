@@ -15,9 +15,16 @@ import { Popover } from '@base-ui/react/popover';
 import { parseClayAvatar } from '../../shared/clay-avatar';
 import { TaskMark } from './task-mark';
 import { ChatBot, ChatBots, botIdOf, botPath, focusMessage, type Bot } from '../lib/bots';
-import { navigate } from '../lib/navigation';
+import { openWork } from '../lib/open-work';
 import { createPortal } from 'react-dom';
-import { CalendarClock, Copy, Check, CornerUpLeft, Ellipsis, SmilePlus } from './common-icons';
+import {
+  CalendarDotsIcon,
+  CopyIcon,
+  CheckIcon,
+  ArrowBendUpLeftIcon,
+  DotsThreeIcon,
+  SmileyIcon,
+} from '../ui/common-icons';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type rehypeRaw from 'rehype-raw';
@@ -31,8 +38,12 @@ import { ModelFailureCard, type ModelRecovery } from './model-failure';
 import { LiveLine } from './live-line';
 import { reactionEmoji } from '../../shared/emoji';
 import { usePresentations } from '../hooks/use-presentations';
-import { Button, Loading, Notice, PopoverPositioner, PopoverRoot } from './ui';
-import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from './action-menu';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
+import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from '../ui/action-menu';
+import { pointAnchor } from '../lib/point-anchor';
 import { errorMessage, post } from '../lib/api';
 import {
   analyticsForCurrentSession,
@@ -55,13 +66,7 @@ import {
   remarkLinkDestinations,
 } from '../lib/markdown';
 import { nextReaction, reactionName } from '../lib/reactions';
-const SetupActions = lazy(() =>
-  Promise.all([
-    import('./setup-link'),
-    import.meta.env?.SSR === false && import('./app-discovery-dialog.css'),
-    import.meta.env?.SSR === false && import('./app-connection-dialog.css'),
-  ]).then(([m]) => ({ default: m.SetupActions })),
-);
+const SetupActions = lazy(() => import('./setup-link').then((m) => ({ default: m.SetupActions })));
 import { TelegramChatLink, useTelegramChatUrl } from './telegram-chat-link';
 import { loadAttachmentStyles, messageFiles } from './attachment-files';
 
@@ -77,11 +82,13 @@ import {
   MessageLinkTooltip,
   useMessageLinkPreview,
 } from './message-link-tooltip';
-import { Tooltip, TooltipGroup, TooltipTrigger } from './tooltip';
+import { Tooltip, TooltipGroup, TooltipTrigger } from '../ui/tooltip';
 import type { ImagePreview } from './attachment-images';
 import { CardPickContext, type CardPick } from './card-pick-context';
 import { formatFullDateTime, formatTime, useDateFormat } from '../lib/date-format';
 import { copyContent, selectedText } from '../lib/clipboard';
+import './message-actions.css';
+import './message.css';
 
 const Choices = lazy(() =>
   import('./answer-choices').then(
@@ -161,9 +168,9 @@ function CopyBlock({ children, table = false }: { children: React.ReactNode; tab
           aria-label={status === 'Copied' ? 'Copied' : table ? 'Copy table' : 'Copy code'}
         >
           {status === 'Copied' ? (
-            <Check size={14} aria-hidden="true" />
+            <CheckIcon size="sm" aria-hidden="true" />
           ) : (
-            <Copy size={14} aria-hidden="true" />
+            <CopyIcon size="sm" aria-hidden="true" />
           )}
           {status && (
             <span className={status === 'Copied' ? 'sr-only' : undefined} role="status">
@@ -270,7 +277,7 @@ export const MessageQuote = memo(function MessageQuote({
         className="message-reply-quote"
         onClick={() => focusMessage(message.id, botId)}
       >
-        {!composing && <CornerUpLeft className="message-reply-icon" size={14} />}
+        {!composing && <ArrowBendUpLeftIcon className="message-reply-icon" size="sm" />}
         <strong>
           {composing ? 'Replying to ' : ''}
           {message.role === 'assistant' ? (message.from ?? 'Nod') : composing ? 'yourself' : 'You'}
@@ -303,25 +310,7 @@ function mentionsSchedules(text: string, origin: string) {
 }
 
 function openSchedule(schedule?: Schedule) {
-  const open = () =>
-    !window.dispatchEvent(
-      new CustomEvent('nod:open-schedule', {
-        cancelable: true,
-        detail: { scheduleId: schedule?.id },
-      }),
-    );
-  const home = schedule?.botId ? botPath(schedule.botId) : '/';
-  if (!schedule || botIdOf(window.location.pathname) === (schedule.botId ?? undefined)) {
-    open();
-    return;
-  }
-  navigate(home);
-  let frames = 60;
-  const retry = () => {
-    if (window.location.pathname === home && open()) return;
-    if (--frames > 0) requestAnimationFrame(retry);
-  };
-  requestAnimationFrame(retry);
+  openWork('schedule', schedule?.id, schedule?.botId);
 }
 
 function ScheduleActions({ scheduleId }: { scheduleId?: string }) {
@@ -334,7 +323,7 @@ function ScheduleActions({ scheduleId }: { scheduleId?: string }) {
         className="message-schedule-button"
         onClick={() => openSchedule(schedule)}
       >
-        <CalendarClock size={16} aria-hidden="true" />
+        <CalendarDotsIcon aria-hidden="true" />
         {schedule ? 'See schedule' : 'See schedules'}
       </button>
     </div>
@@ -562,20 +551,6 @@ type MessagePanel =
       anchor?: PointAnchor;
     };
 type PointAnchor = ReturnType<typeof pointAnchor>;
-
-function pointAnchor(element: HTMLElement, point: { x: number; y: number }) {
-  const start = element.getBoundingClientRect();
-  const offset = { x: point.x - start.left, y: point.y - start.top };
-  return {
-    contextElement: element,
-    getBoundingClientRect() {
-      const box = element.getBoundingClientRect();
-      const x = box.left + offset.x;
-      const y = box.top + offset.y;
-      return { x, y, left: x, top: y, right: x, bottom: y, width: 0, height: 0 };
-    },
-  };
-}
 
 export interface MessageWork {
   title: string;
@@ -1410,7 +1385,7 @@ export const MessageBubble = memo(function MessageBubble({
                         }
                       }}
                     >
-                      <Ellipsis size={17} aria-hidden="true" />
+                      <DotsThreeIcon aria-hidden="true" />
                     </button>
                   </TooltipTrigger>
                 )}
@@ -1419,7 +1394,12 @@ export const MessageBubble = memo(function MessageBubble({
                     {formatTime(message.createdAt, dateFormat)}
                   </time>
                 </TooltipTrigger>
-                <div className="message-actions" role="group" aria-label="Message actions">
+                <div
+                  className="message-actions"
+                  data-size="sm"
+                  role="group"
+                  aria-label="Message actions"
+                >
                   {onReply && (
                     <TooltipTrigger content="Reply">
                       <button
@@ -1428,7 +1408,7 @@ export const MessageBubble = memo(function MessageBubble({
                         aria-label="Reply to message"
                         onClick={() => reply('button')}
                       >
-                        <CornerUpLeft size={17} aria-hidden="true" />
+                        <ArrowBendUpLeftIcon size="nav" aria-hidden="true" />
                       </button>
                     </TooltipTrigger>
                   )}
@@ -1460,7 +1440,7 @@ export const MessageBubble = memo(function MessageBubble({
                             />
                           }
                         >
-                          <SmilePlus size={17} aria-hidden="true" />
+                          <SmileyIcon size="nav" aria-hidden="true" />
                         </Popover.Trigger>
                       </TooltipTrigger>
                       <Popover.Portal>
@@ -1513,9 +1493,9 @@ export const MessageBubble = memo(function MessageBubble({
                         onClick={() => void copy('button')}
                       >
                         {copied ? (
-                          <Check size={17} aria-hidden="true" />
+                          <CheckIcon size="nav" aria-hidden="true" />
                         ) : (
-                          <Copy size={17} aria-hidden="true" />
+                          <CopyIcon size="nav" aria-hidden="true" />
                         )}
                       </button>
                     </TooltipTrigger>
@@ -1558,13 +1538,7 @@ export const MessageBubble = memo(function MessageBubble({
         </div>
         {onRetry && !streaming && !modelFailure && (
           <div className="message-retry">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={answersDisabled}
-              onClick={onRetry}
-            >
+            <Button type="button" variant="outline" disabled={answersDisabled} onClick={onRetry}>
               Retry
             </Button>
           </div>
@@ -1603,13 +1577,12 @@ export const MessageBubble = memo(function MessageBubble({
               ref={quoteButton}
               type="button"
               variant="outline"
-              size="sm"
               className="selection-reply"
               style={{ position: 'fixed', ...quotePoint, zIndex: 60 }}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => reply('button')}
             >
-              <CornerUpLeft size={14} aria-hidden="true" />
+              <ArrowBendUpLeftIcon size="sm" aria-hidden="true" />
               Reply to selection
             </Button>,
             document.body,
@@ -1633,7 +1606,7 @@ export const MessageBubble = memo(function MessageBubble({
           >
             {onReply && (
               <ActionMenuItem onClick={() => reply('context_menu')}>
-                <CornerUpLeft size={16} aria-hidden="true" />
+                <ArrowBendUpLeftIcon aria-hidden="true" />
                 Reply
               </ActionMenuItem>
             )}
@@ -1642,23 +1615,19 @@ export const MessageBubble = memo(function MessageBubble({
                 disabled={reacting}
                 onClick={(event) => openReactions(true, event.detail === 0)}
               >
-                <SmilePlus size={16} aria-hidden="true" />
+                <SmileyIcon aria-hidden="true" />
                 React
               </ActionMenuItem>
             )}
             {canCopy && (
               <>
                 <ActionMenuItem onClick={() => void copy('context_menu')}>
-                  {copied ? (
-                    <Check size={16} aria-hidden="true" />
-                  ) : (
-                    <Copy size={16} aria-hidden="true" />
-                  )}
+                  {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
                   Copy
                 </ActionMenuItem>
                 {!(panel?.kind === 'menu' && panel.compact) && (
                   <ActionMenuItem onClick={() => void copy('context_menu', true)}>
-                    <Copy size={16} aria-hidden="true" />
+                    <CopyIcon aria-hidden="true" />
                     Copy Markdown
                   </ActionMenuItem>
                 )}

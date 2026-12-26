@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { EyeOff } from 'lucide-react';
+import { EyeSlashIcon } from '../ui/core-icons';
 import { connectToServer, sessionStore } from '../lib/session';
 import { BrandMark } from './brand';
-import { Button, Field, Input, Notice } from './controls';
+import { Button } from '../ui/button';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 
 export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> }) {
   const [key, setKey] = useState('');
@@ -49,7 +52,7 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
           />
         </Field>
         {error && <Notice>{error}</Notice>}
-        <Button type="submit" disabled={busy || !key.trim()}>
+        <Button type="submit" size="lg" disabled={busy || !key.trim()}>
           {busy ? 'Connecting…' : 'Connect'}
         </Button>
         <p className="server-access-note">
@@ -75,7 +78,7 @@ export function AccessTemplate() {
         <ServerAccess onConnected={sessionStore.refresh} />
       </template>
       <template id="hide-token">
-        <EyeOff size={18} aria-hidden="true" />
+        <EyeSlashIcon aria-hidden="true" />
       </template>
       <template id="access-error">
         <Notice>{null}</Notice>

@@ -4,11 +4,19 @@ import { ApiError, errorMessage } from '../lib/api';
 import { botPath, ChatBots } from '../lib/bots';
 import { navigate } from '../lib/navigation';
 import { presentationSchema, type Presentation } from '../../shared/presentation';
-import { ArrowRight, Check, ChevronDown, ExternalLink, LoaderCircle, Maximize2 } from './icons';
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  CaretDownIcon,
+  ArrowSquareOutIcon,
+  ArrowsOutSimpleIcon,
+} from '../ui/icons';
 import { useArtifactDrawer } from './artifact-context';
 import { useAnalyticsView } from '../hooks/use-analytics-view';
 import { captureAnalytics } from '../lib/analytics';
-import { Button, Notice } from './ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
+import './message-presentation.css';
 
 export {
   presentationChoices,
@@ -24,10 +32,7 @@ const ConnectApps = lazy(() =>
 );
 const Booking = lazy(() => import('./presentation-booking').then((m) => ({ default: m.Booking })));
 const PresentationChart = lazy(() =>
-  Promise.all([
-    import('./presentation-chart'),
-    import.meta.env?.SSR === false && import('./presentation-chart.css'),
-  ]).then(([m]) => ({ default: m.PresentationChart })),
+  import('./presentation-chart').then((m) => ({ default: m.PresentationChart })),
 );
 const Flights = lazy(() => import('./presentation-travel').then((m) => ({ default: m.Flights })));
 const Seats = lazy(() => import('./presentation-travel').then((m) => ({ default: m.Seats })));
@@ -148,7 +153,7 @@ function PassCard({
               <Suspense fallback={null}>
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
-              <Check size={14} aria-hidden="true" />
+              <CheckIcon size="sm" aria-hidden="true" />
               Sent to {bot.name}
             </a>
           </div>
@@ -164,14 +169,7 @@ function PassCard({
               <Suspense fallback={null}>
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
-              {sending ? (
-                <>
-                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
-                  Sending…
-                </>
-              ) : (
-                `Send to ${bot.name}`
-              )}
+              {sending ? 'Sending…' : `Send to ${bot.name}`}
             </button>
           </div>
         ) : null
@@ -184,7 +182,7 @@ function PassCard({
           {issue.waiting && bot && (
             <>
               {' '}
-              <Button type="button" variant="ghost" size="sm" onClick={openBot}>
+              <Button type="button" variant="ghost" onClick={openBot}>
                 Open {bot.name}
               </Button>
             </>
@@ -248,7 +246,7 @@ export function MessagePresentation({
     messageId && visual.type !== 'image' ? (
       <Button
         variant="ghost"
-        size="icon"
+        square
         className="presentation-expand"
         aria-label={`Open ${visual.title}`}
         title="Open visual"
@@ -264,7 +262,7 @@ export function MessagePresentation({
           });
         }}
       >
-        <Maximize2 size={16} aria-hidden="true" />
+        <ArrowsOutSimpleIcon aria-hidden="true" />
       </Button>
     ) : null;
   return (
@@ -298,7 +296,7 @@ export function MessagePresentation({
         <details className="presentation-sources">
           <summary>
             {visual.sources.length ? 'Sources' : 'Data details'}
-            <ChevronDown size={14} aria-hidden="true" />
+            <CaretDownIcon size="sm" aria-hidden="true" />
           </summary>
           <div>
             {visual.asOf && <p>As of {visual.asOf}</p>}
@@ -313,7 +311,7 @@ export function MessagePresentation({
                       referrerPolicy="no-referrer"
                     >
                       {source.label}
-                      <ExternalLink size={12} aria-hidden="true" />
+                      <ArrowSquareOutIcon size="xs" aria-hidden="true" />
                     </a>
                   </li>
                 ))}
@@ -526,7 +524,7 @@ function Diagram({ visual }: { visual: Visual<'diagram'> }) {
               {connections.map((edge, index) => (
                 <li key={index}>
                   {nodes.get(edge.from)!.label}
-                  <ArrowRight size={13} aria-label="to" />
+                  <ArrowRightIcon size="sm" aria-label="to" />
                   {nodes.get(edge.to)!.label}
                   {edge.label && <span>{edge.label}</span>}
                 </li>

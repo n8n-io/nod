@@ -5,8 +5,12 @@ import { desktopSettingsAvailable } from '../lib/desktop';
 import { isEditingTarget, isPrimaryModifier, shortcutLabel } from '../lib/navigation';
 import type { Bot } from '../lib/bots';
 import type { ImagePreview } from './attachment-images';
-import { Button, Dialog, DialogContent, DialogTitle, Notice, SearchField } from './ui';
-import { Search } from './common-icons';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
+import { MagnifyingGlassIcon } from '../ui/common-icons';
+import './chat-tools.css';
 
 export interface SearchItems {
   files: ImagePreview[];
@@ -115,14 +119,14 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
       <span className="chat-tools">
         <Button
           variant="ghost"
-          size="icon"
+          square
           aria-label="Search chat"
           title="Search chat"
           shortcut={desktop ? shortcutLabel('f', mac) : undefined}
           aria-keyshortcuts={desktop ? `${mac ? 'Meta' : 'Control'}+F` : undefined}
           onClick={() => open('find')}
         >
-          <Search size={16} />
+          <MagnifyingGlassIcon size="nav" />
         </Button>
       </span>
       <Dialog

@@ -1,10 +1,17 @@
-import { Tooltip } from './tooltip';
+import { Tooltip } from '../ui/tooltip';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Slider } from '@base-ui/react/slider';
-import { Download, LoaderCircle, Pause, Play, RotateCcw } from './icons';
+import {
+  DownloadSimpleIcon,
+  CircleNotchIcon,
+  PauseIcon,
+  PlayIcon,
+  ArrowCounterClockwiseIcon,
+} from '../ui/icons';
 import { loadAudioWaveform } from '../lib/audio-waveform';
 import type { ImagePreview } from './attachment-images';
-import { Button } from './ui';
+import { ButtonLink } from '../ui/button';
+import './audio-player.css';
 
 function audioTime(seconds: number) {
   const value = Math.max(0, Math.floor(seconds));
@@ -13,11 +20,9 @@ function audioTime(seconds: number) {
 
 export function AudioControls({
   item,
-  onDuration,
   container,
 }: {
   item: ImagePreview;
-  onDuration?(duration: number): void;
   container: RefObject<HTMLDivElement | null>;
 }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -62,9 +67,6 @@ export function AudioControls({
       .catch(() => {});
     return () => controller.abort();
   }, [visible, item.url, item.size, failed]);
-  useEffect(() => {
-    if (duration > 0) onDuration?.(duration);
-  }, [duration, onDuration]);
   useEffect(() => {
     const element = audio.current;
     return () => {
@@ -157,13 +159,13 @@ export function AudioControls({
           }}
         >
           {failed ? (
-            <RotateCcw size={20} aria-hidden="true" />
+            <ArrowCounterClockwiseIcon aria-hidden="true" />
           ) : waiting && playing ? (
-            <LoaderCircle size={20} className="audio-player-loading" aria-hidden="true" />
+            <CircleNotchIcon className="audio-player-loading" aria-hidden="true" />
           ) : playing ? (
-            <Pause size={20} fill="currentColor" aria-hidden="true" />
+            <PauseIcon aria-hidden="true" />
           ) : (
-            <Play size={20} solid aria-hidden="true" />
+            <PlayIcon aria-hidden="true" />
           )}
         </button>
       </Tooltip>
@@ -224,15 +226,17 @@ export function AudioControls({
             {rate}×
           </button>
         </Tooltip>
-        <Button
+        <ButtonLink
           variant="ghost"
-          size="icon"
+          square
           className="audio-player-download"
           title="Download audio"
-          render={<a href={item.url} download={item.name} aria-label={`Download ${item.name}`} />}
+          href={item.url}
+          download={item.name}
+          aria-label={`Download ${item.name}`}
         >
-          <Download size={16} aria-hidden="true" />
-        </Button>
+          <DownloadSimpleIcon aria-hidden="true" />
+        </ButtonLink>
       </div>
       {failed && (
         <p className="audio-player-error" role="status">

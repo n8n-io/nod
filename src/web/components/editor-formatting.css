@@ -22,8 +22,8 @@
   padding: 4px;
   gap: 1px;
   border-radius: var(--menu-radius);
-  background: var(--color-bg-overlay);
-  border: 1px solid var(--color-border-secondary);
+  background: var(--surface-overlay);
+  border: 1px solid var(--border);
   box-shadow: var(--shadow-menu);
 }
 .editor-format-tool {
@@ -40,7 +40,7 @@
 .editor-format-separator {
   height: 17px;
   width: 1px;
-  background: var(--color-border);
+  background: var(--border-strong);
   margin: 0 5px;
 }
 .editor-style-trigger {
@@ -50,18 +50,18 @@
   height: 34px;
   border-radius: var(--menu-item-radius);
   padding: 0 8px;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .editor-style-trigger[aria-expanded='true'] {
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 .editor-style-menu {
   width: 201px;
   max-width: 100%;
   padding: 5px;
   border-radius: var(--menu-radius);
-  background: var(--color-bg-overlay);
-  border: 1px solid var(--color-border-secondary);
+  background: var(--surface-overlay);
+  border: 1px solid var(--border);
   box-shadow: var(--shadow-menu);
 }
 .editor-style-menu button {
@@ -73,10 +73,10 @@
   padding: 0 10px;
   border-radius: var(--menu-item-radius);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--font-size-body);
 }
 .editor-style-menu button[aria-checked='true'] {
-  background: var(--accent-soft);
+  background: var(--fill-selected);
   color: var(--accent);
 }
 .editor-style-menu button > svg:last-child {
@@ -93,76 +93,22 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
+  font-size: var(--font-size-body);
   color: var(--color-text-tertiary);
-}
-.editor-link-panel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  width: 363px;
-  max-width: calc(100vw - 24px);
-  padding: 7px 8px 7px 12px;
-  border-radius: var(--menu-radius);
-  background: var(--color-bg-overlay);
-  border: 1px solid var(--color-border-secondary);
-  box-shadow: var(--shadow-menu);
-}
-.editor-link-panel > svg {
-  color: var(--color-text-tertiary);
-}
-.editor-link-panel input {
-  border: 0;
-  border-radius: 4px;
-  color: var(--color-text);
-  background: transparent;
-  flex: 1;
-  min-width: 90px;
-  width: 100px;
-  font-size: 13px;
-  height: 26px;
-  outline: none;
-}
-.editor-link-panel input:focus {
-  box-shadow: 0 0 0 1px var(--ring);
-  padding: 0 5px;
 }
 .editor-link-panel .editor-format-tool {
   width: 24px;
   height: 26px;
-}
-.editor-apply-link {
-  background: var(--primary);
-  color: var(--primary-foreground);
-  border-radius: var(--control-radius);
-  width: 23px;
-  height: 23px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-}
-.editor-formatting .editor-apply-link:hover:not(:disabled) {
-  background: var(--primary-hover);
-}
-.editor-link-error {
-  color: var(--error);
-  font-size: 11px;
-  width: 100%;
-  padding: 3px;
 }
 
 .editor-formatting button {
   color: var(--color-text);
 }
 .editor-formatting button:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--fill-hover);
 }
 .editor-formatting button:disabled {
   opacity: 0.4;
-}
-.editor-formatting .editor-apply-link {
-  color: var(--primary-foreground);
 }
 @media (prefers-reduced-motion: reduce) {
   .editor-formatting {

@@ -22,14 +22,15 @@ import {
   onboardingPersonProperties,
   onboardingProfileAnswers,
 } from '../../../../shared/onboarding-analytics';
-import { Check, Pencil, X } from '../../../components/icons';
-import { prefersReducedMotion, Rise } from '../../../components/motion';
-import { Notice } from '../../../components/ui';
+import { CheckIcon, PencilSimpleIcon, XIcon } from '../../../ui/icons';
+import { prefersReducedMotion, Rise } from '../../../ui/motion';
+import { Notice } from '../../../ui/notice';
 import { api, ApiError, errorMessage } from '../../../lib/api';
 import { analyticsForCurrentSession } from '../../../lib/analytics';
 import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal } from '../motion';
 import { readStored, writeStored } from '../storage';
+import './about.css';
 
 type Question = 'scope' | 'roles' | 'whoFor' | 'size' | 'jobs';
 type State = {
@@ -148,7 +149,7 @@ function Chip({
     <button type="button" className="ob-chip" aria-pressed={on} onClick={onClick}>
       {check && (
         <span className="ob-chip-mark" aria-hidden="true">
-          {on && <Check size={12} strokeWidth={3} />}
+          {on && <CheckIcon size="xs" />}
         </span>
       )}
       {children}
@@ -174,13 +175,13 @@ function Other({
   if (!open)
     return (
       <button type="button" className="ob-chip" onClick={onOpen}>
-        <Pencil size={16} aria-hidden="true" />
+        <PencilSimpleIcon aria-hidden="true" />
         Something else
       </button>
     );
   return (
     <span className="ob-chip-input">
-      <Pencil size={16} aria-hidden="true" />
+      <PencilSimpleIcon aria-hidden="true" />
       <input
         type="text"
         aria-label="Something else"
@@ -204,7 +205,7 @@ function Other({
         aria-label="Clear something else"
         onClick={onAction}
       >
-        <X size={16} aria-hidden="true" />
+        <XIcon aria-hidden="true" />
       </button>
     </span>
   );
@@ -220,7 +221,7 @@ function Reply({ text, onEdit, disabled }: { text: string; onEdit(): void; disab
         onClick={onEdit}
         disabled={disabled}
       >
-        <Pencil size={16} aria-hidden="true" />
+        <PencilSimpleIcon aria-hidden="true" />
       </button>
       <div className="ob-bubble ob-user-bubble" data-analytics-private>
         {text}

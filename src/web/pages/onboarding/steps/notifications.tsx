@@ -1,11 +1,12 @@
 import { useNotificationChoice } from '../../../components/browser-notifications';
 import { useDesktopSettings } from '../../../components/desktop-settings';
-import { Ellipsis, X } from '../../../components/icons';
-import { Rise } from '../../../components/motion';
-import { Button } from '../../../components/ui';
+import { DotsThreeIcon, XIcon } from '../../../ui/icons';
+import { Rise } from '../../../ui/motion';
+import { Button } from '../../../ui/button';
 import { desktopSettingsAvailable } from '../../../lib/desktop';
 import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
+import './notifications.css';
 
 type Choice = {
   on: boolean;
@@ -27,8 +28,8 @@ function SampleBanner() {
         <span className="ob-notify-app">
           <img src="/nod-logo.png" alt="" />
           <span>Nod</span>
-          <Ellipsis size={14} />
-          <X size={14} />
+          <DotsThreeIcon size="sm" />
+          <XIcon size="sm" />
         </span>
         <span className="ob-notify-content">
           <img src="/nod-logo.png" alt="" />

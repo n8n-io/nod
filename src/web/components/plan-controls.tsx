@@ -1,21 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Toast } from '@base-ui/react/toast';
-import { LoaderCircle, Pencil, Plus } from './icons';
+import { CircleNotchIcon, PencilSimpleIcon, PlusIcon } from '../ui/icons';
 import type { PhoneOffer, Schedule } from '../../shared/contracts';
-import { Checkbox, Switch } from './check-controls';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-  Field,
-  Input,
-  Notice,
-} from './ui';
+import { Checkbox, Switch } from '../ui/check-controls';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import { PhoneOfferCard } from './phone-offer';
-import { SearchPicker, type PickerOption } from './search-picker';
-import { TimeZonePicker } from './time-zone-picker';
+import { SearchPicker, type PickerOption } from '../ui/search-picker';
+import { TimeZonePicker } from '../ui/time-zone-picker';
 import { api, ApiError, errorMessage, requestAccountVersion } from '../lib/api';
 import { pageDataCache } from '../lib/page-data-cache';
 import { navigate } from '../lib/navigation';
@@ -35,6 +30,8 @@ import {
   scheduleWeekDays,
   type ScheduleFrequency,
 } from '../lib/schedules';
+import '../pages/plan-controls.css';
+import './plan-controls.css';
 
 async function patchSchedule(id: string, body: Record<string, unknown>) {
   const saved = await api<Schedule>(`${schedulesPath}/${encodeURIComponent(id)}`, {
@@ -78,7 +75,6 @@ function PlanToasts() {
         {toast.data?.undo && (
           <Button
             variant="ghost"
-            size="sm"
             onClick={() => {
               showToast(null);
               toast.data?.undo?.();
@@ -275,24 +271,14 @@ function SchedulePicker({
 export function PauseSwitch({ schedule, change }: { schedule: Schedule; change: ScheduleChange }) {
   return (
     <>
-      {change.busy && <LoaderCircle size={16} className="spin" aria-label="Saving" />}
+      {change.busy && <CircleNotchIcon className="spin" aria-label="Saving" />}
       {change.uncertain && (
         <>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={change.busy}
-            onClick={() => void change.check()}
-          >
+          <Button variant="ghost" disabled={change.busy} onClick={() => void change.check()}>
             Check status
           </Button>
           {change.retryable && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={change.busy}
-              onClick={() => void change.retry()}
-            >
+            <Button variant="outline" disabled={change.busy} onClick={() => void change.retry()}>
               Try again
             </Button>
           )}
@@ -336,13 +322,12 @@ export function ScheduleEditor({
           <Button
             type="button"
             variant="outline"
-            size="sm"
             disabled={change.busy}
             aria-label={`Edit schedule ${schedule.title}`}
           />
         }
       >
-        <Pencil size={16} aria-hidden="true" />
+        <PencilSimpleIcon size="nav" aria-hidden="true" />
         Edit schedule
       </DialogTrigger>
       {editing && (
@@ -641,7 +626,6 @@ function ScheduleEditorForm({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   disabled={change.busy}
                   onClick={() =>
                     void change.check().then((result) => {
@@ -656,7 +640,6 @@ function ScheduleEditorForm({
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
                     disabled={change.busy}
                     onClick={() =>
                       void change.retry().then((result) => {
@@ -886,26 +869,20 @@ function TaskScheduleForm({
         <Notice>
           {error}
           {!draft && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setAttempt((value) => value + 1)}
-            >
+            <Button type="button" variant="ghost" onClick={() => setAttempt((value) => value + 1)}>
               Try again
             </Button>
           )}
         </Notice>
       )}
       <div className="schedule-timing-actions">
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+        <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
           Cancel
         </Button>
         {uncertain && (
           <Button
             type="button"
             variant="outline"
-            size="sm"
             onClick={() => {
               void pageDataCache.refresh('/api/schedules', true);
               onClose();
@@ -916,7 +893,7 @@ function TaskScheduleForm({
           </Button>
         )}
         {draft && (
-          <Button type="submit" size="sm" disabled={busy || !valid}>
+          <Button type="submit" disabled={busy || !valid}>
             {busy ? 'Creating…' : 'Create schedule'}
           </Button>
         )}
@@ -939,7 +916,7 @@ export function ScheduleTask({ taskId, onCreated }: { taskId: string; onCreated?
     />
   ) : (
     <div className="saved-plan-footer">
-      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
         Schedule task
       </Button>
     </div>
@@ -948,8 +925,8 @@ export function ScheduleTask({ taskId, onCreated }: { taskId: string; onCreated?
 
 export function NewPlan({ onAsk }: { onAsk(text: string): void }) {
   return (
-    <Button size="sm" onClick={() => onAsk(newPlanPrompt)}>
-      <Plus size={16} aria-hidden="true" />
+    <Button onClick={() => onAsk(newPlanPrompt)}>
+      <PlusIcon aria-hidden="true" />
       New schedule
     </Button>
   );

@@ -16,22 +16,21 @@ import { Progress } from '@base-ui/react/progress';
 import { openingEditor, takeOpening } from '../lib/opening';
 import type { Editor, JSONContent } from '@tiptap/core';
 import {
-  ArrowUp,
-  Paperclip,
-  X,
-  RotateCcw,
-  CornerUpLeft,
-  Square,
-  Mic,
-  LoaderCircle,
-  CircleAlert,
-} from './common-icons';
+  ArrowUpIcon,
+  PaperclipIcon,
+  XIcon,
+  ArrowBendUpLeftIcon,
+  StopIcon,
+  MicrophoneIcon,
+  CircleNotchIcon,
+  WarningCircleIcon,
+} from '../ui/common-icons';
 import type { Artifact, Message } from '../../shared/contracts';
 import { fileBytes } from '../../shared/files';
 import { messageTextLimit, messageTooLongError } from '../../shared/message-limits';
 import { api, errorMessage } from '../lib/api';
 import { isEditingTarget, shortcutLabel } from '../lib/navigation';
-import { Tooltip } from './tooltip';
+import { Tooltip } from '../ui/tooltip';
 import { captureAnalytics } from '../lib/analytics';
 import { createChatEditor, subscribeTouchKeyboard, touchKeyboard } from '../lib/composer-editor';
 import {
@@ -40,7 +39,8 @@ import {
   parseComposerMarkdown,
 } from '../lib/composer-markdown';
 import { EditorFormatting } from './formatting';
-import { Button, Notice } from './ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import type { ImagePreview } from './attachment-images';
 import { FileGlyph } from './attachment-glyph';
 import { attachmentKind, fileSize, localPreviewable } from '../lib/attachment-kind';
@@ -52,6 +52,7 @@ import { usePageData } from '../hooks/use-page-data';
 import { useVoiceRecorder } from '../hooks/use-voice-recorder';
 import { MicrophonePicker, VoiceRecorder, VoiceSetup } from './voice-recorder';
 import { MessageQuote } from './message';
+import './composer.css';
 const MentionPicker = lazy(() =>
   import('./bot-mentions').then((module) => ({ default: module.MentionPicker })),
 );
@@ -1051,7 +1052,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       )}
       {replyTo && (
         <div className="reply-context composer-reply">
-          <CornerUpLeft size={16} />
+          <ArrowBendUpLeftIcon />
           {replyPreviewPending ? (
             <span role="status">Checking reply availability…</span>
           ) : retryReplyPreview ? (
@@ -1060,7 +1061,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 onClick={retryReplyPreview}
                 aria-label="Retry reply availability"
               >
@@ -1073,12 +1073,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            square
             onClick={clearReply}
             aria-label="Cancel reply"
             title="Cancel reply"
           >
-            <X size={16} />
+            <XIcon />
           </Button>
         </div>
       )}
@@ -1197,7 +1197,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                         onClick={() => retryAttachment(item)}
                         aria-label={`Retry ${item.artifact ? 'checking' : 'uploading'} ${item.name}`}
                       >
-                        <RotateCcw size={12} />
                         Retry
                       </button>
                     </Tooltip>
@@ -1209,7 +1208,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                       onClick={() => removeAttachment(item)}
                       aria-label={`Remove ${item.name}`}
                     >
-                      <X size={14} />
+                      <XIcon size="sm" />
                     </button>
                   </Tooltip>
                   {uploading && (
@@ -1270,14 +1269,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                square
                 aria-label="Attach files"
                 title="Attach files or paste an image"
                 shortcut={shortcutLabel('u', mac)}
                 aria-keyshortcuts={mac ? 'Meta+U' : 'Control+U'}
                 onClick={() => fileInput.current?.click()}
               >
-                <Paperclip size={16} />
+                <PaperclipIcon />
               </Button>
             )}
             <MicrophonePicker
@@ -1293,7 +1292,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                square
                 className={`record-button${recorder.phase === 'recording' ? ' is-recording' : ''}${audioFailure ? ' has-error' : ''}`}
                 aria-label={microphoneLabel}
                 aria-description={microphoneTitle}
@@ -1337,13 +1336,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 }}
               >
                 {audioFailure ? (
-                  <CircleAlert size={18} />
+                  <WarningCircleIcon />
                 ) : recorder.phase === 'recording' ? (
-                  <Square size={14} solid />
+                  <StopIcon size="sm" />
                 ) : recordingPending || (preparingSpeech && audioProgress === undefined) ? (
-                  <LoaderCircle size={18} className="spin" />
+                  <CircleNotchIcon className="spin" />
                 ) : (
-                  <Mic size={18} />
+                  <MicrophoneIcon />
                 )}
                 {preparingSpeech && audioProgress !== undefined && (
                   <svg className="record-button-progress" viewBox="0 0 32 32" aria-hidden="true">
@@ -1369,27 +1368,27 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon"
+                  square
                   className="stop-button"
                   aria-label="Stop all work"
                   title="Stop all work"
                   disabled={stopping}
                   onClick={onStop}
                 >
-                  <Square size={16} solid />
+                  <StopIcon />
                 </Button>
               </span>
             )}
             <Button
               ref={sendButton}
               type="submit"
-              size="icon"
+              square
               className={`send-button${hasRecording ? ' send-audio-button' : ''}`}
               title={sendDisabled ? undefined : sendLabel}
               aria-label={sendLabel}
               disabled={sendDisabled}
             >
-              {sendingAudio ? <LoaderCircle size={18} className="spin" /> : <ArrowUp size={18} />}
+              {sendingAudio ? <CircleNotchIcon className="spin" /> : <ArrowUpIcon />}
             </Button>
           </div>
         </div>

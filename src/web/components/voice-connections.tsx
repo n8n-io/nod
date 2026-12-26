@@ -1,13 +1,17 @@
 import { useLayoutEffect, useState } from 'react';
 import type { SpeechVoice } from '../../shared/speech';
 import { useModelSignIn, useModels } from '../hooks/use-models';
-import { Check, ExternalLink, LoaderCircle, RefreshCw } from './icons';
+import { CheckIcon, ArrowSquareOutIcon } from '../ui/icons';
 import { modelProviderNames } from '../../shared/models';
 import { ModelKeyHelp } from './models';
 import { useSettingsDraft } from './settings-drafts';
 import { navigate } from '../lib/navigation';
 import type { ModelConnection } from '../../shared/models';
-import { AlertDialog, Button, DialogContent, DialogTitle, Field, Input, Notice } from './ui';
+import { Button } from '../ui/button';
+import { AlertDialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 
 export function VoiceConnections({
   voices,
@@ -139,7 +143,7 @@ export function VoiceConnections({
             {connected && keyProvider !== provider && (
               <>
                 <p className="voice-connection-status">
-                  {available && <Check size={14} aria-hidden="true" />}
+                  {available && <CheckIcon size="sm" aria-hidden="true" />}
                   {available
                     ? `Uses your ${modelProviderNames[provider]} connection`
                     : `No voices are available from your ${modelProviderNames[provider]} connection.`}
@@ -152,12 +156,11 @@ export function VoiceConnections({
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Browse voices <ExternalLink size={13} />
+                      Browse voices <ArrowSquareOutIcon size="sm" />
                     </a>
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       disabled={disabled || (busy && !refreshing) || Boolean(key.trim())}
                       aria-disabled={refreshing || undefined}
                       onClick={() => {
@@ -166,11 +169,7 @@ export function VoiceConnections({
                         void onRefresh().finally(() => setRefreshing(false));
                       }}
                     >
-                      <RefreshCw
-                        size={14}
-                        className={refreshing ? 'voice-preview-loading' : undefined}
-                      />
-                      Refresh voices
+                      {refreshing ? 'Refreshing voices…' : 'Refresh voices'}
                     </Button>
                   </div>
                 )}
@@ -181,7 +180,6 @@ export function VoiceConnections({
                 {provider === 'openrouter' && (
                   <Button
                     type="button"
-                    size="sm"
                     disabled={disabled || busy || Boolean(key.trim())}
                     onClick={() => {
                       setKey('');
@@ -190,22 +188,16 @@ export function VoiceConnections({
                       void flow.connect('openrouter');
                     }}
                   >
-                    {flow.pending && !flow.signIn ? (
-                      <>
-                        <LoaderCircle size={14} className="voice-preview-loading" />
-                        Opening sign-in…
-                      </>
-                    ) : connected ? (
-                      'Connect another account'
-                    ) : (
-                      'Sign in with OpenRouter'
-                    )}
+                    {flow.pending && !flow.signIn
+                      ? 'Opening sign-in…'
+                      : connected
+                        ? 'Connect another account'
+                        : 'Sign in with OpenRouter'}
                   </Button>
                 )}
                 <Button
                   type="button"
                   variant={provider === 'openrouter' ? 'ghost' : 'outline'}
-                  size="sm"
                   disabled={disabled || busy || Boolean(key.trim())}
                   onClick={() => addKey(provider)}
                 >
@@ -249,7 +241,6 @@ export function VoiceConnections({
                             <Button
                               type="button"
                               variant="outline"
-                              size="sm"
                               disabled={disabled || busy || Boolean(key.trim())}
                               onClick={() => void flow.connect('openrouter', connection.id)}
                             >
@@ -259,7 +250,6 @@ export function VoiceConnections({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="sm"
                           disabled={disabled || busy || Boolean(key.trim())}
                           onClick={() => setDisconnecting(connection)}
                         >
@@ -331,13 +321,12 @@ export function VoiceConnections({
                   </p>
                 )}
                 <div className="voice-connect-actions">
-                  <Button type="submit" size="sm" disabled={disabled || busy || !key.trim()}>
+                  <Button type="submit" disabled={disabled || busy || !key.trim()}>
                     {models.busy ? 'Connecting…' : 'Connect'}
                   </Button>
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={disabled || busy}
                     onClick={() => {
                       setKey('');
@@ -357,16 +346,14 @@ export function VoiceConnections({
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
                     disabled={disabled || flow.pending || models.busy}
                     onClick={flow.reopen}
                   >
-                    Open sign-in <ExternalLink size={14} />
+                    Open sign-in <ArrowSquareOutIcon size="sm" />
                   </Button>
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={disabled || flow.pending || models.busy}
                     onClick={() => {
                       setCallback('');
@@ -401,7 +388,6 @@ export function VoiceConnections({
                     </Field>
                     <Button
                       type="submit"
-                      size="sm"
                       disabled={disabled || flow.pending || models.busy || !callback.trim()}
                     >
                       {models.busy ? 'Connecting…' : 'Complete sign-in'}
@@ -420,7 +406,6 @@ export function VoiceConnections({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               disabled={models.refreshing}
               onClick={() => {
                 models.setError('');

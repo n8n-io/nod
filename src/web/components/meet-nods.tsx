@@ -3,8 +3,10 @@ import type { ClayAvatarConfig } from '../../shared/clay-avatar';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { useClayAvailable } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
-import { CalendarClock, MessageCircle, Users } from './icons';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from './ui';
+import { BrainIcon, CalendarDotsIcon, ChatCircleIcon } from '../ui/icons';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import './meet-nods.css';
 
 const avatars: ClayAvatarConfig[] = [
   { character: 'nod', color: 'pink' },
@@ -17,17 +19,17 @@ const avatars: ClayAvatarConfig[] = [
 
 const features = [
   {
-    icon: MessageCircle,
+    icon: ChatCircleIcon,
     title: 'Its own chat and job',
     text: 'Give each Nod one job and talk to it in its own chat.',
   },
   {
-    icon: CalendarClock,
+    icon: CalendarDotsIcon,
     title: 'Works on its own',
     text: 'It runs its own tasks and schedules. You see them in its panel.',
   },
   {
-    icon: Users,
+    icon: BrainIcon,
     title: 'One shared memory',
     text: 'Every Nod knows what you’ve told the others, and keeps its own work notes and files.',
   },
@@ -80,7 +82,7 @@ export default function MeetNods({ onDone, onCreate }: { onDone(): void; onCreat
             {features.map(({ icon: Icon, title, text }) => (
               <li key={title}>
                 <span>
-                  <Icon size={18} aria-hidden="true" />
+                  <Icon aria-hidden="true" />
                 </span>
                 <div>
                   <b>{title}</b>
@@ -89,7 +91,7 @@ export default function MeetNods({ onDone, onCreate }: { onDone(): void; onCreat
               </li>
             ))}
           </ul>
-          <div className="meet-nods-actions">
+          <div className="meet-nods-actions" data-size="lg">
             <Button onClick={() => answer('create')}>Create a new Nod</Button>
             <Button variant="ghost" onClick={() => answer('later')}>
               Maybe later

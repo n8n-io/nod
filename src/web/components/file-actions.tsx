@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import { Copy, Download, List, Plus } from './icons';
+import { CopyIcon, DownloadSimpleIcon, ListBulletsIcon, PlusIcon } from '../ui/icons';
 import type { Artifact } from '../../shared/contracts';
 import type { Bot } from '../lib/bots';
 import type { ImagePreview } from './attachment-images';
@@ -9,10 +9,11 @@ import { ownedArtifactUrl } from '../lib/attachment-url';
 import { copyImage, selectedText } from '../lib/clipboard';
 import { desktopFileAction, desktopFilesAvailable, nativeFileMenu } from '../lib/desktop';
 import { errorMessage } from '../lib/api';
-import { Button, PopoverPositioner, PopoverRoot } from './ui';
+import { Button, ButtonLink } from '../ui/button';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { attachmentKind, textPreviewBytes } from '../lib/attachment-kind';
-import { ActionMenu, ActionMenuItem, actionMenuTabTarget } from './action-menu';
+import { ActionMenu, ActionMenuItem, actionMenuTabTarget } from '../ui/action-menu';
 import { exportFile, exportFormats, tabSeparated } from '../lib/convert';
 
 export const AttachTargets = createContext<{
@@ -223,8 +224,8 @@ export function FileActions({
           <ActionMenu
             label={`Use ${item.name} in message`}
             trigger={
-              <Button variant="ghost" size="icon" title="Add to message">
-                <Plus size={15} />
+              <Button variant="ghost" square title="Add to message">
+                <PlusIcon />
               </Button>
             }
           >
@@ -255,24 +256,24 @@ export function FileActions({
         ) : (
           <Button
             variant="ghost"
-            size="icon"
+            square
             aria-label={`Use ${item.name} in message`}
             title="Add to message"
             onClick={() => attach()}
           >
-            <Plus size={15} />
+            <PlusIcon />
           </Button>
         )}
         {image && (
           <Button
             variant="ghost"
-            size="icon"
+            square
             disabled={busy}
             aria-label={`Copy image ${item.name}`}
             title="Copy image"
             onClick={() => void run('copy')}
           >
-            <Copy size={15} />
+            <CopyIcon />
           </Button>
         )}
         {converted ? (
@@ -280,8 +281,8 @@ export function FileActions({
             label={`Download ${item.name}`}
             disabled={busy}
             trigger={
-              <Button variant="ghost" size="icon" title="Download">
-                <Download size={15} />
+              <Button variant="ghost" square title="Download">
+                <DownloadSimpleIcon />
               </Button>
             }
           >
@@ -320,7 +321,7 @@ export function FileActions({
         ) : desktopFilesAvailable() ? (
           <Button
             variant="ghost"
-            size="icon"
+            square
             disabled={busy}
             aria-label={`Save ${item.name}`}
             title="Save to Downloads"
@@ -328,30 +329,30 @@ export function FileActions({
               void run('save', event.detail === 0 ? event.currentTarget : undefined)
             }
           >
-            <Download size={15} />
+            <DownloadSimpleIcon />
           </Button>
         ) : (
-          <Button
+          <ButtonLink
             variant="ghost"
-            size="icon"
+            square
             title="Download file"
-            render={
-              <a href={artifact.url} download={item.name} aria-label={`Download ${item.name}`} />
-            }
+            href={artifact.url}
+            download={item.name}
+            aria-label={`Download ${item.name}`}
           >
-            <Download size={15} />
-          </Button>
+            <DownloadSimpleIcon />
+          </ButtonLink>
         )}
         {desktopFilesAvailable() && (
           <Button
             variant="ghost"
-            size="icon"
+            square
             disabled={busy}
             aria-label={`File actions for ${item.name}`}
             title="More file actions"
             onClick={() => void menu()}
           >
-            <List size={15} />
+            <ListBulletsIcon />
           </Button>
         )}
       </span>
@@ -423,10 +424,10 @@ export function FileActions({
             {notice}
             {notice === 'Saved to Downloads' && (
               <>
-                <Button type="button" variant="ghost" size="sm" onClick={() => void run('open')}>
+                <Button type="button" variant="ghost" onClick={() => void run('open')}>
                   Open
                 </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => void run('show')}>
+                <Button type="button" variant="ghost" onClick={() => void run('show')}>
                   Show in folder
                 </Button>
               </>

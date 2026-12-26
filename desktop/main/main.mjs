@@ -183,9 +183,10 @@ function ensureChromeBridge() {
     chromeBridge = createChromeExtensionBridge({
       stateDir: join(app.getPath('userData'), 'chrome-bridge'),
       extensionId: process.env.NOD_CHROME_EXTENSION_ID || undefined,
-      storeUrl: process.env.NOD_CHROME_STORE_URL || undefined,
+      extensionSource: join(engineRoot, 'extension/chrome'),
+      extensionDir: join(app.getPath('userData'), 'chrome-extension', 'Nod for Chrome'),
       manifestDir: process.env.NOD_CHROME_NATIVE_HOST_DIR || undefined,
-      openExternal: (url) => shell.openExternal(url),
+      showExtension: (path) => shell.showItemInFolder(path),
       onStop: () => {
         void engineRequest('/api/thread/stop', {
           method: 'POST',
@@ -3559,17 +3560,33 @@ async function quit(complete, failure = 'Nod could not finish shutting down.', u
 async function removeAllData() {
   if (quitting) return;
   if (remoteConnection) return replayOnboarding();
-  const { response } = await dialog.showMessageBox({
-    type: 'warning',
-    message: 'Remove all data and start over?',
-    detail:
-      'This permanently deletes your conversations, unsent drafts, files, memory, saved logins, cards, model and app connections, and settings from this computer. You cannot undo this.\n\nNod stays installed and restarts automatically. You will need to complete setup again.',
-    buttons: ['Remove all data', 'Cancel'],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  });
-  if (response !== 0 || quitting) return;
+  let analyticsId;
+  try {
+    analyticsId = (await analyticsConfiguration()).distinctId;
+  } catch {}
+  let copied = false;
+  while (true) {
+    const buttons = analyticsId
+      ? ['Remove all data', 'Cancel', copied ? 'Analytics ID copied' : 'Copy Analytics ID']
+      : ['Remove all data', 'Cancel'];
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      message: 'Remove all data and start over?',
+      detail:
+        'This permanently deletes your conversations, unsent drafts, files, memory, saved logins, cards, model and app connections, and settings from this computer. You cannot undo this.\n\nIt also erases your Analytics ID. If you want n8n to delete your usage data or conversation traces, copy your Analytics ID before continuing.\n\nNod stays installed and restarts automatically. You will need to complete setup again.',
+      buttons,
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (analyticsId && response === 2) {
+      clipboard.writeText(analyticsId);
+      copied = true;
+      continue;
+    }
+    if (response !== 0 || quitting) return;
+    break;
+  }
   await quit(async () => {
     const { removeProfile } = await import(
       pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'index.mjs')).href
@@ -4365,6 +4382,17 @@ else {
                 click: () => void checkForUpdates(true, true),
               },
               { label: 'Replay onboarding…', click: replayOnboarding },
+              {
+                id: 'copy-desktop-analytics-id',
+                label: 'Copy Desktop Analytics ID',
+                click: () => {
+                  void analyticsConfiguration()
+                    .then((analytics) => {
+                      if (analytics.distinctId) clipboard.writeText(analytics.distinctId);
+                    })
+                    .catch(() => {});
+                },
+              },
               {
                 id: 'remove-local-data',
                 label: 'Remove all data…',

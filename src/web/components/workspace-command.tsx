@@ -1,9 +1,12 @@
 import { useRef } from 'react';
-import { ChevronRight, LoaderCircle } from './icons';
+import { CaretRightIcon } from '../ui/icons';
 import type { WorkspaceCommand } from '../../shared/contracts';
 import type { TrustStep } from '../../shared/trust';
 import { usePageData } from '../hooks/use-page-data';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, Loading, Notice } from './ui';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import './workspace-command.css';
 
 type Command = NonNullable<TrustStep['command']>;
 
@@ -24,13 +27,8 @@ export function WorkspaceCommandLine({ command, onOpen }: { command: Command; on
       data-analytics-private
     >
       <code title={command.command}>{command.command}</code>
-      <span className="workspace-command-status">
-        {command.state === 'running' && (
-          <LoaderCircle size={12} className="spin" aria-hidden="true" />
-        )}
-        {commandStatus(command)}
-      </span>
-      <ChevronRight size={12} aria-hidden="true" />
+      <span className="workspace-command-status">{commandStatus(command)}</span>
+      <CaretRightIcon size="xs" aria-hidden="true" />
     </button>
   );
 }

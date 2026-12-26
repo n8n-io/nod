@@ -1,11 +1,17 @@
-import './presentation-places.css';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { mapLocationUrl, type Presentation } from '../../shared/presentation';
-import { ExternalLink, MapPin } from './icons';
-import { Button, Toggle, ToggleGroup } from './ui';
-import { Tooltip } from './tooltip';
+import { ArrowSquareOutIcon } from '../ui/icons';
+import { Button } from '../ui/button';
+import { SegmentedControl } from '../ui/segmented-control';
+import { Tooltip } from '../ui/tooltip';
+import './presentation-places.css';
 
 type PlacesVisual = Extract<Presentation, { type: 'map' }>;
+
+const placeViews = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'map', label: 'Map' },
+] as const;
 
 export function Places({ visual }: { visual: PlacesVisual }) {
   const [selected, setSelected] = useState(visual.places[0]!.id);
@@ -129,22 +135,16 @@ export function Places({ visual }: { visual: PlacesVisual }) {
     <>
       <div className="places-toolbar">
         <span>
-          <MapPin size={16} aria-hidden="true" />
           {visual.places.length} {visual.places.length === 1 ? 'place' : 'places'}
         </span>
-        <ToggleGroup
+        <SegmentedControl
           className="places-view"
+          size="sm"
           aria-label="Location view"
-          value={[map ? 'map' : 'overview']}
-          onValueChange={([value]) => value && setMap(value === 'map')}
-        >
-          <Toggle value="overview" render={<Button variant="ghost" size="sm" />}>
-            Overview
-          </Toggle>
-          <Toggle value="map" render={<Button variant="ghost" size="sm" />}>
-            Map
-          </Toggle>
-        </ToggleGroup>
+          value={map ? 'map' : 'overview'}
+          options={placeViews}
+          onValueChange={(value) => setMap(value === 'map')}
+        />
       </div>
       <div className="places-layout">
         <div className="places-map">
@@ -234,7 +234,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
               referrerPolicy="no-referrer"
             >
               Source<span className="sr-only"> for {place.name}</span>
-              <ExternalLink size={13} aria-hidden="true" />
+              <ArrowSquareOutIcon size="sm" aria-hidden="true" />
             </a>
           )}
           <a
@@ -244,7 +244,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
             referrerPolicy="no-referrer"
           >
             Open in Maps<span className="sr-only"> for {place.name}</span>
-            <ExternalLink size={13} aria-hidden="true" />
+            <ArrowSquareOutIcon size="sm" aria-hidden="true" />
           </a>
         </div>
       </div>

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { KeepOutList } from './keep-out-list';
-import { Switch } from './check-controls';
-import { SettingRow } from './setting-row';
-import { Button, Input, Notice } from './ui';
+import { Switch } from '../ui/check-controls';
+import { SettingRow } from '../ui/setting-row';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import { api, errorMessage, post } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
 
@@ -16,8 +18,8 @@ export type ChromeBrowserStatus = {
   extensionVersion: string | null;
   profileName: string | null;
   activeTab: { tabId: number; url: string; host: string; title: string } | null;
-  installUrl: string | null;
   bridgeError?: string | null;
+  extensionError?: string | null;
   allowedHosts: string[];
   onceHosts: string[];
 };
@@ -27,13 +29,13 @@ const path = '/api/chrome-browser';
 export function ChromeBrowserSettings() {
   const { data, error: loadError, update, refresh } = usePageData<ChromeBrowserStatus>(path);
   const [busy, setBusy] = useState(false);
-  const [connecting, setConnecting] = useState(false);
+  const [connecting, setConnecting] = useState<'' | 'waiting' | 'install'>('');
   const [hostInput, setHostInput] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!connecting || data?.connected) {
-      if (data?.connected && connecting) setConnecting(false);
+      if (data?.connected && connecting) setConnecting('');
       return;
     }
     const timer = window.setInterval(() => {
@@ -46,7 +48,7 @@ export function ChromeBrowserSettings() {
     return loadError ? (
       <section className="account-region">
         <Notice>{loadError}</Notice>
-        <Button variant="secondary" size="sm" onClick={() => void refresh()}>
+        <Button variant="secondary" onClick={() => void refresh()}>
           Try again
         </Button>
       </section>
@@ -74,6 +76,16 @@ export function ChromeBrowserSettings() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function connect() {
+    setConnecting('waiting');
+    const ok = await save(async () => {
+      const saved = await post<ChromeBrowserStatus & { opened: boolean }>(`${path}/connect`, {});
+      if (saved.opened) setConnecting('install');
+      return saved;
+    });
+    if (!ok) setConnecting('');
   }
 
   async function addHost() {
@@ -123,15 +135,33 @@ export function ChromeBrowserSettings() {
           <SettingRow
             label={connectionSummary}
             description={
-              data.connected
-                ? 'Nod Desktop pairs with the Chrome extension automatically.'
-                : 'Install the Nod Chrome extension once; it connects automatically with no pairing code. If you disconnected earlier, open the Nod extension in Chrome and click Reconnect.'
+              data.connected ? (
+                'Nod Desktop pairs with the Chrome extension automatically.'
+              ) : (
+                <>
+                  {connecting === 'install' ? (
+                    <>
+                      In Chrome, go to <code>chrome://extensions</code> and turn on{' '}
+                      <strong>Developer mode</strong>. Then drag the <strong>Nod for Chrome</strong>{' '}
+                      folder that Nod just opened onto that page, and keep Developer mode on.
+                    </>
+                  ) : (
+                    'Add the Nod extension to Chrome once; it then connects automatically.'
+                  )}{' '}
+                  If you already added it and disconnected,{' '}
+                  {!connecting && (
+                    <>
+                      select <strong>Connect Chrome</strong>, then{' '}
+                    </>
+                  )}
+                  open the Nod extension in Chrome and select <strong>Reconnect</strong>.
+                </>
+              )
             }
           >
             {data.connected ? (
               <Button
                 variant="secondary"
-                size="sm"
                 disabled={busy}
                 onClick={() => void save(() => post<ChromeBrowserStatus>(`${path}/disconnect`, {}))}
               >
@@ -140,19 +170,18 @@ export function ChromeBrowserSettings() {
             ) : (
               <Button
                 variant="secondary"
-                size="sm"
                 disabled={busy || !data.chromeInstalled}
-                onClick={() => {
-                  setConnecting(true);
-                  void save(() => post<ChromeBrowserStatus>(`${path}/connect`, {})).then((ok) => {
-                    if (!ok) setConnecting(false);
-                  });
-                }}
+                onClick={() => void connect()}
               >
-                {connecting ? 'Connecting...' : 'Connect Chrome'}
+                {connecting === 'install'
+                  ? 'Open folder again'
+                  : connecting
+                    ? 'Connecting...'
+                    : 'Connect Chrome'}
               </Button>
             )}
           </SettingRow>
+          {data.extensionError && <Notice>{data.extensionError}</Notice>}
         </section>
       )}
 
@@ -161,7 +190,6 @@ export function ChromeBrowserSettings() {
           <SettingRow label={`Active tab: ${data.activeTab.host || data.activeTab.url}`}>
             <Button
               variant="secondary"
-              size="sm"
               disabled={busy}
               onClick={() => void save(() => post<ChromeBrowserStatus>(`${path}/stop`, {}))}
             >
@@ -218,7 +246,6 @@ export function ChromeBrowserSettings() {
               />
               <Button
                 variant="secondary"
-                size="sm"
                 disabled={busy || !hostInput.trim()}
                 onClick={() => void addHost()}
               >

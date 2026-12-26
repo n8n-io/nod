@@ -1,10 +1,16 @@
-import './presentation-booking.css';
 import { useState, type ReactNode } from 'react';
 import { Collapsible } from '@base-ui/react/collapsible';
 import { reviewCount, type Presentation } from '../../shared/presentation';
 import { useArtifactDrawer } from './artifact-context';
-import { ArrowUpRight, CalendarClock, ChevronDown, ExternalLink, Maximize2 } from './icons';
-import { Toggle, ToggleGroup } from './ui';
+import {
+  ArrowUpRightIcon,
+  CalendarDotsIcon,
+  CaretDownIcon,
+  ArrowSquareOutIcon,
+  ArrowsOutSimpleIcon,
+} from '../ui/icons';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
+import './presentation-booking.css';
 
 const priceLabel = /price|fare|cost|total|cena|preis|prix|precio|prezzo/i;
 
@@ -63,7 +69,7 @@ function VenuePhotos({
             />
             {!action && (
               <span aria-hidden="true">
-                <Maximize2 size={14} />
+                <ArrowsOutSimpleIcon size="sm" />
               </span>
             )}
           </button>
@@ -128,7 +134,7 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
           <div className="booking-title">
             {!hasPhotos && (
               <span className="booking-symbol">
-                <CalendarClock size={16} aria-hidden="true" />
+                <CalendarDotsIcon aria-hidden="true" />
                 {!venue.url && action}
               </span>
             )}
@@ -194,13 +200,13 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
                       ? `Check on ${host}`
                       : 'Check on the site'
                     : 'View booking'}
-                  <ArrowUpRight size={16} aria-hidden="true" />
+                  <ArrowUpRightIcon aria-hidden="true" />
                 </a>
               )}
               {more && (
                 <Collapsible.Trigger className="booking-more">
                   {open ? 'Hide details' : 'See details'}
-                  <ChevronDown size={14} aria-hidden="true" />
+                  <CaretDownIcon size="sm" aria-hidden="true" />
                 </Collapsible.Trigger>
               )}
             </div>
@@ -224,7 +230,7 @@ function Rating({ rating }: { rating: NonNullable<Venue['rating']> }) {
           <strong>{rating.sourceLabel}</strong>
           {rating.count !== undefined && <span>{reviewCount(rating.count)}</span>}
         </span>
-        <ExternalLink size={14} aria-hidden="true" />
+        <ArrowSquareOutIcon size="sm" aria-hidden="true" />
       </a>
       {rating.summary && <p className="booking-review-summary">{rating.summary}</p>}
     </div>

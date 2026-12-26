@@ -1,8 +1,9 @@
-import './browser.css';
-import { Monitor } from '../components/icons';
+import { MonitorIcon } from '../ui/icons';
 import { BrowserScreen } from '../components/browser-screen';
-import { Loading, Notice } from '../components/ui';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import { useBrowserState } from '../hooks/use-browser-state';
+import './browser.css';
 
 export function BrowserWindow() {
   const { data, error, browserStopped } = useBrowserState();
@@ -10,7 +11,7 @@ export function BrowserWindow() {
     <main className="browser-window">
       <header className="browser-window-heading">
         <div>
-          <Monitor size={24} />
+          <MonitorIcon size="lg" />
           <h1>Workspace browser</h1>
         </div>
       </header>

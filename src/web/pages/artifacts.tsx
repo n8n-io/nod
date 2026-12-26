@@ -7,44 +7,30 @@ import {
 } from '../../shared/attachment-kind';
 import type { Artifact, ArtifactEntry, ArtifactVersion } from '../../shared/contracts';
 import type { Bot } from '../lib/bots';
-import { ActionMenu, ActionMenuItem } from '../components/action-menu';
+import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { useArtifactDrawer } from '../components/artifact-context';
 import { ArtifactWorkspace } from '../components/artifact-workspace';
 import { AttachTargets } from '../components/file-actions';
 import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
-import {
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  Filter,
-  Folder,
-  LayoutGrid,
-  List,
-  Presentation,
-  Trash2,
-  type IconComponent,
-} from '../components/icons';
-import {
-  AlertDialog,
-  Button,
-  DialogContent,
-  DialogTitle,
-  Loading,
-  Notice,
-  SearchField,
-  Toggle,
-  ToggleGroup,
-} from '../components/ui';
+import { DotsThreeIcon, GridFourIcon, ListBulletsIcon, FilterIcon, TrashIcon } from '../ui/icons';
+import { PageHeader } from '../components/page-title';
+import { Button } from '../ui/button';
+import { AlertDialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
+import { FilterChips } from '../ui/filter-chips';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
 import { attachmentKind } from '../lib/attachment-kind';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import { navigate } from '../lib/navigation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
-import '../components/attachment-card.css';
 import './artifacts.css';
+import '../components/artifact-preview.css';
 
 type ThumbnailKind = ComponentProps<typeof DataThumbnail>['kind'];
 
@@ -55,17 +41,20 @@ const typeLabels: Record<ArtifactType, string> = {
   images: 'Images',
   files: 'Files',
 };
+const typeOptions = artifactTypes.map((value) => ({ value, label: typeLabels[value] }));
+
+function EmptyState({ children }: { children: string }) {
+  return (
+    <div className="artifacts-empty">
+      <p>{children}</p>
+    </div>
+  );
+}
+
 const sortLabels: Record<ArtifactSort, string> = {
   newest: 'Newest first',
   oldest: 'Oldest first',
   title: 'Title, A to Z',
-};
-const typeIcons: Record<ArtifactType, IconComponent> = {
-  docs: FileText,
-  slides: Presentation,
-  data: FileSpreadsheet,
-  images: FileImage,
-  files: Folder,
 };
 
 interface ArtifactList {
@@ -120,7 +109,7 @@ function ArtifactCards({
                     <FileGlyph
                       name={entry.artifact.name}
                       mimeType={entry.artifact.mimeType}
-                      size={20}
+                      size="md"
                     />
                   </span>
                 ) : kind === 'image' ? (
@@ -134,30 +123,47 @@ function ArtifactCards({
                     <FileGlyph
                       name={entry.artifact.name}
                       mimeType={entry.artifact.mimeType}
-                      size={32}
+                      size="xl"
                     />
                   </span>
                 )}
                 <span className="artifacts-card-details">
                   <span className="artifacts-card-title">{entry.title}</span>
                   <span className="artifacts-card-meta">
-                    {typeLabels[entry.type]} · Version {entry.version} ·{' '}
+                    {kind === 'audio'
+                      ? 'Audio'
+                      : kind === 'video'
+                        ? 'Video'
+                        : typeLabels[entry.type]}{' '}
+                    · Version {entry.version} ·{' '}
                     <time dateTime={entry.createdAt}>
                       {formatDateTime(entry.createdAt, format)}
                     </time>
                   </span>
                 </span>
               </button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="artifacts-card-delete"
-                aria-label={`Delete ${entry.title}`}
-                title="Delete"
-                onClick={() => onDelete(entry)}
+              <ActionMenu
+                label={`Options for ${entry.title}`}
+                className="artifacts-card-menu"
+                trigger={
+                  <Button variant="ghost" square title="Options">
+                    <DotsThreeIcon aria-hidden="true" />
+                  </Button>
+                }
               >
-                <Trash2 size={15} />
-              </Button>
+                {(close) => (
+                  <ActionMenuItem
+                    destructive
+                    onClick={() => {
+                      close();
+                      onDelete(entry);
+                    }}
+                  >
+                    <TrashIcon aria-hidden="true" />
+                    Delete
+                  </ActionMenuItem>
+                )}
+              </ActionMenu>
             </div>
             {failed === entry.id && <Notice>This artifact could not be opened. Try again.</Notice>}
           </li>
@@ -308,24 +314,35 @@ export function Artifacts({
     <ArtifactWorkspace
       files={files}
       className="artifacts-workspace"
+      fullView
+      besideLabel="Show artifacts"
       onArtifactSaved={handleArtifactSaved}
     >
       <div className="artifacts-scroll">
+        <PageHeader path="/artifacts" large>
+          <SearchField
+            className="page-header-search"
+            type="search"
+            value={query}
+            placeholder="Search"
+            aria-label="Search by title"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </PageHeader>
         <div className="content-page secondary-page artifacts-page">
           <div className="artifacts-toolbar">
-            <SearchField
-              className="artifacts-search"
-              type="search"
-              value={query}
-              placeholder="Search"
-              aria-label="Search by title"
-              onChange={(event) => setQuery(event.target.value)}
+            <FilterChips
+              className="artifacts-types"
+              label="Show one type"
+              value={type}
+              options={typeOptions}
+              onValueChange={setType}
             />
             <ActionMenu
               label="Sort"
               trigger={
-                <Button variant="ghost" size="icon" title={`Sort: ${sortLabels[sort]}`}>
-                  <Filter size={16} />
+                <Button variant="ghost" square title={`Sort: ${sortLabels[sort]}`}>
+                  <FilterIcon />
                 </Button>
               }
             >
@@ -345,37 +362,25 @@ export function Artifacts({
                 ))
               }
             </ActionMenu>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={list ? 'Show as grid' : 'Show as list'}
-              title={list ? 'Show as grid' : 'Show as list'}
-              onClick={() => {
-                setList(!list);
-                writeUiPreference('nod.artifacts-view', list ? 'grid' : 'list');
+            <span className="artifacts-toolbar-divider" aria-hidden="true" />
+            <ToggleGroup
+              className="artifacts-views"
+              aria-label="View"
+              value={[list ? 'list' : 'grid']}
+              onValueChange={([value]) => {
+                if (!value) return;
+                setList(value === 'list');
+                writeUiPreference('nod.artifacts-view', value);
               }}
             >
-              {list ? <LayoutGrid size={16} /> : <List size={16} />}
-            </Button>
+              <Toggle value="grid" className="artifacts-view" aria-label="Grid" title="Grid">
+                <GridFourIcon />
+              </Toggle>
+              <Toggle value="list" className="artifacts-view" aria-label="List" title="List">
+                <ListBulletsIcon />
+              </Toggle>
+            </ToggleGroup>
           </div>
-          <ToggleGroup
-            className="artifacts-types"
-            aria-label="Show one type"
-            value={type ? [type] : []}
-            onValueChange={([value]) => setType(value ?? null)}
-          >
-            {artifactTypes.map((item) => {
-              const Icon = typeIcons[item];
-              return (
-                <Toggle key={item} value={item} className="artifacts-type" data-type={item}>
-                  <span className="artifacts-type-tile" aria-hidden="true">
-                    <Icon size={20} strokeWidth={1.75} />
-                  </span>
-                  {typeLabels[item]}
-                </Toggle>
-              );
-            })}
-          </ToggleGroup>
           <div data-analytics-private>
             {error ? (
               <>
@@ -388,21 +393,14 @@ export function Artifacts({
               <div role="status">
                 <Loading label="Loading artifacts" />
               </div>
-            ) : !shown.length && (search || type) ? (
-              <p className="artifacts-no-results">
-                {search ? `Nothing matches “${search}”.` : `Nothing in ${typeLabels[type!]} yet.`}
-              </p>
+            ) : !shown.length && search ? (
+              <EmptyState>{`Nothing matches “${search}”.`}</EmptyState>
+            ) : !shown.length && type ? (
+              <EmptyState>{`Nothing in ${typeLabels[type]} yet.`}</EmptyState>
             ) : !shown.length ? (
-              <section className="artifacts-empty" aria-labelledby="artifacts-empty-title">
-                <span className="artifacts-empty-icon" aria-hidden="true">
-                  <FileText size={32} />
-                </span>
-                <h2 id="artifacts-empty-title">No artifacts yet</h2>
-                <p>
-                  Every file Nod shares is kept here, with every version: pages, documents,
-                  presentations, spreadsheets and images.
-                </p>
-              </section>
+              <EmptyState>
+                No artifacts yet. Every file Nod shares is kept here, with every version.
+              </EmptyState>
             ) : (
               <>
                 <ArtifactCards

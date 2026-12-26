@@ -1,9 +1,11 @@
 import { useId, useRef } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import { Bug, X } from './common-icons';
+import { BugIcon, XIcon } from '../ui/common-icons';
 import { BrandMark } from './brand';
-import { Button, PopoverPositioner } from './ui';
-import { useUnmountOnClose } from './unmount-on-close';
+import { Button } from '../ui/button';
+import { PopoverPositioner } from '../ui/popover';
+import { useUnmountOnClose } from '../lib/unmount-on-close';
+import './feedback-discovery.css';
 
 export function FeedbackLauncher({
   onFeedback,
@@ -26,7 +28,7 @@ export function FeedbackLauncher({
         id="feedback-launcher"
         type="button"
         variant="ghost"
-        size="icon"
+        square
         className="chat-report-button"
         aria-label="Report bug"
         title="Report bug"
@@ -37,7 +39,7 @@ export function FeedbackLauncher({
           onFeedback();
         }}
       >
-        <Bug size={16} aria-hidden="true" />
+        <BugIcon size="nav" aria-hidden="true" />
       </Button>
       <Popover.Root
         open={shown}
@@ -89,7 +91,7 @@ export function FeedbackLauncher({
                   launcher.current?.focus({ preventScroll: true });
                 }}
               >
-                <X size={14} aria-hidden="true" />
+                <XIcon size="sm" aria-hidden="true" />
               </button>
             </Popover.Popup>
           </PopoverPositioner>

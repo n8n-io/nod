@@ -1,8 +1,9 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { Check, X } from './common-icons';
+import { CheckIcon, XIcon } from '../ui/common-icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { pageDataCache } from '../lib/page-data-cache';
-import { Button } from './ui';
+import { Button } from '../ui/button';
+import './private-entry.css';
 
 const VaultItemForm = lazy(() =>
   import('./vault-item-form').then((m) => ({ default: m.VaultItemForm })),
@@ -45,7 +46,7 @@ function NewPaymentCard({ onClose }: { onClose(): void }) {
       {saved ? (
         <div className="credential-complete" role="status">
           <div className="success-mark">
-            <Check size={24} />
+            <CheckIcon size="lg" />
           </div>
           <h2>Card saved</h2>
           <p>Return to chat to continue. Each payment still needs your approval.</p>
@@ -178,8 +179,8 @@ export function PrivateEntryWorkspace({
             }}
           >
             <div className="private-entry-toolbar">
-              <Button variant="ghost" size="icon" aria-label="Close private entry" onClick={close}>
-                <X size={18} aria-hidden="true" />
+              <Button variant="ghost" square aria-label="Close private entry" onClick={close}>
+                <XIcon aria-hidden="true" />
               </Button>
             </div>
             <Suspense fallback={null}>

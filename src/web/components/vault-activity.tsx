@@ -1,24 +1,13 @@
-import { Tooltip } from './tooltip';
+import { Tooltip } from '../ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
-import { CircleHelp, CreditCard, Hash, KeyRound, Pause } from './icons';
 import type { VaultActivity, VaultActivityEntry } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
 import { formatDayLabel, formatTime, useDateFormat, type DateFormat } from '../lib/date-format';
-import { Button, Notice } from './ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import { becauseText } from '../../shared/trust';
 import { vaultActivityTitle, vaultReasons as reasons } from '../../shared/vault-activity';
-
-const icons = {
-  sign_in: KeyRound,
-  session: KeyRound,
-  code: Hash,
-  held: Pause,
-  asked: CircleHelp,
-  card: CreditCard,
-  uncertain: Pause,
-  permission: KeyRound,
-  reveal: KeyRound,
-};
+import './vault-details.css';
 
 function pill(entry: VaultActivityEntry): [string, string] {
   if (entry.action === 'asked') return ['Not used', 'is-held'];
@@ -40,13 +29,9 @@ export function VaultUse({
 }) {
   const savedFormat = useDateFormat();
   const displayFormat = format ?? savedFormat;
-  const Icon = icons[entry.action];
   const [text, tone] = pill(entry);
   const content = (
     <>
-      <span className={`vault-glyph is-${entry.action}`} aria-hidden="true">
-        <Icon size={14} />
-      </span>
       <span className="vault-use-text">
         <b>{vaultActivityTitle(entry, displayFormat.locale)}</b>
         <span>{[formatTime(entry.at, displayFormat), entry.task].filter(Boolean).join(' · ')}</span>
@@ -151,7 +136,7 @@ export function VaultActivityPages({
       <VaultActivityList entries={[...activity.entries, ...more]} opener={opener} />
       {error && <Notice>{error}</Notice>}
       {next && (
-        <Button variant="ghost" size="sm" disabled={loading} onClick={() => void load()}>
+        <Button variant="ghost" disabled={loading} onClick={() => void load()}>
           Show earlier
         </Button>
       )}

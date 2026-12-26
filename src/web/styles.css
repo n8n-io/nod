@@ -1,8 +1,8 @@
 @layer base;
 @import 'tailwindcss/preflight.css' layer(base);
-@import './components/motion.css';
-@import './components/setup-progress.css';
 @import './base.css';
+@import './ui/search-field.css';
+@import './ui/loading.css';
 
 @layer base {
   code,
@@ -55,69 +55,11 @@
   background: var(--chat-sent-selection, var(--primary));
   color: var(--chat-sent-foreground);
 }
-select.input {
-  appearance: none;
-  padding-right: 40px;
-  background-image: var(--select-chevron);
-  background-position: right 14px center;
-  background-repeat: no-repeat;
-  background-size: 16px;
-}
-.select-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  text-align: left;
-  cursor: pointer;
-}
-.select-trigger > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.select-trigger > svg {
-  flex: none;
-  color: var(--color-text-tertiary);
-}
-.select-option-label {
-  flex: 1;
-  min-width: 0;
-}
-.select-option-check {
-  display: flex;
-  flex: none;
-  color: var(--accent);
-}
-.search-field {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.search-field > svg {
-  position: absolute;
-  left: 16px;
-  color: var(--color-text-tertiary);
-  pointer-events: none;
-}
-.search-field > .input {
-  padding: 8px 40px;
-  border-radius: var(--radius-full);
-}
-.search-field:has(> .button) > input[type='search']::-webkit-search-cancel-button,
-.search-field:has(> .button) > input[type='search']::-webkit-search-decoration {
-  -webkit-appearance: none;
-}
-.search-field > .button {
-  position: absolute;
-  right: 4px;
-}
 .menu {
   padding: 4px;
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--border);
   border-radius: var(--menu-radius);
-  background: var(--color-bg-overlay);
+  background: var(--surface-overlay);
   color: var(--color-text);
   box-shadow: var(--shadow-menu);
 }
@@ -133,7 +75,7 @@ select.input {
   border-radius: var(--menu-item-radius);
   background: transparent;
   color: var(--color-text);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   line-height: 1.4;
   text-align: left;
   text-decoration: none;
@@ -144,7 +86,7 @@ select.input {
 .menu-item:hover:not(:disabled),
 .menu-item:focus-visible,
 .menu-item[data-highlighted] {
-  background: var(--hover);
+  background: var(--fill-hover);
   outline: none;
 }
 .menu > [role^='menuitem']:focus-visible,
@@ -154,7 +96,7 @@ select.input {
 }
 .menu-item[aria-selected='true'],
 .menu > [aria-current='page'] {
-  background: var(--accent-soft);
+  background: var(--fill-selected);
 }
 .menu > [role^='menuitem']:disabled,
 .menu-item:disabled {
@@ -178,20 +120,11 @@ select.input {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .form-stack {
   display: grid;
   gap: 16px;
-}
-.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--color-text-tertiary);
-  font-size: var(--text-control);
-  padding: 32px;
 }
 .spin {
   animation: spin 1s linear infinite;
@@ -218,7 +151,7 @@ select.input {
   left: 10px;
   top: -80px;
   z-index: 99;
-  background: var(--color-bg-raised);
+  background: var(--surface-raised);
   padding: 12px;
 }
 .skip-link:focus {
@@ -284,7 +217,7 @@ select.input {
   overflow: auto;
   scrollbar-gutter: stable both-edges;
   scrollbar-width: thin;
-  scrollbar-color: var(--color-border-secondary) transparent;
+  scrollbar-color: var(--border) transparent;
 }
 .conversation-column {
   width: 100%;
@@ -327,17 +260,17 @@ select.input {
 }
 .browser-handoff {
   margin: 8px 0 0;
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
-  background: var(--color-bg-page);
+  background: var(--surface-base);
 }
 .browser-handoff-screen {
   position: relative;
   display: grid;
   place-items: center;
   min-height: 240px;
-  background: var(--color-bg-page);
+  background: var(--surface-base);
   outline: none;
 }
 .browser-handoff-screen:has(img:not([hidden])) {
@@ -374,7 +307,7 @@ select.input {
   gap: 12px;
   padding: 6px 8px;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .browser-handoff-bar > span {
   flex: 1;
@@ -383,7 +316,7 @@ select.input {
 .browser-handoff-state {
   margin-left: auto;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   font-weight: 400;
 }
 .browser-handoff-feedback {
@@ -394,7 +327,7 @@ select.input {
   margin: 0;
   padding: 10px 14px;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .browser-handoff-feedback p {
   margin: 0;
@@ -406,7 +339,7 @@ select.input {
 .browser-handoff-recovery {
   width: 100%;
   padding: 32px 20px;
-  background: var(--color-bg-page);
+  background: var(--surface-base);
   color: var(--color-text);
   text-align: center;
 }
@@ -414,7 +347,7 @@ select.input {
   max-width: 42ch;
   margin: 8px auto 16px;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .browser-handoff-actions {
   display: flex;
@@ -429,12 +362,12 @@ select.input {
   gap: 12px;
   padding: 8px 10px 8px 14px;
   color: var(--color-text-tertiary);
-  font-size: 13px;
+  font-size: var(--font-size-body);
 }
 .browser-handoff-overlay {
   position: fixed;
   inset: 0;
-  background: var(--overlay);
+  background: var(--scrim);
   backdrop-filter: blur(3px);
   z-index: 50;
 }
@@ -456,8 +389,8 @@ select.input {
   align-items: center;
   gap: 8px;
   padding: 6px 10px 6px 14px;
-  border-bottom: 1px solid var(--color-border-secondary);
-  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-size-body);
   font-weight: 550;
 }
 .browser-handoff-title {
@@ -490,7 +423,7 @@ select.input {
   object-fit: contain;
 }
 .browser-handoff-expanded .browser-handoff-bar {
-  border-top: 1px solid var(--color-border-secondary);
+  border-top: 1px solid var(--border);
 }
 @media (max-width: 640px) {
   .browser-handoff-bar {
@@ -517,16 +450,11 @@ select.input {
   padding: 12px 16px 4px;
   background: var(--color-bg-subtle);
 }
-.assistant-mark {
-  flex: none;
-  padding-top: 0;
-  width: 26px;
-}
 .message-content {
   min-width: 0;
 }
 .message-text {
-  font-size: var(--text-control);
+  font-size: var(--font-size-chat);
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
@@ -549,13 +477,12 @@ select.input {
   margin: 16px 0 8px;
 }
 .message-text h1 {
-  font-size: 24px;
+  font-size: var(--font-size-title);
 }
-.message-text h2 {
-  font-size: 19px;
-}
-.message-text h3 {
-  font-size: 16px;
+.message-text h2,
+.message-text h3,
+.message-text h4 {
+  font-size: var(--font-size-heading);
 }
 .message-text ul,
 .message-text ol {
@@ -607,12 +534,12 @@ select.input {
   max-width: 100%;
   min-height: 34px;
   padding: 6px 12px;
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--border);
   border-radius: var(--control-radius);
   color: var(--accent);
-  background: var(--color-bg-raised);
+  background: var(--surface-raised);
   font-family: inherit;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   font-weight: 500;
   text-decoration: none;
   text-align: left;
@@ -637,11 +564,11 @@ select.input {
   max-width: 100%;
   padding: 12px 14px;
   gap: 12px;
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--color-bg-raised);
+  background: var(--surface-raised);
   color: var(--color-text);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .setup-app-name {
   flex: 1;
@@ -650,24 +577,23 @@ select.input {
 }
 .setup-app-action {
   flex: none;
-  padding: 7px 16px;
-  background: var(--control);
+  background: var(--fill);
   border-radius: var(--radius-full);
   font-weight: 500;
 }
 .message-text blockquote {
-  border-inline-start: 3px solid var(--color-border-secondary);
+  border-inline-start: 3px solid var(--border);
   padding-inline-start: 12px;
   margin: 12px 0;
   color: var(--color-text-tertiary);
 }
 .message-text pre {
   background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--border);
   padding: 12px 16px;
   border-radius: var(--control-radius);
   margin: 12px 0;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -689,12 +615,12 @@ select.input {
   border-collapse: collapse;
   max-width: 100%;
   margin: 12px 0;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .message-text th,
 .message-text td {
   padding: 8px 12px;
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--border);
   text-align: left;
 }
 .message-text th {
@@ -709,17 +635,13 @@ select.input {
 }
 .message-text hr {
   border: 0;
-  border-top: 1px solid var(--color-border-secondary);
+  border-top: 1px solid var(--border);
   margin: 16px 0;
 }
 .message-actions {
   display: flex;
   align-items: center;
   gap: 0;
-}
-.message-actions .button {
-  width: 27px;
-  height: 26px;
 }
 .message-actions .button[aria-pressed='true'] {
   color: var(--accent);
@@ -746,13 +668,12 @@ select.input {
   content: '';
   flex: 1;
   height: 1px;
-  background: var(--color-border-secondary);
+  background: var(--border-faint);
 }
 .day-divider span {
   flex: none;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
-  font-weight: 500;
+  font-size: var(--font-size-body);
   line-height: 1.5;
   text-align: center;
   white-space: nowrap;
@@ -762,7 +683,7 @@ select.input {
   align-items: center;
   gap: 8px;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   padding: 8px 0;
 }
 .live-line {
@@ -794,10 +715,10 @@ select.input {
   gap: 8px;
   margin: 8px 0 2px;
   padding: 0 0 0 12px;
-  border-left: 1px solid var(--color-border-secondary);
+  border-left: 1px solid var(--border);
   list-style: none;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   line-height: 1.5;
 }
 .live-line > ol > li {
@@ -813,33 +734,6 @@ select.input {
 .live-line-site {
   color: var(--color-text-secondary);
 }
-.thinking-dots {
-  display: flex;
-  gap: 4px;
-}
-.thinking-dots i {
-  height: 4px;
-  width: 4px;
-  border-radius: 100%;
-  background: var(--accent);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-.thinking-dots i:nth-child(2) {
-  animation-delay: 0.15s;
-}
-.thinking-dots i:nth-child(3) {
-  animation-delay: 0.3s;
-}
-@keyframes pulse {
-  0%,
-  80%,
-  100% {
-    opacity: 0.35;
-  }
-  40% {
-    opacity: 1;
-  }
-}
 .chat-bottom {
   position: relative;
   padding-top: 16px;
@@ -849,9 +743,9 @@ select.input {
 .composer {
   position: relative;
   z-index: 3;
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--border);
   border-radius: 24px;
-  background: var(--color-bg-raised);
+  background: var(--composer-background);
   box-shadow: var(--shadow-composer);
   padding: 12px;
   transition:
@@ -885,8 +779,6 @@ select.input {
   color: var(--color-text-tertiary);
 }
 .send-button {
-  width: 34px;
-  height: 34px;
   border: 0;
   background: var(--primary);
   color: var(--primary-foreground);
@@ -900,7 +792,7 @@ select.input {
   transform: scale(0.96);
 }
 .send-button:disabled {
-  background: var(--hover);
+  background: var(--fill);
   color: var(--color-text-tertiary);
   box-shadow: none;
   opacity: 1;
@@ -924,7 +816,7 @@ select.input {
   align-items: center;
   justify-content: space-between;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   padding: 8px 4px;
   gap: 12px;
 }
@@ -938,8 +830,6 @@ select.input {
   left: 50%;
   bottom: 100%;
   translate: -50% 0;
-  height: 32px;
-  padding: 0 12px 0 12px;
   gap: 4px;
   border-radius: 16px;
   box-shadow: 0 4px 18px var(--shadow-overlay);
@@ -948,10 +838,10 @@ select.input {
   animation: jump-latest-in 160ms ease-out;
 }
 .button.jump-latest:not(.has-unseen) {
-  background: var(--color-bg-raised);
+  background: var(--surface-raised);
 }
 .button.jump-latest:not(.has-unseen):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-text) 6%, var(--color-bg-raised));
+  background: linear-gradient(var(--fill-hover) 0 0) var(--surface-raised);
 }
 .jump-latest.has-unseen {
   border-color: transparent;
@@ -970,18 +860,18 @@ select.input {
   background: linear-gradient(
     to bottom,
     transparent 0%,
-    color-mix(in srgb, var(--color-bg-page) 2%, transparent) 10%,
-    color-mix(in srgb, var(--color-bg-page) 7.4%, transparent) 19.1%,
-    color-mix(in srgb, var(--color-bg-page) 15.6%, transparent) 27.4%,
-    color-mix(in srgb, var(--color-bg-page) 25.9%, transparent) 35.3%,
-    color-mix(in srgb, var(--color-bg-page) 37.6%, transparent) 42.7%,
-    color-mix(in srgb, var(--color-bg-page) 50%, transparent) 50%,
-    color-mix(in srgb, var(--color-bg-page) 62.4%, transparent) 57.3%,
-    color-mix(in srgb, var(--color-bg-page) 74.1%, transparent) 64.7%,
-    color-mix(in srgb, var(--color-bg-page) 84.4%, transparent) 72.6%,
-    color-mix(in srgb, var(--color-bg-page) 92.6%, transparent) 80.9%,
-    color-mix(in srgb, var(--color-bg-page) 98%, transparent) 90%,
-    var(--color-bg-page) 100%
+    color-mix(in srgb, var(--surface-base) 2%, transparent) 10%,
+    color-mix(in srgb, var(--surface-base) 7.4%, transparent) 19.1%,
+    color-mix(in srgb, var(--surface-base) 15.6%, transparent) 27.4%,
+    color-mix(in srgb, var(--surface-base) 25.9%, transparent) 35.3%,
+    color-mix(in srgb, var(--surface-base) 37.6%, transparent) 42.7%,
+    color-mix(in srgb, var(--surface-base) 50%, transparent) 50%,
+    color-mix(in srgb, var(--surface-base) 62.4%, transparent) 57.3%,
+    color-mix(in srgb, var(--surface-base) 74.1%, transparent) 64.7%,
+    color-mix(in srgb, var(--surface-base) 84.4%, transparent) 72.6%,
+    color-mix(in srgb, var(--surface-base) 92.6%, transparent) 80.9%,
+    color-mix(in srgb, var(--surface-base) 98%, transparent) 90%,
+    var(--surface-base) 100%
   );
   pointer-events: none;
   z-index: 2;
@@ -1022,12 +912,11 @@ select.input {
   height: 48px;
 }
 .welcome h2 {
-  background: var(--color-bg-page);
+  background: var(--surface-base);
   padding: 8px 16px;
   border-radius: var(--control-radius);
-  font-size: var(--text-title);
+  font-size: var(--font-size-display);
   font-weight: 500;
-  letter-spacing: 0;
 }
 .content-page {
   padding: var(--page-top) var(--page-inline) 64px;
@@ -1044,8 +933,7 @@ select.input {
   margin-bottom: 32px;
 }
 .page-heading h1 {
-  font-size: var(--text-title);
-  letter-spacing: 0;
+  font-size: var(--font-size-title);
   font-weight: 500;
   line-height: 1.125;
 }
@@ -1058,13 +946,13 @@ select.input {
   padding: 64px 16px;
   color: var(--color-text-tertiary);
 }
-.empty-state h2 {
-  font-size: 18px;
+.empty-state :is(h1, h2) {
+  font-size: var(--font-size-title);
   font-weight: 500;
   color: var(--color-text-secondary);
 }
 .empty-state p {
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   max-width: 340px;
   line-height: 1.65;
 }
@@ -1076,32 +964,7 @@ select.input {
   align-items: center;
   gap: 12px;
   padding: 24px 0;
-  border-bottom: 1px solid var(--color-border-secondary);
-}
-.dialog-close {
-  position: absolute;
-  right: 14px;
-  top: 14px;
-}
-.dialog-heading {
-  margin-bottom: 24px;
-}
-.dialog-heading h2 {
-  font-size: 24px;
-  letter-spacing: -0.6px;
-  font-weight: 500;
-}
-.dialog-heading p {
-  font-size: var(--text-control);
-  line-height: 1.7;
-  color: var(--color-text-tertiary);
-  margin-top: 8px;
-}
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
+  border-bottom: 1px solid var(--border);
 }
 .credential-page {
   min-height: 100dvh;
@@ -1117,14 +980,14 @@ select.input {
   gap: 8px;
   min-height: 40px;
   margin-bottom: 24px;
-  font-size: 28px;
+  font-size: var(--font-size-display);
   font-weight: 500;
   letter-spacing: -1px;
 }
 .credential-card {
   width: min(440px, 100%);
-  border: 1px solid var(--color-border-secondary);
-  background: var(--color-bg-raised);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
   border-radius: 16px;
   padding: 24px;
   box-shadow: var(--shadow-composer);
@@ -1135,16 +998,8 @@ select.input {
 .credential-card .form-stack {
   gap: 16px;
 }
-.credential-card .input {
-  min-height: 44px;
-  font-size: var(--text-body);
-}
-.credential-card .form-stack > .button {
-  min-height: 44px;
-}
 .credential-card h1 {
-  font-size: 28px;
-  letter-spacing: -0.8px;
+  font-size: var(--font-size-display);
   font-weight: 500;
   line-height: 1.35;
 }
@@ -1171,7 +1026,7 @@ select.input {
 }
 .credential-complete p {
   max-width: 32ch;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   line-height: 1.75;
   color: var(--color-text-tertiary);
 }
@@ -1201,9 +1056,6 @@ select.input {
   .conversation-column {
     padding-inline: 6%;
   }
-  .message-text {
-    font-size: var(--text-body);
-  }
 }
 @media (max-width: 800px) {
   .conversation-column {
@@ -1212,14 +1064,8 @@ select.input {
   .content-page {
     padding: 24px 24px;
   }
-  .page-heading h1 {
-    font-size: 24px;
-  }
   .page-heading {
     gap: 12px;
-  }
-  .message-text {
-    font-size: var(--text-control);
   }
   .message {
     gap: 8px;
@@ -1248,10 +1094,6 @@ select.input {
   .message-user .message-content {
     padding: 8px 12px 4px;
   }
-  .message-actions .button {
-    height: 24px;
-    width: 24px;
-  }
   .credential-page {
     padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
   }
@@ -1262,10 +1104,9 @@ select.input {
     padding: 24px;
   }
   .welcome h2 {
-    background: var(--color-bg-page);
+    background: var(--surface-base);
     padding: 8px 16px;
     border-radius: var(--control-radius);
-    font-size: 24px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1307,84 +1148,6 @@ select.input {
     transform: translateX(100%);
   }
 }
-.skeleton {
-  position: relative;
-  display: block;
-  height: 12px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: var(--color-bg-subtle);
-}
-.skeleton::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    100deg,
-    transparent 20%,
-    color-mix(in srgb, var(--color-bg-subtle), var(--color-text) 7%) 50%,
-    transparent 80%
-  );
-  transform: translateX(-100%);
-  animation: startup-sheen 1.9s linear infinite;
-}
-.skeleton-lines {
-  flex: 1;
-  max-width: min(90%, 86ch);
-  display: grid;
-  gap: 12px;
-  padding-top: 8px;
-}
-.loading {
-  animation: startup-fade 0.24s ease-out 0.4s backwards;
-}
-.loading-ghost {
-  display: none;
-}
-.loading-label {
-  display: contents;
-}
-.secondary-page .loading {
-  display: block;
-  padding: 0;
-}
-.secondary-page .loading-ghost {
-  display: block;
-  border-top: 1px solid var(--color-border-secondary);
-}
-.secondary-page .loading-label {
-  position: absolute;
-  display: block;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.loading-ghost .skeleton-lines {
-  padding-top: 0;
-  gap: 8px;
-}
-.ghost-icon {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--control-radius);
-}
-.apps-page .loading-ghost {
-  display: grid;
-  gap: 16px;
-  padding-top: 16px;
-  border-top: 0;
-}
-.apps-page .loading-ghost .resource-row {
-  padding: 20px;
-  border: 1px solid var(--color-border-secondary);
-  border-radius: var(--card-radius);
-}
-.apps-page .loading-ghost .ghost-icon {
-  width: 28px;
-  height: 28px;
-}
 .secondary-page[data-reveal] :is(.saved-plan-list, .app-grid) {
   animation: startup-fade 180ms ease-out;
 }
@@ -1407,7 +1170,7 @@ select.input {
 .ghost-user-bubble {
   display: grid;
   align-items: center;
-  min-height: 42px;
+  min-height: 38px;
 }
 .ghost-user-bubble .skeleton {
   background: color-mix(in srgb, var(--chat-sent-foreground) 10%, transparent);
@@ -1421,7 +1184,7 @@ select.input {
   margin: 0;
   padding-bottom: 4px;
   text-align: center;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   color: var(--color-text-tertiary);
 }
 .skeleton-note > span {
@@ -1432,7 +1195,7 @@ select.input {
   margin: 0;
   padding: 0 4px;
   min-height: 40px;
-  font-size: var(--text-body);
+  font-size: var(--font-size-chat);
   line-height: 1.6;
   color: var(--color-text-placeholder);
   opacity: 0.6;
@@ -1442,13 +1205,11 @@ select.input {
   cursor: default;
 }
 .ghost-send {
-  background: var(--hover);
+  background: var(--fill);
   color: var(--color-text-tertiary);
   box-shadow: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .skeleton::after,
-  .loading,
   .skeleton-note > span {
     animation: none;
   }

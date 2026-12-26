@@ -1,17 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link2 } from './icons';
+import { LinkIcon } from '../ui/icons';
 import { api, errorMessage } from '../lib/api';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Field,
-  Input,
-  Notice,
-} from './ui';
-import Select from './select';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
+import Select from '../ui/select';
+import './app-discovery-dialog.css';
 
 const authOptions = [
   { value: 'oauth', label: 'Sign in through your browser' },
@@ -69,7 +65,7 @@ export function ManualMcpDialog({
       >
         <div className="app-discovery-heading">
           <span className="app-discovery-logo">
-            <Link2 size={24} aria-hidden="true" />
+            <LinkIcon size="lg" aria-hidden="true" />
           </span>
           <div>
             <DialogTitle>Connect an MCP server</DialogTitle>
@@ -98,7 +94,6 @@ export function ManualMcpDialog({
           </Field>
           <Field label="Authentication">
             <Select
-              className="input"
               name="auth"
               options={authOptions}
               value={auth}

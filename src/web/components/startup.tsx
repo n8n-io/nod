@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ArrowUp, Mic, Paperclip } from './common-icons';
+import { ArrowUpIcon, MicrophoneIcon, PaperclipIcon } from '../ui/common-icons';
 import { BrandMark } from './brand';
-import { Skeleton } from './ui';
+import { Skeleton } from '../ui/loading';
 import { readUiPreference } from '../lib/ui-preferences';
+import '../pages/chat.css';
 
 function useElapsed(afterMs: number) {
   const [passed, setPassed] = useState(false);
@@ -86,14 +87,14 @@ export function ChatSkeleton({
           <div className="composer-tools">
             <div className="composer-left" />
             <div className="composer-right">
-              <span className="button button-ghost button-icon">
-                <Paperclip size={16} />
+              <span className="button button-ghost button-square">
+                <PaperclipIcon />
               </span>
-              <span className="button button-ghost button-icon">
-                <Mic size={16} />
+              <span className="button button-ghost button-square">
+                <MicrophoneIcon />
               </span>
-              <span className="button button-icon send-button ghost-send">
-                <ArrowUp size={18} />
+              <span className="button button-square send-button ghost-send">
+                <ArrowUpIcon />
               </span>
             </div>
           </div>

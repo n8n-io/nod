@@ -6,7 +6,7 @@ import {
   questionWithChoices,
 } from '../shared/answer-choices.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import type { Artifact, SubmitMessageResponse } from '../shared/contracts.ts';
+import type { Artifact, ChannelBlockReason, SubmitMessageResponse } from '../shared/contracts.ts';
 import type { FastifyInstance } from 'fastify';
 import pg, { type Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
@@ -18,7 +18,7 @@ import { languageText } from './communication.ts';
 import { ChannelMediaFailure, type ChannelMedia } from './channel-media.ts';
 import type { WorkAdmission } from './work-admission.ts';
 import type { LiveWork } from './activity.ts';
-import { MessagingConnectionError } from '../ports/messaging.ts';
+import { MessagingConnectionError, MessagingRefusedError } from '../ports/messaging.ts';
 import type {
   ChannelPairingRequest,
   InboundApproval,
@@ -220,6 +220,13 @@ interface OutboxRow extends ChannelIdentity {
   answer_choices: unknown;
   answer_choices_pending: boolean;
   browser_handoff: boolean;
+  provider_message_ids: string[];
+  refusals: number;
+  prepared: {
+    text: string;
+    speaker: string | null;
+    files: Pick<MessagingAttachment, 'name' | 'mimeType' | 'size'>[];
+  } | null;
 }
 const messageSchema = z
   .object({
@@ -254,6 +261,21 @@ const reactionSchema = z.object({
   messageId: z.string().min(1).max(256),
   reaction: z.string().max(64).refine(isMessageReaction).nullable(),
 });
+
+export const channelBlockReasons = Object.keys({
+  message_owner_changed: true,
+  question_closed: true,
+  channel_access_changed: true,
+  reply_window_closed: true,
+  message_changed: true,
+  presentation_unavailable: true,
+  thread_changed: true,
+  service_refused: true,
+} satisfies Record<ChannelBlockReason, true>) as ChannelBlockReason[];
+
+const channelNames: Record<string, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp' };
+const refusedSendLimit = 5;
+const refusedSendWaitMs = 15 * 60_000;
 
 function conversationChannel(row: ChannelIdentity) {
   const identity = createHash('sha256')
@@ -399,6 +421,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS presentation jsonb;
   ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS claim_id uuid;
   ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS live_status text;
+  ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS retry_at timestamptz;
+  ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS refusals integer NOT NULL DEFAULT 0;
+  ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS refusal text;
+  ALTER TABLE channel_outbox ADD COLUMN IF NOT EXISTS prepared jsonb;
   CREATE INDEX IF NOT EXISTS channel_inbox_pending ON channel_inbox(state,created_at);
   CREATE INDEX IF NOT EXISTS channel_outbox_pending ON channel_outbox(state,created_at);
   CREATE INDEX IF NOT EXISTS channel_outbox_source ON channel_outbox(source_id);
@@ -420,6 +446,16 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   let lastError: string | null = null;
   let receiving = new AbortController();
   const pendingMedia = new Map<string, Promise<void>>();
+  async function activeThreadId(client: PoolClient): Promise<string | null> {
+    return options.activeThread
+      ? (await options.activeThread(client)).id
+      : ((
+          await client.query('SELECT id FROM threads WHERE owner_id=$1 AND archived_at IS NULL', [
+            ownerId,
+          ])
+        ).rows[0]?.id ?? null);
+  }
+
   async function saveReply(
     client: PoolClient,
     sourceId: string,
@@ -481,13 +517,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       ],
     );
     if (!receipt.rowCount) return;
-    const thread: string | null = options.activeThread
-      ? (await options.activeThread(client)).id
-      : ((
-          await client.query('SELECT id FROM threads WHERE owner_id=$1 AND archived_at IS NULL', [
-            ownerId,
-          ])
-        ).rows[0]?.id ?? null);
+    const thread = await activeThreadId(client);
     const reply = await compose(thread);
     await saveReply(client, inbox.sourceId, thread, reply);
     if (closed || replacing || !permitted(inbox)) throw new Error('Channel configuration changed.');
@@ -590,6 +620,14 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   async function ownerChannel(client: Pool | PoolClient = pool) {
     return (await recentOwners(client, true))[0]?.channel ?? 'web';
+  }
+
+  function pairedChannels() {
+    updateConfiguration();
+    return channels.filter(
+      (channel) =>
+        channel.status !== 'disabled' && channel.accountId && channel.allowedSenderIds.length,
+    );
   }
 
   async function accept(message: InboundMessage, channelId: string) {
@@ -1511,9 +1549,12 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     const result = await pool.query<OutboxRow>(
       `WITH claimed AS (
       UPDATE channel_outbox SET state='preparing',claim_id=$2,updated_at=now() WHERE message_id=(
-        SELECT o.message_id FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id JOIN messages m ON m.id=o.message_id WHERE o.state='pending' AND i.owner_id=$1 AND m.owner_id=$1 AND NOT(i.provider=ANY($3::text[])) ORDER BY m.created_at,m.id FOR UPDATE OF o SKIP LOCKED LIMIT 1
-      ) RETURNING message_id,source_id,presentation
-    ) SELECT c.message_id,m.owner_id,m.thread_id AS message_thread_id,i.provider,i.account_id,i.sender_id,i.thread_id,m.text,m.attachments,m.reply_to_message_id,c.presentation,m.presentation AS message_presentation,m.answer_choices,(${pendingAnswerChoicesSql}) AS answer_choices_pending,
+        SELECT o.message_id FROM channel_outbox o JOIN channel_inbox i ON i.source_id=o.source_id JOIN messages m ON m.id=o.message_id WHERE o.state='pending' AND i.owner_id=$1 AND m.owner_id=$1 AND NOT(i.provider=ANY($3::text[]))
+          AND NOT EXISTS (SELECT 1 FROM channel_outbox w JOIN channel_inbox wi ON wi.source_id=w.source_id
+            WHERE w.state='pending' AND w.retry_at>now() AND wi.owner_id=i.owner_id AND wi.provider=i.provider AND wi.account_id=i.account_id)
+        ORDER BY m.created_at,m.id FOR UPDATE OF o SKIP LOCKED LIMIT 1
+      ) RETURNING message_id,source_id,presentation,provider_message_ids,refusals,prepared
+    ) SELECT c.message_id,c.provider_message_ids,c.refusals,c.prepared,m.owner_id,m.thread_id AS message_thread_id,i.provider,i.account_id,i.sender_id,i.thread_id,m.text,m.attachments,m.reply_to_message_id,c.presentation,m.presentation AS message_presentation,m.answer_choices,(${pendingAnswerChoicesSql}) AS answer_choices_pending,
       (SELECT b.name FROM bots b WHERE b.id=COALESCE(m.speaker_bot_id,m.bot_id) AND b.owner_id=m.owner_id) AS speaker,
       EXISTS (SELECT 1 FROM turns u WHERE u.id=m.turn_id AND u.owner_id=m.owner_id AND u.handoff_browser_id IS NOT NULL
         AND m.id=(SELECT id FROM messages WHERE turn_id=u.id AND owner_id=u.owner_id AND role='assistant' ORDER BY created_at DESC,id DESC LIMIT 1)) AS browser_handoff
@@ -1523,16 +1564,16 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     const row = result.rows[0];
     if (!row) return false;
     const block = (
-      reason: string,
+      reason: ChannelBlockReason,
       state: 'preparing' | 'sending' = 'preparing',
       database: Pool | PoolClient = pool,
     ) =>
       database.query(
-        `UPDATE channel_outbox SET state='blocked',reason=$2,claim_id=NULL,updated_at=now()
+        `UPDATE channel_outbox SET state='blocked',reason=$2,prepared=NULL,claim_id=NULL,updated_at=now()
          WHERE message_id=$1 AND claim_id=$3 AND state=$4`,
         [row.message_id, reason, claimId, state],
       );
-    let reason: string | null =
+    let reason: ChannelBlockReason | null =
       row.owner_id !== ownerId
         ? 'message_owner_changed'
         : row.answer_choices && !row.answer_choices_pending
@@ -1583,13 +1624,16 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         if (canDeliverAttachments) attachments = resolved;
       } catch (cause) {
         logFailure('channel_attachment_unavailable', cause);
-        attachments = undefined;
+        attachments = row.prepared?.files.map((file) => ({
+          ...file,
+          read: () => Promise.reject(cause),
+        }));
       }
     }
     let text: string;
     let generated: string | undefined;
     try {
-      if (row.presentation && !row.text.trim()) {
+      if (!row.prepared && row.presentation && !row.text.trim()) {
         const input =
           row.presentation.kind === 'command'
             ? {
@@ -1607,18 +1651,21 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       const fallback = visual.success ? channelText(presentationText(visual.data)).text : '';
       const choices = answerChoicesSchema.safeParse(row.answer_choices);
       const question = generated ?? row.text;
-      text = await channelReply(
-        choices.success ? questionWithChoices(question, choices.data) : question,
-        {
-          threadId: row.message_thread_id,
-          hasAttachments: !row.presentation && Boolean(row.attachments?.length),
-          deliversAttachments: !row.presentation && Boolean(attachments),
-          browserHandoff: row.browser_handoff,
-          present: options.present,
-          fallbackText: fallback,
-        },
-      );
-      if (fallback && text !== fallback) text = [text, fallback].filter(Boolean).join('\n\n');
+      if (row.prepared) text = row.prepared.text;
+      else {
+        text = await channelReply(
+          choices.success ? questionWithChoices(question, choices.data) : question,
+          {
+            threadId: row.message_thread_id,
+            hasAttachments: !row.presentation && Boolean(row.attachments?.length),
+            deliversAttachments: !row.presentation && Boolean(attachments),
+            browserHandoff: row.browser_handoff,
+            present: options.present,
+            fallbackText: fallback,
+          },
+        );
+        if (fallback && text !== fallback) text = [text, fallback].filter(Boolean).join('\n\n');
+      }
     } catch (cause) {
       logFailure('channel_presentation_failed', cause);
       await block('presentation_unavailable');
@@ -1680,6 +1727,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       await block('channel_access_changed', 'sending');
       return true;
     }
+    const speaker = row.prepared ? row.prepared.speaker : row.speaker;
     let postStarted = false;
     try {
       const target = row.reply_to_message_id
@@ -1722,7 +1770,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           channelId: row.provider,
           accountId: row.account_id,
           threadId: row.thread_id,
-          text: row.speaker ? `${row.speaker}: ${text}` : text,
+          text: speaker ? `${speaker}: ${text}` : text,
+          ...(row.provider_message_ids.length ? { sentIds: row.provider_message_ids } : {}),
           ...(approval
             ? {
                 approval:
@@ -1799,7 +1848,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         return true;
       }
       await pool.query(
-        `WITH sent AS (UPDATE channel_outbox SET state='sent',provider_message_id=$2,provider_message_ids=$3,approval_delivery=$5,claim_id=NULL,updated_at=now()
+        `WITH sent AS (UPDATE channel_outbox SET state='sent',reason=NULL,refusal=NULL,prepared=NULL,provider_message_id=$2,provider_message_ids=$3,approval_delivery=$5,claim_id=NULL,updated_at=now()
            WHERE message_id=$1 AND claim_id=$4 AND state='sending' RETURNING message_id)
          UPDATE messages m SET delivered_channel=$6 FROM sent WHERE m.id=sent.message_id AND m.owner_id=$7 AND m.turn_id IS NULL`,
         [
@@ -1813,20 +1862,136 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         ],
       );
     } catch (cause) {
-      logFailure('channel_send_failed', cause);
+      const refused = cause instanceof MessagingRefusedError ? cause : undefined;
+      logFailure('channel_send_failed', refused?.cause ?? cause);
+      const retryAfterMs =
+        refused?.retryAfterMs !== undefined &&
+        refused.retryAfterMs <= refusedSendWaitMs &&
+        row.refusals + 1 < refusedSendLimit
+          ? refused.retryAfterMs
+          : null;
       await pool.query(
-        `UPDATE channel_outbox SET state=$3,reason=$4,claim_id=NULL,updated_at=now()
+        `UPDATE channel_outbox SET state=$3,reason=$4,claim_id=NULL,updated_at=now(),
+           retry_at=now()+$5::float8*interval '1 millisecond',refusal=$6,
+           refusals=refusals+$7,provider_message_ids=COALESCE($8::text[],provider_message_ids),
+           prepared=$9::jsonb
          WHERE message_id=$1 AND claim_id=$2 AND state='sending'`,
         [
           row.message_id,
           claimId,
-          postStarted ? 'uncertain' : 'pending',
-          postStarted ? 'send_not_confirmed' : null,
+          !postStarted || retryAfterMs !== null ? 'pending' : refused ? 'blocked' : 'uncertain',
+          !postStarted ? null : refused ? 'service_refused' : 'send_not_confirmed',
+          retryAfterMs,
+          refused?.message ?? null,
+          refused ? 1 : 0,
+          refused?.sentIds ?? null,
+          !postStarted
+            ? row.prepared && JSON.stringify(row.prepared)
+            : retryAfterMs !== null
+              ? JSON.stringify({
+                  text,
+                  speaker,
+                  files: (attachments ?? []).map(({ name, mimeType, size }) => ({
+                    name,
+                    mimeType,
+                    size,
+                  })),
+                })
+              : null,
         ],
       );
       if (!postStarted) return false;
     }
     return true;
+  }
+
+  let scheduleRunsReady = false;
+  async function deliveryNotices() {
+    scheduleRunsReady ||= Boolean(
+      (
+        await pool.query(
+          "SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('schedule_runs') AND attname='delivery_noticed'",
+        )
+      ).rowCount,
+    );
+    if (!scheduleRunsReady) return false;
+    const { rows } = await pool.query<{
+      id: string;
+      title: string;
+      thread_id: string;
+      state: 'blocked' | 'uncertain' | null;
+      provider: string | null;
+      reason: string | null;
+      refusal: string | null;
+    }>(
+      `SELECT r.id,r.title,last_msg.thread_id,
+         o.state,i.provider,o.reason,o.refusal
+       FROM schedule_runs r
+       JOIN turns root ON root.id=r.turn_id AND root.owner_id=r.owner_id
+       JOIN LATERAL (
+         SELECT m.id,m.thread_id
+         FROM turns st
+         JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id AND m.role='assistant' AND m.hidden_at IS NULL
+         WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
+         ORDER BY m.created_at DESC,m.id DESC
+         LIMIT 1
+       ) last_msg ON true
+       LEFT JOIN channel_outbox o ON o.message_id=last_msg.id
+       LEFT JOIN channel_inbox i ON i.source_id=o.source_id
+       WHERE r.owner_id=$1 AND NOT r.delivery_noticed AND r.created_at>now()-interval '1 day'
+         AND NOT EXISTS (
+           SELECT 1 FROM turns w
+           WHERE w.owner_id=r.owner_id AND (w.id=r.turn_id OR w.session_id=r.turn_id)
+             AND w.status IN ('queued','running','waiting')
+         )
+         AND (o.state IN ('blocked','uncertain') OR (root.channel='web' AND o.message_id IS NULL))
+       ORDER BY r.created_at LIMIT 10`,
+      [ownerId],
+    );
+    if (!rows.length) return false;
+    const recent = (await recentOwners(pool, true))[0]?.provider;
+    for (const row of rows) {
+      const provider = row.provider ?? recent ?? pairedChannels()[0]?.id ?? '';
+      const name = channelNames[provider] ?? 'your chat app';
+      const outcome =
+        row.state === 'uncertain'
+          ? `${name} didn’t confirm that its result arrived`
+          : `its result didn’t reach ${name}${row.refusal ? `: ${row.refusal}` : ''}`;
+      const posted = await transaction(async (client) => {
+        const thread = await activeThreadId(client);
+        const marked = await client.query(
+          'UPDATE schedule_runs SET delivery_noticed=true WHERE id=$1 AND owner_id=$2 AND NOT delivery_noticed',
+          [row.id, ownerId],
+        );
+        if (!thread || thread !== row.thread_id || !marked.rowCount) return false;
+        await client.query(
+          "INSERT INTO messages(id,owner_id,role,text,thread_id,created_at) VALUES($1,$2,'assistant',$3,$4,clock_timestamp())",
+          [
+            randomUUID(),
+            ownerId,
+            `“${row.title.slice(0, 120).replace(/[\uD800-\uDBFF]$/, '')}” ran, but ${outcome}. It’s here in Nod.`,
+            thread,
+          ],
+        );
+        return true;
+      }, pool);
+      if (!posted) continue;
+      options.refresh?.();
+      logFailure(
+        'schedule_result_not_delivered',
+        {
+          code:
+            channelBlockReasons.find((reason) => reason === row.reason) ??
+            row.state ??
+            'not_routed',
+        },
+        {
+          provider: channelNames[provider] ? provider : 'other',
+          result: row.state ?? 'not_routed',
+        },
+      );
+    }
+    return false;
   }
 
   const presence = new Map<string, { at: number; status: string }>();
@@ -2142,6 +2307,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             }
             if (outbox) outbox = await attempt(outboxStep);
           }
+          await attempt(deliveryNotices);
           void requestPresence().catch((cause) => logFailure('channel_presence_failed', cause));
         }
       } finally {
@@ -2282,6 +2448,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     close,
     replaceTransport,
     ownerChannel,
+    paired: () => pairedChannels().length > 0,
     status,
     react,
     async pairing() {

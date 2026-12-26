@@ -1,7 +1,8 @@
 import { appPages } from '../../shared/app-links';
 import type { ModelFailureSummary } from '../../shared/model-quota';
-import { CircleAlert, ExternalLink } from './common-icons';
-import { Button } from './ui';
+import { WarningCircleIcon, ArrowSquareOutIcon } from '../ui/common-icons';
+import { Button, ButtonLink } from '../ui/button';
+import './model-failure.css';
 
 export function modelFailureBlocksRetry(failure: ModelFailureSummary | undefined) {
   return ['credits_depleted', 'sign_in', 'zero_quota'].includes(failure?.kind ?? '');
@@ -16,15 +17,14 @@ export function ModelFailureFix({
 }) {
   if (failure.kind === 'credits_depleted')
     return (
-      <a
-        className="button button-sm button-primary"
+      <ButtonLink
         href={failure.billingUrl ?? '/settings/models'}
         {...(failure.billingUrl ? { target: '_blank', rel: 'noreferrer' } : {})}
         onClick={onFollow}
       >
         Add credits
-        {failure.billingUrl && <ExternalLink size={14} aria-hidden="true" />}
-      </a>
+        {failure.billingUrl && <ArrowSquareOutIcon size="sm" aria-hidden="true" />}
+      </ButtonLink>
     );
   const label =
     failure.kind === 'sign_in'
@@ -34,9 +34,9 @@ export function ModelFailureFix({
         : undefined;
   if (!label) return null;
   return (
-    <a className="button button-sm button-primary" href="/settings/models" onClick={onFollow}>
+    <ButtonLink href="/settings/models" onClick={onFollow}>
       {label}
-    </a>
+    </ButtonLink>
   );
 }
 
@@ -72,7 +72,7 @@ export function ModelFailureCard({
   return (
     <section className="chat-notice model-failure-card" aria-label={failure.sentence}>
       <header className="chat-notice-header">
-        <CircleAlert size={16} className="chat-notice-icon" aria-hidden="true" />
+        <WarningCircleIcon className="chat-notice-icon" aria-hidden="true" />
         <span className="chat-notice-title">{failure.sentence}</span>
       </header>
       <p className="chat-notice-text">
@@ -84,7 +84,6 @@ export function ModelFailureCard({
         {useAlternative && (
           <Button
             type="button"
-            size="sm"
             variant="secondary"
             disabled={retryDisabled}
             onClick={useAlternative.use}
@@ -93,13 +92,7 @@ export function ModelFailureCard({
           </Button>
         )}
         {onRetry && !blocked && (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            disabled={retryDisabled}
-            onClick={onRetry}
-          >
+          <Button type="button" variant="secondary" disabled={retryDisabled} onClick={onRetry}>
             Try again
           </Button>
         )}

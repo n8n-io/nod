@@ -2,9 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { QRCodeSVG } from 'qrcode.react';
 import type { ChannelLinkStatus, ChannelSetupSummary } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
-import { Check, LoaderCircle } from './icons';
-import { Checkbox } from './check-controls';
-import { Button, Notice } from './ui';
+import { CheckIcon, CircleNotchIcon } from '../ui/icons';
+import { Checkbox } from '../ui/check-controls';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
+import './whatsapp-setup.css';
+import './models.css';
 
 export type WhatsAppSetupStep = 'start' | 'link' | 'linked' | 'hello' | 'done' | 'reconnect';
 
@@ -35,7 +38,7 @@ function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) 
       <div className="whatsapp-viewfinder-code">
         {done ? (
           <span className="whatsapp-viewfinder-check">
-            <Check size={40} aria-hidden="true" />
+            <CheckIcon size="2xl" aria-hidden="true" />
           </span>
         ) : (
           children
@@ -45,10 +48,10 @@ function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) 
   );
 }
 
-function Waiting({ children }: { children: ReactNode }) {
+function Waiting({ spinner = true, children }: { spinner?: boolean; children: ReactNode }) {
   return (
     <p className="whatsapp-pill" role="status">
-      <LoaderCircle className="whatsapp-spinner" size={16} aria-hidden="true" />
+      {spinner && <CircleNotchIcon className="whatsapp-spinner" aria-hidden="true" />}
       {children}
     </p>
   );
@@ -323,7 +326,7 @@ export function WhatsAppSetup({
             </Button>
           </div>
           {onCloud && (
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCloud}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onCloud}>
               Use Meta Cloud API instead
             </Button>
           )}
@@ -333,13 +336,13 @@ export function WhatsAppSetup({
           <ol className="whatsapp-link-steps" data-done={step === 'linked' || undefined}>
             <li>
               <span className="whatsapp-step-marker">
-                {step === 'linked' ? <Check size={14} aria-hidden="true" /> : 1}
+                {step === 'linked' ? <CheckIcon size="sm" aria-hidden="true" /> : 1}
               </span>
               <span>Open WhatsApp on your phone.</span>
             </li>
             <li>
               <span className="whatsapp-step-marker">
-                {step === 'linked' ? <Check size={14} aria-hidden="true" /> : 2}
+                {step === 'linked' ? <CheckIcon size="sm" aria-hidden="true" /> : 2}
               </span>
               <div>
                 Go to <strong>Linked devices</strong>.
@@ -353,7 +356,7 @@ export function WhatsAppSetup({
             </li>
             <li>
               <span className="whatsapp-step-marker">
-                {step === 'linked' ? <Check size={14} aria-hidden="true" /> : 3}
+                {step === 'linked' ? <CheckIcon size="sm" aria-hidden="true" /> : 3}
               </span>
               <span>
                 Tap <strong>Link a device</strong> and scan this code.
@@ -376,7 +379,7 @@ export function WhatsAppSetup({
                   title="Link WhatsApp to Nod"
                 />
               ) : (
-                <LoaderCircle className="whatsapp-spinner" size={28} aria-hidden="true" />
+                <CircleNotchIcon className="whatsapp-spinner" size="lg" aria-hidden="true" />
               )}
             </Viewfinder>
             {step === 'linked' ? (
@@ -392,7 +395,7 @@ export function WhatsAppSetup({
                 WhatsApp asked to scan again. Scan this new code.
               </p>
             ) : (
-              <Waiting>
+              <Waiting spinner={Boolean(qr && state === 'awaiting_scan')}>
                 {qr && state === 'awaiting_scan'
                   ? 'Waiting for you to scan…'
                   : sawCode.current
@@ -452,7 +455,7 @@ export function WhatsAppSetup({
                   imageSettings={{ src: '/favicon.png', height: 32, width: 32, excavate: true }}
                 />
               ) : (
-                <LoaderCircle className="whatsapp-spinner" size={28} aria-hidden="true" />
+                <CircleNotchIcon className="whatsapp-spinner" size="lg" aria-hidden="true" />
               )}
             </Viewfinder>
             {step === 'done' ? (
@@ -486,7 +489,7 @@ export function WhatsAppSetup({
                     The code expired
                   </p>
                 ) : (
-                  <Waiting>
+                  <Waiting spinner={Boolean(pairing ? phoneUrl : chatUrl)}>
                     {pairing ? 'Waiting for your phone…' : 'Waiting for your message…'}
                   </Waiting>
                 )}
@@ -552,7 +555,6 @@ export function WhatsAppSetup({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={busy}
                     onClick={async () => setPhoneUrl(await onPhone())}
                   >

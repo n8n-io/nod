@@ -1,9 +1,11 @@
-import './privacy.css';
 import { useEffect, useState } from 'react';
 import Markdown from 'react-markdown';
 import type { PrivacyNoticeResponse } from '../../shared/privacy';
 import { BrandMark } from '../components/brand';
-import { Button, Loading, Notice } from '../components/ui';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import './privacy.css';
 
 export function Privacy() {
   const [content, setContent] = useState<string | null>(null);

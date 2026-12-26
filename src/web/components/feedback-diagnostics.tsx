@@ -1,11 +1,12 @@
 import { useId, useMemo, useState } from 'react';
-import { ChevronDown, Code, Download } from './icons';
+import { CaretDownIcon, CodeIcon, DownloadSimpleIcon } from '../ui/icons';
 import type { FeedbackReport } from '../../shared/feedback';
 import { parseFeedbackActivity } from '../../shared/feedback-activity';
 import { integrationMetadata } from '../../shared/integrations';
-import { Checkbox } from './check-controls';
-import { Button } from './ui';
-import { Tabs } from './tabs';
+import { Checkbox } from '../ui/check-controls';
+import { Button } from '../ui/button';
+import { Tabs } from '../ui/tabs';
+import './feedback-diagnostics.css';
 
 type ReportRecord = Record<string, unknown>;
 
@@ -160,7 +161,7 @@ function ReportEntry({
           {typeof description === 'string' && description && <span>{description}</span>}
         </span>
         {status !== undefined && <Status value={status} />}
-        {!!details.length && <ChevronDown size={14} />}
+        {!!details.length && <CaretDownIcon size="sm" />}
       </Heading>
       {!!details.length && (
         <div className="feedback-diagnostics-details">
@@ -262,7 +263,6 @@ export function FeedbackDiagnostics({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             className="feedback-diagnostics-review"
             disabled={!report && (loading || frozen)}
             onClick={onReview}
@@ -270,7 +270,7 @@ export function FeedbackDiagnostics({
             aria-controls={preview && data ? previewId : undefined}
           >
             {loading ? 'Preparing…' : preview ? 'Hide' : 'Review'}
-            <ChevronDown size={14} aria-hidden="true" />
+            <CaretDownIcon size="sm" aria-hidden="true" />
           </Button>
         )}
       </div>
@@ -278,22 +278,10 @@ export function FeedbackDiagnostics({
       {included && error && (
         <div className="feedback-diagnostics-error" role="alert">
           <span>{error}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={loading || frozen}
-            onClick={onRefresh}
-          >
+          <Button type="button" variant="ghost" disabled={loading || frozen} onClick={onRefresh}>
             Try again
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={frozen}
-            onClick={onToggleIncluded}
-          >
+          <Button type="button" variant="ghost" disabled={frozen} onClick={onToggleIncluded}>
             Continue without report
           </Button>
         </div>
@@ -470,22 +458,21 @@ export function FeedbackDiagnostics({
               <div className="feedback-diagnostics-footer">
                 <details className="feedback-diagnostics-full">
                   <summary>
-                    <Code size={16} />
+                    <CodeIcon />
                     <span>Full report</span>
-                    <ChevronDown size={14} />
+                    <CaretDownIcon size="sm" />
                   </summary>
                   <pre aria-label="Full diagnostic report">{JSON.stringify(data, null, 2)}</pre>
                 </details>
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   className="feedback-diagnostics-download"
                   aria-label="Download report"
                   title="Download report"
                   onClick={download}
                 >
-                  <Download size={16} /> <span>Download</span>
+                  <DownloadSimpleIcon /> <span>Download</span>
                 </Button>
               </div>
             </>

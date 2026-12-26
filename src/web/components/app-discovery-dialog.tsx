@@ -1,23 +1,19 @@
-import { Tooltip } from './tooltip';
+import { Tooltip } from '../ui/tooltip';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ExternalLink } from './icons';
+import { ArrowSquareOutIcon } from '../ui/icons';
 import { ServiceLogo } from './service-logo';
 import { AppConnectionDialog, type AppSignIn } from './app-connection-dialog';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { connectionUrl } from '../lib/connection-url';
 import { appConnectionAnalytics, takeAppConnectionAnalytics } from '../lib/analytics';
 import { desktopLinksAvailable, desktopRuntimeAvailable, openConnection } from '../lib/desktop';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Field,
-  Input,
-  Loading,
-  Notice,
-} from './ui';
+import { Button, ButtonLink } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import './app-discovery-dialog.css';
 
 type Discovery = {
   name: string;
@@ -547,14 +543,15 @@ export function AppDiscoveryDialog({
               </div>
             ))}
             {discovery.setupUrl && (
-              <Button
+              <ButtonLink
                 variant="ghost"
-                size="sm"
                 className="app-discovery-setup"
-                render={<a href={discovery.setupUrl} target="_blank" rel="noopener noreferrer" />}
+                href={discovery.setupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
               >
-                Open setup guide <ExternalLink size={16} aria-hidden="true" />
-              </Button>
+                Open setup guide <ArrowSquareOutIcon aria-hidden="true" />
+              </ButtonLink>
             )}
           </details>
         )}
