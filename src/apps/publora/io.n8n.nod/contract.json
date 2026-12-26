@@ -1,0 +1,28 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "type": "mcp",
+  "source": "https://docs.publora.com/mcp/client-setup",
+  "tool": {
+    "name": "list_connections",
+    "description": "List connected social accounts and copy each platformId verbatim for personal posts.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  "input": {},
+  "output": {
+    "connections": [
+      {
+        "platformId": "linkedin-synthetic123",
+        "username": "synthetic-user",
+        "displayName": "Sample Account",
+        "tokenStatus": "valid",
+        "connectionStatus": "active"
+      }
+    ]
+  }
+}

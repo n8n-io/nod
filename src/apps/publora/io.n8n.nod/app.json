@@ -1,0 +1,28 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Publora",
+  "icon": "./io.n8n.nod/icon.svg",
+  "categories": ["Marketing", "Social media"],
+  "connection": {
+    "type": "mcp",
+    "server": "publora",
+    "authentication": ["oauth2"]
+  },
+  "prompts": [
+    "Draft a LinkedIn post about our new pricing and save it in Publora for me to review.",
+    "Schedule this announcement on LinkedIn, X and Bluesky for Tuesday at 9am Berlin time.",
+    "What is scheduled in Publora for next week?",
+    "How did my Instagram and Threads posts from last week perform?"
+  ],
+  "requirements": [
+    "A Publora account. The free Starter plan includes MCP access, 15 posts a month and 3 social accounts, and covers every network except X.",
+    "The social accounts you want to post to, connected in Publora."
+  ],
+  "limitations": [
+    "Nod can only post to social accounts already connected in Publora; connecting a new account happens in Publora.",
+    "Your Publora plan sets the monthly post quota, the number of accounts and how far ahead posts can be scheduled.",
+    "Instagram, TikTok and YouTube posts need an image or video before they can be scheduled.",
+    "Post and profile statistics cover Instagram, Threads, YouTube, Mastodon and Bluesky only.",
+    "Pinterest can be connected in Publora but not published to."
+  ]
+}
