@@ -614,10 +614,11 @@ export const toolDefinitions = {
   ),
   delegate: defineTool(
     'delegate',
-    'Run one research task in a separate browser tab and workspace folder. Give a complete brief with the scope and the result you need. The helper cannot see this chat. Start independent helpers in one step. Handle questions, sign-in, approvals and delivery yourself.',
+    'Run one research task in a separate browser tab and workspace folder. Give a complete brief with the scope and the result you need. The helper cannot see this chat. Start independent helpers in one step. For a file, set outputFile relative to the helper folder. Check verifiedFile for its existence and read it to verify its contents. Handle questions, sign-in, approvals and delivery yourself.',
     Type.Object({
       title: Type.String({ minLength: 1 }),
       instruction: Type.String({ minLength: 1 }),
+      outputFile: Type.Optional(Type.String({ minLength: 1 })),
     }),
   ),
   ask_user: defineTool(
@@ -1776,7 +1777,11 @@ export function nodTools(
       };
     }),
     ...(turn.delegate
-      ? [bind(toolDefinitions.delegate, (p) => turn.delegate!(p.title, p.instruction))]
+      ? [
+          bind(toolDefinitions.delegate, (p) =>
+            turn.delegate!(p.title, p.instruction, p.outputFile),
+          ),
+        ]
       : []),
     bind(toolDefinitions.ask_user, async (p) => {
       let text = p.question.trim();
