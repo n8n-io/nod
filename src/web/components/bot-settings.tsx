@@ -12,7 +12,7 @@ import { PencilSimpleIcon, CaretRightIcon } from '../ui/icons';
 import { NodAvatar, BotAvatar } from './bot-avatar';
 import { toast } from './bot-toast';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
-import { Button, buttonVariants } from '../ui/button';
+import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { Loading } from '../ui/loading';
@@ -196,6 +196,7 @@ function AvatarMenu({
   onClose(): void;
 }) {
   const id = useId();
+  const file = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<'emoji' | 'upload'>('emoji');
   const [busy, setBusy] = useState(false);
   const save = (next: string | Promise<string>, done?: string) => {
@@ -240,19 +241,20 @@ function AvatarMenu({
           </div>
         ) : (
           <div className="avatar-upload">
-            <label>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                hidden
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = '';
-                  if (file) save(resizedImage(file).then(uploadAvatar), 'Avatar updated');
-                }}
-              />
-              <span className={buttonVariants({ variant: 'secondary' })}>Choose image…</span>
-            </label>
+            <input
+              ref={file}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={(event) => {
+                const image = event.target.files?.[0];
+                event.target.value = '';
+                if (image) save(resizedImage(image).then(uploadAvatar), 'Avatar updated');
+              }}
+            />
+            <Button variant="secondary" disabled={busy} onClick={() => file.current?.click()}>
+              Choose image…
+            </Button>
             <span className="avatar-hint">PNG or JPG, square works best.</span>
           </div>
         )}

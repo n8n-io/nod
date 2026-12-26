@@ -83,9 +83,6 @@
   flex-direction: column;
   gap: 8px;
 }
-.avatar-upload label {
-  cursor: pointer;
-}
 .avatar-hint {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
