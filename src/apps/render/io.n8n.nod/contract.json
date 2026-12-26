@@ -1,0 +1,49 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "type": "mcp",
+  "source": "https://github.com/render-oss/render-mcp-server/blob/main/README.md#services",
+  "tool": {
+    "name": "list_services",
+    "description": "List all services in your Render account. Use mode=compact, which returns only each service's id, name and type, unless you need every service's full configuration: full output can be very large in workspaces with many services. To see one service's full configuration, find its id with mode=compact and call get_service. Pass type to list only the services of one type.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "description": "The ID of the Render workspace to use. Reuse the workspaceId the user confirmed from list_workspaces."
+        },
+        "includePreviews": {
+          "type": "boolean",
+          "description": "Whether to include preview services in the response. Defaults to false.",
+          "default": false
+        },
+        "type": {
+          "type": "string",
+          "description": "Return only services of this type.",
+          "enum": ["web_service", "static_site", "private_service", "background_worker", "cron_job"]
+        },
+        "mode": {
+          "type": "string",
+          "description": "compact returns only id, name and type, and is recommended unless you need every service's full configuration. full returns each service's whole configuration. Defaults to full.",
+          "enum": ["full", "compact"],
+          "default": "full"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  "input": {
+    "workspaceId": "tea-synthetic-workspace",
+    "includePreviews": false,
+    "mode": "compact"
+  },
+  "output": [
+    {
+      "id": "srv-synthetic-service",
+      "name": "example-api",
+      "type": "web_service"
+    }
+  ]
+}
