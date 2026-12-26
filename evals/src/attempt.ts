@@ -113,7 +113,9 @@ async function run(spec: AttemptSpec): Promise<AttemptResult> {
       ...(spec.backgroundModel ? { backgroundModel: spec.backgroundModel } : {}),
       observations: world.observations,
       proactiveBaseline: world.proactiveBaseline,
+      compactContext: world.compactContext,
       ...(world.desktop ? { desktop: world.desktop } : {}),
+      chrome: world.chrome,
       integrations:
         world.apps?.provider ??
         (await import('./world/apps.ts')).createApps(

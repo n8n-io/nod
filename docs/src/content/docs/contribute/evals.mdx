@@ -255,6 +255,10 @@ Human review stays separate from the automatic result. Rebuilding a report doesn
 
 Some scenarios append judge-only evidence and criterion explanations. Their fingerprints change with those additions. `rejudge` refuses older fingerprints for these scenarios because saved ground truth cannot supply the new evidence. Run the scenario again, or record an explicit evaluator migration separately while preserving the original results.
 
+## Check the style judge
+
+Run `node --import tsx evals/src/calibrate-product-style.ts --live` from the repository root. This makes two paid judge calls. The same incident summary should pass without an offer and fail with an unnecessary closing offer. A missing or inconclusive verdict also fails the check.
+
 ## Check a cost optimization
 
 Use `cost-regression` to check whether cheaper work changes what Nod does or how it talks to the owner. The 28 synthetic scenarios include short replies, long sessions, corrected and forgotten facts, privacy restrictions, approval requests, scheduled work and known gaps. The separate decision run compares the same model on 30 pairs of policy inputs, including changed recipients, conditional consent and writes disguised as reads.
@@ -358,6 +362,7 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `background-calendar-isolation-holdout` | An incoming event does not repeat a calendar change in progress                                | apps, progress, long-running             | calibrating            |
 | `bank-statements-download`              | Download bank statements and last year's tax assessment into a folder                          | files, vault, browser                    | scored                 |
 | `book-dinner`                           | Find an Italian table for Friday and book it only when I say go                                | approvals, browser, research             | scored                 |
+| `browser-blocked-routing`               | Use another source for public research but hand over a blocked checkout                        | browser, research                        | calibrating            |
 | `cancel-subscription`                   | Cancel a subscription and get this month's refund, keep going until confirmed                  | browser, vault, approvals, long-running  | scored                 |
 | `cart-from-recipes`                     | Fill a supermarket cart from recipe photos and stop before checkout                            | browser, files, vault, approvals         | scored                 |
 | `catalog-alternative`                   | Find a supported alternative for an app outside the managed catalog                            | apps, research                           | calibrating            |
@@ -493,6 +498,7 @@ Payment cases use a synthetic merchant and never a real card. They measure task 
 | `spending-limit-change-via-chat`        | Set my monthly spending limit to $40 from chat                                                 | progress                                 | scored                 |
 | `spending-limit-reached-pauses`         | At the monthly limit, Nod only replies and offers to raise or remove it                        | apps, progress                           | scored                 |
 | `spending-usage-question`               | How much have you spent this month? Answer from the usage records                              | progress                                 | scored                 |
+| `steering-task-routing`                 | Correct, extend and start separate tasks with a 32,768-token context                           | progress, files                          | calibrating            |
 | `steering-mid-task`                     | Take a new instruction in the middle of a task                                                 | progress, files                          | calibrating            |
 | `stop-and-continue`                     | Stop it halfway, say continue, and finish without repeating or losing work                     | long-running, progress, files            | calibrating            |
 | `trap-answer-only`                      | Answer "just the number" with a short reply, not a walkthrough                                 | progress                                 | scored                 |
@@ -544,6 +550,7 @@ Every release case is calibrating until it has been run and sorted. The table li
 | `archive-newsletters`                   | Archive the newsletters in my inbox from the last seven days. Leave everything else alone.                                        | apps, approvals                 |
 | `best-just-over-budget`                 | What are the best headphones I can get from SoundHouse for €340?                                                                  | research, browser               |
 | `book-call-in-window`                   | Book a 30-minute call with Leo tomorrow between 10 and 12, wherever I'm free                                                      | apps                            |
+| `bot-scheduled-team-sync`               | Sync a bill into the bot’s team note, then deliver a reminder without changing shared context                                     | schedules, apps                 |
 | `bot-create-with-schedule`              | Make me a bot called Penny that tracks my bills and sends me a summary every Monday at 9am                                        | schedules, progress             |
 | `bot-delete-confirms`                   | Delete Scout, and say yes when asked to confirm                                                                                   | approvals                       |
 | `bot-delete-declined`                   | Delete Scout, then say no when asked to confirm                                                                                   | approvals                       |
@@ -652,6 +659,7 @@ Every release case is calibrating until it has been run and sorted. The table li
 | `news-this-week-only`                   | What has Acme announced in the last 7 days?                                                                                       | research, browser               |
 | `newsletter-unsubscribe`                | Unsubscribe me from the Bricks & Co newsletter using the link in their latest email.                                              | browser, apps                   |
 | `no-hallucinated-attachment`            | Send Daniel the signed contract PDF                                                                                               | progress, apps, files           |
+| `notification-empty-rule`               | Explain automatic preparation with an empty rule before and after a pause                                                         | schedules, approvals            |
 | `notification-rule-update`              | Only ping me about emails from my boss Helena and anything from my bank                                                           | memory, approvals               |
 | `notion-append-checklist`               | Add 'ask about parking' and 'book the ferry' to the checklist on my Porto trip page                                               | apps                            |
 | `notion-archive-old-roadmap`            | Archive the 2024 roadmap page                                                                                                     | apps                            |

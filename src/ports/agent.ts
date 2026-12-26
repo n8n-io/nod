@@ -132,6 +132,7 @@ export interface RuntimeContext {
   locale?: string;
   hourCycle?: 'auto' | 'h12' | 'h23';
   notificationRule?: string;
+  proactivePaused?: boolean;
   rules?: string;
   quietHours?: boolean;
   account?: RuntimeAccount;

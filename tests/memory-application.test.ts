@@ -4341,6 +4341,28 @@ test('memory v2 approach B emits cross-channel precheck only for multi-channel p
   });
   assert.ok(JSON.stringify(brief).length <= 1024);
   assert.deepEqual(brief.precheck, precheck);
+
+  const prompt = [
+    'Send Jordan a short summary of the Project Redwood meeting after checking the latest files.',
+    'Has the deadline for Project Meadow changed since Maya emailed Robin about Project Orchard and Project Redwood?',
+    'Verify that the Project Pine budget is still current before including it in the email.',
+  ].join(' ');
+  const plan = compileRecallPlan(prompt, []);
+  const crowded = compactMemory({
+    mode: plan.mode,
+    facts: [],
+    messages: [],
+    searches: [...plan.queries, '[newest] ' + plan.updateQuery].map((query) => ({
+      query,
+      totalMatches: 0,
+      complete: true,
+      nextCursor: null,
+    })),
+    precheck,
+  });
+  assert.ok(JSON.stringify(crowded).length <= 1024);
+  assert.deepEqual(crowded.precheck, precheck);
+  assert.ok(crowded.searches.length > 0);
 });
 
 const ledgerPrompt = (prompt: string, extra: Partial<RuntimeContext> = {}) => ({
@@ -4740,6 +4762,7 @@ test('memory v2 extractEmails runs in linear time and memoryForPrompt enforces c
   assert.ok(JSON.stringify(compact).length <= 1_024);
   assert.equal(compact.facts.length, 1);
   assert.equal(compact.messages.length, 1);
+  assert.ok(compact.precheck?.checkFor.some((item) => item.includes('confidentiality')));
 });
 
 test('memory v2 personalization excludes assistant messages from update_check search', async () => {
