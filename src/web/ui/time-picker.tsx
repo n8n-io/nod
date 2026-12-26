@@ -73,7 +73,16 @@ export function TimePicker({
             aria-invalid={invalid || undefined}
             onFocus={(event) => event.currentTarget.select()}
             onBlur={commit}
+            onPaste={(event) => {
+              const text = event.clipboardData.getData('text');
+              const next = /\d[:.]\d\d/.test(text) && parseTime(text, value, false);
+              if (!next) return;
+              event.preventDefault();
+              setDraft(undefined);
+              if (next !== value) onChange(next);
+            }}
             onKeyDown={(event) => {
+              if (event.key === 'Escape') setDraft(undefined);
               if (
                 event.key === 'Enter' &&
                 !event.currentTarget.hasAttribute('aria-activedescendant')

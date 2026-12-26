@@ -11655,12 +11655,12 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const time = label => field(label)?.value.replace(/\s+/g, ' ').toUpperCase();
       const type = async (label, value, commit) => {
         const input = field(label);
-        await act(async () => {
+        if (value !== undefined) await act(async () => {
           Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
           input.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
         });
         await act(async () => {
-          if (commit === 'Enter') input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          if (commit !== 'blur') input.dispatchEvent(new KeyboardEvent('keydown', { key: commit, bubbles: true, cancelable: true }));
           else input.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
         });
         await settle();
@@ -11707,6 +11707,21 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.equal(time('Until'), '12:00 AM');
         assert.equal(preferences.quietStart, '22:00');
         assert.equal(preferences.quietEnd, '00:00');
+        const paste = async (label, value) => {
+          const event = new window.Event('paste', { bubbles: true, cancelable: true });
+          event.clipboardData = { getData: () => value };
+          await act(async () => field(label).dispatchEvent(event));
+          await save();
+        };
+        await paste('From', '08:30');
+        assert.equal(preferences.quietStart, '08:30');
+        await paste('From', '10:00 PM');
+        assert.equal(preferences.quietStart, '22:00');
+        await type('From', '9 PM', 'Escape');
+        assert.equal(time('From'), '10:00 PM');
+        await type('From', undefined, 'blur');
+        await save();
+        assert.equal(preferences.quietStart, '22:00');
         await click(button('24-hour'));
         assert.equal(time('From'), '22:00');
         await click(button('Automatic'));

@@ -35,6 +35,7 @@ export function SearchPicker(props: SearchPickerProps) {
   const search = `Search ${noun}`;
   const selected = options.find((option) => option.value === props.value);
   const label = multiple ? props.triggerLabel : (selected?.label ?? String(props.value));
+  const count = multiple ? props.value.length : 0;
   return (
     <Combobox.Root<PickerOption, boolean | undefined>
       items={options}
@@ -70,15 +71,13 @@ export function SearchPicker(props: SearchPickerProps) {
             multiple ? 'button button-outline' : 'input select-trigger',
             className,
           )}
-          aria-label={labelledBy ? undefined : label}
+          aria-label={labelledBy ? undefined : count ? `${label} (${count})` : label}
           aria-labelledby={labelledBy && `${labelledBy} ${id}`}
-          data-filtered={(multiple && props.value.length > 0) || undefined}
+          data-filtered={count > 0 || undefined}
         >
           {icon}
           <span id={id}>{label}</span>
-          {multiple && props.value.length > 0 && (
-            <span className="search-picker-count">{props.value.length}</span>
-          )}
+          {count > 0 && <span className="search-picker-count">{count}</span>}
           <CaretDownIcon size="xs" />
         </Combobox.Trigger>
       </Tooltip>

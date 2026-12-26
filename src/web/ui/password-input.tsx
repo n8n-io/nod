@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Input as InputPrimitive } from '@base-ui/react/input';
 import { clsx as cn } from 'clsx';
 import { Button, type Size } from './button';
 import { EyeIcon, EyeSlashIcon } from './core-icons';
+import { FieldLabel } from './field';
 
 export function PasswordInput({
   className,
@@ -13,7 +14,9 @@ export function PasswordInput({
 }: Omit<ComponentProps<'input'>, 'size'> & { revealLabel?: string; size?: Size }) {
   const [visible, setVisible] = useState(false);
   const wrapper = useRef<HTMLSpanElement>(null);
-  const label = `${visible ? 'Hide' : 'Show'} ${revealLabel ?? (props.name === 'password' ? 'password' : 'value')}`;
+  const fieldLabel = useContext(FieldLabel);
+  const secret = revealLabel ?? fieldLabel ?? (props.name === 'password' ? 'password' : 'value');
+  const label = `${visible ? 'Hide' : 'Show'} ${secret}`;
   useEffect(() => {
     const hide = () => setVisible(false);
     const form = wrapper.current?.closest('form');
