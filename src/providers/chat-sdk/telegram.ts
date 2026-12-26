@@ -14,10 +14,34 @@ const telegramFile = z.object({
   mime_type: z.string().min(1).max(200).optional(),
 });
 
+// Group chats whose messages Nod accepts. Add or remove ids here.
+export const telegramGroupChatIds: readonly string[] = [
+  '-1000000000001',
+  '-1000000000002',
+  '-1000000000003',
+  '-1000000000004',
+  '-1000000000005',
+];
+
+// Group chats only pass when the bot is named or a bot message is replied to.
+export const telegramGroupMention = /(?:@your_bot|\byourbot\b)/i;
+
+export function telegramGroupAddressed(message: {
+  text: string;
+  caption?: string;
+  reply_to_message?: { from?: { is_bot?: boolean } };
+}): boolean {
+  if (message.reply_to_message?.from?.is_bot) return true;
+  return telegramGroupMention.test(`${message.text ?? ''} ${message.caption ?? ''}`);
+}
+
 export const telegramMessage = z.object({
   message_id: z.number().int().nonnegative(),
   reply_to_message: z
-    .object({ message_id: z.number().int().nonnegative() })
+    .object({
+      message_id: z.number().int().nonnegative(),
+      from: z.object({ is_bot: z.boolean().optional() }).passthrough().optional(),
+    })
     .passthrough()
     .optional(),
   date: z.number().int().positive(),
@@ -57,8 +81,8 @@ export const telegramMessage = z.object({
     username: z.string().optional(),
   }),
   chat: z.object({
-    id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    type: z.literal('private'),
+    id: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
+    type: z.enum(['private', 'group', 'supergroup']),
   }),
 });
 
