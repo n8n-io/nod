@@ -11722,6 +11722,23 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await type('From', undefined, 'blur');
         await save();
         assert.equal(preferences.quietStart, '22:00');
+        const openTimes = () => click(field('From').parentElement.querySelector('button'));
+        await openTimes();
+        await click([...document.querySelectorAll('[role="option"]')]
+          .find(option => option.textContent.replace(/\s+/g, ' ').toUpperCase() === '6:15 AM'));
+        await save();
+        assert.equal(preferences.quietStart, '06:15');
+        await openTimes();
+        await type('From', undefined, 'ArrowDown');
+        const highlighted = document.getElementById(field('From').getAttribute('aria-activedescendant'));
+        assert.ok(highlighted);
+        const chosen = highlighted.textContent.replace(/\s+/g, ' ').toUpperCase();
+        assert.notEqual(chosen, '6:15 AM');
+        await type('From', undefined, 'Enter');
+        await save();
+        assert.equal(time('From'), chosen);
+        assert.notEqual(preferences.quietStart, '06:15');
+        await paste('From', '22:00');
         await click(button('24-hour'));
         assert.equal(time('From'), '22:00');
         await click(button('Automatic'));
