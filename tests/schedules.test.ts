@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import Fastify from 'fastify';
 import pg from 'pg';
@@ -2225,6 +2225,34 @@ test(
           clock = before;
         },
       );
+      await t.test('an every-minute schedule keeps every minute at any start offset', async () => {
+        const before = clock;
+        clock = new Date('2035-11-07T10:00:00.000Z');
+        const offset = (id: string) =>
+          createHash('sha256').update(id).digest().readUInt32BE(0) % scheduleStartSpreadMs;
+        let schedule = await create({ cron: '* * * * *' });
+        while (offset(schedule.id) < 60_000) {
+          await request('DELETE', `/api/schedules/${schedule.id}`);
+          schedule = await create({ cron: '* * * * *' });
+        }
+        const fired: string[] = [];
+        for (let index = 0; index < 3; index++) {
+          const job = await jobFor(schedule.id);
+          clock = new Date(job.startAfter.getTime() + 2_000);
+          await deliver([job]);
+          fired.push(job.data.scheduledFor);
+          await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=ANY($1::uuid[])", [
+            (await runs(schedule.id)).map((run) => run.turnId),
+          ]);
+        }
+        assert.deepEqual(fired, [
+          '2035-11-07T10:01:00.000Z',
+          '2035-11-07T10:02:00.000Z',
+          '2035-11-07T10:03:00.000Z',
+        ]);
+        await request('DELETE', `/api/schedules/${schedule.id}`);
+        clock = before;
+      });
       await t.test(
         'restart preserves due jobs and replaces a failed dispatcher without replay',
         async () => {
