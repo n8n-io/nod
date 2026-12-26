@@ -30,7 +30,7 @@ type AccountIdentity = { expiresAt: number; accountName?: string; accountEmail?:
 const toolSlug = z
   .string()
   .max(200)
-  .regex(/^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/);
+  .regex(/^[A-Z][A-Z0-9]*_[A-Z0-9_.]+$/);
 const schemaToolkit = z
   .string()
   .toLowerCase()
