@@ -48,26 +48,24 @@ const directed = new Set([
 ]);
 
 export function textDirection(value: string | Root | Element) {
-  let score = 0;
-  function count(text: string | Root | Element) {
-    if (typeof text === 'string') {
-      for (const letter of text.match(/\p{L}/gu) ?? [])
-        score +=
-          /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(
-            letter,
-          )
-            ? 1
-            : -1;
-      return;
-    }
-    for (const child of text.children) {
-      if (child.type === 'text') count(child.value);
-      else if (child.type === 'element' && child.tagName !== 'code' && child.tagName !== 'pre')
-        count(child);
-    }
+  return /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(
+    firstLetter(value) ?? '',
+  )
+    ? 'rtl'
+    : undefined;
+}
+
+function firstLetter(value: string | Root | Element): string | undefined {
+  if (typeof value === 'string') return value.match(/\p{L}/u)?.[0];
+  for (const child of value.children) {
+    const letter =
+      child.type === 'text'
+        ? firstLetter(child.value)
+        : child.type === 'element' && child.tagName !== 'code' && child.tagName !== 'pre'
+          ? firstLetter(child)
+          : undefined;
+    if (letter) return letter;
   }
-  count(value);
-  return score > 0 ? 'rtl' : undefined;
 }
 
 export function rehypeTextDirection() {
