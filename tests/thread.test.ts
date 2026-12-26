@@ -14077,6 +14077,154 @@ test(
               },
             );
             await t.test(
+              'partial Gmail pages keep usable records and scan progress while failed IDs wait for retry',
+              async () => {
+                const gmailSourceId = 'connections:synthetic-gmail';
+                const failedRecord = (id: string) => ({
+                  id,
+                  version: 'unknown',
+                  available: false,
+                  error: 'unavailable' as const,
+                  data: {},
+                });
+                const record = (id: string) => ({
+                  id,
+                  version: `${id}-v1`,
+                  available: true,
+                  data: { synthetic: id },
+                });
+                let failurePage: 'first' | 'second' | 'all' = 'first';
+                let targetedFailure = true;
+                const gmail = createProactivity({
+                  ...options,
+                  sources: async () => [
+                    {
+                      id: gmailSourceId,
+                      label: 'Synthetic Gmail',
+                      description: 'Read-only records from gmail',
+                      revision: 'gmail-revision',
+                      readable: true,
+                    },
+                  ],
+                  read: async (_turn, input) => {
+                    const checkedAt = new Date().toISOString();
+                    if (input.ids)
+                      return {
+                        checkedAt,
+                        records: input.ids.map((id) =>
+                          id === 'thread-2' && targetedFailure ? failedRecord(id) : record(id),
+                        ),
+                      };
+                    if (failurePage === 'all')
+                      return {
+                        checkedAt,
+                        records: [failedRecord('thread-1'), failedRecord('thread-2')],
+                      };
+                    if (!input.cursor)
+                      return {
+                        checkedAt,
+                        records:
+                          failurePage === 'first'
+                            ? [record('thread-1'), failedRecord('thread-2')]
+                            : [record('thread-1'), record('thread-2')],
+                        nextCursor: 'page-2',
+                      };
+                    return {
+                      checkedAt,
+                      records:
+                        failurePage === 'second'
+                          ? [record('thread-3'), failedRecord('thread-4')]
+                          : [record('thread-3'), record('thread-4')],
+                    };
+                  },
+                });
+                const screenGmail = async () => {
+                  await transaction((client) => gmail.signal(gmailSourceId, client), db.pool);
+                  await db.pool.query(
+                    'UPDATE proactive_sources SET claimed_turn=$3,claimed_signal=signal_version WHERE owner_id=$1 AND source_id=$2',
+                    [ownerId, gmailSourceId, turnId],
+                  );
+                  return (await gmail.context(ref))!.screen!({}, new AbortController().signal);
+                };
+                const sourceState = async () =>
+                  (
+                    await db.pool.query(
+                      'SELECT status,cursor,failures,inspected_signal,next_poll FROM proactive_sources WHERE owner_id=$1 AND source_id=$2',
+                      [ownerId, gmailSourceId],
+                    )
+                  ).rows[0];
+                const evidence = async () =>
+                  (
+                    await db.pool.query(
+                      'SELECT resource_id,available FROM proactive_evidence WHERE owner_id=$1 AND source_id=$2 ORDER BY resource_id',
+                      [ownerId, gmailSourceId],
+                    )
+                  ).rows.map(({ resource_id, available }) => [resource_id, available]);
+                const coverage = async () =>
+                  (await gmail.view()).coverage.find((item) => item.sourceId === gmailSourceId)
+                    ?.status;
+                const pageRecords = (result: unknown) =>
+                  (result as Array<{ result: { records: Array<{ id: string }> } }>).map(
+                    ({ result: page }) => page.records.map(({ id }) => id),
+                  );
+                try {
+                  await reset();
+                  const first = await screenGmail();
+                  assert.ok(Array.isArray(first));
+                  assert.deepEqual(pageRecords(first), [['thread-1'], ['thread-3', 'thread-4']]);
+                  let state = await sourceState();
+                  assert.deepEqual(
+                    [state.status, state.cursor, state.failures, Number(state.inspected_signal)],
+                    ['ready', null, 0, 1],
+                  );
+                  assert.deepEqual(await evidence(), [
+                    ['thread-1', true],
+                    ['thread-2', null],
+                    ['thread-3', true],
+                    ['thread-4', true],
+                  ]);
+                  assert.equal(await coverage(), 'partial');
+                  const signal = new AbortController().signal;
+                  await gmail.read(ref, { sourceId: gmailSourceId, ids: ['thread-2'] }, signal);
+                  assert.equal(await coverage(), 'partial');
+                  targetedFailure = false;
+                  await gmail.read(ref, { sourceId: gmailSourceId, ids: ['thread-2'] }, signal);
+                  assert.equal(await coverage(), 'ready');
+
+                  await reset();
+                  failurePage = 'second';
+                  const second = await screenGmail();
+                  assert.ok(Array.isArray(second));
+                  assert.deepEqual(pageRecords(second), [['thread-1', 'thread-2'], ['thread-3']]);
+                  state = await sourceState();
+                  assert.deepEqual(
+                    [state.status, state.cursor, state.failures, Number(state.inspected_signal)],
+                    ['ready', null, 0, 1],
+                  );
+                  assert.deepEqual(await evidence(), [
+                    ['thread-1', true],
+                    ['thread-2', true],
+                    ['thread-3', true],
+                    ['thread-4', null],
+                  ]);
+                  assert.equal(await coverage(), 'partial');
+
+                  await reset();
+                  failurePage = 'all';
+                  assert.equal(await screenGmail(), true);
+                  state = await sourceState();
+                  assert.equal(state.status, 'ready');
+                  assert.equal(state.cursor, null);
+                  assert.equal(state.failures, 1);
+                  assert.equal(Number(state.inspected_signal), 0);
+                  assert.ok(state.next_poll.getTime() > Date.now() + 25 * 60000);
+                } finally {
+                  await reset();
+                  gmail.release(turnId);
+                }
+              },
+            );
+            await t.test(
               'one event decision skips routine work without app reads and keeps a later report pending',
               async () => {
                 await reset();
