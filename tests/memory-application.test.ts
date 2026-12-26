@@ -3306,6 +3306,14 @@ test(
     const brief = await recall.prepare(context);
     assert.ok(brief);
     assert.equal(brief.mode, 'aggregate');
+    const pending = brief.searches.filter((search) => !search.complete);
+    assert.ok(pending.length > 0 && pending.every((search) => search.nextCursor));
+    assert.equal(brief.truncated, true);
+    const compacted = memoryForPrompt(brief, 1_500);
+    assert.equal(compacted.truncated, true);
+    assert.deepEqual(compacted.searches.slice(0, pending.length), pending);
+    assert.ok(compacted.messages.length < brief.messages.length);
+    assert.ok(JSON.stringify(compacted).length <= 1_500);
     assert.deepEqual(
       brief.facts.map((fact) => fact.path),
       ['about/maple'],

@@ -472,7 +472,6 @@ export function createMemoryRecall(options: {
       }
     >();
     const searches: MemoryBrief['searches'] = [];
-    let truncated = false;
     const maxMessages = plan.mode === 'aggregate' ? 100 : 30;
     const names = (plan.focus.at(0)?.entities ?? []).map(mention);
     const newest = new Set<string>();
@@ -550,7 +549,6 @@ export function createMemoryRecall(options: {
     const sorted = [...fused.values()].toSorted(
       (a, b) => b.score - a.score || b.message.at.localeCompare(a.message.at),
     );
-    if (sorted.length > maxMessages) truncated = true;
     const messages = sorted.map((item) => item.message);
     const kept = new Set(messages.filter(({ id }) => newest.has(id)));
     for (const message of messages) if (kept.size < maxMessages) kept.add(message);
@@ -563,7 +561,7 @@ export function createMemoryRecall(options: {
       messages: candidates,
       searches,
       ...(precheck ? { precheck } : {}),
-      truncated,
+      truncated: sorted.length > maxMessages || searches.some((search) => !search.complete),
     };
   }
 

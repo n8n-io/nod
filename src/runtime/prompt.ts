@@ -373,6 +373,7 @@ export function memoryForPrompt(brief: MemoryBrief, budget: number) {
   const result: {
     mode: MemoryBrief['mode'];
     shortened: true;
+    truncated?: true;
     facts: object[];
     messages: object[];
     searches: object[];
@@ -380,6 +381,7 @@ export function memoryForPrompt(brief: MemoryBrief, budget: number) {
   } = {
     mode: brief.mode,
     shortened: true,
+    ...(brief.truncated ? { truncated: true } : {}),
     facts: [],
     messages: [],
     searches: [],
@@ -408,6 +410,11 @@ export function memoryForPrompt(brief: MemoryBrief, budget: number) {
     text: message.text.slice(0, 400),
     shortened: message.shortened || message.text.length > 400,
   }));
+  const keptSearches = new Set<number>();
+  for (let i = 0; i < brief.searches.length; i++) {
+    const search = brief.searches[i];
+    if (!search.complete && keep(result.searches, search, evidenceLimit)) keptSearches.add(i);
+  }
   const keptFacts = new Set<number>();
   for (let i = 0; i < factItems.length; i++) {
     if (keep(result.facts, factItems[i], evidenceLimit)) keptFacts.add(i);
@@ -416,9 +423,9 @@ export function memoryForPrompt(brief: MemoryBrief, budget: number) {
   for (let i = 0; i < messageItems.length; i++) {
     if (keep(result.messages, messageItems[i], evidenceLimit)) keptMessages.add(i);
   }
-  const keptSearches = new Set<number>();
   for (let i = 0; i < brief.searches.length; i++) {
-    if (keep(result.searches, brief.searches[i], evidenceLimit)) keptSearches.add(i);
+    const search = brief.searches[i];
+    if (search.complete && keep(result.searches, search, evidenceLimit)) keptSearches.add(i);
   }
   if (brief.precheck) {
     const candidate: NonNullable<MemoryBrief['precheck']> = {
