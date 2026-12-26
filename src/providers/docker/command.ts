@@ -123,6 +123,26 @@ def sealed(path):
   if info.st_uid not in (0,os.getuid()) or info.st_mode&0o022 and not info.st_mode&0o1000: raise ValueError()
   if part=='/': return path
   part=os.path.dirname(part)
+def account():
+ uid=os.getuid()
+ home=os.environ.get('HOME','')
+ if not 100000<=uid<=1000000000 or not home.startswith('/') or ':' in home or '\\n' in home or not glob.glob('/usr/lib/*/libnss_wrapper.so'): return {}
+ try: fd=os.open(home,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+ except OSError: return {}
+ try:
+  if os.fstat(fd).st_uid!=uid: return {}
+  entries=open('/etc/passwd').read().rstrip('\\n')+f'\\nbot-{uid}:x:{uid}:{os.getgid()}::{home}:/bin/bash\\n'
+  temp=f'.nod-passwd-{os.urandom(8).hex()}'
+  try:
+   with os.fdopen(os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd),'w') as file: file.write(entries)
+   os.replace(temp,'.nod-passwd',src_dir_fd=fd,dst_dir_fd=fd)
+  except OSError:
+   try: os.unlink(temp,dir_fd=fd)
+   except OSError: pass
+   return {}
+ except OSError: return {}
+ finally: os.close(fd)
+ return {'LD_PRELOAD':'libnss_wrapper.so','NSS_WRAPPER_PASSWD':home+'/.nod-passwd','NSS_WRAPPER_GROUP':'/etc/group'}
 try:
  line,control=read_request()
  if not line: raise ValueError('empty_request')
@@ -136,7 +156,7 @@ try:
  cli=r.get('cli')
  if cli is None:
   if not r['args'] or env: raise ValueError()
-  steps=[(r['args'],os.environ.copy(),timeout)]
+  steps=[(r['args'],{**os.environ,**account()},timeout)]
  else:
   install=float(r['installTimeoutMs'])/1000
   if not re.fullmatch(r'[0-9a-f-]{36}',cli['id']) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}',cli['command']) or not env or not 0<install: raise ValueError()

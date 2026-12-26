@@ -1359,6 +1359,81 @@ if (process.env.NOD_TEST_WORKSPACE_IMAGE)
     },
   );
 
+if (process.env.NOD_TEST_WORKSPACE_IMAGE)
+  test(
+    "a bot gets its own account entry, so LibreOffice converts files, and still cannot write account files or another bot's home",
+    { timeout: 300_000 },
+    async (t) => {
+      const container = `nod-workspace-account-${randomUUID().slice(0, 8)}`;
+      const docker = async (...args: string[]) =>
+        (await promisify(execFile)('docker', args, { timeout: 30_000 })).stdout.trim();
+      t.after(() => docker('rm', '-f', container).catch(() => {}));
+      await docker(
+        'run',
+        '-d',
+        '--init',
+        '--network',
+        'none',
+        '--cap-drop',
+        'ALL',
+        '--security-opt',
+        'no-new-privileges:true',
+        '--name',
+        container,
+        '--entrypoint',
+        '/usr/bin/sleep',
+        process.env.NOD_TEST_WORKSPACE_IMAGE!,
+        'infinity',
+      );
+      const threadId = randomUUID();
+      await docker('exec', '--user', 'node', container, 'mkdir', `/workspace/${threadId}`);
+      const workspace = createDockerWorkspace({
+        container,
+        workspaceRoot: '/tmp/synthetic-account-root',
+      });
+      t.after(() => workspace.dispose());
+      const run = async (bot: { id: string; uid: number }, script: string) => {
+        const chunks: Buffer[] = [];
+        const { exitCode } = await workspace
+          .open({
+            threadId,
+            workspacePath: `/tmp/synthetic-account-root/${threadId}`,
+            signal: new AbortController().signal,
+            bot,
+          })
+          .exec(script, { timeoutMs: 240_000, onData: (chunk) => chunks.push(chunk) });
+        const text = Buffer.concat(chunks).toString().trim();
+        assert.equal(exitCode, 0, text);
+        return text;
+      };
+      const bot = { id: randomUUID(), uid: 100_011 };
+      const other = { id: randomUUID(), uid: 100_012 };
+      const otherHome = `/workspace/${threadId}/bots/${other.id}/.home`;
+      assert.equal(await run(other, 'id -u'), String(other.uid));
+      assert.equal(
+        await run(
+          bot,
+          'whoami; id -gn; python3 -c "import getpass; print(getpass.getuser())"; node -e "console.log(require(\'os\').userInfo().username)"',
+        ),
+        [`bot-${bot.uid}`, 'nod-bot', `bot-${bot.uid}`, `bot-${bot.uid}`].join('\n'),
+      );
+      assert.equal(
+        await run(
+          bot,
+          'printf "a,b\\n1,2\\n" > in.csv && { timeout 120 soffice --headless --convert-to xlsx in.csv && timeout 120 soffice --headless --convert-to csv --outdir back in.xlsx; } > soffice.log 2>&1 || { cat soffice.log; exit 1; }; cat back/in.csv',
+        ),
+        'a,b\n1,2',
+      );
+      assert.equal(
+        await run(
+          bot,
+          `[ -e ${otherHome}/.nod-passwd ] || echo missing; for f in /etc/passwd /etc/group ${otherHome}/.nod-passwd; do (echo x >> "$f") 2>/dev/null && echo "wrote $f"; done; touch ${otherHome}/planted 2>/dev/null && echo planted; cat ${otherHome}/.nod-passwd 2>/dev/null && echo read; echo done`,
+        ),
+        'done',
+      );
+    },
+  );
+
 test('self-hosted runtime limits Docker access to unprivileged execution in its two containers', async () => {
   const { createServer } = await import('node:http');
   const { createRuntimeProxy } = await import(
