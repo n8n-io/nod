@@ -27,6 +27,7 @@ import { combineMessagingTransports } from '../src/providers/chat-sdk/combined.t
 import { createChannelSessionStore } from '../src/server/channel-session.ts';
 import { createChannelMedia } from '../src/server/channel-media.ts';
 import { automaticSpeechVoice, createSpeech } from '../src/server/speech.ts';
+import { createSpeechRouter } from '../src/server/speech-router.ts';
 import { createOpenAISpeechProvider } from '../src/providers/openai/speech.ts';
 import {
   createElevenLabsSpeechProvider,
@@ -3562,6 +3563,130 @@ test('ElevenLabs preserves safe setup recovery through the speech service withou
       );
     }
   }
+});
+
+test('createSpeechRouter falls back from a disconnected ElevenLabs voice during transcription', async () => {
+  const clip = {
+    bytes: new Uint8Array([1, 2, 3]),
+    mimeType: 'audio/wav',
+    name: 'voice.wav',
+  };
+  const silentSynthesize = async () => ({
+    bytes: Buffer.alloc(0),
+    mimeType: 'audio/mpeg',
+    fileName: 'reply.mp3',
+  });
+  const makeRouter = (options: {
+    selectedVoice: string | null;
+    elevenLabsConfigured: boolean;
+    openAIConfigured: boolean;
+    openRouterConfigured: boolean;
+    localTranscriptionConfigured?: boolean;
+  }) => {
+    const calls: string[] = [];
+    const router = createSpeechRouter({
+      openAISpeech: {
+        id: 'openai',
+        defaultVoice: 'openai:alloy',
+        configured: options.openAIConfigured,
+        synthesize: silentSynthesize,
+        transcribe: async () => {
+          calls.push('openai');
+          return 'openai-transcript';
+        },
+      },
+      openRouterSpeech: {
+        id: 'openrouter',
+        defaultVoice: 'alloy',
+        configured: false,
+        synthesize: silentSynthesize,
+      },
+      openRouterTranscription: {
+        configured: options.openRouterConfigured,
+        transcribe: async () => {
+          calls.push('openrouter');
+          return 'openrouter-transcript';
+        },
+      },
+      elevenLabsSpeech: {
+        id: 'elevenlabs',
+        defaultVoice: 'elevenlabs-direct:voice_1',
+        configured: options.elevenLabsConfigured,
+        synthesize: silentSynthesize,
+        transcribe: async () => {
+          calls.push('elevenlabs');
+          if (!options.elevenLabsConfigured) throw new Error('ElevenLabs is not connected.');
+          return 'elevenlabs-transcript';
+        },
+      },
+      localSpeech: {
+        id: 'local',
+        defaultVoice: 'local:af_heart',
+        configured: false,
+        transcriptionConfigured: options.localTranscriptionConfigured ?? false,
+        synthesize: silentSynthesize,
+        transcribe: async () => {
+          calls.push('local');
+          return 'local-transcript';
+        },
+        prepare: async () => {},
+        prepareTranscription: async () => {},
+        status: () => ({ state: 'not_downloaded' }),
+        transcriptionStatus: () => ({ state: 'not_downloaded' }),
+        close: async () => {},
+      },
+      selectedVoice: async () => options.selectedVoice,
+    });
+    return { router, calls };
+  };
+
+  const openAiFallback = makeRouter({
+    selectedVoice: 'elevenlabs-direct:voice_1',
+    elevenLabsConfigured: false,
+    openAIConfigured: true,
+    openRouterConfigured: false,
+  });
+  assert.equal(openAiFallback.router.transcriptionConfigured, true);
+  assert.equal(await openAiFallback.router.transcribe!(clip), 'openai-transcript');
+  assert.deepEqual(openAiFallback.calls, ['openai']);
+
+  const openRouterFallback = makeRouter({
+    selectedVoice: 'elevenlabs-direct:voice_1',
+    elevenLabsConfigured: false,
+    openAIConfigured: false,
+    openRouterConfigured: true,
+  });
+  assert.equal(await openRouterFallback.router.transcribe!(clip), 'openrouter-transcript');
+  assert.deepEqual(openRouterFallback.calls, ['openrouter']);
+
+  const localFallback = makeRouter({
+    selectedVoice: 'elevenlabs-direct:voice_1',
+    elevenLabsConfigured: false,
+    openAIConfigured: false,
+    openRouterConfigured: false,
+    localTranscriptionConfigured: true,
+  });
+  assert.equal(await localFallback.router.transcribe!(clip), 'local-transcript');
+  assert.deepEqual(localFallback.calls, ['local']);
+
+  const connectedElevenLabs = makeRouter({
+    selectedVoice: 'elevenlabs-direct:voice_1',
+    elevenLabsConfigured: true,
+    openAIConfigured: true,
+    openRouterConfigured: true,
+  });
+  assert.equal(await connectedElevenLabs.router.transcribe!(clip), 'elevenlabs-transcript');
+  assert.deepEqual(connectedElevenLabs.calls, ['elevenlabs']);
+
+  const pinnedLocal = makeRouter({
+    selectedVoice: 'local:af_heart',
+    elevenLabsConfigured: true,
+    openAIConfigured: true,
+    openRouterConfigured: true,
+    localTranscriptionConfigured: true,
+  });
+  assert.equal(await pinnedLocal.router.transcribe!(clip), 'local-transcript');
+  assert.deepEqual(pinnedLocal.calls, ['local']);
 });
 
 test('local pronunciation uses each bundled language dictionary and preserves Kokoro phonemes', async () => {
