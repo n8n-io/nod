@@ -116,6 +116,8 @@ For a combined answer, Nod queues a separate task. The assignments share its fir
 
 ## Stop, restart and reset
 
+For a durable wait, changing a check's target or options while it is running leaves the updated wait in place for the next check.
+
 - **Stop one task** cancels that session's running, queued and waiting turns and its helpers. If you stop a combined task, Nod also cancels its open assignments. If you stop one assignment, the others keep the original request and continue. Only you or the main chat can stop a task at your request. An outside action that already started can still finish.
 - **Main Stop** stops main work and assignments from main chat. Independent bot work continues. Schedules stay configured.
 - **Stop background work from chat** (`task stop` without an ID) stops tasks, scheduled runs and app checks for that chat. In main chat, it also stops assignments. The chat itself keeps running. To stop one bot's current work, including its chat, name it in main chat. Future schedules stay configured.
