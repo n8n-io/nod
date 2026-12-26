@@ -1,0 +1,202 @@
+name: ${COOLIFY_RESOURCE_UUID:?Coolify resource UUID is required}
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: deployment/self-host/Dockerfile
+    image: nod-server-${COOLIFY_RESOURCE_UUID}:${NOD_IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      NOD_ENVIRONMENT: production
+      NOD_HOST: 0.0.0.0
+      PORT: ${PORT:-4310}
+      NOD_DATA_ROOT: /var/lib/nod
+      NOD_PUBLIC_URL: https://${NOD_DOMAIN:?Set NOD_DOMAIN in Coolify}
+      NOD_AUTH_TOKEN: ${NOD_AUTH_TOKEN:?Set NOD_AUTH_TOKEN in Coolify}
+      NOD_VAULT_KEY: ${NOD_VAULT_KEY:?Set NOD_VAULT_KEY in Coolify}
+      NOD_ANALYTICS_ENABLED: ${NOD_ANALYTICS_ENABLED:-false}
+      DATABASE_URL: postgresql://nod:${NOD_POSTGRES_PASSWORD:?Set NOD_POSTGRES_PASSWORD in Coolify}@postgres:5432/nod
+      DOCKER_HOST: tcp://runtime:2375
+      WORKSPACE_CONTAINER: nod-workspace-${COOLIFY_RESOURCE_UUID}
+      BROWSER_CONTAINER: nod-browser-${COOLIFY_RESOURCE_UUID}
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=${COOLIFY_RESOURCE_UUID}'
+      - 'traefik.http.routers.nod-${COOLIFY_RESOURCE_UUID}.entrypoints=https'
+      - 'traefik.http.routers.nod-${COOLIFY_RESOURCE_UUID}.rule=Host(`${NOD_DOMAIN}`)'
+      - 'traefik.http.routers.nod-${COOLIFY_RESOURCE_UUID}.tls=true'
+      - 'traefik.http.routers.nod-${COOLIFY_RESOURCE_UUID}.tls.certresolver=letsencrypt'
+      - 'traefik.http.routers.nod-${COOLIFY_RESOURCE_UUID}.service=nod-${COOLIFY_RESOURCE_UUID}'
+      - 'traefik.http.services.nod-${COOLIFY_RESOURCE_UUID}.loadbalancer.server.port=${PORT:-4310}'
+      - 'traefik.http.routers.nod-http-${COOLIFY_RESOURCE_UUID}.entrypoints=http'
+      - 'traefik.http.routers.nod-http-${COOLIFY_RESOURCE_UUID}.rule=Host(`${NOD_DOMAIN}`)'
+      - 'traefik.http.routers.nod-http-${COOLIFY_RESOURCE_UUID}.service=nod-${COOLIFY_RESOURCE_UUID}'
+      - 'traefik.http.routers.nod-http-${COOLIFY_RESOURCE_UUID}.middlewares=nod-https-${COOLIFY_RESOURCE_UUID}'
+      - 'traefik.http.middlewares.nod-https-${COOLIFY_RESOURCE_UUID}.redirectscheme.scheme=https'
+      - 'traefik.http.middlewares.nod-https-${COOLIFY_RESOURCE_UUID}.redirectscheme.permanent=true'
+    volumes:
+      - server-data:/var/lib/nod
+      - workspace-data:/var/lib/nod/workspaces
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=1777,size=256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    mem_limit: ${NOD_SERVER_MEMORY:-2g}
+    networks: [backend, control, outbound, ingress]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      runtime:
+        condition: service_started
+      browser:
+        condition: service_healthy
+      workspace:
+        condition: service_started
+    healthcheck:
+      test: ['CMD', 'node', '/app/healthcheck.mjs']
+      interval: 15s
+      timeout: 6s
+      retries: 10
+      start_period: 60s
+
+  postgres:
+    image: postgres:17-alpine@sha256:eee6c6e1b0894fa4fe0075eb054af9fd1cf39a35321c2d4110626cfe506411fb
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nod
+      POSTGRES_PASSWORD: ${NOD_POSTGRES_PASSWORD:?Set NOD_POSTGRES_PASSWORD in Coolify}
+      POSTGRES_DB: nod
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U nod -d nod']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  runtime:
+    build:
+      context: .
+      dockerfile: deployment/coolify/Dockerfile.runtime
+    image: nod-runtime-${COOLIFY_RESOURCE_UUID}:${NOD_IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      WORKSPACE_CONTAINER: nod-workspace-${COOLIFY_RESOURCE_UUID}
+      BROWSER_CONTAINER: nod-browser-${COOLIFY_RESOURCE_UUID}
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+    networks: [control]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 128m
+
+  browser:
+    build:
+      context: .
+      dockerfile: Dockerfile.browser
+    image: nod-browser-${COOLIFY_RESOURCE_UUID}:${NOD_IMAGE_TAG:-local}
+    container_name: nod-browser-${COOLIFY_RESOURCE_UUID}
+    hostname: nod-browser
+    restart: unless-stopped
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    pids_limit: 1024
+    mem_limit: ${NOD_BROWSER_MEMORY:-3g}
+    shm_size: 512m
+    volumes:
+      - browser-data:/data
+    tmpfs:
+      - /tmp:size=512m
+      - /home/node:uid=1000,gid=1000,mode=700,size=256m
+    networks: [browser]
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'const s=require("node:net").connect("/data/control.sock");s.on("connect",()=>{s.end();process.exit(0)});s.on("error",()=>process.exit(1))',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  workspace:
+    image: nod-workspace-${COOLIFY_RESOURCE_UUID}:${NOD_IMAGE_TAG:-local}
+    pull_policy: never
+    container_name: nod-workspace-${COOLIFY_RESOURCE_UUID}
+    restart: unless-stopped
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    mem_limit: ${NOD_WORKSPACE_MEMORY:-2g}
+    volumes:
+      - workspace-data:/workspace
+      - workspace-tools:/home/node
+    network_mode: service:workspace-network
+    depends_on:
+      workspace-network:
+        condition: service_healthy
+        restart: true
+    command: ['sleep', 'infinity']
+
+  workspace-network:
+    build:
+      context: .
+      dockerfile: Dockerfile.workspace
+    image: nod-workspace-${COOLIFY_RESOURCE_UUID}:${NOD_IMAGE_TAG:-local}
+    pull_policy: never
+    dns: [1.1.1.1, 8.8.8.8]
+    user: root
+    restart: unless-stopped
+    init: true
+    entrypoint: /usr/local/bin/nod-workspace-network
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp:size=1m
+    pids_limit: 32
+    mem_limit: 64m
+    networks: [workspace]
+    healthcheck:
+      test: ['CMD', 'test', '-f', '/tmp/network-ready']
+      interval: 2s
+      timeout: 3s
+      retries: 10
+
+networks:
+  backend:
+    internal: true
+  control:
+    internal: true
+  outbound:
+  browser:
+  workspace:
+  ingress:
+    external: true
+    name: ${COOLIFY_RESOURCE_UUID}
+
+volumes:
+  server-data:
+  postgres-data:
+  workspace-data:
+  workspace-tools:
+  browser-data:

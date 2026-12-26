@@ -1,0 +1,131 @@
+---
+title: Deploy with Coolify
+description: Build Nod from a Git repository and serve it over HTTPS with Coolify and Traefik.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Use the Compose file in `deployment/coolify/` to build Nod from your fork and publish it through Coolify's Traefik proxy. You don't need to run the Nod setup script.
+
+## What you need
+
+- Coolify 4.7.10 on a Linux Docker host, with its Traefik proxy running. Use a local Docker Engine with BuildKit and Buildx, not Swarm or a separate build server.
+- Start with two CPU cores, 8 GB of memory, and 50 GB of disk. Leave extra headroom for Coolify, image builds, and backups. Use a host that supports Docker bridge networks and the workspace's IPv4 and IPv6 firewall rules.
+- A DNS hostname pointing to the proxy, with inbound TCP ports `80` and `443` open for HTTP and HTTPS. Don't open `4310`, `2375`, or `5432`.
+
+Nod is a single-owner application. Keep the access token private. If you deploy to a cloud VM, also enforce your cloud provider's [metadata access controls](/deploy/self-host/).
+
+## Configure and deploy
+
+<Steps>
+
+1. Create a Coolify **Application** from your Git repository. Select the branch that contains `deployment/coolify/compose.yaml`.
+2. Configure the application as follows:
+
+   | Setting                               | Value                                  |
+   | ------------------------------------- | -------------------------------------- |
+   | Build Pack / Build strategy           | **Docker Compose** / **Compose**       |
+   | Base Directory                        | `/`                                    |
+   | Docker Compose Location               | `/deployment/coolify/compose.yaml`     |
+   | Compose deployment                    | **Raw (deploy file as-is)**            |
+   | Preserve repository during deployment | Off                                    |
+   | Connect to Predefined Network         | Off, if shown                          |
+   | Custom build and start commands       | Leave blank                            |
+   | Preview deployments                   | Off                                    |
+   | Domains field                         | Leave blank. Set `NOD_DOMAIN` instead. |
+
+   Keep the base at `/` even if Coolify offers to move it alongside the Compose file. The builds resolve their `context: .` from the repository root.
+
+3. Select **Load Compose File**, then add the following values in **Environment Variables**. Enable runtime access. Don't enable build-time access for the secrets.
+
+   ```dotenv title="Coolify environment variables"
+   NOD_DOMAIN=nod.example.com
+   NOD_AUTH_TOKEN=
+   NOD_VAULT_KEY=
+   NOD_POSTGRES_PASSWORD=
+   NOD_ANALYTICS_ENABLED=false
+   NOD_IMAGE_TAG=local
+   PORT=4310
+   NOD_SERVER_MEMORY=2g
+   NOD_BROWSER_MEMORY=3g
+   NOD_WORKSPACE_MEMORY=2g
+   ```
+
+   Set `NOD_DOMAIN` to the bare hostname, without a scheme, path, or port. The Compose file derives `NOD_PUBLIC_URL` from it. Coolify supplies `COOLIFY_RESOURCE_UUID`; don't set it yourself. Generate each secret separately and paste the output into Coolify:
+
+   | Variable                | Command                   |
+   | ----------------------- | ------------------------- |
+   | `NOD_AUTH_TOKEN`        | `openssl rand -hex 32`    |
+   | `NOD_VAULT_KEY`         | `openssl rand -base64 32` |
+   | `NOD_POSTGRES_PASSWORD` | `openssl rand -hex 32`    |
+
+   Keep the Base64 padding in the Vault key. Use the hexadecimal PostgreSQL password as generated so it is safe to interpolate into the connection URL. `NOD_ANALYTICS_ENABLED`, `NOD_IMAGE_TAG`, `PORT`, and the memory limits are optional; the example lists their defaults. Connect a model in Nod after signing in.
+
+   Coolify variables reach a container only if the Compose file passes them through. For an optional setting from the [configuration reference](/deploy/configuration/), declare it explicitly under `server.environment` in your fork if you can't set it in Nod.
+
+4. Select **Deploy** and check the build log and service logs. Open `https://nod.example.com` with your own hostname and sign in with `NOD_AUTH_TOKEN`. Check that HTTP redirects to HTTPS and that the certificate is valid.
+
+</Steps>
+
+## How the services connect
+
+```mermaid
+flowchart TD
+  proxy[Coolify Traefik] -->|Resource network| server[Nod HTTP server]
+  server -->|Private backend network| db[PostgreSQL]
+  server -->|Private control network| runtime[Restricted Docker API proxy]
+  runtime -->|Docker exec| browser[Browser]
+  runtime -->|Docker exec| workspace[Workspace]
+  workspace -->|Shared network namespace| firewall[Workspace firewall]
+```
+
+Coolify creates a network named after the application UUID and connects `coolify-proxy` to it. Only the Nod HTTP server joins it. The server's labels select that network, set the HTTP and HTTPS entrypoints, and request a certificate from Coolify's `letsencrypt` resolver. The stack doesn't publish any host ports or run Caddy.
+
+Raw mode preserves the container names used by Nod and the restricted proxy. The workspace firewall and workspace share one locally built image. The workspace waits for the firewall healthcheck before it starts. The runtime image includes the upstream proxy script, so no runtime mount depends on the checkout. Only the runtime mounts `/var/run/docker.sock`.
+
+## Verify and update
+
+- In Coolify, check the deployment log for build failures and the service logs for startup failures. PostgreSQL, browser, workspace-network, and server should report healthy. Runtime and workspace should be running.
+- On the Docker host, run `docker network inspect <resource-uuid>` to check that the ingress network contains the proxy and the Nod server, but no other Nod services. Use `docker ps --filter label=com.docker.compose.project=<resource-uuid>` to check the stack without printing secrets. Verify there are no published host ports.
+- Test browser and workspace operations with disposable data before using the instance for real work. Restart and redeploy the same resource and verify that the test data is still present.
+- To update, back up your data, update the existing branch, and redeploy the **same resource**. Review changes to the upstream self-host Compose and the Dockerfiles when syncing the fork. Changes to networking, security settings, or mounted paths may need to be carried over. Expect a short outage during redeploy.
+
+## Back up and restore
+
+Use a maintenance window and disable automatic deployments during the operation. Keep backups encrypted and off the Docker host. Store a secure export of your Coolify settings and secrets separately. In particular, saved credentials can't be decrypted without `NOD_VAULT_KEY`. Record the deployed Git revision.
+
+On the host, use `docker compose` with the resource's generated `docker-compose.yaml` and `--env-file` pointing to its Coolify-managed `.env`. Use the actual resource configuration directory, not the Git checkout. In the steps below, `dc` stands for that command with both paths and `--project-name <resource-uuid>` set.
+
+1. Stop writes with `dc stop server browser workspace`. Leave PostgreSQL running.
+2. Run `dc exec -T postgres pg_dump -U nod -d nod --format=custom > postgres.dump` in a private backup directory.
+3. Archive the volumes `<resource-uuid>_server-data`, `<resource-uuid>_workspace-data`, `<resource-uuid>_workspace-tools`, and `<resource-uuid>_browser-data`. Mount each volume read-only in a trusted helper container and use `tar` to capture its contents and ownership. Back up the workspace volume separately from the server volume.
+4. Run `dc start workspace browser server` and check the service status.
+
+To restore, start from the backed-up revision and matching PostgreSQL major version. Configure the original Vault key in Coolify. Use a separate resource with fresh volumes and a temporary hostname until you verify the restore.
+
+1. Deploy the target resource, then stop `server`, `browser`, and `workspace`. Don't overwrite live volumes.
+2. Restore the four archives into the corresponding target volumes, preserving numeric ownership and permissions. Remove the initial contents of the target file volumes before extraction.
+3. Restore the SQL dump into an empty `nod` database owned by `nod` using `pg_restore --exit-on-error --no-owner --no-privileges -U nod -d nod`. The first deploy initializes the database, so recreate that database on the **restore target only** before importing. Never copy PostgreSQL's live data directory as a substitute for the dump.
+4. Start the stopped services, then verify sign-in, Vault access, workspace files, and browser data. Switch the hostname after verification.
+
+Deleting and recreating a Coolify application changes the UUID. Its new volumes are empty until you restore the backup. Don't remove volumes when stopping the stack for an update.
+
+## Troubleshoot a deployment
+
+| Symptom                                                     | What to check                                                                                                                                                                                               |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Warning about `env_file` or context `../..`                 | Check that Coolify loaded `/deployment/coolify/compose.yaml`, not the upstream self-host Compose. Keep Base Directory set to `/`.                                                                           |
+| A required variable is missing                              | Check its name and runtime setting in Coolify. Don't add secrets to the build or commit a `.env`.                                                                                                           |
+| External network not found, or HTTPS returns `404` or `502` | Verify the Coolify proxy is running, the UUID network exists, and both Traefik and the server are on it. Check the `http` and `https` entrypoints, `letsencrypt` resolver, DNS, and the server healthcheck. |
+| Workspace or browser container not found                    | Check that Raw mode is on and that the names match the configured resource UUID. Don't rename containers manually.                                                                                          |
+| Workspace firewall healthcheck fails                        | Inspect `workspace-network` logs and host support for Docker networking and `iptables`/`ip6tables`. Don't bypass the firewall or use privileged mode.                                                       |
+| Images or Dockerfiles are missing at startup                | Check that the build completed and ran on the same host. The Raw start step consumes locally built images and doesn't build from a preserved checkout.                                                      |
+| PostgreSQL rejects the password after redeploy              | Restore the previous setting or change the database role password before updating Coolify. Changing `POSTGRES_PASSWORD` alone doesn't reset an existing database.                                           |
+
+## Related resources
+
+- [Host your own server](/deploy/self-host/)
+- [Sandbox and browser](/how-it-works/sandbox-and-browser/)
+- [Coolify Docker Compose documentation](https://coolify.io/docs/applications/builds/docker-compose)
