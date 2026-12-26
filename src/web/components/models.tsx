@@ -608,6 +608,8 @@ function ModelChoices() {
   if (!data) return null;
   const chat = modelOf(data, data.selection);
   const backups = data.backups ?? [];
+  const delegate = data.routes?.delegate;
+  const automaticDelegate = modelOf(data, data.light ?? data.selection, true);
   const route = data.routes?.schedule;
   const light = route === 'light' && data.light ? modelOf(data, data.light) : undefined;
   const own = route && route !== 'light' ? kept(data, route) : null;
@@ -672,6 +674,26 @@ function ModelChoices() {
               : own
                 ? (modelOf(data, own)?.name ?? 'Model unavailable')
                 : 'Same as chat'
+          }
+        />
+      </SettingRow>
+      <SettingRow
+        label="Subagents"
+        description={
+          data.delegateUnavailable
+            ? 'Your saved choice is unavailable. Using automatic selection for now.'
+            : 'Temporary helpers for chats, schedules, and tasks'
+        }
+      >
+        <ModelPicker
+          manageConnections={false}
+          target={laneTarget(data, 'delegate')}
+          value={
+            delegate
+              ? (modelOf(data, delegate)?.name ?? 'Model unavailable')
+              : automaticDelegate
+                ? `Automatic · ${automaticDelegate.textModelName ?? automaticDelegate.name} in chat`
+                : 'Automatic'
           }
         />
       </SettingRow>
@@ -890,7 +912,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
     );
   return (
     <div className="model-settings">
-      {available && <ModelChoices />}
+      {(available || data.routes?.delegate) && <ModelChoices />}
       {available && <ModelOverrides />}
       <div className="model-section-heading">
         <h3>Providers</h3>
@@ -1352,6 +1374,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
 
 export interface ModelTarget {
   title: string;
+  allowDefaultsWithoutModels?: boolean;
   value: ModelRoute | null;
   defaults: Array<{ value: 'light' | null; label: string; model: ModelSelection | null }>;
   usage?: WorkUsage;
@@ -1432,7 +1455,7 @@ export function ModelPicker({
   );
   const current = useRef(available);
   current.current = available;
-  const canChoose = available.length > 0;
+  const canChoose = available.length > 0 || Boolean(target?.allowDefaultsWithoutModels);
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const choices = available
     .filter(

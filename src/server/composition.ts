@@ -2694,7 +2694,7 @@ async function initializeApplication(
         const origin = adapters.models && (await workOrigin(context.turnId));
         const follows = origin ? adapters.models!.workModel(origin).follows : 'chat';
         const modelChosen = follows !== 'chat' && follows !== 'light';
-        const delegateModel = modelChosen ? undefined : (adapters.models?.light() ?? undefined);
+        const delegateModel = adapters.models?.delegateModel(modelChosen);
         const run = () =>
           ledger.withTurn(
             context.turnId,

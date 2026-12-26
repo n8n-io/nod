@@ -2,7 +2,6 @@ import type { Schedule, Task } from '../../shared/contracts';
 import type { Bot } from '../../shared/bots';
 import {
   routeModel,
-  type ModelLane,
   type ModelSelection,
   type ModelsResponse,
   type WorkKind,
@@ -21,9 +20,15 @@ export const kindNames: Record<WorkKind, string> = {
   background: 'Nod’s own work',
 };
 
-export function modelOf(data: ModelsResponse, choice: ModelSelection | null | undefined) {
+export function modelOf(
+  data: ModelsResponse,
+  choice: ModelSelection | null | undefined,
+  connectedOnly = false,
+) {
   return data.connections
-    .find((item) => item.id === choice?.connectionId)
+    .find(
+      (item) => item.id === choice?.connectionId && (!connectedOnly || item.status === 'connected'),
+    )
     ?.models.find((item) => item.id === choice?.modelId);
 }
 
@@ -66,19 +71,23 @@ async function savedModels(path: string, body: unknown) {
 
 export function laneTarget(
   data: ModelsResponse,
-  lane: ModelLane,
-  usage: WorkUsage | undefined,
+  lane: keyof ModelsResponse['routes'],
+  usage?: WorkUsage,
 ): ModelTarget {
   const value = data.routes?.[lane] ?? null;
   return {
-    title: 'Model for schedules and tasks',
+    title: lane === 'delegate' ? 'Model for subagents' : 'Model for schedules and tasks',
+    allowDefaultsWithoutModels: lane === 'delegate',
     value: value === 'light' ? value : kept(data, value),
-    defaults: [
-      { value: null, label: 'Same as chat', model: data.selection },
-      ...(data.light
-        ? [{ value: 'light' as const, label: 'Light, picked by Nod', model: data.light }]
-        : []),
-    ],
+    defaults:
+      lane === 'delegate'
+        ? [{ value: null, label: 'Automatic', model: data.light ?? data.selection }]
+        : [
+            { value: null, label: 'Same as chat', model: data.selection },
+            ...(data.light
+              ? [{ value: 'light' as const, label: 'Light, picked by Nod', model: data.light }]
+              : []),
+          ],
     usage,
     save: (route) => savedModels('/api/models/routes', { lane, route }),
   };

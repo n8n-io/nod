@@ -120,7 +120,7 @@ export interface RuntimeContext {
   scheduleCache?: 'short' | 'long';
   model?: ModelSelection;
   modelChosen?: boolean;
-  delegateModel?: ModelSelection;
+  delegateModel?: Pick<AgentSessionOptions, 'model' | 'lighterEffort'>;
   channel?: string;
   runtimeHost?: 'desktop' | 'server';
   timeZone?: string;
