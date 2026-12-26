@@ -14,7 +14,7 @@ import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry';
 import { createPiModelRuntime } from './models.ts';
 import { cacheInput } from './prompt-cache.ts';
 import { failedBeforeAnswer } from './fallback.ts';
-import type { ModelAccess } from '../../ports/models.ts';
+import { modelCheckIssue, type ModelAccess } from '../../ports/models.ts';
 import {
   lighterEffort,
   lightestEffort,
@@ -22,8 +22,8 @@ import {
   type ModelSelection,
 } from '../../shared/models.ts';
 import type { MemoryCurator } from '../../ports/memory-curator.ts';
-import { modelFailureReason } from '../../shared/model-quota.ts';
 import { agentModels, memoryModels } from '../../shared/model-defaults.ts';
+import { extractProviderErrorFields, providerIssue } from '../model-error.ts';
 import { piUsageMetrics } from './usage.ts';
 import { capturePiModelCall, piModelTrace } from './traces.ts';
 import type { ProviderUsageEvent } from '../../ports/provider-usage.ts';
@@ -188,21 +188,52 @@ export function createPiMemoryCurator(options: {
   estimateAnthropicRequestUsd?: (model: Model<Api>, body: RequestInit['body']) => number | null;
 }): MemoryCurator {
   let loaded: ReturnType<typeof load> | undefined;
-  async function load(automatic: boolean, resolved: ModelAccess | ModelAccess[] | undefined) {
+  async function load(
+    task: string,
+    automatic: boolean,
+    resolved: ModelAccess | ModelAccess[] | undefined,
+  ) {
     const access = [resolved ?? []].flat()[0];
     if (options.resolve && !access) throw new Error('The selected model is unavailable.');
-    if (access)
+    if (access) {
       await access.prepareRequest?.(
         access.textModel?.definition.choice.id ?? access.definition.choice.id,
         automatic,
       );
-    if (access)
+      let paused = false;
+      let targetAccess = access;
+      if (task === 'access' && access.prepareRequest) {
+        const prepare = access.prepareRequest.bind(access);
+        targetAccess = {
+          ...access,
+          async prepareRequest(modelId, isAutomatic) {
+            try {
+              const complete = await prepare(modelId, isAutomatic);
+              return async (error, status) => {
+                if (!error) return complete(error, status);
+                if (status === 400) return;
+                const issue = modelCheckIssue(providerIssue(error));
+                const http = status ? ` (HTTP ${status})` : '';
+                await complete(`Mail check failed${http}${issue ? `: ${issue}` : ''}`, status);
+              };
+            } catch (error) {
+              if ((error as { paused?: unknown })?.paused !== true) throw error;
+              paused = true;
+              throw new Error('Automatic requests to this model are paused.');
+            }
+          },
+        };
+      }
       return {
-        ...(await createPiModelRuntime(access, { automatic })),
+        ...(await createPiModelRuntime(targetAccess, { automatic })),
         effort: access.effort,
         hasTextCompanion: Boolean(access.textModel),
         subscription: access.method === 'subscription',
+        get paused() {
+          return paused;
+        },
       };
+    }
     const runtime =
       options.runtime ??
       (await ModelRuntime.create({
@@ -228,6 +259,7 @@ export function createPiMemoryCurator(options: {
       hasTextCompanion: false,
       subscription: false,
       requestFacts: undefined,
+      paused: false,
     };
   }
   return {
@@ -275,12 +307,14 @@ export function createPiMemoryCurator(options: {
       const bounded = task === 'classify' || task === 'attention' || task === 'activity';
       const turnBound =
         signal !== undefined && ['review', 'access', 'skill', 'remember'].includes(task);
-      if (options.resolve) loaded = undefined;
-      loaded ??= load(automatic, candidates).catch((error) => {
-        loaded = undefined;
-        throw error;
-      });
-      const { runtime, model, effort, hasTextCompanion, subscription, requestFacts } = await loaded;
+      const current = options.resolve
+        ? load(task, automatic, candidates)
+        : (loaded ??= load(task, automatic, candidates).catch((error) => {
+            loaded = undefined;
+            throw error;
+          }));
+      const connection = await current;
+      const { runtime, model, effort, hasTextCompanion, subscription, requestFacts } = connection;
       const sessionId = ['opencode', 'opencode-go'].includes(model.provider)
         ? crypto.randomUUID()
         : !subscription && model.api === 'openai-responses'
@@ -503,13 +537,19 @@ export function createPiMemoryCurator(options: {
               ? `${retryNote} The reply stopped at the token limit.`
               : retryNote;
         const status = [...(reply.errorMessage ?? '').matchAll(/\(HTTP (\d{3})\)/g)].at(-1)?.[1];
+        const providerFields =
+          task === 'access' && reply.stopReason === 'error' && reply.errorMessage
+            ? extractProviderErrorFields(reply.errorMessage, options.apiKey ? [options.apiKey] : [])
+            : undefined;
         throw Object.assign(
           new Error(`${label} Task: ${task}. Model: ${model.provider}/${model.id}.${detail}`),
           {
             movesOn: failedBeforeAnswer(reply, requestFacts?.(reply)?.requestPhase),
             providerModel: `${model.provider}/${model.id}`,
-            ...(reply.stopReason === 'error' && reply.errorMessage
-              ? { providerReason: modelFailureReason(reply.errorMessage) }
+            ...(connection.paused ? { paused: true } : {}),
+            ...(reply.stopReason === 'length' ? { stopReason: 'length' } : {}),
+            ...(task === 'access' && reply.stopReason === 'error'
+              ? { providerFields, providerIssue: providerIssue(reply.errorMessage) }
               : {}),
           },
           status

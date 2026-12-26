@@ -358,7 +358,7 @@ export function createDecisionModel(options: {
         signal?.throwIfAborted();
         const providerModel = `${connection.provider}/${model}`;
         if (error instanceof ModelServiceError) {
-          Object.assign(error, { code: failure, providerModel, providerReason: error.reason });
+          Object.assign(error, { code: failure, providerModel });
           throw error;
         }
         throw Object.assign(new Error('The decision service could not complete the check.'), {

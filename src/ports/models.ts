@@ -48,6 +48,33 @@ export class ModelWorkspaceSelectionError extends ModelAuthError {
   }
 }
 
+export const modelErrorFields = [
+  'type',
+  'code',
+  'status',
+  'param',
+  'error_type',
+  'provider_code',
+] as const;
+
+export function modelErrorField(key: (typeof modelErrorFields)[number], raw: unknown) {
+  if (typeof raw !== 'string') return undefined;
+  const value = raw.trim();
+  if (!/^[a-zA-Z][a-zA-Z0-9_.\[\]-]{0,63}$/.test(value)) return undefined;
+  if (key === 'type' && value.toLowerCase() === 'error') return undefined;
+  return value;
+}
+
+export function modelCheckIssue(issue: unknown) {
+  if (issue === 'unsupported_choice') return 'the model does not support choice questions';
+  if (issue === 'unsupported_choices_parameter')
+    return 'Unsupported decision parameter for choices';
+  if (issue === 'policy_blocked') return 'account policy blocked this model';
+  if (issue === 'clear_thinking_20251015') return 'the provider rejected clear_thinking_20251015';
+  if (issue === 'clear_thinking') return 'the provider rejected clear_thinking';
+  return undefined;
+}
+
 export type ModelCatalogFailure = {
   path: '/models' | '/v1/models';
   status?: number;
