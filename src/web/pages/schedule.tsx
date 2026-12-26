@@ -175,7 +175,7 @@ function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: (
   }
   const timing = [
     ranOnce
-      ? statusLabels[schedule.lastRun!.status]
+      ? runState(schedule.lastRun!).label
       : !schedule.enabled
         ? 'Paused'
         : schedule.kind === 'once'
@@ -553,7 +553,15 @@ const blockReasons: Record<ChannelBlockReason, string> = {
   message_changed: 'the message changed',
   presentation_unavailable: "Nod couldn't prepare the message",
   thread_changed: 'the conversation changed',
+  service_refused: 'the chat app refused it',
 };
+
+function runState(run: ScheduleRun) {
+  const result = run.status === 'succeeded' ? run.delivery?.result : undefined;
+  if (result === 'blocked') return { status: 'failed', label: 'Not delivered' } as const;
+  if (result === 'not_confirmed') return { status: 'failed', label: 'Not confirmed' } as const;
+  return { status: run.status, label: statusLabels[run.status] };
+}
 
 function deliveryText(delivery: ScheduleRun['delivery']) {
   if (!delivery || delivery.result === 'nothing_sent') return null;
@@ -578,6 +586,7 @@ function ScheduleRunLine({
   onSelect(): void;
 }) {
   const dateFormat = useDateFormat();
+  const state = runState(run);
   return (
     <li>
       <button
@@ -590,9 +599,9 @@ function ScheduleRunLine({
         <time dateTime={run.scheduledFor}>
           {scheduleDate(run.scheduledFor, run.timeZone, dateFormat)}
         </time>
-        <span className="task-status" data-status={run.status}>
-          <StatusIcon status={run.status} />
-          {statusLabels[run.status]}
+        <span className="task-status" data-status={state.status}>
+          <StatusIcon status={state.status} />
+          {state.label}
         </span>
         <span className="schedule-run-preview">
           {(() => {
@@ -626,6 +635,7 @@ function ScheduleRunDetail({
   const dateFormat = useDateFormat();
   const date = (value: string) => scheduleDate(value, run.timeZone, dateFormat);
   const text = run.messageText || run.messagePreview || '';
+  const state = runState(run);
   const facts = [
     typeof run.costUsd === 'number'
       ? `${money(run.costUsd)}${['queued', 'running', 'waiting'].includes(run.status) ? ' so far' : ' recorded cost'}`
@@ -653,9 +663,9 @@ function ScheduleRunDetail({
             {statusLabels[run.status]}
           </button>
         ) : (
-          <span className="task-status" data-status={run.status}>
-            <StatusIcon status={run.status} />
-            {statusLabels[run.status]}
+          <span className="task-status" data-status={state.status}>
+            <StatusIcon status={state.status} />
+            {state.label}
           </span>
         )}
       </div>
