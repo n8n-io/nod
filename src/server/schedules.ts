@@ -443,7 +443,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   function lateNote(schedule: ScheduleRow, due: Date, started: Date, skipped: number) {
     if (started.getTime() - due.getTime() <= scheduleLateAfterMs) return '';
     const format = new Intl.DateTimeFormat('en-GB', {
-      timeZone: schedule.timeZone,
+      timeZone: ianaTimeZone(schedule.timeZone) ? schedule.timeZone : 'UTC',
       weekday: 'short',
       day: 'numeric',
       month: 'short',
