@@ -2058,6 +2058,7 @@ export function createAgentRuntime(dependencies: {
         images,
         audio,
         audio ? undefined : (observer?.stable ?? scheduled?.stable),
+        preparedMemory?.earlier,
       );
       await settlePrompt();
       let silentSchedule = false;
