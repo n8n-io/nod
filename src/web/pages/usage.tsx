@@ -10,6 +10,8 @@ import {
 } from '../ui/icons';
 import {
   becauseText,
+  cacheHitPercent,
+  type InputCache,
   type TrustEntry,
   type TrustPage,
   type TrustSource,
@@ -390,6 +392,18 @@ type StepPage = { steps: TrustStep[]; total: number };
 const stepHeight = 26;
 const stepOverscan = 30;
 
+function cacheText(cache: InputCache, format: DateFormat) {
+  const percent = cacheHitPercent(cache);
+  return [
+    percent !== undefined && `${formatNumber(percent, {}, format)}% cache hit`,
+    cache.uncached !== undefined && `${formatNumber(cache.uncached, {}, format)} uncached`,
+    cache.read !== undefined && `${formatNumber(cache.read, {}, format)} cache read`,
+    cache.write !== undefined && `${formatNumber(cache.write, {}, format)} cache write`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function StepLine({
   step,
   showCosts,
@@ -401,7 +415,10 @@ function StepLine({
   format: DateFormat;
   onCommand(id: string): void;
 }) {
-  const text = [step.title, step.detail, step.because && becauseText(step.because)]
+  const detail = [step.modelUsage?.cache && cacheText(step.modelUsage.cache, format), step.detail]
+    .filter(Boolean)
+    .join(' · ');
+  const text = [step.title, detail, step.because && becauseText(step.because)]
     .filter(Boolean)
     .join(' · ');
   return (
@@ -411,8 +428,23 @@ function StepLine({
         <WorkspaceCommandLine command={step.command} onOpen={() => onCommand(step.command!.id)} />
       ) : (
         <span className="usage-log-text" title={text}>
-          <b>{step.title}</b>
-          {step.detail && <span> · {step.detail}</span>}
+          <b className={step.modelUsage?.cache ? 'usage-log-cache-title' : undefined}>
+            {step.title}
+          </b>
+          {step.modelUsage?.cache && (
+            <span className="usage-log-cache-trigger">
+              <Dialog>
+                <DialogTrigger type="button" aria-label={`${step.title} input cache details`}>
+                  {step.title}
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogTitle>{step.title}</DialogTitle>
+                  <DialogDescription>{detail}</DialogDescription>
+                </DialogContent>
+              </Dialog>
+            </span>
+          )}
+          {detail && <span> · {detail}</span>}
           {step.because && <small> · {becauseText(step.because)}</small>}
         </span>
       )}
@@ -814,6 +846,7 @@ function SessionStatement({
   showCosts: boolean;
   hidden: boolean;
 }) {
+  const format = useBrowserDateFormat();
   const page = usePageData<TrustPage>(`/api/trust/entries?session=${session}`);
   const none = useMemo(() => ({ ...vault, entries: [], next: undefined }), [vault]);
   if (page.error) return <Notice>{page.error}</Notice>;
@@ -826,6 +859,18 @@ function SessionStatement({
           Show all
         </button>
       </p>
+      {Boolean(page.data.cacheByModel?.length) && (
+        <ul className="usage-cache-totals" aria-label="Input cache by model">
+          {page.data.cacheByModel?.map((group) => (
+            <li key={JSON.stringify([group.provider, group.model])}>
+              <b>{[group.provider, group.model].filter(Boolean).join(' / ') || 'Model'}</b>
+              {' · '}
+              {group.calls} {group.calls === 1 ? 'call' : 'calls'} with cache counts ·{' '}
+              {cacheText(group, format)}
+            </li>
+          ))}
+        </ul>
+      )}
       <Statement
         view={page.data}
         vault={none}
