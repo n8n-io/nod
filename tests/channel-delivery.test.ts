@@ -23,6 +23,7 @@ import {
   managedChannelEnvironment,
   type ChannelConnectionObservation,
 } from '../src/server/channel-settings.ts';
+import { createChannelMedia } from '../src/server/channel-media.ts';
 import { createChannels } from '../src/server/channels.ts';
 import { withFailureLog } from '../src/server/failure-log.ts';
 import { transaction } from '../src/server/transaction.ts';
@@ -5585,6 +5586,75 @@ test(
       await channels.drain();
       assert.deepEqual(await notices(), []);
     } finally {
+      await channels.close();
+    }
+  },
+);
+
+test(
+  'Telegram shows typing while a voice message is transcribed, before its turn starts',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const { threadId, turnOf, create, transport } = await outboxFixture(t);
+    transport.channels[0]!.presenceMs = 20;
+    const presence: string[] = [];
+    transport.presence = async (input) => {
+      presence.push(input.messageId);
+    };
+    let finishTranscription = () => {};
+    const transcribed = new Promise<void>((resolve) => {
+      finishTranscription = resolve;
+    });
+    const voice: InboundMessage = {
+      channelId: 'telegram',
+      accountId: 'bot',
+      senderId: '111',
+      messageId: 'voice-note',
+      threadId: 'voice-chat',
+      text: '',
+      sentAt: new Date(),
+      attachments: [
+        {
+          name: 'voice.ogg',
+          mimeType: 'audio/ogg',
+          size: 15,
+          voice: true,
+          read: async () => Buffer.from('synthetic voice'),
+        },
+      ],
+    };
+    let pending: InboundMessage[] = [voice];
+    transport.poll = async (accept) => {
+      const batch = pending;
+      pending = [];
+      for (const message of batch) await accept(message);
+    };
+    const channels = await create({
+      activeThread: async () => ({ id: threadId }),
+      media: createChannelMedia({
+        artifacts: { storeArtifact: async () => ({ id: randomUUID() }) as never },
+        speech: {
+          transcribe: async () => {
+            await transcribed;
+            return 'Synthetic voice request';
+          },
+        },
+      }),
+    });
+    try {
+      const draining = channels.drain();
+      for (let attempt = 0; attempt < 100 && presence.length < 2; attempt++) await sleep(10);
+      assert.ok(presence.length >= 2, 'typing is shown and refreshed during transcription');
+      assert.ok(presence.every((messageId) => messageId === 'voice-note'));
+      assert.equal(await turnOf('voice-note'), undefined);
+      finishTranscription();
+      await draining;
+      assert.ok((await turnOf('voice-note'))?.turn_id);
+      const shown = presence.length;
+      await sleep(80);
+      assert.equal(presence.length, shown, 'typing stops once the message is read');
+    } finally {
+      finishTranscription();
       await channels.close();
     }
   },
