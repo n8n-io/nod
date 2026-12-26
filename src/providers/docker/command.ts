@@ -90,6 +90,7 @@ export function botAccount(bot: BotAccount): BotAccount {
 function botEnvironment(home: string) {
   return [
     `HOME=${home}`,
+    `XDG_CONFIG_HOME=${home}/.config`,
     `NPM_CONFIG_PREFIX=${home}/.local`,
     `PIPX_HOME=${home}/.local/pipx`,
     `PIPX_BIN_DIR=${home}/.local/bin`,

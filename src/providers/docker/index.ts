@@ -506,7 +506,7 @@ export function createCommandWorkspace(options: {
           const settle = async () =>
             (
               await step(
-                `cd ${root} && taken=$(for p in ${own.join(' ')}; do if [ -e "$p" ] || [ -L "$p" ]; then [ "$(stat -c %u "$p")" = "$(id -u)" ] || echo "$p"; fi; done) && if [ -n "$taken" ]; then echo "$taken"; else mkdir -p ${path}/.home && [ "$(stat -c %u ${path})" = "$(id -u)" ] && ln -sfn ../../team ${path}/team; fi`,
+                `cd ${root} && taken=$(for p in ${own.join(' ')}; do if [ -e "$p" ] || [ -L "$p" ]; then [ "$(stat -c %u "$p")" = "$(id -u)" ] || echo "$p"; fi; done) && if [ -n "$taken" ]; then echo "$taken"; else mkdir -p ${path}/.home/.config && [ "$(stat -c %u ${path})" = "$(id -u)" ] && ln -sfn ../../team ${path}/team; fi`,
                 bot,
               )
             )
