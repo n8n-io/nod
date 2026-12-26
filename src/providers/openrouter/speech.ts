@@ -3,6 +3,7 @@ import { SpeechProviderError, type SpeechProvider } from '../../ports/speech.ts'
 import type { ProviderUsageEvent } from '../../ports/provider-usage.ts';
 import { nodFetch } from '../attribution.ts';
 import { readSpeechResponse } from '../speech.ts';
+import { discoveryCause } from '../pi/model-catalog.ts';
 import { speechVoices } from '../../shared/speech.ts';
 
 export function createOpenRouterSpeechProvider(options: {
@@ -67,17 +68,20 @@ export function createOpenRouterSpeechProvider(options: {
           response.headers.get('content-type')?.split(';')[0].trim() !== 'audio/mpeg'
         ) {
           await response.body?.cancel().catch(() => {});
-          throw new Error('Invalid audio response.');
+          throw new Error('it returned no audio');
         }
         const bytes = await readSpeechResponse(response, 50 * 1024 * 1024, 'OpenRouter', [key]);
-        if (!bytes.length) throw new Error('Invalid audio response.');
+        if (!bytes.length) throw new Error('it returned no audio');
         signal?.throwIfAborted();
         usage.status = 'succeeded';
         return { bytes, mimeType: 'audio/mpeg', fileName: 'reply.mp3' };
       } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof SpeechProviderError) throw error;
-        throw new Error('Speech generation failed.');
+        const cause = discoveryCause(error, [key]).replace(/\.$/, '');
+        throw new SpeechProviderError(
+          `OpenRouter couldn’t generate speech: ${cause[0].toLowerCase()}${cause.slice(1)}.`,
+        );
       } finally {
         if (signal?.aborted) usage.status = 'cancelled';
         usage.durationMs = Date.now() - started;
