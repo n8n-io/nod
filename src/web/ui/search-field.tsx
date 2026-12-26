@@ -17,7 +17,7 @@ export function SearchField({
 }) {
   return (
     <div className={cn('search-field', className)}>
-      <MagnifyingGlassIcon aria-hidden="true" />
+      <MagnifyingGlassIcon size="nav" aria-hidden="true" />
       <Input ref={inputRef} {...props} />
       {onClear && props.value ? (
         <Button
