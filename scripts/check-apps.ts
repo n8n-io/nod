@@ -124,7 +124,8 @@ export async function checkAppContract(app: BundledApp) {
 async function checkHttpContract(app: Extract<BundledApp, { kind: 'http' }>) {
   const { contract } = app;
   const endpoint = appRequestUrl(app.endpoint, contract.request.path);
-  const credential = 'synthetic-app-contract-token';
+  const credential =
+    app.auth === 'basic' ? 'synthetic-user:synthetic-password' : 'synthetic-app-contract-token';
   const headers = appRequestHeaders(app, credential);
   let status = 200;
   let calls = 0;
@@ -138,7 +139,11 @@ async function checkHttpContract(app: Extract<BundledApp, { kind: 'http' }>) {
         request.headers.get(
           app.auth === 'x-api-key' ? (app.apiKeyHeader ?? 'X-API-Key') : 'Authorization',
         ),
-        app.auth === 'x-api-key' ? credential : `Bearer ${credential}`,
+        app.auth === 'x-api-key'
+          ? credential
+          : app.auth === 'basic'
+            ? `Basic ${Buffer.from(credential).toString('base64')}`
+            : `Bearer ${credential}`,
       );
       assert.deepEqual(
         await request.text(),

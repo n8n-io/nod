@@ -17,7 +17,7 @@ Select a method and run the matching command from the repository root. Replace e
 pnpm create:app my-app --type mcp --name "My App" --url https://mcp.example.com/mcp --auth oauth2
 ```
 
-MCP is the default when `--type` is omitted. Select `oauth2`, `bearer`, or `x-api-key` authentication.
+MCP is the default when `--type` is omitted. Select `oauth2`, `bearer`, or `x-api-key` authentication. API apps can also select `basic`.
 
 ### HTTP API
 
@@ -25,7 +25,7 @@ MCP is the default when `--type` is omitted. Select `oauth2`, `bearer`, or `x-ap
 pnpm create:app my-app --type http --name "My App" --url https://api.example.com/v1 --auth bearer
 ```
 
-Select `oauth2`, `bearer`, or `x-api-key`. Use the [API examples](/contribute/apps/api-and-cli/) for custom key headers, OAuth metadata, and GraphQL read checks.
+Select `oauth2`, `bearer`, `x-api-key`, or `basic`. Use the [API examples](/contribute/apps/api-and-cli/) for custom key headers, OAuth metadata, and GraphQL read checks.
 
 ### Command-line tool
 

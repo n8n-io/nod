@@ -27,7 +27,7 @@ const optionsSchema = z.union([
     ...common,
     type: z.literal('http'),
     url: z.string(),
-    auth: z.enum(['oauth2', 'bearer', 'x-api-key']),
+    auth: z.enum(['oauth2', 'bearer', 'x-api-key', 'basic']),
   }),
   z.strictObject({
     ...common,

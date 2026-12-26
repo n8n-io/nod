@@ -111,7 +111,7 @@ Nod applies its address policy outside the manifest. Only n8n has the existing l
 
 ## HTTP API and CLI bindings
 
-Use `type: "http"` with a public HTTPS `url`. Select one authentication method: `oauth2`, `bearer`, or `x-api-key`. Only API-key connections accept `apiKeyHeader`. Only OAuth connections accept `scopes`, `oauth`, and `clientIdRequired`.
+Use `type: "http"` with a public HTTPS `url`. Select one authentication method: `oauth2`, `bearer`, `x-api-key`, or `basic`. Only API-key connections accept `apiKeyHeader`. Only OAuth connections accept `scopes`, `oauth`, and `clientIdRequired`.
 
 Use `type: "cli"` with `command`, a pinned `source`, `authentication: ["env"]`, and an `environment` label map. The map contains one to 16 fields. Names have at most 64 characters. The CLI fixture supplies the read check and its timeout.
 
@@ -143,6 +143,7 @@ The keys name the fields that connection asks for. Any other key fails validatio
 | ---------------------------------------------- | ------------------------------ |
 | Owner-supplied instance                        | `address`, `token`             |
 | Fixed MCP or HTTP with `bearer` or `x-api-key` | `token`                        |
+| HTTP with `basic`                              | `username`, `password`         |
 | HTTP with `oauth2`                             | `clientId`                     |
 | CLI                                            | The names in its `environment` |
 

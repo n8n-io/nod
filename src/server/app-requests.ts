@@ -41,8 +41,10 @@ export function appRequestUrl(endpoint: string, relative: string) {
   return url.href;
 }
 
+// Basic auth saves one `username:password` secret (RFC 7617 user-pass).
 export function appRequestHeaders(path: { auth: string; apiKeyHeader?: string }, token: string) {
-  return path.auth === 'x-api-key'
-    ? { [path.apiKeyHeader ?? 'X-API-Key']: token }
-    : { Authorization: `Bearer ${token}` };
+  if (path.auth === 'x-api-key') return { [path.apiKeyHeader ?? 'X-API-Key']: token };
+  if (path.auth === 'basic')
+    return { Authorization: `Basic ${Buffer.from(token, 'utf8').toString('base64')}` };
+  return { Authorization: `Bearer ${token}` };
 }

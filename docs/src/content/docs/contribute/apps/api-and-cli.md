@@ -26,6 +26,8 @@ This object is the `connection` field. Use the provider's exact header name. `ap
 
 For bearer tokens, use `"authentication": ["bearer"]` and omit `apiKeyHeader`. Nod sends `Authorization: Bearer <token>`. The user enters the value in private setup.
 
+For HTTP Basic authentication ([RFC 7617](https://www.rfc-editor.org/rfc/rfc7617)), use `"authentication": ["basic"]` and omit `apiKeyHeader`. Private setup asks for a username and a password, and Nod sends `Authorization: Basic <base64 of username:password>`. The username cannot contain a colon. Use the optional `username` and `password` hint keys to say where the user finds them.
+
 Add this `io.n8n.nod/contract.json`:
 
 ```json

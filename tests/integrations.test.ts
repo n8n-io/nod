@@ -97,7 +97,7 @@ import { appAccessPath, bundledApps, loadAppCatalog } from '../src/server/app-ca
 import { appAccessSchema } from '../src/server/app-access.ts';
 import { checkAppContract } from '../scripts/check-apps.ts';
 import { createApp, type CreateAppOptions } from '../scripts/create-app.ts';
-import { appRequestUrl } from '../src/server/app-requests.ts';
+import { appRequestHeaders, appRequestUrl } from '../src/server/app-requests.ts';
 import { createSkillLibrary } from '../src/providers/pi/skills.ts';
 import {
   appDefinitionSchema,
@@ -347,6 +347,18 @@ const communityAccessCases: Array<{
     },
   },
   {
+    slug: 'sample-basic',
+    options: { type: 'http', url: 'https://api.synthetic-nod.dev/v1', auth: 'basic' },
+    contract: {
+      $schema: appContractSchemaId,
+      type: 'http',
+      source: 'https://docs.synthetic-nod.dev/api',
+      request: { method: 'GET', path: 'account' },
+      annotations: { readOnlyHint: true },
+      output: { id: 'synthetic-account' },
+    },
+  },
+  {
     slug: 'sample-graphql',
     options: { type: 'http', url: 'https://api.synthetic-nod.dev', auth: 'bearer' },
     contract: {
@@ -505,6 +517,18 @@ test('app access paths reject inconsistent API reads and more than 16 CLI fields
     }).success,
     false,
   );
+  assert(appAccessSchema.safeParse({ ...path, auth: 'basic' }).success);
+  assert.equal(
+    appAccessSchema.safeParse({ ...path, auth: 'basic', apiKeyHeader: 'X-Access-Key' }).success,
+    false,
+  );
+  assert.equal(
+    appAccessSchema.safeParse({ kind: 'mcp', endpoint: path.endpoint, auth: 'basic' }).success,
+    false,
+  );
+  assert.deepEqual(appRequestHeaders({ auth: 'basic' }, 'synthetic-user:pässword:1'), {
+    Authorization: `Basic ${Buffer.from('synthetic-user:pässword:1').toString('base64')}`,
+  });
   assert.throws(() => appRequestUrl(path.endpoint, 'account#private'), /path/);
   assert.equal(
     appRequestUrl(path.endpoint, '/images:annotate'),
@@ -582,7 +606,9 @@ test(
                           : 'synthetic-private-cli-token',
                     ]),
                   )
-                : { token: 'synthetic-private-api-token' };
+                : definition.auth === 'basic'
+                  ? { token: 'synthetic-user:synthetic-private-api-password' }
+                  : { token: 'synthetic-private-api-token' };
             const secrets = Object.values(values);
             let failure: 'permission' | 'rate' | 'invalid-json' | undefined;
             let calls = 0;
@@ -597,7 +623,11 @@ test(
                   request.headers.get(
                     definition.auth === 'x-api-key' ? 'X-Access-Key' : 'Authorization',
                   ),
-                  definition.auth === 'x-api-key' ? values.token : `Bearer ${values.token}`,
+                  definition.auth === 'x-api-key'
+                    ? values.token
+                    : definition.auth === 'basic'
+                      ? `Basic ${Buffer.from(values.token).toString('base64')}`
+                      : `Bearer ${values.token}`,
                 );
                 assert.equal(
                   await request.text(),
@@ -720,6 +750,21 @@ test(
                   accountName: 'Synthetic account',
                 },
               });
+            if (definition.kind === 'http' && definition.auth === 'basic') {
+              const before = calls;
+              for (const token of ['synthetic-user-only', ':synthetic-password', 'synthetic-user:'])
+                assert.equal(
+                  (
+                    await server.inject({
+                      method: 'POST',
+                      url: `/api/apps/discovery/${id}/complete`,
+                      payload: { token, accountName: 'Synthetic account' },
+                    })
+                  ).statusCode,
+                  400,
+                );
+              assert.equal(calls, before);
+            }
             failure = 'permission';
             const denied = await complete();
             assert.equal(denied.statusCode, 409, denied.body);

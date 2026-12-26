@@ -177,6 +177,12 @@ export const appConnectionSchema = z.union([
     hints: hints('token'),
   }),
   z.strictObject({
+    type: z.literal('http'),
+    url: httpsUrl,
+    authentication: z.tuple([z.literal('basic')]),
+    hints: hints('username', 'password'),
+  }),
+  z.strictObject({
     type: z.literal('cli'),
     command: appCliCommandSchema,
     source: appCliSourceSchema,

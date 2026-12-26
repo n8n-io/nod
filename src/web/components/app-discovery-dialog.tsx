@@ -103,6 +103,7 @@ export function AppDiscoveryDialog({
   const oauth = paths[0]?.auth === 'oauth';
   const names = paths.find((path) => path.kind === 'cli')?.env;
   const settings = names && names.length > 1 ? names : undefined;
+  const basic = paths.some((path) => path.kind === 'http' && path.auth === 'basic');
   const finish = () => {
     if (complete.current) return;
     complete.current = true;
@@ -223,7 +224,9 @@ export function AppDiscoveryDialog({
           accountName: values.get('accountName'),
           token: settings
             ? Object.fromEntries(settings.map((name) => [name, values.get(`setting:${name}`)]))
-            : values.get('token'),
+            : basic
+              ? `${String(values.get('username') ?? '').trim()}:${String(values.get('password') ?? '')}`
+              : values.get('token'),
         }),
         signal: controller.signal,
       });
@@ -637,7 +640,36 @@ export function AppDiscoveryDialog({
                   disabled={saving}
                 />
               </Field>
-              {(settings ?? ['token']).map((name) => {
+              {basic && (
+                <>
+                  <Field label="Username" hint={discovery.hints?.username}>
+                    <Input
+                      name="username"
+                      required
+                      minLength={1}
+                      maxLength={200}
+                      pattern="[^:]+"
+                      title="Use a username without a colon."
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={saving}
+                    />
+                  </Field>
+                  <Field label="Password" hint={discovery.hints?.password}>
+                    <Input
+                      name="password"
+                      type="password"
+                      required
+                      minLength={1}
+                      maxLength={8000}
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={saving}
+                    />
+                  </Field>
+                </>
+              )}
+              {(basic ? [] : (settings ?? ['token'])).map((name) => {
                 const field = name === 'token' ? (names?.[0] ?? name) : name;
                 return (
                   <Field
