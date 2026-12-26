@@ -543,7 +543,7 @@ function quietScheduleRun(run: ScheduleRun) {
   );
 }
 
-const channelNames = { telegram: 'Telegram', whatsapp: 'WhatsApp' } as const;
+const channelNames = { telegram: 'Telegram', whatsapp: 'WhatsApp', discord: 'Discord' } as const;
 
 const blockReasons: Record<ChannelBlockReason, string> = {
   message_owner_changed: 'the message belongs to another account',

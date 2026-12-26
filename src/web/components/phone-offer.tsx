@@ -7,7 +7,11 @@ import { ChoiceBadge, ChoiceCopy } from './choice';
 import { CaretRightIcon } from '../ui/common-icons';
 import './phone-offer.css';
 
-const names: Record<ChannelProvider, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp' };
+const names: Record<ChannelProvider, string> = {
+  telegram: 'Telegram',
+  whatsapp: 'WhatsApp',
+  discord: 'Discord',
+};
 
 export function PhoneOfferCard({
   offer,

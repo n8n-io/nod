@@ -3,7 +3,7 @@ import type { ChannelProvider, ChannelSetupSummary } from '../../shared/contract
 import { api, errorMessage } from '../lib/api';
 import type { ChannelResponse, ChannelSettings } from '../lib/secondary-pages';
 
-type SetupResult = { channel: ChannelSetupSummary; pairingUrl?: string };
+type SetupResult = { channel: ChannelSetupSummary; pairingUrl?: string; pairingCommand?: string };
 
 export function telegramState(setup: ChannelSetupSummary | undefined) {
   const saved = Boolean(setup?.enabled);
@@ -25,9 +25,11 @@ export function telegramState(setup: ChannelSetupSummary | undefined) {
 export function useChannelSettings({
   watchTelegram,
   watchWhatsApp = false,
+  watchDiscord = false,
 }: {
   watchTelegram: boolean;
   watchWhatsApp?: boolean;
+  watchDiscord?: boolean;
 }) {
   const [data, setData] = useState<ChannelResponse | null>(null);
   const [settings, setSettings] = useState<ChannelSettings | null>(null);
@@ -36,11 +38,14 @@ export function useChannelSettings({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pairingUrl, setPairingUrl] = useState<string | null>(null);
+  const [pairingCommand, setPairingCommand] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const action = useRef<AbortController | null>(null);
   const telegram = settings?.channels.find((item) => item.provider === 'telegram');
   const whatsapp = settings?.channels.find((item) => item.provider === 'whatsapp');
+  const discord = settings?.channels.find((item) => item.provider === 'discord');
   const waiting =
+    (watchDiscord && discord?.enabled && Boolean(discord.pairingExpiresAt)) ||
     (watchTelegram && telegramState(telegram).waiting) ||
     (watchWhatsApp && whatsapp?.enabled && whatsapp.mode === 'linked');
   const enabled = settings?.channels.some((channel) => channel.enabled);
@@ -158,6 +163,7 @@ export function useChannelSettings({
     );
     if (result) {
       if (provider === 'telegram') setPairingUrl(result.pairingUrl ?? null);
+      if (provider === 'discord') setPairingCommand(result.pairingCommand ?? null);
       void load();
     }
     return { ok: Boolean(result), channel: result?.channel ?? latest };
@@ -167,9 +173,9 @@ export function useChannelSettings({
     if (action.current) return null;
     setError('');
     const result = await perform(
-      provider === 'telegram'
-        ? '/api/channel-settings/telegram/pairing'
-        : '/api/channel-settings/whatsapp/phone',
+      provider === 'whatsapp'
+        ? '/api/channel-settings/whatsapp/phone'
+        : `/api/channel-settings/${provider}/pairing`,
       { method: 'POST', body: '{}' },
       async (message, signal) => {
         await load();
@@ -178,6 +184,7 @@ export function useChannelSettings({
     );
     if (result) void load();
     if (result && provider === 'telegram') setPairingUrl(result.pairingUrl ?? null);
+    if (result && provider === 'discord') setPairingCommand(result.pairingCommand ?? null);
     return result?.pairingUrl ?? null;
   }
 
@@ -216,6 +223,8 @@ export function useChannelSettings({
     busy,
     pairingUrl,
     setPairingUrl,
+    pairingCommand,
+    setPairingCommand,
     load,
     save,
     pairingLink,

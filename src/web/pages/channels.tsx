@@ -10,6 +10,7 @@ import {
 } from '../ui/icons';
 import { NodAvatar } from '../components/bot-avatar';
 import { IntegrationCard } from '../components/integration-card';
+import { DiscordSetup } from '../components/discord-setup';
 import { TelegramLink, TelegramSetup } from '../components/telegram-setup';
 import {
   WhatsAppSetup,
@@ -48,6 +49,11 @@ const providers = [
     id: 'whatsapp' as const,
     name: 'WhatsApp',
     description: 'Chat with Nod in WhatsApp.',
+  },
+  {
+    id: 'discord' as const,
+    name: 'Discord',
+    description: 'Message Nod privately through your personal Discord bot.',
   },
 ];
 const channelStatus = {
@@ -258,12 +264,13 @@ function ChannelCard({
   );
   const needsPairing = Boolean(
     setup?.enabled &&
-    ((provider.id === 'telegram' && !setup.allowedUserId) ||
+    (((provider.id === 'telegram' || provider.id === 'discord') && !setup.allowedUserId) ||
       (setup.mode === 'linked' && setup.connectionState !== 'connected')),
   );
   const retrying =
-    setup?.mode === 'linked' &&
-    (setup.connectionState === 'connecting' || setup.connectionState === 'disconnected');
+    (setup?.mode === 'gateway' && available === false && !error) ||
+    (setup?.mode === 'linked' &&
+      (setup.connectionState === 'connecting' || setup.connectionState === 'disconnected'));
   const status: keyof typeof channelStatus | null = connected
     ? retrying
       ? 'connecting'
@@ -321,7 +328,8 @@ function ChannelCard({
         ) : connected ? (
           <div className="channel-account-actions">
             {reconnect}
-            {provider.id === 'telegram' && (needsDelivery || needsPairing) ? (
+            {(provider.id === 'telegram' || provider.id === 'discord') &&
+            (needsDelivery || needsPairing) ? (
               <Button variant="outline" size="sm" disabled={busy} onClick={onPair}>
                 {needsDelivery ? 'Retry connection' : 'Finish setup'}
                 <ArrowRightIcon />
@@ -395,6 +403,8 @@ export function Channels() {
     busy,
     pairingUrl,
     setPairingUrl,
+    pairingCommand,
+    setPairingCommand,
     load,
     save,
     pairingLink,
@@ -403,6 +413,7 @@ export function Channels() {
   } = useChannelSettings({
     watchTelegram: editing === 'telegram',
     watchWhatsApp: editing === 'whatsapp',
+    watchDiscord: editing === 'discord',
   });
   const [step, setStep] = useState(0);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -434,6 +445,10 @@ export function Channels() {
       lastMessageAt: live?.lastMessageAt,
     };
   });
+  const discordSetup = channels.find((channel) => channel.provider.id === 'discord')?.setup;
+  useEffect(() => {
+    if (!discordSetup?.pairingExpiresAt) setPairingCommand(null);
+  }, [discordSetup?.pairingExpiresAt, setPairingCommand]);
   const telegramSetup = channels[0].setup;
   const telegramStatus = telegramState(telegramSetup);
   const telegramUrl = telegramBotUrl(telegramSetup?.accountHandle);
@@ -462,6 +477,7 @@ export function Channels() {
     setStep(0);
     setError('');
     setPairingUrl(null);
+    setPairingCommand(null);
   }
   useEffect(() => {
     if (!settings?.ready) return;
@@ -548,6 +564,7 @@ export function Channels() {
   }
   const selected = channels.find((channel) => channel.provider.id === editing);
   const managing = Boolean(
+    editing !== 'discord' &&
     selected?.setup?.enabled &&
     !whatsappCloud &&
     (editing === 'telegram' ? telegramStatus.paired : selected.setup.mode !== 'linked'),
@@ -562,7 +579,7 @@ export function Channels() {
             busy={busy || resuming || (!settings?.ready && !channel.setup?.managed)}
             onConnect={() => open(channel.provider.id)}
             onPair={() =>
-              channel.provider.id === 'whatsapp' ? open('whatsapp') : void resumeTelegram()
+              channel.provider.id !== 'telegram' ? open(channel.provider.id) : void resumeTelegram()
             }
             onReconnect={async () => {
               if ((await reconnect(channel.provider.id)) && channel.setup?.mode === 'linked')
@@ -631,7 +648,7 @@ export function Channels() {
             finalFocus={false}
           >
             <DialogTitle>
-              Disconnect {removing === 'whatsapp' ? 'WhatsApp' : 'Telegram'}?
+              Disconnect {providers.find((provider) => provider.id === removing)?.name}?
             </DialogTitle>
             <DialogDescription>
               Nod will stop receiving messages here. You can connect again later.
@@ -683,7 +700,17 @@ export function Channels() {
             }}
             finalFocus={false}
           >
-            {managing ? (
+            {editing === 'discord' ? (
+              <DiscordSetup
+                setup={discordSetup}
+                busy={busy}
+                error={error || loadError}
+                command={pairingCommand}
+                onSave={(input) => save('discord', input)}
+                onPair={() => pairingLink('discord')}
+                onDisconnect={() => confirmDisconnect('discord')}
+              />
+            ) : managing ? (
               <>
                 <div className="dialog-heading app-manage-heading">
                   <img src={`/logos/${editing}.svg`} alt="" width={28} height={28} />
