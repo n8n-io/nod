@@ -1114,18 +1114,27 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     const from = now();
     const month = 30 * 86_400_000;
     const dayBucket = Math.floor(from.getTime() / 86_400_000);
+    const countWithin = (cron: string, ms: number) =>
+      scheduler
+        .previewSchedule(cron, { tz: 'UTC', count: 61, from: new Date(-1) })
+        .filter((date) => date.getTime() < ms).length;
     const runsPerMonth = (row: ScheduleRow) => {
-      const cacheKey = `${row.cron!}\0${row.timeZone}\0${dayBucket}`;
+      const cacheKey = `${row.cron!}\0${dayBucket}`;
       if (runsPerMonthCache.has(cacheKey)) return runsPerMonthCache.get(cacheKey)!;
+      const [minute, hour, ...date] = row.cron!.split(/\s+/);
+      const days = `0 12 ${date.join(' ')}`;
       const times: number[] = [];
+      let runsPerDay = 0;
       try {
+        runsPerDay =
+          countWithin(`${minute} * * * *`, 3_600_000) * countWithin(`0 ${hour} * * *`, 86_400_000);
         while (
-          times.length < 200 &&
+          times.length < 400 &&
           (times.length < 2 || times.at(-1)! - times[0]! < 365 * 86_400_000)
         ) {
-          const page = scheduler.previewSchedule(row.cron!, {
-            tz: row.timeZone,
-            count: times.length ? Math.min(20, 200 - times.length) : 2,
+          const page = scheduler.previewSchedule(days, {
+            tz: 'UTC',
+            count: times.length ? Math.min(20, 400 - times.length) : 2,
             from: new Date(times.at(-1) ?? from.getTime()),
           });
           if (!page.length) break;
@@ -1138,7 +1147,9 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         }
       }
       const rate =
-        times.length < 2 ? null : ((times.length - 1) * month) / (times.at(-1)! - times[0]!);
+        times.length < 2
+          ? null
+          : (runsPerDay * (times.length - 1) * month) / (times.at(-1)! - times[0]!);
       if (runsPerMonthCache.size > 512) runsPerMonthCache.clear();
       runsPerMonthCache.set(cacheKey, rate);
       return rate;
