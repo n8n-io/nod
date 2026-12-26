@@ -218,11 +218,13 @@ Use `Tabs` for switching between related panels. Apps and workbook sheets use pi
 
 Use `ActionMenu` for a button that opens a list of actions or choices. It shares menu spacing, selection, disabled states, keyboard navigation, dismissal and focus return. Menus that open from somewhere other than one button, such as the message, microphone and voice menus, build on `useActionMenu`, `ActionMenuPopup` and `ActionMenuItem` so they keep the same Tab, Escape and focus-return rules while adding their own context-click, recording, search and permission behavior.
 
-Use `ToggleGroup` and `Toggle` from `ui.tsx` for a row of pressed buttons, such as view switches and filters. Tab lands on the pressed button and the arrow keys move along the row. Use a Base UI `RadioGroup` only when choosing an option doesn't send or move on right away, since its arrow keys pick as they move.
+Each control lives in its own file under `src/web/ui`, built on the matching Base UI primitive. Import it from that file. Use `Button` for actions and `ButtonLink` for links that look like buttons. A `Button` in a form needs `type="submit"` to submit it.
+
+Use `SegmentedControl` for a short choice where one option is always on, such as a view or a setting, and `FilterChips` to narrow a list to one type. Both build on `ToggleGroup` and `Toggle`, which you can use directly for other rows of pressed buttons. Tab lands on the pressed button and the arrow keys move along the row. Use a Base UI `RadioGroup` only when choosing an option doesn't send or move on right away, since its arrow keys pick as they move.
 
 Short confirmations that leave on their own, such as a saved schedule or sent feedback, use a Base UI `Toast` manager, so they pause while hovered or focused and F6 reaches them. Notices that stay until the person acts, such as desktop updates, remain status panels.
 
-Confirm a delete, disconnect, reset or discard with `AlertDialog` and `DialogContent` from `ui.tsx`. A click outside doesn't dismiss it, so the person answers with a button or Escape.
+Confirm a delete, disconnect, reset or discard with `AlertDialog` and `DialogContent` from `ui/dialog.tsx`. A click outside doesn't dismiss it, so the person answers with a button or Escape.
 
 Use `Select` from `ui/select.tsx` for a short list where one option is picked, and place it in a `Field` so its label and hint reach the trigger. Keep searchable selection in `SearchPicker`. Form popovers, editor tools, emoji pickers and native system menus retain their own interaction rules.
 

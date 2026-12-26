@@ -34,7 +34,8 @@ const Select = lazy(() => import('../ui/select'));
 const PdfPreview = lazy(() => import('./attachment-pdf'));
 import { FileActions, fileDrag, prepareFile } from './file-actions';
 import { apiResponse, errorMessage, responseError } from '../lib/api';
-import { Button, Toggle, ToggleGroup } from '../ui/ui';
+import { Button } from '../ui/button';
+import { SegmentedControl } from '../ui/segmented-control';
 import { Tooltip } from '../ui/tooltip';
 import { SharedMessageCard } from './shared-message-card';
 import { AudioPlayer, StickerPlayer } from './media-players';
@@ -42,6 +43,11 @@ import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analyti
 import { AttachmentVideo } from './attachment-video';
 import { usePresentations } from '../hooks/use-presentations';
 import './artifact-drawer.css';
+
+const viewModes = [
+  { value: 'preview', label: 'Preview', icon: <EyeIcon /> },
+  { value: 'code', label: 'Code', icon: <CodeIcon /> },
+] as const;
 
 const minimumWidth = 360;
 const minimumChat = 360;
@@ -524,20 +530,13 @@ export default function ArtifactDrawer({
           </div>
           <div className="artifact-drawer-actions">
             {modes && (
-              <ToggleGroup
-                className="artifact-segmented"
+              <SegmentedControl
                 aria-label="View"
-                value={[mode]}
-                onValueChange={([value]) => value && setMode(value)}
-              >
-                {(['preview', 'code'] as const).map((value) => (
-                  <Tooltip content={value === 'preview' ? 'Preview' : 'Code'} key={value}>
-                    <Toggle value={value} aria-label={value === 'preview' ? 'Preview' : 'Code'}>
-                      {value === 'preview' ? <EyeIcon /> : <CodeIcon />}
-                    </Toggle>
-                  </Tooltip>
-                ))}
-              </ToggleGroup>
+                iconOnly
+                value={mode}
+                options={viewModes}
+                onValueChange={setMode}
+              />
             )}
             {items.length > 1 && (
               <div className="artifact-drawer-nav">

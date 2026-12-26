@@ -4,7 +4,8 @@ import { analyticsForCurrentSession } from '../lib/analytics';
 import { useClayAvailable } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
 import { BrainIcon, CalendarDotsIcon, ChatCircleIcon } from '../ui/icons';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import './meet-nods.css';
 
 const avatars: ClayAvatarConfig[] = [

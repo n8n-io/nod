@@ -4,6 +4,7 @@ import { clsx as cn } from 'clsx';
 import { CheckIcon, CaretDownIcon } from './icons';
 import { useUnmountOnClose } from './unmount-on-close';
 import { Tooltip } from './tooltip';
+import './select.css';
 
 const popoverCollisionAvoidance = { fallbackAxisSide: 'none' } as const;
 

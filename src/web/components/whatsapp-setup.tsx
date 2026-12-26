@@ -4,7 +4,8 @@ import type { ChannelLinkStatus, ChannelSetupSummary } from '../../shared/contra
 import { api, errorMessage } from '../lib/api';
 import { CheckIcon, CircleNotchIcon } from '../ui/icons';
 import { Checkbox } from '../ui/check-controls';
-import { Button, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import './whatsapp-setup.css';
 import './models.css';
 

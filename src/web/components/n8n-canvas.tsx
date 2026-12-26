@@ -15,7 +15,7 @@ import { iconSizes } from '../ui/core-icons';
 import { safeMessageLink } from '../lib/message-links';
 import { CodeView } from './attachment-code';
 import { nodeFamilies, nodeIcons } from './n8n-node-icons';
-import { Button } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
 import './n8n-canvas.css';
 
 type Category = 'trigger' | 'ai' | 'flow' | 'code' | 'http' | 'other';
@@ -684,13 +684,15 @@ function Canvas({ workflow }: { workflow: Workflow }) {
           <ScanIcon />
         </Button>
         {workflow.url && (
-          <Button
+          <ButtonLink
             variant="outline"
-            render={<a href={workflow.url} target="_blank" rel="noopener noreferrer" />}
+            href={workflow.url}
+            target="_blank"
+            rel="noopener noreferrer"
           >
             <ArrowSquareOutIcon aria-hidden="true" />
             Open in n8n
-          </Button>
+          </ButtonLink>
         )}
       </div>
       {active && (

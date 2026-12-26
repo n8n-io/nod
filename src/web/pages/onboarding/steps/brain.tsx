@@ -24,7 +24,10 @@ import {
   modelSource,
   usesServerAddress,
 } from '../../../../shared/models';
-import { Button, Input, Notice, SearchField } from '../../../ui/ui';
+import { Button } from '../../../ui/button';
+import { Input } from '../../../ui/input';
+import { Notice } from '../../../ui/notice';
+import { SearchField } from '../../../ui/search-field';
 import {
   CloudKeyFields,
   ModelKeyHelp,

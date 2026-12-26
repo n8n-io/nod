@@ -222,33 +222,6 @@
 .settings-date-example span:last-child {
   color: var(--color-text);
 }
-.settings-segmented {
-  display: inline-flex;
-  align-items: center;
-  height: var(--size-control);
-  padding: 3px;
-  gap: 2px;
-  border-radius: var(--radius-full);
-  background: var(--fill);
-}
-.settings-segmented .button {
-  height: 100%;
-  min-height: 0;
-  color: var(--color-text-tertiary);
-  font-weight: 400;
-}
-.settings-segmented .button-square {
-  width: auto;
-  aspect-ratio: 1;
-}
-.settings-segmented .button[aria-pressed='false']:is(:hover, :active):not(:disabled) {
-  background: transparent;
-}
-.settings-segmented button.button[data-pressed] {
-  background: var(--segment-selected);
-  color: var(--color-text);
-  box-shadow: var(--shadow-sm);
-}
 .account-quiet-times {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 144px));
@@ -424,10 +397,10 @@
   .account-settings-body :is(.search-picker-trigger, .setting-row-control > .select-trigger) {
     width: 100%;
   }
-  .settings-segmented {
+  .account-settings-body .segmented-control {
     max-width: 100%;
   }
-  .settings-segmented .button {
+  .account-settings-body .segmented-control .button {
     padding-inline: 9px;
   }
   .account-quiet-times {

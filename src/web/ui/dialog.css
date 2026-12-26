@@ -48,3 +48,27 @@ body:has(> .dialog-portal > .dialog-content[data-open]) {
 .dialog-content :where(h2, p) {
   margin: 0;
 }
+.dialog-close {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+}
+.dialog-heading {
+  margin-bottom: 24px;
+}
+.dialog-heading h2 {
+  font-size: var(--font-size-title);
+  font-weight: 500;
+}
+.dialog-heading p {
+  font-size: var(--font-size-body);
+  line-height: 1.7;
+  color: var(--color-text-tertiary);
+  margin-top: 8px;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

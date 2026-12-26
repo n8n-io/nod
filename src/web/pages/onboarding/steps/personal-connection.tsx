@@ -9,7 +9,7 @@ import { ConnectRow, SignInActions, signInIssue } from '../../../components/conn
 import { ServiceLogo } from '../../../components/service-logo';
 import { AppAccountManager } from '../../../components/app-account-manager';
 import { Rise } from '../../../ui/motion';
-import { Button } from '../../../ui/ui';
+import { Button } from '../../../ui/button';
 import { usePageData } from '../../../hooks/use-page-data';
 import { useAppSignIn } from '../../../hooks/use-app-sign-in';
 import { api, errorMessage } from '../../../lib/api';

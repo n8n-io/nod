@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button } from '../ui/controls';
+import { Button } from '../ui/button';
 import { api, post } from '../lib/api';
 import type { ChromeBrowserStatus } from './chrome-browser-settings';
 

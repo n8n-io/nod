@@ -9,7 +9,7 @@ import {
   ArrowSquareOutIcon,
   ArrowsOutSimpleIcon,
 } from '../ui/icons';
-import { Toggle, ToggleGroup } from '../ui/ui';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
 import './presentation-booking.css';
 
 const priceLabel = /price|fare|cost|total|cena|preis|prix|precio|prezzo/i;

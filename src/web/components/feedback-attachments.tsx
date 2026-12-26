@@ -33,15 +33,9 @@ import {
   type FeedbackMark as Mark,
   type FeedbackPoint as Point,
 } from '../lib/feedback-attachment';
-import {
-  AlertDialog,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Toggle,
-  ToggleGroup,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { AlertDialog, Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
 import { isPrimaryModifier } from '../lib/navigation';
 import './feedback-attachments.css';
 

@@ -2,7 +2,7 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import type { useAppSignIn } from '../hooks/use-app-sign-in';
 import { desktopLinksAvailable } from '../lib/desktop';
 import { clsx as cn } from 'clsx';
-import { Button } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
 import './connect-row.css';
 
 type SignIn = ReturnType<typeof useAppSignIn>;
@@ -68,35 +68,31 @@ export function SignInActions({ signIn, onRestart }: { signIn: SignIn; onRestart
         signIn.signInUrl &&
         !signIn.pairingConfirmed &&
         !signIn.signInOpened ? (
-        <Button
+        <ButtonLink
           variant="secondary"
-          render={
-            <a
-              href={signIn.signInUrl}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(event) => {
-                if (
-                  event.defaultPrevented ||
-                  event.button !== 0 ||
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey
-                )
-                  return;
-                if (desktopLinksAvailable()) {
-                  signIn.setSignInOpened(true);
-                  return;
-                }
-                event.preventDefault();
-                signIn.openSignIn();
-              }}
-            />
-          }
+          href={signIn.signInUrl}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(event) => {
+            if (
+              event.defaultPrevented ||
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            if (desktopLinksAvailable()) {
+              signIn.setSignInOpened(true);
+              return;
+            }
+            event.preventDefault();
+            signIn.openSignIn();
+          }}
         >
           Open sign-in
-        </Button>
+        </ButtonLink>
       ) : (
         <Button variant="secondary" disabled>
           Connecting…

@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Button, Loading, Notice, Skeleton, Toggle, ToggleGroup } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
+import { Loading, Skeleton } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
 import { ChoiceBadge } from '../components/choice';
 import { TaskMark } from '../components/task-mark';
 import { StatusIcon, statusLabels } from '../components/turn-status';
@@ -88,7 +91,7 @@ export function FeedbackPage() {
   const [notices, setNotices] = useState(true);
   return (
     <>
-      <Section id="notices" source="controls.tsx">
+      <Section id="notices" source="notice.tsx">
         <div className="gallery-stack">
           <Notice kind="error">Gmail refused the request: 403 insufficient permissions.</Notice>
           <Notice kind="info">Nod checks back every morning at 9:00.</Notice>
@@ -143,9 +146,9 @@ export function FeedbackPage() {
                 <p>You can keep using Nod.</p>
                 <div className="desktop-update-toast-actions">
                   <Button type="button">Try again</Button>
-                  <Button variant="outline" render={<a href="#desktop-toast" />}>
+                  <ButtonLink variant="outline" href="#desktop-toast">
                     Download Nod
-                  </Button>
+                  </ButtonLink>
                   <Button type="button" variant="ghost">
                     Dismiss
                   </Button>
@@ -214,7 +217,7 @@ export function FeedbackPage() {
         </Grid>
       </Section>
 
-      <Section id="loading" source="ui.tsx">
+      <Section id="loading" source="loading.tsx">
         <Grid>
           <Cell label="Loading" wide>
             <Loading />

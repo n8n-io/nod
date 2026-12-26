@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpIcon, MicrophoneIcon, PaperclipIcon } from '../ui/common-icons';
 import { BrandMark } from './brand';
-import { Skeleton } from '../ui/ui';
+import { Skeleton } from '../ui/loading';
 import { readUiPreference } from '../lib/ui-preferences';
 import '../pages/chat.css';
 

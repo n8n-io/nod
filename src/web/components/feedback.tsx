@@ -38,7 +38,8 @@ import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import { FeedbackAttachments } from './feedback-attachments';
 import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics';
 import { FeedbackEditor, type FeedbackEditorHandle } from './feedback-editor';
-import { Button, Dialog, DialogContent, DialogTitle } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import './feedback.css';
 import './editor-formatting.css';
 

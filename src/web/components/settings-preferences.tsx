@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { AccountPreferences, AccountTheme } from '../../shared/account';
 import type { ModelsResponse } from '../../shared/models';
 import type { HourCycle } from '../../shared/contracts';
@@ -6,7 +6,10 @@ import type { AccountControls } from './account-menu';
 import type { useDesktopSettings } from './desktop-settings';
 import { MinusIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
 import { Switch } from '../ui/check-controls';
-import { Button, Loading, Notice, Toggle, ToggleGroup } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SegmentedControl } from '../ui/segmented-control';
 import { SearchPicker } from '../ui/search-picker';
 import { TimeZonePicker } from '../ui/time-zone-picker';
 import { TimePicker } from '../ui/time-picker';
@@ -39,6 +42,11 @@ const clocks: Array<{ value: HourCycle; label: string }> = [
   { value: 'auto', label: 'Automatic' },
   { value: 'h12', label: '12-hour' },
   { value: 'h23', label: '24-hour' },
+];
+const themes: Array<{ value: AccountTheme; label: string; icon: ReactNode }> = [
+  { value: 'light', label: 'Light', icon: <SunIcon size="sm" aria-hidden="true" /> },
+  { value: 'dark', label: 'Dark', icon: <MoonIcon size="sm" aria-hidden="true" /> },
+  { value: 'system', label: 'System', icon: <MonitorIcon size="sm" aria-hidden="true" /> },
 ];
 const regionLabels = {
   choose: 'Choose region',
@@ -121,7 +129,7 @@ function FontSizeControls() {
     <>
       <SettingRow className="account-font-size" label="Font size" labelId={id}>
         <div className="account-font-size-actions" role="group" aria-labelledby={id}>
-          <div className="settings-segmented account-font-size-stepper">
+          <div className="segmented-control account-font-size-stepper">
             <Button
               type="button"
               square
@@ -236,13 +244,13 @@ export function GeneralPreferences({
           labelId={`${id}-theme`}
           description="Use light or dark colors, or follow your system setting."
         >
-          <ToggleGroup
-            className="settings-segmented"
+          <SegmentedControl
             aria-labelledby={`${id}-theme`}
-            value={theme ? [theme] : ([] as AccountTheme[])}
+            value={theme ?? null}
+            options={themes}
             aria-busy={themeBusy || undefined}
-            onValueChange={([value]) => {
-              if (!value || themeBusy) return;
+            onValueChange={(value) => {
+              if (themeBusy) return;
               setError('');
               void (desktop ? native.save({ theme: value }) : account.onTheme(value)).catch(
                 (cause) => {
@@ -250,18 +258,7 @@ export function GeneralPreferences({
                 },
               );
             }}
-          >
-            {(['light', 'dark', 'system'] as AccountTheme[]).map((value) => {
-              const Icon =
-                value === 'system' ? MonitorIcon : value === 'light' ? SunIcon : MoonIcon;
-              return (
-                <Toggle key={value} value={value} render={<Button variant="ghost" />}>
-                  <Icon size="sm" aria-hidden="true" />
-                  {value[0].toUpperCase() + value.slice(1)}
-                </Toggle>
-              );
-            })}
-          </ToggleGroup>
+          />
         </SettingRow>
         {desktop && desktopZoomAvailable() && <FontSizeControls />}
       </section>
@@ -299,25 +296,13 @@ export function GeneralPreferences({
               />
             </SettingRow>
             <SettingRow label="Clock" labelId={`${id}-clock`}>
-              <ToggleGroup
-                className="settings-segmented"
+              <SegmentedControl
                 aria-labelledby={`${id}-clock`}
-                value={[data.hourCycle]}
+                value={data.hourCycle}
+                options={clocks}
                 disabled={busy}
-                onValueChange={([value]) => {
-                  if (value) void save({ hourCycle: value });
-                }}
-              >
-                {clocks.map((option) => (
-                  <Toggle
-                    key={option.value}
-                    value={option.value}
-                    render={<Button variant="ghost" />}
-                  >
-                    {option.label}
-                  </Toggle>
-                ))}
-              </ToggleGroup>
+                onValueChange={(hourCycle) => void save({ hourCycle })}
+              />
             </SettingRow>
             <SettingRow
               label="Time zone"

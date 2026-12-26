@@ -1,7 +1,7 @@
 import { appPages } from '../../shared/app-links';
 import type { ModelFailureSummary } from '../../shared/model-quota';
 import { WarningCircleIcon, ArrowSquareOutIcon } from '../ui/common-icons';
-import { Button } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
 import './model-failure.css';
 
 export function modelFailureBlocksRetry(failure: ModelFailureSummary | undefined) {
@@ -17,15 +17,14 @@ export function ModelFailureFix({
 }) {
   if (failure.kind === 'credits_depleted')
     return (
-      <a
-        className="button button-primary"
+      <ButtonLink
         href={failure.billingUrl ?? '/settings/models'}
         {...(failure.billingUrl ? { target: '_blank', rel: 'noreferrer' } : {})}
         onClick={onFollow}
       >
         Add credits
         {failure.billingUrl && <ArrowSquareOutIcon size="sm" aria-hidden="true" />}
-      </a>
+      </ButtonLink>
     );
   const label =
     failure.kind === 'sign_in'
@@ -35,9 +34,9 @@ export function ModelFailureFix({
         : undefined;
   if (!label) return null;
   return (
-    <a className="button button-primary" href="/settings/models" onClick={onFollow}>
+    <ButtonLink href="/settings/models" onClick={onFollow}>
       {label}
-    </a>
+    </ButtonLink>
   );
 }
 

@@ -39,7 +39,8 @@ import {
   parseComposerMarkdown,
 } from '../lib/composer-markdown';
 import { EditorFormatting } from './formatting';
-import { Button, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import type { ImagePreview } from './attachment-images';
 import { FileGlyph } from './attachment-glyph';
 import { attachmentKind, fileSize, localPreviewable } from '../lib/attachment-kind';

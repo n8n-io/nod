@@ -9,7 +9,8 @@ import { ownedArtifactUrl } from '../lib/attachment-url';
 import { copyImage, selectedText } from '../lib/clipboard';
 import { desktopFileAction, desktopFilesAvailable, nativeFileMenu } from '../lib/desktop';
 import { errorMessage } from '../lib/api';
-import { Button, PopoverPositioner, PopoverRoot } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { attachmentKind, textPreviewBytes } from '../lib/attachment-kind';
 import { ActionMenu, ActionMenuItem, actionMenuTabTarget } from '../ui/action-menu';
@@ -331,16 +332,16 @@ export function FileActions({
             <DownloadSimpleIcon />
           </Button>
         ) : (
-          <Button
+          <ButtonLink
             variant="ghost"
             square
             title="Download file"
-            render={
-              <a href={artifact.url} download={item.name} aria-label={`Download ${item.name}`} />
-            }
+            href={artifact.url}
+            download={item.name}
+            aria-label={`Download ${item.name}`}
           >
             <DownloadSimpleIcon />
-          </Button>
+          </ButtonLink>
         )}
         {desktopFilesAvailable() && (
           <Button

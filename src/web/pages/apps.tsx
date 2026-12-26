@@ -30,16 +30,11 @@ import {
   appConnectionAnalytics,
   captureAnalytics,
 } from '../lib/analytics';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Loading,
-  Notice,
-  SearchField,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
 import './apps.css';
 import '../components/app-connection-dialog.css';
 

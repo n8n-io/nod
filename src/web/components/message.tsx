@@ -38,7 +38,10 @@ import { ModelFailureCard, type ModelRecovery } from './model-failure';
 import { LiveLine } from './live-line';
 import { reactionEmoji } from '../../shared/emoji';
 import { usePresentations } from '../hooks/use-presentations';
-import { Button, Loading, Notice, PopoverPositioner, PopoverRoot } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from '../ui/action-menu';
 import { errorMessage, post } from '../lib/api';
 import {

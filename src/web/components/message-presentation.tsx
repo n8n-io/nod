@@ -14,7 +14,8 @@ import {
 import { useArtifactDrawer } from './artifact-context';
 import { useAnalyticsView } from '../hooks/use-analytics-view';
 import { captureAnalytics } from '../lib/analytics';
-import { Button, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import './message-presentation.css';
 
 export {

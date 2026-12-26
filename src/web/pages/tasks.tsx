@@ -25,7 +25,9 @@ import { pageDataCache } from '../lib/page-data-cache';
 import { api } from '../lib/api';
 import { NewPlan, PlanToast, ScheduleTask } from '../components/plan-controls';
 import { TaskNeedsYou } from '../components/task-reply';
-import { Button, Loading, Notice } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import { MessageText } from '../components/message';
 import { focusMessage, botPath } from '../lib/bots';
 import { usePageData } from '../hooks/use-page-data';
@@ -304,9 +306,9 @@ export function TaskCard({
             )}
             <div className="task-preview-actions">
               {task.delegation && task.botId && (
-                <Button variant="ghost" render={<a href={botPath(task.botId)} />}>
+                <ButtonLink variant="ghost" href={botPath(task.botId)}>
                   Open {task.delegation.name} →
-                </Button>
+                </ButtonLink>
               )}
               {handoffMessage ? (
                 <Button

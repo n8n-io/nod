@@ -74,18 +74,13 @@ import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { Tooltip } from '../ui/tooltip';
 import { useSettingsDraft } from './settings-drafts';
 import { desktopRuntimeAvailable } from '../lib/desktop';
-import {
-  AlertDialog,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Field,
-  Input,
-  Loading,
-  Notice,
-  SearchField,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { AlertDialog, Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
 import Select from '../ui/select';
 import './models.css';
 

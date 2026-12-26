@@ -33,7 +33,7 @@ import {
 import type { Artifact } from '../../shared/contracts';
 import type { ImagePreview } from './attachment-images';
 import { FileGlyph } from './attachment-glyph';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import { CodeView, codeLanguage, formatJson } from './attachment-code';
 import {
   documentFrame,

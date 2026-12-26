@@ -18,15 +18,10 @@ import {
 } from './vault-item-form';
 import { useSettingsDraft } from './settings-drafts';
 import { VaultBackButton, VaultEntryIcon, VaultSurface, VaultTitle } from './vault-surface';
-import {
-  AlertDialog,
-  Button,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Loading,
-  Notice,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { AlertDialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import './vault-details.css';
 
 function hasChanges(form: HTMLFormElement, details: VaultEntryDetails) {

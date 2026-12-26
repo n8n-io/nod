@@ -1,7 +1,7 @@
 import { useEffect, type CSSProperties } from 'react';
 import { dataSharingDetailsUrl } from '../../../components/data-sharing';
 import { LockKeyIcon, CursorIcon, ShieldCheckIcon, PaperPlaneTiltIcon } from '../../../ui/icons';
-import { Button } from '../../../ui/ui';
+import { Button } from '../../../ui/button';
 import { appPages } from '../../../../shared/app-links';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
 import { legalLinks } from '../../../../shared/onboarding';

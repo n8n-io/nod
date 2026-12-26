@@ -47,19 +47,13 @@ import {
 } from '../../shared/memory';
 import { memoryImportPrompt, parseMemoryImport, type ImportedNote } from '../lib/memory-import';
 import { Switch } from '../ui/check-controls';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Field,
-  Loading,
-  Notice,
-  SearchField,
-  Toggle,
-  ToggleGroup,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
 import Select from '../ui/select';
 import { SettingRow } from '../ui/setting-row';
 import { useHistoryEntry } from '../hooks/use-history-entry';

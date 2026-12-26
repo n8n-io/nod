@@ -3,7 +3,10 @@ import { CheckIcon, ArrowSquareOutIcon, CircleNotchIcon } from '../ui/icons';
 import { QRCodeSVG } from 'qrcode.react';
 import type { ChannelSetupSummary } from '../../shared/contracts';
 import { telegramState } from '../hooks/use-channel-settings';
-import { Button, Field, Input, Notice } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import './telegram-setup.css';
 
 export function TelegramLink({
@@ -22,13 +25,16 @@ export function TelegramLink({
       </div>
       <div>
         <p>{children}</p>
-        <Button
+        <ButtonLink
           variant="outline"
-          render={<a data-telegram-primary href={url} target="_blank" rel="noopener noreferrer" />}
+          data-telegram-primary
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
         >
           Open Telegram
           <ArrowSquareOutIcon size="sm" />
-        </Button>
+        </ButtonLink>
       </div>
     </div>
   );

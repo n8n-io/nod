@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import { BugIcon } from '../../ui/icons';
 import { onboardingSteps, type OnboardingStep } from '../../../shared/onboarding';
-import { Button } from '../../ui/ui';
+import { Button } from '../../ui/button';
 
 const stepNames: Record<OnboardingStep, string> = {
   welcome: 'Welcome to Nod',

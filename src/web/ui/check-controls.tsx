@@ -2,6 +2,7 @@ import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
 import { clsx as cn } from 'clsx';
 import { CheckIcon } from './icons';
+import './check-controls.css';
 
 export function Switch({
   className,

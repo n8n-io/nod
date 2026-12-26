@@ -7,7 +7,11 @@ import { ModelKeyHelp } from './models';
 import { useSettingsDraft } from './settings-drafts';
 import { navigate } from '../lib/navigation';
 import type { ModelConnection } from '../../shared/models';
-import { AlertDialog, Button, DialogContent, DialogTitle, Field, Input, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { AlertDialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 
 export function VoiceConnections({
   voices,

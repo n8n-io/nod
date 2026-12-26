@@ -33,16 +33,10 @@ import {
   type DateFormat,
 } from '../lib/date-format';
 import { SettingRow } from '../ui/setting-row';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-  Loading,
-  Notice,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import { VaultUse } from '../components/vault-activity';
 import { money } from '../lib/money';
 import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../components/workspace-command';

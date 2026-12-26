@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CaretLeftIcon, CreditCardIcon, GlobeIcon } from '../ui/icons';
 import { iconSizes, type IconSize } from '../ui/core-icons';
 import type { VaultEntry } from '../../shared/contracts';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import { apiResponse } from '../lib/api';
 import './vault-details.css';
 

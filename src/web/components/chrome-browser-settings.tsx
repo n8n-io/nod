@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { KeepOutList } from './keep-out-list';
 import { Switch } from '../ui/check-controls';
 import { SettingRow } from '../ui/setting-row';
-import { Button, Input, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import { api, errorMessage, post } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
 

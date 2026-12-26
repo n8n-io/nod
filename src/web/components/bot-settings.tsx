@@ -10,16 +10,11 @@ import { modelOf } from './model-targets';
 import { PencilSimpleIcon, CaretRightIcon } from '../ui/icons';
 import { NodAvatar, BotAvatar } from './bot-avatar';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  Input,
-  Loading,
-  Notice,
-} from '../ui/ui';
+import { Button, buttonVariants } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
+import { Input } from '../ui/input';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import { Tabs } from '../ui/tabs';
 import { PanelWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
@@ -261,9 +256,7 @@ function AvatarMenu({
                 if (file) save(resizedImage(file).then(uploadAvatar), 'Avatar updated');
               }}
             />
-            <Button render={<span />} variant="secondary">
-              Choose image…
-            </Button>
+            <span className={buttonVariants({ variant: 'secondary' })}>Choose image…</span>
           </label>
           <span className="avatar-hint">PNG or JPG, square works best.</span>
         </div>

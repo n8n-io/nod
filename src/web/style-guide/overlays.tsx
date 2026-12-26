@@ -1,20 +1,19 @@
 import { useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
+import { Button } from '../ui/button';
 import {
   AlertDialog,
   AlertDialogTrigger,
-  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-  Field,
-  Input,
-  Notice,
-  PopoverPositioner,
-  PopoverRoot,
-} from '../ui/ui';
+} from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { Tooltip } from '../ui/tooltip';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { DotsThreeIcon, PencilSimpleIcon, GearIcon } from '../ui/common-icons';
@@ -85,7 +84,7 @@ export function OverlaysPage() {
         </Grid>
       </Section>
 
-      <Section id="dialogs" source="ui.tsx · dialog.css">
+      <Section id="dialogs" source="dialog.tsx">
         <Grid>
           <Cell label="Dialog with form">
             <Dialog>
@@ -133,7 +132,7 @@ export function OverlaysPage() {
         </Grid>
       </Section>
 
-      <Section id="popovers" source="ui.tsx">
+      <Section id="popovers" source="popover.tsx">
         <Grid>
           <Cell label="PopoverRoot + PopoverPositioner">
             <PopoverRoot>

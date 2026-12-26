@@ -7,7 +7,8 @@ import { usePageData } from '../hooks/use-page-data';
 import { navigate } from '../lib/navigation';
 import { ConnectRow, SignInActions, signInIssue } from './connect-row';
 import { ServiceLogo } from './service-logo';
-import { Button, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import type { Ref } from 'react';
 
 export function ConnectApps({

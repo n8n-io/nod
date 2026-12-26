@@ -22,19 +22,19 @@ import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
 import { formatDateTime } from '../lib/date-format';
 import { PageHeader } from '../components/page-title';
 import { Checkbox } from '../ui/check-controls';
+import { Button, ButtonLink } from '../ui/button';
 import {
   AlertDialog,
-  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-  Field,
-  Input,
-  Loading,
-  Notice,
-} from '../ui/ui';
+} from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import './channels.css';
 import '../components/app-account-manager.css';
 
@@ -78,10 +78,10 @@ function TelegramChat({ url }: { url: string }) {
     <Collapsible.Root className="channel-chat" render={<section aria-labelledby={`${id}-title`} />}>
       <h3 id={`${id}-title`}>Chat from Telegram</h3>
       <div className="channel-chat-actions">
-        <Button render={<a href={url} target="_blank" rel="noopener noreferrer" />}>
+        <ButtonLink href={url} target="_blank" rel="noopener noreferrer">
           Open on this computer
           <ArrowSquareOutIcon aria-hidden="true" />
-        </Button>
+        </ButtonLink>
         <Collapsible.Trigger render={<Button variant="outline" />}>
           Scan on phone
         </Collapsible.Trigger>

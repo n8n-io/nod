@@ -2,7 +2,8 @@ import { useId, useRef } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { BugIcon, XIcon } from '../ui/common-icons';
 import { BrandMark } from './brand';
-import { Button, PopoverPositioner } from '../ui/ui';
+import { Button } from '../ui/button';
+import { PopoverPositioner } from '../ui/popover';
 import { useUnmountOnClose } from '../ui/unmount-on-close';
 import './feedback-discovery.css';
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import { Switch } from '../ui/check-controls';
 import { SettingRow } from '../ui/setting-row';
 import { ActionCard } from '../components/action-card';

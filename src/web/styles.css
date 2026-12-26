@@ -1,6 +1,8 @@
 @layer base;
 @import 'tailwindcss/preflight.css' layer(base);
 @import './base.css';
+@import './ui/search-field.css';
+@import './ui/loading.css';
 
 @layer base {
   code,
@@ -52,64 +54,6 @@
 .message-user .message-body ::selection {
   background: var(--chat-sent-selection, var(--primary));
   color: var(--chat-sent-foreground);
-}
-select.input {
-  appearance: none;
-  padding-right: 32px;
-  background-image: var(--select-chevron);
-  background-position: right 10px center;
-  background-repeat: no-repeat;
-  background-size: 16px;
-}
-.select-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  text-align: left;
-  cursor: pointer;
-}
-.select-trigger > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.select-trigger > svg {
-  flex: none;
-  color: var(--color-text-tertiary);
-}
-.select-option-label {
-  flex: 1;
-  min-width: 0;
-}
-.select-option-check {
-  display: flex;
-  flex: none;
-  color: var(--accent);
-}
-.search-field {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.search-field > svg {
-  position: absolute;
-  left: 12px;
-  color: var(--color-text-tertiary);
-  pointer-events: none;
-}
-.search-field > .input {
-  padding-inline: 36px;
-  border-radius: var(--radius-full);
-}
-.search-field:has(> .button) > input[type='search']::-webkit-search-cancel-button,
-.search-field:has(> .button) > input[type='search']::-webkit-search-decoration {
-  -webkit-appearance: none;
-}
-.search-field > .button {
-  position: absolute;
-  right: 4px;
 }
 .menu {
   padding: 4px;
@@ -181,15 +125,6 @@ select.input {
 .form-stack {
   display: grid;
   gap: 16px;
-}
-.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-body);
-  padding: 32px;
 }
 .spin {
   animation: spin 1s linear infinite;
@@ -515,11 +450,6 @@ select.input {
   padding: 12px 16px 4px;
   background: var(--color-bg-subtle);
 }
-.assistant-mark {
-  flex: none;
-  padding-top: 0;
-  width: 26px;
-}
 .message-content {
   min-width: 0;
 }
@@ -804,33 +734,6 @@ select.input {
 .live-line-site {
   color: var(--color-text-secondary);
 }
-.thinking-dots {
-  display: flex;
-  gap: 4px;
-}
-.thinking-dots i {
-  height: 4px;
-  width: 4px;
-  border-radius: 100%;
-  background: var(--accent);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-.thinking-dots i:nth-child(2) {
-  animation-delay: 0.15s;
-}
-.thinking-dots i:nth-child(3) {
-  animation-delay: 0.3s;
-}
-@keyframes pulse {
-  0%,
-  80%,
-  100% {
-    opacity: 0.35;
-  }
-  40% {
-    opacity: 1;
-  }
-}
 .chat-bottom {
   position: relative;
   padding-top: 16px;
@@ -1063,30 +966,6 @@ select.input {
   padding: 24px 0;
   border-bottom: 1px solid var(--border);
 }
-.dialog-close {
-  position: absolute;
-  right: 14px;
-  top: 14px;
-}
-.dialog-heading {
-  margin-bottom: 24px;
-}
-.dialog-heading h2 {
-  font-size: var(--font-size-title);
-  font-weight: 500;
-}
-.dialog-heading p {
-  font-size: var(--font-size-body);
-  line-height: 1.7;
-  color: var(--color-text-tertiary);
-  margin-top: 8px;
-}
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
-}
 .credential-page {
   min-height: 100dvh;
   background: var(--color-bg-subtle);
@@ -1269,84 +1148,6 @@ select.input {
     transform: translateX(100%);
   }
 }
-.skeleton {
-  position: relative;
-  display: block;
-  height: 12px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: var(--color-bg-subtle);
-}
-.skeleton::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    100deg,
-    transparent 20%,
-    color-mix(in srgb, var(--color-bg-subtle), var(--color-text) 7%) 50%,
-    transparent 80%
-  );
-  transform: translateX(-100%);
-  animation: startup-sheen 1.9s linear infinite;
-}
-.skeleton-lines {
-  flex: 1;
-  max-width: min(90%, 86ch);
-  display: grid;
-  gap: 12px;
-  padding-top: 8px;
-}
-.loading {
-  animation: startup-fade 0.24s ease-out 0.4s backwards;
-}
-.loading-ghost {
-  display: none;
-}
-.loading-label {
-  display: contents;
-}
-.secondary-page .loading {
-  display: block;
-  padding: 0;
-}
-.secondary-page .loading-ghost {
-  display: block;
-  border-top: 1px solid var(--border);
-}
-.secondary-page .loading-label {
-  position: absolute;
-  display: block;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.loading-ghost .skeleton-lines {
-  padding-top: 0;
-  gap: 8px;
-}
-.ghost-icon {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--control-radius);
-}
-.apps-page .loading-ghost {
-  display: grid;
-  gap: 16px;
-  padding-top: 16px;
-  border-top: 0;
-}
-.apps-page .loading-ghost .resource-row {
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--card-radius);
-}
-.apps-page .loading-ghost .ghost-icon {
-  width: 28px;
-  height: 28px;
-}
 .secondary-page[data-reveal] :is(.saved-plan-list, .app-grid) {
   animation: startup-fade 180ms ease-out;
 }
@@ -1409,8 +1210,6 @@ select.input {
   box-shadow: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .skeleton::after,
-  .loading,
   .skeleton-note > span {
     animation: none;
   }

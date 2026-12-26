@@ -11,17 +11,11 @@ import {
   LinkBreakIcon,
 } from '../ui/icons';
 import { ServiceLogo } from './service-logo';
-import {
-  AlertDialog,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Field,
-  Input,
-  Notice,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { AlertDialog, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import './app-account-manager.css';
 
 function accountLabel(account: Connection) {

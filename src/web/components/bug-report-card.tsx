@@ -10,7 +10,7 @@ import { ActionCard } from './action-card';
 import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics';
 import { WarningCircleIcon, BugIcon, CheckIcon, PaperPlaneTiltIcon } from '../ui/icons';
 import { NoticeDetails } from './model-failure';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import './feedback.css';
 import './bug-report-card.css';
 

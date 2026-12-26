@@ -9,7 +9,7 @@ import { onboardingPersonProperties } from '../../../../shared/onboarding-analyt
 import { ArrowUpRightIcon } from '../../../ui/icons';
 import { ServiceLogo } from '../../../components/service-logo';
 import { Checkbox } from '../../../ui/check-controls';
-import { Input } from '../../../ui/ui';
+import { Input } from '../../../ui/input';
 import { api, errorMessage } from '../../../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../../../lib/analytics';
 import type { StepProps } from '..';

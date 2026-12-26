@@ -71,7 +71,8 @@ const PhoneOfferCard = lazy(() =>
 import { BrandMark } from '../components/brand';
 import { BotAvatar, NodAvatar } from '../components/bot-avatar';
 import { FeedbackLauncher } from '../components/feedback-discovery';
-import { Button, Notice } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
+import { Notice } from '../ui/notice';
 import type { ModelSelection } from '../../shared/models';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import { usePageData } from '../hooks/use-page-data';
@@ -795,9 +796,9 @@ export function Chat({
           ? 'Reconnect your model to keep chatting'
           : 'Choose a model to start chatting'}
       </h2>
-      <Button variant="outline" render={<a href="/settings/models" />}>
+      <ButtonLink variant="outline" href="/settings/models">
         Open {appPages['/settings/models']}
-      </Button>
+      </ButtonLink>
     </div>
   );
   useEffect(() => {

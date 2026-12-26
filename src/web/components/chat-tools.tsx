@@ -5,7 +5,10 @@ import { desktopSettingsAvailable } from '../lib/desktop';
 import { isEditingTarget, isPrimaryModifier, shortcutLabel } from '../lib/navigation';
 import type { Bot } from '../lib/bots';
 import type { ImagePreview } from './attachment-images';
-import { Button, Dialog, DialogContent, DialogTitle, Notice, SearchField } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
 import { MagnifyingGlassIcon } from '../ui/common-icons';
 import './chat-tools.css';
 

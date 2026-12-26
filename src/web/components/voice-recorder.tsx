@@ -13,7 +13,9 @@ import {
   TrashIcon,
   XIcon,
 } from '../ui/common-icons';
-import { Button, keepFocusInside, PopoverPositioner, PopoverRoot } from '../ui/ui';
+import { Button } from '../ui/button';
+import { keepFocusInside } from '../ui/dialog';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from '../ui/action-menu';
 import './audio-player.css';
 import './voice-recorder.css';

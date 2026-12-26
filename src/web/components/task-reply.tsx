@@ -7,7 +7,8 @@ import { pageDataCache } from '../lib/page-data-cache';
 import { ApprovalCard, ApprovalChoiceCard, ApprovalFields } from './action-card';
 import { ChoiceAnswer } from './choice';
 import { AnswerChoices, MessageText } from './message';
-import { Button, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 
 export function TaskNeedsYou({
   task,

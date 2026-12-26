@@ -9,7 +9,7 @@ import {
 import { EyeIcon, EyeSlashIcon } from './core-icons';
 import { Input as InputPrimitive } from '@base-ui/react/input';
 import { clsx as cn } from 'clsx';
-import type { Size } from './controls';
+import type { Size } from './button';
 import { Tooltip } from './tooltip';
 
 export const PasswordInput = forwardRef<

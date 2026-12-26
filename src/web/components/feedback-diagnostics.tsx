@@ -4,7 +4,7 @@ import type { FeedbackReport } from '../../shared/feedback';
 import { parseFeedbackActivity } from '../../shared/feedback-activity';
 import { integrationMetadata } from '../../shared/integrations';
 import { Checkbox } from '../ui/check-controls';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import { Tabs } from '../ui/tabs';
 import './feedback-diagnostics.css';
 

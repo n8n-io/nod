@@ -7,7 +7,7 @@ import {
 } from '../lib/analytics';
 import { BrandMark } from './brand';
 import { XIcon } from '../ui/common-icons';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import './survey-card.css';
 
 function withBrand(text: string) {

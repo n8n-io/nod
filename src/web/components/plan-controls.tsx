@@ -3,16 +3,11 @@ import { Toast } from '@base-ui/react/toast';
 import { CircleNotchIcon, PencilSimpleIcon, PlusIcon } from '../ui/icons';
 import type { PhoneOffer, Schedule } from '../../shared/contracts';
 import { Checkbox, Switch } from '../ui/check-controls';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-  Field,
-  Input,
-  Notice,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import { PhoneOfferCard } from './phone-offer';
 import { SearchPicker, type PickerOption } from '../ui/search-picker';
 import { TimeZonePicker } from '../ui/time-zone-picker';

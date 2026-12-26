@@ -2,7 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { Combobox } from '@base-ui/react/combobox';
 import { actionMenuTabTarget } from './action-menu';
 import { CheckIcon, CaretDownIcon } from './icons';
-import { Button, SearchField } from './ui';
+import { Button } from './button';
+import { SearchField } from './search-field';
+import './select.css';
 import { Tooltip } from './tooltip';
 import { useUnmountOnClose } from './unmount-on-close';
 import './search-picker.css';

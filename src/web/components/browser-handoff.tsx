@@ -14,7 +14,8 @@ import { browserFrames } from '../lib/browser-frames';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { isPrimaryModifier } from '../lib/navigation';
 import { BrandMark } from './brand';
-import { Button, Loading } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
 
 const namedKeys = new Set([
   'Enter',

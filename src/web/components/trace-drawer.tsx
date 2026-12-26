@@ -3,7 +3,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { api, errorMessage } from '../lib/api';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import { Tabs } from '../ui/tabs';
-import { Button, Loading, SearchField } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { SearchField } from '../ui/search-field';
 import Select from '../ui/select';
 import {
   CheckIcon,

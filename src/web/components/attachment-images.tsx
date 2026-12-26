@@ -9,7 +9,7 @@ import { FileGlyph } from './attachment-glyph';
 import { useArtifactDrawer } from './artifact-context';
 import { StickerPlayer } from './media-players';
 import { AttachmentVideo } from './attachment-video';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import './attachment-images.css';
 
 export interface ImagePreview {

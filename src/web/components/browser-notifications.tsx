@@ -10,7 +10,8 @@ import { desktopSettingsAvailable } from '../lib/desktop';
 import { sessionStore } from '../lib/session';
 import { Switch } from '../ui/check-controls';
 import { SettingRow } from '../ui/setting-row';
-import { Button, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import './account-region.css';
 

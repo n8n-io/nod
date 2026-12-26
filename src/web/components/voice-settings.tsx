@@ -19,16 +19,10 @@ import {
   type ConnectedVoiceProvider,
   type LocalVoiceStatus,
 } from './voice-picker';
-import {
-  AlertDialog,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Notice,
-  Toggle,
-  ToggleGroup,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { AlertDialog, Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Notice } from '../ui/notice';
+import { SegmentedControl } from '../ui/segmented-control';
 import './voice-settings.css';
 
 interface SpeechSettings {
@@ -42,6 +36,13 @@ interface SpeechSettings {
   local?: LocalVoiceStatus;
   localInput?: LocalVoiceStatus;
 }
+
+const replyOptions = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'voice', label: 'After audio' },
+  { value: 'always', label: 'Always' },
+  { value: 'never', label: 'Off' },
+] as const;
 
 export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): void }) {
   const {
@@ -457,28 +458,15 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
             labelId={`${id}-replies`}
             description="When Nod reads its replies aloud."
           >
-            <ToggleGroup
-              className="settings-segmented"
+            <SegmentedControl
               aria-labelledby={`${id}-replies`}
-              value={[pendingReply ?? data.speechReply]}
+              value={pendingReply ?? data.speechReply}
+              options={replyOptions}
               disabled={saving}
-              onValueChange={([value]) => {
-                if (value && value !== data.speechReply) void save({ speechReply: value });
+              onValueChange={(speechReply) => {
+                if (speechReply !== data.speechReply) void save({ speechReply });
               }}
-            >
-              {(
-                [
-                  ['auto', 'Auto'],
-                  ['voice', 'After audio'],
-                  ['always', 'Always'],
-                  ['never', 'Off'],
-                ] as const
-              ).map(([value, label]) => (
-                <Toggle key={value} value={value} render={<Button variant="ghost" />}>
-                  {label}
-                </Toggle>
-              ))}
-            </ToggleGroup>
+            />
           </SettingRow>
         </>
       ) : (

@@ -2,7 +2,7 @@ import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState 
 import { CheckIcon, XIcon } from '../ui/common-icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { pageDataCache } from '../lib/page-data-cache';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import './private-entry.css';
 
 const VaultItemForm = lazy(() =>
