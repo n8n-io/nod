@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, errorMessage } from '../lib/api';
-import { botsChanged, toast, type Bot } from '../lib/bots';
+import { botsChanged, type Bot } from '../lib/bots';
+import { toast } from './bot-toast';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { Notice } from '../ui/notice';
