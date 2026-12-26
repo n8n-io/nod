@@ -33,7 +33,7 @@ import {
 import type { Artifact } from '../../shared/contracts';
 import type { ImagePreview } from './attachment-images';
 import { FileGlyph } from './attachment-glyph';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import { CodeView, codeLanguage, formatJson } from './attachment-code';
 import {
   documentFrame,
@@ -428,11 +428,11 @@ function SheetView({
       {editable && (
         <div className="artifact-sheet-toolbar">
           <div className="artifact-sheet-toolbar-group">
-            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addRow}>
+            <Button type="button" variant="ghost" disabled={saving} onClick={addRow}>
               <PlusIcon size="sm" />
               Row
             </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={addColumn}>
+            <Button type="button" variant="ghost" disabled={saving} onClick={addColumn}>
               <PlusIcon size="sm" />
               Column
             </Button>
@@ -444,16 +444,10 @@ function SheetView({
           </div>
           {dirtyCount > 0 && (
             <div className="artifact-sheet-toolbar-group">
-              <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={discard}>
+              <Button type="button" variant="ghost" disabled={saving} onClick={discard}>
                 Discard
               </Button>
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                disabled={saving}
-                onClick={() => void save()}
-              >
+              <Button type="button" variant="default" disabled={saving} onClick={() => void save()}>
                 {saving ? 'Saving…' : 'Save version'}
               </Button>
             </div>
@@ -584,7 +578,7 @@ function SheetView({
           id={tabsId}
           panelId={`${tabsId}-content`}
           className="artifact-sheet-tabs"
-          size="compact"
+          size="sm"
           label="Sheets"
           value={String(selected)}
           items={sheets.map((item, index) => ({ value: String(index), label: item.name }))}

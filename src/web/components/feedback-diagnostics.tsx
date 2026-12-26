@@ -4,7 +4,7 @@ import type { FeedbackReport } from '../../shared/feedback';
 import { parseFeedbackActivity } from '../../shared/feedback-activity';
 import { integrationMetadata } from '../../shared/integrations';
 import { Checkbox } from '../ui/check-controls';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import { Tabs } from '../ui/tabs';
 import './feedback-diagnostics.css';
 
@@ -263,7 +263,6 @@ export function FeedbackDiagnostics({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             className="feedback-diagnostics-review"
             disabled={!report && (loading || frozen)}
             onClick={onReview}
@@ -279,22 +278,10 @@ export function FeedbackDiagnostics({
       {included && error && (
         <div className="feedback-diagnostics-error" role="alert">
           <span>{error}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={loading || frozen}
-            onClick={onRefresh}
-          >
+          <Button type="button" variant="ghost" disabled={loading || frozen} onClick={onRefresh}>
             Try again
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={frozen}
-            onClick={onToggleIncluded}
-          >
+          <Button type="button" variant="ghost" disabled={frozen} onClick={onToggleIncluded}>
             Continue without report
           </Button>
         </div>
@@ -480,7 +467,6 @@ export function FeedbackDiagnostics({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   className="feedback-diagnostics-download"
                   aria-label="Download report"
                   title="Download report"

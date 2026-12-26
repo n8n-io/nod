@@ -4,7 +4,8 @@ import type { ChannelLinkStatus, ChannelSetupSummary } from '../../shared/contra
 import { api, errorMessage } from '../lib/api';
 import { CheckIcon, CircleNotchIcon } from '../ui/icons';
 import { Checkbox } from '../ui/check-controls';
-import { Button, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import './whatsapp-setup.css';
 import './models.css';
 
@@ -325,7 +326,7 @@ export function WhatsAppSetup({
             </Button>
           </div>
           {onCloud && (
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCloud}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onCloud}>
               Use Meta Cloud API instead
             </Button>
           )}
@@ -554,7 +555,6 @@ export function WhatsAppSetup({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={busy}
                     onClick={async () => setPhoneUrl(await onPhone())}
                   >

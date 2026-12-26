@@ -9,7 +9,7 @@ import {
   AirplaneTiltIcon,
 } from '../ui/icons';
 import { Tooltip } from '../ui/tooltip';
-import { Toggle, ToggleGroup } from '../ui/ui';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
 import './presentation-travel.css';
 
 type FlightsVisual = Extract<Presentation, { type: 'flights' }>;

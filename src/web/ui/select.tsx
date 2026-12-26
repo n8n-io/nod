@@ -2,8 +2,10 @@ import * as React from 'react';
 import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { clsx as cn } from 'clsx';
 import { CheckIcon, CaretDownIcon } from './icons';
-import { useUnmountOnClose } from './unmount-on-close';
+import type { Size } from './button';
+import { useUnmountOnClose } from '../lib/unmount-on-close';
 import { Tooltip } from './tooltip';
+import './select.css';
 
 const popoverCollisionAvoidance = { fallbackAxisSide: 'none' } as const;
 
@@ -18,6 +20,8 @@ export default function Select<Value extends string>({
   onValueChange,
   placeholder,
   className,
+  size,
+  plain = false,
   title,
   id,
   'aria-label': ariaLabel,
@@ -31,6 +35,8 @@ export default function Select<Value extends string>({
   onValueChange(value: NoInfer<Value>): void;
   placeholder?: string;
   className?: string;
+  size?: Size;
+  plain?: boolean;
   title?: string;
   'aria-label'?: string;
 }) {
@@ -53,7 +59,8 @@ export default function Select<Value extends string>({
     >
       <Tooltip content={title}>
         <SelectPrimitive.Trigger
-          className={cn('select-trigger', className)}
+          data-size={size}
+          className={cn('select-trigger', !plain && 'input', className)}
           id={id}
           aria-label={ariaLabel}
         >

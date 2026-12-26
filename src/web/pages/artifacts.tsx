@@ -16,17 +16,13 @@ import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
 import { DotsThreeIcon, GridFourIcon, ListBulletsIcon, FilterIcon, TrashIcon } from '../ui/icons';
 import { PageHeader } from '../components/page-title';
-import {
-  AlertDialog,
-  Button,
-  DialogContent,
-  DialogTitle,
-  Loading,
-  Notice,
-  SearchField,
-  Toggle,
-  ToggleGroup,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { AlertDialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
+import { FilterChips } from '../ui/filter-chips';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
 import { attachmentKind } from '../lib/attachment-kind';
@@ -45,6 +41,8 @@ const typeLabels: Record<ArtifactType, string> = {
   images: 'Images',
   files: 'Files',
 };
+const typeOptions = artifactTypes.map((value) => ({ value, label: typeLabels[value] }));
+
 function EmptyState({ children }: { children: string }) {
   return (
     <div className="artifacts-empty">
@@ -148,7 +146,7 @@ function ArtifactCards({
                 label={`Options for ${entry.title}`}
                 className="artifacts-card-menu"
                 trigger={
-                  <Button variant="ghost" size="icon" title="Options">
+                  <Button variant="ghost" square title="Options">
                     <DotsThreeIcon aria-hidden="true" />
                   </Button>
                 }
@@ -333,28 +331,17 @@ export function Artifacts({
         </PageHeader>
         <div className="content-page secondary-page artifacts-page">
           <div className="artifacts-toolbar">
-            <ToggleGroup
-              className="filter-chips artifacts-types"
-              aria-label="Show one type"
-              value={[type ?? 'all']}
-              onValueChange={([value]) => {
-                if (value) setType(value === 'all' ? null : (value as ArtifactType));
-              }}
-            >
-              <Toggle value="all" className="filter-chip">
-                All
-              </Toggle>
-              <span className="filter-chips-divider" aria-hidden="true" />
-              {artifactTypes.map((item) => (
-                <Toggle key={item} value={item} className="filter-chip">
-                  {typeLabels[item]}
-                </Toggle>
-              ))}
-            </ToggleGroup>
+            <FilterChips
+              className="artifacts-types"
+              label="Show one type"
+              value={type}
+              options={typeOptions}
+              onValueChange={setType}
+            />
             <ActionMenu
               label="Sort"
               trigger={
-                <Button variant="ghost" size="icon" title={`Sort: ${sortLabels[sort]}`}>
+                <Button variant="ghost" square title={`Sort: ${sortLabels[sort]}`}>
                   <FilterIcon />
                 </Button>
               }

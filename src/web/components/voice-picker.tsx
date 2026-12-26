@@ -12,7 +12,8 @@ import {
 } from '../ui/icons';
 import { ActionMenuItem, ActionMenuPopup, useActionMenu } from '../ui/action-menu';
 import { ModelProviderLogo } from './models';
-import { Button, SearchField } from '../ui/ui';
+import { Button } from '../ui/button';
+import { SearchField } from '../ui/search-field';
 
 export const voiceProviderNames = {
   local: 'Free voices',
@@ -71,7 +72,7 @@ export function VoiceSample({
   const props = {
     type: 'button',
     variant: 'ghost',
-    size: 'icon',
+    square: true,
     className: 'voice-sample',
     'aria-label': label,
     title: label,

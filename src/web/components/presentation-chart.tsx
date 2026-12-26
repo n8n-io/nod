@@ -9,7 +9,7 @@ import {
 } from 'react';
 import type { Presentation } from '../../shared/presentation';
 import { shorten } from '../../shared/text.ts';
-import { Toggle, ToggleGroup } from '../ui/ui';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
 import './presentation-chart.css';
 
 type ChartVisual = Extract<Presentation, { type: 'chart' }>;

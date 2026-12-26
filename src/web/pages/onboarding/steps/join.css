@@ -30,12 +30,6 @@
   color: var(--color-text-tertiary);
   font-weight: 400;
 }
-.ob-join-field > .input {
-  width: 100%;
-  min-height: 36px;
-  height: 36px;
-  padding: 6px 12px;
-}
 .ob-join-consent {
   display: flex;
   align-items: flex-start;
@@ -117,9 +111,5 @@
   .ob-join-community {
     width: 100%;
     margin-left: 0;
-  }
-  .ob-join-field > .input {
-    min-height: 44px;
-    height: 44px;
   }
 }

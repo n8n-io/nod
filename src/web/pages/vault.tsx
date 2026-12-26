@@ -18,9 +18,18 @@ import { VaultCardPayments } from '../components/vault-card';
 import { VaultImportDialog } from '../components/vault-import-dialog';
 import { originLabel } from '../lib/vault-name';
 import { clsx as cn } from 'clsx';
-import { Loading, Notice, SearchField, Toggle, ToggleGroup } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
+import { FilterChips } from '../ui/filter-chips';
 import './usage.css';
 import '../components/vault-details.css';
+
+const kinds = [
+  { value: 'login', label: 'Logins' },
+  { value: 'card', label: 'Payments' },
+] as const;
 
 function subtitle(item: VaultListEntry) {
   if (item.kind === 'card')
@@ -182,10 +191,11 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
 
   function row(item: VaultListEntry) {
     return (
-      <button
+      <Button
         key={item.id}
         type="button"
-        className="button button-ghost vault-item"
+        variant="ghost"
+        className="vault-item"
         data-vault-item={item.id}
         onClick={() => open(item)}
       >
@@ -197,7 +207,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
           <span>{subtitle(item)}</span>
         </span>
         <CaretRightIcon className="vault-item-chevron" aria-hidden="true" />
-      </button>
+      </Button>
     );
   }
 
@@ -261,10 +271,10 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               contentClassName="vault-new-menu"
               finalFocus={() => !openingDialog.current}
               trigger={
-                <button ref={newTrigger} type="button" className="button button-primary button-sm">
+                <Button ref={newTrigger} type="button">
                   <PlusIcon aria-hidden="true" />
                   Add
-                </button>
+                </Button>
               }
             >
               <ActionMenuItem onClick={() => start('login')}>
@@ -308,25 +318,13 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               aria-label="Search logins and cards"
               onChange={(event) => setQuery(event.target.value)}
             />
-            <ToggleGroup
-              className="filter-chips vault-kinds"
-              aria-label="Show one type"
-              value={[kind ?? 'all']}
-              onValueChange={([value]) => {
-                if (value) setKind(value === 'all' ? null : (value as VaultListEntry['kind']));
-              }}
-            >
-              <Toggle value="all" className="filter-chip">
-                All
-              </Toggle>
-              <span className="filter-chips-divider" aria-hidden="true" />
-              <Toggle value="login" className="filter-chip">
-                Logins
-              </Toggle>
-              <Toggle value="card" className="filter-chip">
-                Payments
-              </Toggle>
-            </ToggleGroup>
+            <FilterChips
+              className="vault-kinds"
+              label="Show one type"
+              value={kind}
+              options={kinds}
+              onValueChange={setKind}
+            />
             {!entries ? (
               loading && <Loading label="Opening logins and cards…" />
             ) : visible.length ? (

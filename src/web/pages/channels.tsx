@@ -22,19 +22,19 @@ import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
 import { formatDateTime } from '../lib/date-format';
 import { PageHeader } from '../components/page-title';
 import { Checkbox } from '../ui/check-controls';
+import { Button, ButtonLink } from '../ui/button';
 import {
   AlertDialog,
-  Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-  Field,
-  Input,
-  Loading,
-  Notice,
-} from '../ui/ui';
+} from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import './channels.css';
 import '../components/app-account-manager.css';
 
@@ -78,10 +78,10 @@ function TelegramChat({ url }: { url: string }) {
     <Collapsible.Root className="channel-chat" render={<section aria-labelledby={`${id}-title`} />}>
       <h3 id={`${id}-title`}>Chat from Telegram</h3>
       <div className="channel-chat-actions">
-        <Button render={<a href={url} target="_blank" rel="noopener noreferrer" />}>
+        <ButtonLink href={url} target="_blank" rel="noopener noreferrer">
           Open on this computer
           <ArrowSquareOutIcon aria-hidden="true" />
-        </Button>
+        </ButtonLink>
         <Collapsible.Trigger render={<Button variant="outline" />}>
           Scan on phone
         </Collapsible.Trigger>
@@ -280,7 +280,6 @@ function ChannelCard({
   const reconnect = setup?.enabled ? (
     <Button
       variant="outline"
-      size="sm"
       aria-label={`Reconnect ${provider.name}`}
       disabled={busy}
       onClick={onReconnect}
@@ -322,13 +321,13 @@ function ChannelCard({
           <div className="channel-account-actions">
             {reconnect}
             {provider.id === 'telegram' && (needsDelivery || needsPairing) ? (
-              <Button variant="outline" size="sm" disabled={busy} onClick={onPair}>
+              <Button variant="outline" disabled={busy} onClick={onPair}>
                 {needsDelivery ? 'Retry connection' : 'Finish setup'}
                 <ArrowRightIcon />
               </Button>
             ) : needsDelivery ? (
               <Dialog>
-                <DialogTrigger render={<Button variant="outline" size="sm" disabled={busy} />}>
+                <DialogTrigger render={<Button variant="outline" disabled={busy} />}>
                   Finish setup
                   <ArrowRightIcon />
                 </DialogTrigger>
@@ -353,7 +352,7 @@ function ChannelCard({
             ) : null}
             <Button
               variant="ghost"
-              size="icon"
+              square
               data-manage-channel={provider.id}
               title={`Manage ${provider.name}`}
               aria-label={`Manage ${provider.name}`}
@@ -367,7 +366,6 @@ function ChannelCard({
           !comingSoon && (
             <Button
               variant="outline"
-              size="sm"
               className="channel-connect"
               aria-label={`Connect ${provider.name}`}
               data-connect-channel={provider.id}
@@ -583,12 +581,7 @@ export function Channels() {
         </p>
         {(error || loadError) && !editing && <Notice>{error || loadError}</Notice>}
         {loadError && !editing && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={loading || busy}
-            onClick={() => void load()}
-          >
+          <Button variant="outline" disabled={loading || busy} onClick={() => void load()}>
             {loading ? 'Retrying…' : 'Retry loading'}
           </Button>
         )}
@@ -711,7 +704,7 @@ export function Channels() {
                   <div className="app-account-actions">
                     <Button
                       variant="ghost"
-                      size="icon"
+                      square
                       className="account-disconnect"
                       data-channel-disconnect
                       aria-label={`Disconnect ${selected?.provider.name}`}
@@ -746,7 +739,6 @@ export function Channels() {
                   ) : (
                     <Button
                       variant="ghost"
-                      size="sm"
                       disabled={busy}
                       onClick={() => void pairingLink('telegram')}
                     >
@@ -795,7 +787,6 @@ export function Channels() {
                   {telegramSetup?.enabled && (
                     <Button
                       variant="ghost"
-                      size="sm"
                       disabled={busy || resuming}
                       onClick={() => confirmDisconnect('telegram')}
                     >
@@ -805,7 +796,6 @@ export function Channels() {
                   {loadError && (
                     <Button
                       variant="outline"
-                      size="sm"
                       disabled={loading || busy || resuming}
                       onClick={() => void load()}
                     >
@@ -878,7 +868,6 @@ export function Channels() {
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       disabled={busy}
                       onClick={() => (step ? setStep((value) => value - 1) : close())}
                     >

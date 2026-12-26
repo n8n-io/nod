@@ -177,7 +177,7 @@
   overflow-x: auto;
   white-space: nowrap;
 }
-.account-settings-body .search-picker-trigger {
+.account-settings-body :is(.search-picker-trigger, .setting-row-control > .select-trigger) {
   width: 260px;
 }
 .account-settings-body .field-hint a {
@@ -222,29 +222,6 @@
 .settings-date-example span:last-child {
   color: var(--color-text);
 }
-.settings-segmented {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px;
-  gap: 2px;
-  border-radius: var(--radius-full);
-  background: var(--fill);
-}
-.settings-segmented .button {
-  min-height: 32px;
-  padding: 6px 12px;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-body);
-  font-weight: 400;
-}
-.settings-segmented .button[aria-pressed='false']:is(:hover, :active):not(:disabled) {
-  background: transparent;
-}
-.settings-segmented button.button[data-pressed] {
-  background: var(--segment-selected);
-  color: var(--color-text);
-  box-shadow: var(--shadow-sm);
-}
 .account-quiet-times {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 144px));
@@ -261,9 +238,6 @@
   gap: 8px;
 }
 .account-font-size-stepper .button {
-  width: 32px;
-  min-height: 32px;
-  padding: 6px;
   color: var(--color-text);
 }
 .account-font-size-stepper output {
@@ -420,13 +394,13 @@
   }
 }
 @container account-settings (max-width: 400px) {
-  .account-settings-body .search-picker-trigger {
+  .account-settings-body :is(.search-picker-trigger, .setting-row-control > .select-trigger) {
     width: 100%;
   }
-  .settings-segmented {
+  .account-settings-body .segmented-control {
     max-width: 100%;
   }
-  .settings-segmented .button {
+  .account-settings-body .segmented-control .button {
     padding-inline: 9px;
   }
   .account-quiet-times {
@@ -443,33 +417,6 @@
   }
 }
 
-.voice-reply-options {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--radius-full);
-  background: var(--fill);
-}
-.voice-reply-options button {
-  min-height: 34px;
-  padding: 6px 12px;
-  border: 0;
-  border-radius: var(--radius-full);
-  color: var(--color-text-tertiary);
-  background: transparent;
-  font-size: var(--font-size-body);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.voice-reply-options button:hover:not([data-disabled]) {
-  color: var(--color-text);
-}
-.voice-reply-options button[data-pressed] {
-  color: var(--accent);
-  background: var(--segment-selected);
-  box-shadow: var(--shadow-sm);
-}
 .voice-library-link {
   display: inline-flex;
   align-items: center;
@@ -491,9 +438,6 @@
 .voice-picker-trigger {
   flex: 1;
   min-width: 0;
-  min-height: 48px;
-  padding: 6px 12px;
-  height: auto;
 }
 .voice-picker-label {
   display: grid;
@@ -523,9 +467,6 @@
 }
 .voice-sample {
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
   color: var(--color-text-tertiary);
 }
 .voice-settings-choice > .voice-sample {
@@ -715,29 +656,8 @@
 }
 @container account-settings (max-width: 400px) {
   .voice-settings-choice,
-  .voice-reply-options,
   .voice-provider-connection {
     width: 100%;
-  }
-  .voice-reply-options button {
-    flex: 1;
-    min-width: 0;
-    padding-inline: 8px;
-    font-size: var(--font-size-caption);
-    white-space: normal;
-  }
-  .voice-reply-options {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-radius: var(--control-radius);
-  }
-}
-@media (pointer: coarse) {
-  .voice-sample,
-  .voice-reply-options button,
-  .voice-picker-panel .dialog-close {
-    min-height: 44px;
-    min-width: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -748,9 +668,7 @@
 
 .voice-provider-trigger {
   width: 100%;
-  min-height: var(--control-height);
   gap: 8px;
-  padding-inline: 12px;
   font-weight: 400;
 }
 .voice-provider-name {

@@ -38,8 +38,12 @@ import { ModelFailureCard, type ModelRecovery } from './model-failure';
 import { LiveLine } from './live-line';
 import { reactionEmoji } from '../../shared/emoji';
 import { usePresentations } from '../hooks/use-presentations';
-import { Button, Loading, Notice, PopoverPositioner, PopoverRoot } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from '../ui/action-menu';
+import { pointAnchor } from '../lib/point-anchor';
 import { errorMessage, post } from '../lib/api';
 import {
   analyticsForCurrentSession,
@@ -547,20 +551,6 @@ type MessagePanel =
       anchor?: PointAnchor;
     };
 type PointAnchor = ReturnType<typeof pointAnchor>;
-
-function pointAnchor(element: HTMLElement, point: { x: number; y: number }) {
-  const start = element.getBoundingClientRect();
-  const offset = { x: point.x - start.left, y: point.y - start.top };
-  return {
-    contextElement: element,
-    getBoundingClientRect() {
-      const box = element.getBoundingClientRect();
-      const x = box.left + offset.x;
-      const y = box.top + offset.y;
-      return { x, y, left: x, top: y, right: x, bottom: y, width: 0, height: 0 };
-    },
-  };
-}
 
 export interface MessageWork {
   title: string;
@@ -1404,7 +1394,12 @@ export const MessageBubble = memo(function MessageBubble({
                     {formatTime(message.createdAt, dateFormat)}
                   </time>
                 </TooltipTrigger>
-                <div className="message-actions" role="group" aria-label="Message actions">
+                <div
+                  className="message-actions"
+                  data-size="sm"
+                  role="group"
+                  aria-label="Message actions"
+                >
                   {onReply && (
                     <TooltipTrigger content="Reply">
                       <button
@@ -1543,13 +1538,7 @@ export const MessageBubble = memo(function MessageBubble({
         </div>
         {onRetry && !streaming && !modelFailure && (
           <div className="message-retry">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={answersDisabled}
-              onClick={onRetry}
-            >
+            <Button type="button" variant="outline" disabled={answersDisabled} onClick={onRetry}>
               Retry
             </Button>
           </div>
@@ -1588,7 +1577,6 @@ export const MessageBubble = memo(function MessageBubble({
               ref={quoteButton}
               type="button"
               variant="outline"
-              size="sm"
               className="selection-reply"
               style={{ position: 'fixed', ...quotePoint, zIndex: 60 }}
               onMouseDown={(event) => event.preventDefault()}

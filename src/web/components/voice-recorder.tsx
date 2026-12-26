@@ -13,7 +13,9 @@ import {
   TrashIcon,
   XIcon,
 } from '../ui/common-icons';
-import { Button, keepFocusInside, PopoverPositioner, PopoverRoot } from '../ui/ui';
+import { Button } from '../ui/button';
+import { keepFocusInside } from '../ui/dialog';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { ActionMenuItem, ActionMenuPopup, focusMenuItem, useActionMenu } from '../ui/action-menu';
 import './audio-player.css';
 import './voice-recorder.css';
@@ -459,7 +461,7 @@ export function VoiceRecorder({
             ref={discardButton}
             type="button"
             variant="ghost"
-            size="icon"
+            square
             aria-label={
               preparing
                 ? 'Cancel sending'
@@ -490,7 +492,7 @@ export function VoiceSetup({ error, onRetry }: { error: string; onRetry(): void 
   return (
     <div className="voice-setup">
       <p role="alert">{error}</p>
-      <Button type="button" size="sm" onClick={onRetry}>
+      <Button type="button" onClick={onRetry}>
         Try again
       </Button>
     </div>

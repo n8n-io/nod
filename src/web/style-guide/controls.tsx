@@ -1,16 +1,31 @@
 import { useState } from 'react';
-import { Button, Field, Input, SearchField, Toggle, ToggleGroup } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { FilterChips } from '../ui/filter-chips';
+import { SearchField } from '../ui/search-field';
+import { SegmentedControl } from '../ui/segmented-control';
+import { Toggle, ToggleGroup } from '../ui/toggle-group';
 import { Checkbox, Switch } from '../ui/check-controls';
 import { Tabs } from '../ui/tabs';
 import { SearchPicker } from '../ui/search-picker';
 import { TimePicker } from '../ui/time-picker';
 import { InlineName } from '../components/inline-name';
 import { PlusIcon, MagnifyingGlassIcon, TrashIcon } from '../ui/common-icons';
+import { CodeIcon, EyeIcon } from '../ui/icons';
 import Select from '../ui/select';
 import { Section, Grid, Cell, StateRow, stateClass, selectOptions, type Repeat } from './parts';
 
 const buttonVariants = ['default', 'secondary', 'outline', 'ghost', 'destructive'] as const;
-const buttonSizes = ['default', 'sm', 'icon'] as const;
+const controlSizes = ['sm', 'md', 'lg'] as const;
+const viewOptions = [
+  { value: 'preview', label: 'Preview', icon: <EyeIcon size="sm" aria-hidden="true" /> },
+  { value: 'code', label: 'Code', icon: <CodeIcon size="sm" aria-hidden="true" /> },
+] as const;
+const filterOptions = [
+  { value: 'login', label: 'Logins' },
+  { value: 'card', label: 'Payments' },
+] as const;
 const pickerOptions = [
   { value: 'europe/helsinki', label: 'Helsinki', keywords: 'finland' },
   { value: 'europe/berlin', label: 'Berlin', keywords: 'germany' },
@@ -26,6 +41,8 @@ const pickerLabels = {
   empty: 'No matching city',
 };
 export function ControlsPage() {
+  const [view, setView] = useState<'preview' | 'code'>('preview');
+  const [filter, setFilter] = useState<'login' | 'card' | null>(null);
   const [text, setText] = useState('Weekly review');
   const [search, setSearch] = useState('invoice');
   const [repeat, setRepeat] = useState<Repeat | ''>('weekly');
@@ -45,11 +62,11 @@ export function ControlsPage() {
   ];
   return (
     <>
-      <Section id="buttons" source="controls.tsx">
+      <Section id="buttons" source="button.tsx">
         <h3>Variants × sizes</h3>
         <div className="gallery-matrix">
           <span />
-          {buttonSizes.map((size) => (
+          {controlSizes.map((size) => (
             <span key={size} className="gallery-row-label">
               {size}
             </span>
@@ -57,14 +74,11 @@ export function ControlsPage() {
           {buttonVariants.map((variant) => (
             <div key={variant} className="gallery-matrix-row">
               <span className="gallery-row-label">{variant}</span>
-              {buttonSizes.map((size) => (
-                <div key={size} className="gallery-stage">
-                  <Button
-                    variant={variant}
-                    size={size}
-                    aria-label={size === 'icon' ? 'Add' : undefined}
-                  >
-                    {size === 'icon' ? <PlusIcon /> : 'Save changes'}
+              {controlSizes.map((size) => (
+                <div key={size} className="gallery-stage" data-size={size}>
+                  <Button variant={variant}>Save</Button>
+                  <Button variant={variant} square aria-label="Add">
+                    <PlusIcon />
                   </Button>
                 </div>
               ))}
@@ -98,12 +112,12 @@ export function ControlsPage() {
             <Button disabled>Saving…</Button>
           </Cell>
           <Cell label="Rendered as link">
-            <Button variant="outline" render={<a href="#buttons" />}>
+            <ButtonLink variant="outline" href="#buttons">
               Open docs
-            </Button>
+            </ButtonLink>
           </Cell>
           <Cell label="With tooltip and shortcut">
-            <Button variant="ghost" size="icon" title="Search" shortcut="⌘K" aria-label="Search">
+            <Button variant="ghost" square title="Search" shortcut="⌘K" aria-label="Search">
               <MagnifyingGlassIcon />
             </Button>
           </Cell>
@@ -113,14 +127,14 @@ export function ControlsPage() {
             </Button>
           </Cell>
           <Cell label="Destructive icon">
-            <Button variant="destructive" size="icon" aria-label="Delete">
+            <Button variant="destructive" square aria-label="Delete">
               <TrashIcon />
             </Button>
           </Cell>
         </Grid>
       </Section>
 
-      <Section id="inputs" source="controls.tsx · password-input.tsx">
+      <Section id="inputs" source="input.tsx · field.tsx · password-input.tsx">
         <StateRow
           label="Input"
           render={(state) => (
@@ -132,6 +146,19 @@ export function ControlsPage() {
             />
           )}
         />
+        {controlSizes.map((size) => (
+          <div key={size} className="gallery-stage gallery-stage-fields" data-size={size}>
+            <Input aria-label={`Input ${size}`} defaultValue="Weekly review" />
+            <Input aria-label={`Password ${size}`} type="password" defaultValue="synthetic" />
+            <SearchField
+              aria-label={`Search ${size}`}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onClear={() => setSearch('')}
+            />
+            <Button>Save</Button>
+          </div>
+        ))}
         <StateRow
           label="Placeholder"
           states={['default', 'hover', 'focus', 'disabled']}
@@ -184,7 +211,7 @@ export function ControlsPage() {
         </Grid>
       </Section>
 
-      <Section id="search" source="ui.tsx">
+      <Section id="search" source="search-field.tsx">
         <Grid>
           <Cell label="Empty" wide>
             <SearchField
@@ -245,6 +272,26 @@ export function ControlsPage() {
               options={selectOptions}
               value="monthly"
               onValueChange={() => {}}
+            />
+          </Cell>
+          {(['sm', 'lg'] as const).map((size) => (
+            <Cell key={size} label={`Size ${size}`}>
+              <Select
+                size={size}
+                aria-label={`Repeat ${size}`}
+                options={selectOptions}
+                value={repeat}
+                onValueChange={setRepeat}
+              />
+            </Cell>
+          ))}
+          <Cell label="Plain">
+            <Select
+              plain
+              aria-label="Repeat plain"
+              options={selectOptions}
+              value={repeat}
+              onValueChange={setRepeat}
             />
           </Cell>
           <Cell label="Inside Field" wide>
@@ -447,7 +494,7 @@ export function ControlsPage() {
 
       <Section id="tabs" source="tabs.tsx">
         {(['pills', 'underline'] as const).flatMap((variant) =>
-          (['default', 'compact'] as const).map((size) => (
+          (['sm', 'md'] as const).map((size) => (
             <Cell
               key={`${variant}-${size}`}
               label={`${variant} · ${size} · counts · disabled tab`}
@@ -469,7 +516,50 @@ export function ControlsPage() {
         <div id="tabs-panel" hidden />
       </Section>
 
-      <Section id="toggles" source="ui.tsx">
+      <Section id="segmented" source="segmented-control.tsx">
+        {controlSizes.map((size) => (
+          <Cell key={size} label={size}>
+            <SegmentedControl
+              aria-label={`View, ${size}`}
+              size={size}
+              value={view}
+              options={viewOptions}
+              onValueChange={setView}
+            />
+          </Cell>
+        ))}
+        <Grid>
+          <Cell label="Icon only">
+            <SegmentedControl
+              aria-label="Icon view"
+              iconOnly
+              value={view}
+              options={viewOptions}
+              onValueChange={setView}
+            />
+          </Cell>
+          <Cell label="Disabled">
+            <SegmentedControl
+              aria-label="Disabled view"
+              disabled
+              value="preview"
+              options={viewOptions}
+              onValueChange={setView}
+            />
+          </Cell>
+        </Grid>
+      </Section>
+
+      <Section id="filters" source="filter-chips.tsx">
+        <FilterChips
+          label="Show one type"
+          value={filter}
+          options={filterOptions}
+          onValueChange={setFilter}
+        />
+      </Section>
+
+      <Section id="toggles" source="toggle-group.tsx">
         <Grid>
           <Cell label="Single choice" wide>
             <ToggleGroup

@@ -24,7 +24,10 @@ import {
   modelSource,
   usesServerAddress,
 } from '../../../../shared/models';
-import { Button, Input, Notice, SearchField } from '../../../ui/ui';
+import { Button } from '../../../ui/button';
+import { Input } from '../../../ui/input';
+import { Notice } from '../../../ui/notice';
+import { SearchField } from '../../../ui/search-field';
 import {
   CloudKeyFields,
   ModelKeyHelp,
@@ -284,7 +287,6 @@ function Waiting({ c }: { c: Connect }) {
       </p>
       <Button
         variant="ghost"
-        size="sm"
         disabled={c.locked}
         onClick={() => void c.flow.cancel().then((done) => done && setCallback(''))}
       >
@@ -854,7 +856,6 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
             <span data-analytics-private>{c.models.error}</span>{' '}
             <Button
               variant="ghost"
-              size="sm"
               disabled={c.models.refreshing}
               onClick={() => {
                 c.models.setError('');

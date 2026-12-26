@@ -10,7 +10,7 @@ import { ActionCard } from './action-card';
 import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics';
 import { WarningCircleIcon, BugIcon, CheckIcon, PaperPlaneTiltIcon } from '../ui/icons';
 import { NoticeDetails } from './model-failure';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import './feedback.css';
 import './bug-report-card.css';
 
@@ -300,7 +300,7 @@ export function BugReportNotice({
       </header>
       <p className="chat-notice-text">Ask again, or send us a report so we can fix it.</p>
       <div className="chat-notice-actions">
-        <Button type="button" size="sm" variant="secondary" onClick={() => setReporting(true)}>
+        <Button type="button" variant="secondary" onClick={() => setReporting(true)}>
           Send report
         </Button>
       </div>

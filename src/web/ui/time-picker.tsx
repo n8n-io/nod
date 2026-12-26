@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ActionMenu, ActionMenuItem } from './action-menu';
-import { Button } from './ui';
+import { Button } from './button';
 import { CheckIcon, CaretDownIcon } from './icons';
 import {
   formatClockPeriod,
@@ -336,7 +336,8 @@ export function TimePicker({
           trigger={
             <Button
               variant="ghost"
-              size="icon"
+              square
+              size="sm"
               className="settings-time-toggle"
               title={disabled ? undefined : `Choose ${label.toLowerCase()} time`}
               disabled={disabled}

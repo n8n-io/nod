@@ -9,12 +9,13 @@ import {
 import { EyeIcon, EyeSlashIcon } from './core-icons';
 import { Input as InputPrimitive } from '@base-ui/react/input';
 import { clsx as cn } from 'clsx';
+import type { Size } from './button';
 import { Tooltip } from './tooltip';
 
 export const PasswordInput = forwardRef<
   HTMLInputElement,
-  InputHTMLAttributes<HTMLInputElement> & { revealLabel?: string }
->(({ className, disabled, revealLabel, ...props }, ref) => {
+  Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & { revealLabel?: string; size?: Size }
+>(({ className, disabled, revealLabel, size, ...props }, ref) => {
   const [visible, setVisible] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => input.current!, []);
@@ -35,7 +36,7 @@ export const PasswordInput = forwardRef<
     if (disabled) setVisible(false);
   }, [disabled]);
   return (
-    <span className="password-input">
+    <span className="password-input" data-size={size}>
       <InputPrimitive
         {...props}
         ref={input}
@@ -48,7 +49,8 @@ export const PasswordInput = forwardRef<
       <Tooltip content={`${visible ? 'Hide' : 'Show'} ${label}`}>
         <button
           type="button"
-          className="button button-ghost button-icon password-input-toggle"
+          data-size="sm"
+          className="button button-ghost button-square password-input-toggle"
           disabled={disabled}
           aria-label={`${visible ? 'Hide' : 'Show'} ${label}`}
           aria-pressed={visible}

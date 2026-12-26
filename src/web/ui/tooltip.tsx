@@ -1,21 +1,7 @@
-import {
-  cloneElement,
-  createContext,
-  useContext,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { cloneElement, useId, type ReactElement, type ReactNode } from 'react';
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
-import { useUnmountOnClose } from './unmount-on-close';
 import './tooltip.css';
 
-let closeActive: (() => void) | undefined;
 const collisionAvoidance = { fallbackAxisSide: 'none' } as const;
 
 export interface TooltipProps {
@@ -28,84 +14,36 @@ export interface TooltipProps {
   children: ReactElement;
 }
 
-function useTooltipState(grouped: boolean, disabled = false) {
-  const id = useId();
-  const dismissed = useRef<string | null>(null);
-  const [trigger, setTrigger] = useState<string | null>(null);
-  const open = trigger !== null && !disabled;
-  const actions = useUnmountOnClose(open);
-  const close = useCallback(() => setTrigger(null), []);
-  useLayoutEffect(() => {
-    if (disabled) close();
-  }, [disabled, close]);
-  useEffect(
-    () => () => {
-      if (closeActive === close) closeActive = undefined;
-    },
-    [close],
-  );
-  function dismiss(target: string) {
-    dismissed.current = target;
-    close();
-  }
-  function reset(target: string) {
-    if (dismissed.current === target) dismissed.current = null;
-  }
-  const root = {
-    open,
-    disabled,
-    actionsRef: actions,
-    onOpenChange(next: boolean, details: TooltipPrimitive.Root.ChangeEventDetails) {
-      if (!next) {
-        if (trigger && (details.reason === 'trigger-press' || details.reason === 'escape-key'))
-          dismiss(trigger);
-        else close();
-        return;
-      }
-      const target = grouped ? details.trigger?.id : id;
-      if (!target || disabled || dismissed.current === target) return;
-      if (closeActive !== close) closeActive?.();
-      closeActive = close;
-      setTrigger(target);
-    },
-  };
-  return { id, trigger, dismiss, reset, root };
+interface TooltipPayload {
+  id: string;
+  content: string;
 }
 
-const Group = createContext<ReturnType<typeof useTooltipState> | null>(null);
+export function TooltipProvider({ children }: { children: ReactNode }) {
+  return (
+    <TooltipPrimitive.Provider delay={500} timeout={0}>
+      {children}
+    </TooltipPrimitive.Provider>
+  );
+}
 
 export function TooltipGroup({ children }: { children: ReactNode }) {
-  const group = useTooltipState(true);
   return (
-    <Group.Provider value={group}>
-      <TooltipPrimitive.Root<string> {...group.root} triggerId={group.trigger}>
-        {({ payload }) => (
-          <>
-            {children}
-            {payload && group.trigger && <TooltipPopup id={group.id} content={payload} />}
-          </>
-        )}
-      </TooltipPrimitive.Root>
-    </Group.Provider>
+    <TooltipPrimitive.Root<TooltipPayload>>
+      {({ payload }) => (
+        <>
+          {children}
+          {payload && <TooltipPopup {...payload} />}
+        </>
+      )}
+    </TooltipPrimitive.Root>
   );
 }
 
 export function TooltipTrigger({ content, children }: { content: string; children: ReactElement }) {
   const id = useId();
-  const group = useContext(Group)!;
   return (
-    <TooltipPrimitive.Trigger
-      id={id}
-      delay={500}
-      payload={content}
-      aria-describedby={group.trigger === id ? group.id : undefined}
-      render={children}
-      onPointerLeave={() => group.reset(id)}
-      onBlur={() => group.reset(id)}
-      onKeyDown={(event) => {
-        if (['Enter', ' ', 'Tab'].includes(event.key)) group.dismiss(id);
-      }}
-    />
+    <TooltipPrimitive.Trigger payload={{ id, content }} aria-describedby={id} render={children} />
   );
 }
 
@@ -113,29 +51,25 @@ export function Tooltip({
   content,
   detail,
   shortcut,
-  side = 'top',
-  delay = 500,
+  side,
+  delay,
   disabled = false,
   children,
 }: TooltipProps) {
-  const { id, root, reset, dismiss } = useTooltipState(false, disabled || !content);
+  const id = useId();
+  const off = disabled || !content;
   const child = children as ReactElement<{ title?: string; 'aria-describedby'?: string }>;
-  const description = [child.props['aria-describedby'], root.open ? id : undefined]
+  const description = [child.props['aria-describedby'], off ? undefined : id]
     .filter(Boolean)
     .join(' ');
   return (
-    <TooltipPrimitive.Root {...root}>
+    <TooltipPrimitive.Root disabled={off}>
       <TooltipPrimitive.Trigger
         delay={delay}
         render={cloneElement(child, {
           title: undefined,
           'aria-describedby': description || undefined,
         })}
-        onPointerLeave={() => reset(id)}
-        onBlur={() => reset(id)}
-        onKeyDown={(event) => {
-          if (['Enter', ' ', 'Tab'].includes(event.key)) dismiss(id);
-        }}
       />
       {content && (
         <TooltipPopup id={id} content={content} detail={detail} shortcut={shortcut} side={side} />

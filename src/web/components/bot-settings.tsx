@@ -1,25 +1,23 @@
-import { lazy, Suspense, useState, useEffect, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useState, useEffect, useRef, type ReactNode } from 'react';
+import { Popover } from '@base-ui/react/popover';
 import type { Task } from '../../shared/contracts';
 import { botInstructionsLimit, botNameLimit, type BotOpenSource } from '../../shared/bot-profile';
 import { defaultBotClayAvatar, parseClayAvatar } from '../../shared/clay-avatar';
 import { api, errorMessage } from '../lib/api';
-import { botsChanged, toast, type Bot } from '../lib/bots';
+import { botsChanged, type Bot } from '../lib/bots';
 import { useClayAvailable } from '../lib/clay-avatar';
 import { useModels } from '../hooks/use-models';
 import { modelOf } from './model-targets';
 import { PencilSimpleIcon, CaretRightIcon } from '../ui/icons';
 import { NodAvatar, BotAvatar } from './bot-avatar';
+import { toast } from './bot-toast';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  Input,
-  Loading,
-  Notice,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
+import { Input } from '../ui/input';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { PopoverPositioner, PopoverRoot } from '../ui/popover';
 import { Tabs } from '../ui/tabs';
 import { PanelWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
@@ -183,6 +181,11 @@ function resizedImage(file: File) {
   });
 }
 
+const avatarTabs = [
+  { value: 'emoji', label: 'Emoji' },
+  { value: 'upload', label: 'Upload' },
+] as const;
+
 function AvatarMenu({
   onPick,
   onCustomize,
@@ -192,6 +195,8 @@ function AvatarMenu({
   onCustomize?(): void;
   onClose(): void;
 }) {
+  const id = useId();
+  const file = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<'emoji' | 'upload'>('emoji');
   const [busy, setBusy] = useState(false);
   const save = (next: string | Promise<string>, done?: string) => {
@@ -207,72 +212,55 @@ function AvatarMenu({
   };
   const available = useClayAvailable();
   return (
-    <div className="avatar-menu" role="dialog" aria-label="Change avatar">
+    <>
       {onCustomize && available && (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => {
-            onClose();
-            onCustomize();
-          }}
-        >
+        <Button type="button" variant="secondary" onClick={onCustomize}>
           Customize 3D avatar…
         </Button>
       )}
-      <div className="avatar-tabs" role="tablist">
-        {(
-          [
-            ['emoji', 'Emoji'],
-            ['upload', 'Upload'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      {tab === 'emoji' ? (
-        <div className="avatar-catalog">
-          <Suspense fallback={<Loading />}>
-            <EmojiCatalog
-              autoFocus={false}
-              skinTones={false}
-              onSelect={(emoji) => !busy && save(emoji)}
-            />
-          </Suspense>
-        </div>
-      ) : (
-        <div className="avatar-upload">
-          <label>
+      <Tabs
+        id={`${id}-tab`}
+        panelId={`${id}-panel`}
+        label="Avatar type"
+        className="avatar-tabs"
+        size="sm"
+        items={avatarTabs}
+        value={tab}
+        onValueChange={setTab}
+      />
+      <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${tab}`}>
+        {tab === 'emoji' ? (
+          <div className="avatar-catalog">
+            <Suspense fallback={<Loading />}>
+              <EmojiCatalog
+                autoFocus={false}
+                skinTones={false}
+                onSelect={(emoji) => !busy && save(emoji)}
+              />
+            </Suspense>
+          </div>
+        ) : (
+          <div className="avatar-upload">
             <input
+              ref={file}
               type="file"
               accept="image/png,image/jpeg,image/webp"
               hidden
               onChange={(event) => {
-                const file = event.target.files?.[0];
+                const image = event.target.files?.[0];
                 event.target.value = '';
-                if (file) save(resizedImage(file).then(uploadAvatar), 'Avatar updated');
+                if (image) save(resizedImage(image).then(uploadAvatar), 'Avatar updated');
               }}
             />
-            <Button render={<span />} variant="secondary" size="sm">
+            <Button variant="secondary" disabled={busy} onClick={() => file.current?.click()}>
               Choose image…
             </Button>
-          </label>
-          <span className="avatar-hint">PNG or JPG, square works best.</span>
-        </div>
-      )}
-      <button type="button" className="sr-only" onClick={onClose}>
-        Close
-      </button>
-    </div>
+            <span className="avatar-hint">PNG or JPG, square works best.</span>
+          </div>
+        )}
+      </div>
+      <Popover.Close className="sr-only">Close</Popover.Close>
+    </>
   );
 }
 
@@ -296,80 +284,76 @@ function AvatarField({
   const [clayOpen, setClayOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const root = useRef<HTMLSpanElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const closeMenu = () => {
-    setMenuOpen(false);
-    trigger.current?.focus();
+  const customizing = useRef(false);
+  const openMenu = () => {
+    customizing.current = false;
+    setMenuOpen(true);
   };
-  useEffect(() => {
-    if (!menuOpen) return;
-    const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    const key = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu();
-    };
-    document.addEventListener('pointerdown', outside, true);
-    window.addEventListener('keydown', key, true);
-    return () => {
-      document.removeEventListener('pointerdown', outside, true);
-      window.removeEventListener('keydown', key, true);
-    };
-  }, [menuOpen]);
+  const customize = () => {
+    customizing.current = true;
+    setMenuOpen(false);
+    setError('');
+    setClayOpen(true);
+  };
   useEffect(() => {
     if (!available && clayOpen && !bot) {
       setClayOpen(false);
-      setMenuOpen(true);
+      openMenu();
     }
   }, [available, clayOpen, bot]);
   const fallback = parseClayAvatar(avatar) ?? defaultBotClayAvatar;
   return (
-    <span className="avatar-wrap" ref={root}>
-      <button
-        ref={trigger}
-        type="button"
-        className="avatar-button"
-        aria-expanded={menuOpen || clayOpen}
-        aria-label="Change avatar"
-        onClick={() => {
-          if (available) {
-            setError('');
-            setClayOpen(true);
-          } else {
-            setMenuOpen((value) => !value);
-          }
-        }}
-        onContextMenu={(event) => {
-          if (!available) return;
-          event.preventDefault();
-          setMenuOpen(true);
+    <span className="avatar-wrap">
+      <PopoverRoot
+        open={menuOpen}
+        onOpenChange={(next, details) => {
+          if (available && details.reason === 'trigger-press') customize();
+          else if (next) openMenu();
+          else setMenuOpen(false);
         }}
       >
-        <BotAvatar
-          name={name}
-          avatar={avatar}
-          status={status}
-          size={size}
-          paused={!status || status === 'idle'}
-        />
-        <span className="avatar-edit-badge" aria-hidden="true">
-          <PencilSimpleIcon size="xs" />
-        </span>
-      </button>
-      {menuOpen && (
-        <AvatarMenu
-          onPick={onPick}
-          onCustomize={() => {
-            setError('');
-            setClayOpen(true);
+        <Popover.Trigger
+          className="avatar-button"
+          aria-expanded={menuOpen || clayOpen}
+          aria-label="Change avatar"
+          onContextMenu={(event) => {
+            if (!available) return;
+            event.preventDefault();
+            openMenu();
           }}
-          onClose={closeMenu}
-        />
-      )}
+        >
+          <BotAvatar
+            name={name}
+            avatar={avatar}
+            status={status}
+            size={size}
+            paused={!status || status === 'idle'}
+          />
+          <span className="avatar-edit-badge" aria-hidden="true">
+            <PencilSimpleIcon size="xs" />
+          </span>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <PopoverPositioner
+            className="avatar-positioner"
+            align="start"
+            sideOffset={6}
+            collisionPadding={8}
+          >
+            <Popover.Popup
+              className="avatar-menu"
+              aria-label="Change avatar"
+              finalFocus={() => !customizing.current}
+            >
+              <AvatarMenu
+                onPick={onPick}
+                onCustomize={customize}
+                onClose={() => setMenuOpen(false)}
+              />
+            </Popover.Popup>
+          </PopoverPositioner>
+        </Popover.Portal>
+      </PopoverRoot>
       {bot
         ? clayOpen && <EditBotDialog bot={bot} onClose={() => setClayOpen(false)} />
         : available && (

@@ -102,6 +102,26 @@ Success (`--success`), warning (`--warning`), error (`--error`) and information 
 
 Native charts use the [brand's pink and neutral palette](https://guidelines.n8n.design/colors) through `--chart-1` to `--chart-12`. Use `--chart-line-1` to `--chart-line-3` for lines and bar outlines so marks stay readable on light and dark surfaces. Keep category names, values and line styles available; color alone must not identify a series. Maps, diagrams and other native visuals use the same pink selection and neutral surface tokens as the rest of the interface. Reserve success, warning, error and information colors for actual states, not chart categories.
 
+## Control sizes
+
+Buttons, fields, selects and tabs share three sizes, set in `src/web/theme.css`. Most controls need no size.
+
+| Size              | Height | Side padding | Text | Use for                                                |
+| ----------------- | ------ | ------------ | ---- | ------------------------------------------------------ |
+| `sm`              | 24px   | 8px          | 12px | Controls inside a message, a list row or another field |
+| `md`, the default | 32px   | 12px         | 14px | Everything else                                        |
+| `lg`              | 36px   | 16px         | 14px | The main action on a page, and onboarding              |
+
+- Set a size with the `size` prop, or with `data-size` on a group to size every control in it. A control's own `size` wins over its group's. Menus and dialogs open outside the group, so they keep the default.
+- Use `square` for an icon button. It works at every size.
+- `Select` looks like a field and takes a `size`. Use `plain` for one that reads as text, such as the file picker in a drawer's header. A plain one follows the text around it, not the scale.
+- A new control takes its height from `--size-control`, its side padding from `--size-control-padding` and its text size from `--font-size-control`. Don't set a control's height in a page's CSS.
+- A button inside a field is `sm`.
+- A segmented control's whole track takes `--size-control`, so it lines up with a button or field beside it. Its segments fit inside.
+- Don't add a size for one screen. If several screens need one, add it to the scale.
+
+Checkboxes, radio buttons and switches have one size. The scale doesn't grow on touch screens.
+
 ## Type
 
 On macOS, the interface uses the system font, San Francisco. On other systems it uses Inter Variable, which Nod serves from `public/fonts`. Code uses SF Mono in Safari, Menlo in other macOS browsers and the desktop app, and Geist Mono everywhere else. Inter and Geist Mono use the SIL Open Font License. Use regular weight for body text and medium for headings. Use `--font-sans` and `--font-mono` from `src/web/base.css` instead of naming a font.
@@ -159,15 +179,15 @@ Leave 8 px before a file preview that follows reply text or an action card in th
 
 An icon's `size` takes a name, not a number. The names live in `src/web/ui/icon-scale.ts`, and service and model logos use them too.
 
-| Size  | Pixels | Use for                                                                                                                      |
-| ----- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `xs`  | 12     | Marks inside a small control or a line of small text                                                                         |
-| `sm`  | 14     | Carets, inline details and compact rows                                                                                      |
-| `nav` | 16     | Links in the app sidebar and the Settings sidebar, chat header and message buttons, and edit icons in Settings and schedules |
-| `md`  | 20     | Buttons, menus, rows and card headings. The default, so leave `size` out                                                     |
-| `lg`  | 24     | Service logos and attachments                                                                                                |
-| `xl`  | 32     | Empty states and file previews                                                                                               |
-| `2xl` | 48     | One large mark, such as a finished setup                                                                                     |
+| Size  | Pixels | Use for                                                                                                                                     |
+| ----- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `xs`  | 12     | Marks inside a small control or a line of small text                                                                                        |
+| `sm`  | 14     | Carets, inline details and compact rows                                                                                                     |
+| `nav` | 16     | Links in the app sidebar and the Settings sidebar, chat header and message buttons, search fields, and edit icons in Settings and schedules |
+| `md`  | 20     | Buttons, menus, rows and card headings. The default, so leave `size` out                                                                    |
+| `lg`  | 24     | Service logos and attachments                                                                                                               |
+| `xl`  | 32     | Empty states and file previews                                                                                                              |
+| `2xl` | 48     | One large mark, such as a finished setup                                                                                                    |
 
 Icons have one weight. A Nod icon is a line 1.25 wide in its 16 by 16 box, set by `nodIcon` in `src/web/ui/core-icons.tsx`. The Phosphor drawings are in `src/web/ui/phosphor-icons.ts`.
 
@@ -179,17 +199,17 @@ The landing page uses n8n icons instead, except in its scripted copies of the ap
 
 Don't show a construction grid. Keep the existing reduced-motion behaviour. The brand guide doesn't define motion for product interfaces yet.
 
-The sidebar is 96 px wide when collapsed and 224 px when expanded. Keep its 44 px Nod mark and navigation icons the same size and position through the width transition. Composer and chat header controls have 32 px targets, and the buttons shown when you point at a message have 28 px targets. All use 4 px gaps.
+The sidebar is 96 px wide when collapsed and 224 px when expanded. Keep its 44 px Nod mark and navigation icons the same size and position through the width transition. Composer and chat header controls have 32 px targets, and the buttons shown when you point at a message have 24 px targets. All use 4 px gaps.
 
 The sidebar toggle sits at the middle of its divider. Its rounded panel outline has a wider sidebar pane when open and a narrow inset when closed. Keep a 44 × 44 px target around the 32 × 32 px circular face. Reveal it near the edge after 120 ms, wait 300 ms before hiding it, and keep it visible through the sidebar transition. Keyboard focus and touch keep it available; reduced motion removes the animation and delays.
 
 ## Tooltips and shortcuts
 
-Use `Button`'s `title` and `shortcut` props for action hints. Wrap other controls in `Tooltip` to share the same surface, spacing, and keyboard hint style. Tooltips appear 500 ms after the pointer rests on a control and disappear as soon as it leaves, with no fade in either direction.
+Use `Button`'s `title` and `shortcut` props for action hints. Wrap other controls in `Tooltip` to share the same surface, spacing, and keyboard hint style. Tooltips appear 500 ms after the pointer rests on a control and disappear as soon as it leaves, with no fade in either direction. `TooltipProvider` sets that delay once for the whole app, so pass `delay` only for an exception. Moving straight from one control to its neighbor shows the next tooltip at once.
 
 Set the `disabled` prop on `Tooltip` while its menu or panel is open. Check that the microphone hint stays clear of the actions on a small screen.
 
-Show hints after 100 ms of pointer hover or immediately on keyboard focus. Only show shortcuts that work on the current platform. Keep essential instructions visible without hovering.
+Show hints immediately on keyboard focus. Only show shortcuts that work on the current platform. Keep essential instructions visible without hovering.
 
 Use `isPrimaryModifier` for Command on macOS and Control on Windows and Linux. Generate hints with `shortcutLabel` and accept only the modifiers the action supports.
 
@@ -199,11 +219,13 @@ Use `Tabs` for switching between related panels. Apps and workbook sheets use pi
 
 Use `ActionMenu` for a button that opens a list of actions or choices. It shares menu spacing, selection, disabled states, keyboard navigation, dismissal and focus return. Menus that open from somewhere other than one button, such as the message, microphone and voice menus, build on `useActionMenu`, `ActionMenuPopup` and `ActionMenuItem` so they keep the same Tab, Escape and focus-return rules while adding their own context-click, recording, search and permission behavior.
 
-Use `ToggleGroup` and `Toggle` from `ui.tsx` for a row of pressed buttons, such as view switches and filters. Tab lands on the pressed button and the arrow keys move along the row. Use a Base UI `RadioGroup` only when choosing an option doesn't send or move on right away, since its arrow keys pick as they move.
+Each control lives in its own file under `src/web/ui`, built on the matching Base UI primitive. Import it from that file. Use `Button` for actions and `ButtonLink` for links that look like buttons. A `Button` in a form needs `type="submit"` to submit it.
+
+Use `SegmentedControl` for a short choice where one option is always on, such as a view or a setting, and `FilterChips` to narrow a list to one type. Both build on `ToggleGroup` and `Toggle`, which you can use directly for other rows of pressed buttons. Tab lands on the pressed button and the arrow keys move along the row. Use a Base UI `RadioGroup` only when choosing an option doesn't send or move on right away, since its arrow keys pick as they move.
 
 Short confirmations that leave on their own, such as a saved schedule or sent feedback, use a Base UI `Toast` manager, so they pause while hovered or focused and F6 reaches them. Notices that stay until the person acts, such as desktop updates, remain status panels.
 
-Confirm a delete, disconnect, reset or discard with `AlertDialog` and `DialogContent` from `ui.tsx`. A click outside doesn't dismiss it, so the person answers with a button or Escape.
+Confirm a delete, disconnect, reset or discard with `AlertDialog` and `DialogContent` from `ui/dialog.tsx`. A click outside doesn't dismiss it, so the person answers with a button or Escape.
 
 Use `Select` from `ui/select.tsx` for a short list where one option is picked, and place it in a `Field` so its label and hint reach the trigger. Keep searchable selection in `SearchPicker`. Form popovers, editor tools, emoji pickers and native system menus retain their own interaction rules.
 

@@ -55,10 +55,7 @@
 .voice-recorder-status svg {
   flex-shrink: 0;
 }
-.voice-recorder-actions > .button-icon {
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
+.voice-recorder-actions > .button {
   color: var(--color-text-tertiary);
 }
 .voice-recorder-input {
@@ -153,7 +150,6 @@
   .recording-preview {
     grid-template-columns: 44px 32px minmax(0, 1fr);
   }
-  .voice-recorder-actions > .button-icon,
   .recording-preview .audio-player-play {
     width: 44px;
     height: 44px;

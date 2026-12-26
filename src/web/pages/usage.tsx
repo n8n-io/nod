@@ -33,16 +33,10 @@ import {
   type DateFormat,
 } from '../lib/date-format';
 import { SettingRow } from '../ui/setting-row';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-  Loading,
-  Notice,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import { VaultUse } from '../components/vault-activity';
 import { money } from '../lib/money';
 import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../components/workspace-command';
@@ -283,7 +277,7 @@ function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown
         }}
       >
         <DialogTrigger
-          render={<Button type="button" variant="ghost" size="sm" className="usage-limit-value" />}
+          render={<Button type="button" variant="ghost" className="usage-limit-value" />}
           aria-label={`Edit ${label.toLowerCase()}: ${amount}`}
         >
           {amount}
@@ -905,7 +899,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            square
             aria-label="Back to Usage"
             onClick={() => navigate('/usage')}
           >
@@ -916,7 +910,6 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
           </h2>
           <Button
             variant="ghost"
-            size="sm"
             onClick={() =>
               Object.assign(document.createElement('a'), {
                 href: `/api/trust/export${session ? `?session=${session}` : ''}`,

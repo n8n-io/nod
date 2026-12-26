@@ -12,7 +12,9 @@ import {
 import { ArrowUpRightIcon, CheckIcon, CopyIcon } from '../ui/icons';
 import type { AccountControls, AccountTab } from './account-menu';
 import { Switch } from '../ui/check-controls';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Notice } from '../ui/notice';
 import { DataSharing } from './data-sharing';
 import { SettingRow } from '../ui/setting-row';
 import Select, { type SelectOption } from '../ui/select';
@@ -279,7 +281,7 @@ export function AccountSettings({
                   <Notice>
                     {native.error}
                     {!native.settings && (
-                      <Button variant="ghost" size="sm" onClick={() => void native.refresh()}>
+                      <Button variant="ghost" onClick={() => void native.refresh()}>
                         Try again
                       </Button>
                     )}
@@ -297,11 +299,7 @@ export function AccountSettings({
                   {onReplayOnboarding && (
                     <section className="account-region">
                       <SettingRow label="Onboarding">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => requestExit(onReplayOnboarding)}
-                        >
+                        <Button variant="secondary" onClick={() => requestExit(onReplayOnboarding)}>
                           Replay onboarding
                         </Button>
                       </SettingRow>
@@ -513,7 +511,6 @@ export function AccountSettings({
                           <code>{account.analyticsId}</code>
                           <Button
                             variant="outline"
-                            size="sm"
                             onClick={() => {
                               setPrivacyError('');
                               const copy = navigator.clipboard?.writeText(account.analyticsId!);
@@ -611,7 +608,6 @@ export function AccountSettings({
                   ) : (
                     <Button
                       variant="ghost"
-                      size="sm"
                       onClick={() => {
                         exitAction.current = null;
                         setLeaving(false);

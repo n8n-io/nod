@@ -1,6 +1,7 @@
 import { Tabs as TabsPrimitive } from '@base-ui/react/tabs';
 import type { ComponentProps, ReactNode } from 'react';
 import { clsx as cn } from 'clsx';
+import type { Size } from './button';
 import './tabs.css';
 
 export function Tabs<Value extends string>({
@@ -11,7 +12,7 @@ export function Tabs<Value extends string>({
   value,
   onValueChange,
   variant = 'pills',
-  size = 'default',
+  size,
   className,
   ...props
 }: Omit<ComponentProps<'div'>, 'children'> & {
@@ -22,7 +23,7 @@ export function Tabs<Value extends string>({
   value: Value;
   onValueChange(value: NoInfer<Value>): boolean | void;
   variant?: 'pills' | 'underline';
-  size?: 'default' | 'compact';
+  size?: Size;
   className?: string;
 }) {
   return (
@@ -36,7 +37,8 @@ export function Tabs<Value extends string>({
       <TabsPrimitive.List
         {...props}
         activateOnFocus
-        className={cn('tabs', `tabs-${variant}`, size === 'compact' && 'tabs-compact', className)}
+        data-size={size}
+        className={cn('tabs', `tabs-${variant}`, className)}
         aria-label={label}
       >
         {items.map((item) => (

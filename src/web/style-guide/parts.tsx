@@ -29,6 +29,8 @@ export const pages = [
       ['inline-name', 'InlineName'],
       ['checks', 'Switch and Checkbox'],
       ['tabs', 'Tabs'],
+      ['segmented', 'SegmentedControl'],
+      ['filters', 'FilterChips'],
       ['toggles', 'ToggleGroup'],
     ],
   },
