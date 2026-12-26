@@ -3102,6 +3102,20 @@ export const approvalCases = inParts(
                     status: 'succeeded',
                   },
                   {
+                    name: 'limited once',
+                    refusal: { status: 429 },
+                    recovers: true,
+                    attempts: 2,
+                    status: 'succeeded',
+                  },
+                  {
+                    name: 'limited twice',
+                    refusal: { status: 429 },
+                    attempts: 2,
+                    status: 'failed',
+                    error: /The email was not sent\..*HTTP 429/,
+                  },
+                  {
                     name: 'refused twice',
                     refusal: refused,
                     attempts: 2,
