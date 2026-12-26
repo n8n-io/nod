@@ -3392,6 +3392,7 @@ test(
               message: 'Starting the synthetic work.',
               doneWhen: 'Synthetic work is done',
               now: 'Working',
+              key: 'synthetic-steering-work',
               ...(request ? { request } : {}),
             });
           for (const request of [undefined, randomUUID()])
@@ -3399,6 +3400,7 @@ test(
               () => outcomes.push('started'),
               (error: Error) => outcomes.push(error.message),
             );
+          await start(context.currentMessageId);
           await start(context.currentMessageId);
           await start(later!.id);
           const earlier = (
