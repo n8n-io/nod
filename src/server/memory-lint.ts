@@ -1,4 +1,12 @@
-import { archive, areaEntries, areas, pathOf, same, type Entry, type Tree } from './memory-tree.ts';
+import {
+  archive,
+  areaEntries,
+  areas,
+  pathOf,
+  sameKey,
+  type Entry,
+  type Tree,
+} from './memory-tree.ts';
 
 const staleMs = 60 * 86_400_000;
 const rank = (entry: Entry) => (entry.origin === 'stated' ? 2 : 1);
@@ -22,10 +30,18 @@ export function repair(tree: Tree, now: Date) {
   }
   for (const target of areas) {
     const group = areaEntries(tree, target);
-    for (const [index, first] of group.entries()) {
-      for (const second of group.slice(index + 1)) {
-        if (!tree.entries.includes(first)) break;
-        if (!tree.entries.includes(second) || !same(first.text, second.text)) continue;
+    const last = new Map<string, Entry>();
+    const following = new Map<Entry, Entry>();
+    for (const entry of group) {
+      const key = sameKey(entry.text);
+      if (!key) continue;
+      const previous = last.get(key);
+      if (previous) following.set(previous, entry);
+      last.set(key, entry);
+    }
+    for (const first of group) {
+      for (let second = following.get(first); second;) {
+        const next = following.get(second);
         const [keep, drop] = better(first, second) >= 0 ? [first, second] : [second, first];
         keep.sources = [...new Set([...keep.sources, ...drop.sources])].slice(-5);
         keep.quote ??= drop.quote;
@@ -33,6 +49,9 @@ export function repair(tree: Tree, now: Date) {
           keep.expires && drop.expires ? [keep.expires, drop.expires].sort().at(-1) : undefined;
         archive(tree, drop, 'duplicate', iso, pathOf(keep));
         changes++;
+        following.delete(drop);
+        if (drop === first) break;
+        second = next;
       }
     }
   }
