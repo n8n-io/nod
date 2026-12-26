@@ -47,7 +47,9 @@ Leave **Client ID** empty to let Nod register with the service. If the service r
 2. Copy the exact callback URL from Nod into the service's list of allowed redirects. Keep the same host, port and path.
 3. Enter the public **Client ID** in Nod and select **Continue**. Keep the client secret out of this field and out of chat.
 
-A service that requires a client secret cannot use this method. If it blocks the callback host, ask the administrator which hosts it permits.
+Some servers, such as Google's Gmail and Calendar MCP servers, have no client registration and need your own OAuth client with a client secret. Enter its client ID and then its secret in **Client secret**. Nod keeps the secret encrypted with the sign-in, sends it only to the server's token endpoint, and removes it from errors. A sign-in with Google asks for offline access, so Nod can renew it without signing in again.
+
+If the service blocks the callback host, ask the administrator which hosts it permits.
 
 Nod uses the discovery address in the server's sign-in challenge when available. On a [self-hosted HTTPS domain](/deploy/self-host/#connect-apps-on-the-server), a service that accepts a client metadata document can read it at `/oauth/client-metadata.json`. The service must be able to reach that address. If it cannot, use a registered client ID.
 

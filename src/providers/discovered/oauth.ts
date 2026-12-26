@@ -107,6 +107,10 @@ export function createDiscoveredOAuth(
           value.expires_in === undefined ? undefined : Date.now() + value.expires_in * 1000;
       },
       redirectToAuthorization: (value) => {
+        if (value.origin === 'https://accounts.google.com') {
+          value.searchParams.set('access_type', 'offline');
+          value.searchParams.set('prompt', 'consent');
+        }
         url = value.href;
       },
       saveCodeVerifier: (value) => {
@@ -133,7 +137,15 @@ export function createDiscoveredOAuth(
   }
 
   return {
-    async begin(endpoint, redirectUri, state, scope, clientId, source = { kind: 'mcp' }) {
+    async begin(
+      endpoint,
+      redirectUri,
+      state,
+      scope,
+      clientId,
+      source = { kind: 'mcp' },
+      clientSecret,
+    ) {
       const metadata = source.kind === 'http' ? source.metadata : undefined;
       const saved: DiscoveredOAuthState = {
         redirectUri,
@@ -142,6 +154,7 @@ export function createDiscoveredOAuth(
           ? {
               clientInformation: {
                 client_id: clientId,
+                ...(clientSecret ? { client_secret: clientSecret } : {}),
                 ...(metadata ? { issuer: metadata.issuer } : {}),
               },
             }
