@@ -5,7 +5,7 @@ import { Button } from '../ui/ui';
 import './model-failure.css';
 
 export function modelFailureBlocksRetry(failure: ModelFailureSummary | undefined) {
-  return ['credits_depleted', 'sign_in', 'zero_quota'].includes(failure?.kind ?? '');
+  return ['credits_depleted', 'sign_in', 'zero_quota', 'quota_used'].includes(failure?.kind ?? '');
 }
 
 export function ModelFailureFix({
@@ -30,7 +30,7 @@ export function ModelFailureFix({
   const label =
     failure.kind === 'sign_in'
       ? 'Reconnect'
-      : failure.kind === 'zero_quota'
+      : failure.kind === 'zero_quota' || failure.kind === 'quota_used'
         ? 'Choose another model'
         : undefined;
   if (!label) return null;
