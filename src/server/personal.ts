@@ -515,6 +515,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
   return {
     initialize,
     startWorkers: schedules.startWorkers,
+    requeueStalledSchedules: schedules.requeueStalled,
     scheduleCache: schedules.scheduleCache,
     scheduleDefault: schedules.scheduleDefault,
     listSchedules: schedules.list,

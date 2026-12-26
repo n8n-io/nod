@@ -2314,6 +2314,33 @@ test(
           clock = before;
         },
       );
+      await t.test(
+        'a schedule whose queued job failed or was deleted is queued again',
+        async () => {
+          const failed = await create({ cron: '0 9 * * *' });
+          const deleted = await create({ kind: 'once', runAt: '2035-11-20T10:00:00Z' });
+          const healthy = await create({ cron: '0 9 * * *' });
+          const healthyJob = (await jobFor(healthy.id)).id;
+          const failedJob = (await jobFor(failed.id)).id;
+          await db.pool.query(`UPDATE ${bossSchema}.job SET retry_limit=0 WHERE id=$1`, [
+            failedJob,
+          ]);
+          await thread.boss.fail('scheduled-task', failedJob);
+          await thread.boss.deleteJob('scheduled-task', (await jobFor(deleted.id)).id);
+
+          await personal.requeueStalledSchedules();
+
+          for (const schedule of [failed, deleted]) {
+            const job = await jobFor(schedule.id);
+            assert.equal(job.state, 'created');
+            assert.equal(job.data.scheduledFor, schedule.nextRun);
+          }
+          assert.notEqual((await jobFor(failed.id)).id, failedJob);
+          assert.equal((await jobFor(healthy.id)).id, healthyJob);
+          for (const { id } of [failed, deleted, healthy])
+            await request('DELETE', `/api/schedules/${id}`);
+        },
+      );
       channels = await connect();
       const origin = await receive('Remind me in a minute.');
 

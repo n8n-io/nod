@@ -813,6 +813,36 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     if (accepted) refresh();
   }
 
+  async function requeue(id: string) {
+    await transaction(async (client) => {
+      const row = (
+        await client.query<ScheduleRow>(
+          `SELECT ${columns} FROM schedules WHERE id=$1 AND owner_id=$2 FOR UPDATE`,
+          [id, ownerId],
+        )
+      ).rows[0];
+      if (!row) return;
+      const existing = row.jobId
+        ? await scheduler.getJobById(queue, row.jobId, {
+            db: { executeSql: (sql, values) => client.query(sql, values) },
+          })
+        : null;
+      if (row.enabled && existing && ['created', 'retry', 'active'].includes(existing.state))
+        return;
+      await cancelPending(client, row);
+      await enqueue(client, row, row.enabled ? (row.nextRun ?? nextOccurrence(row)) : null);
+    });
+  }
+
+  async function requeueStalled() {
+    const { rows } = await pool.query<{ id: string }>(
+      'SELECT id FROM schedules WHERE owner_id=$1 AND enabled ORDER BY id',
+      [ownerId],
+    );
+    for (const { id } of rows)
+      await requeue(id).catch((error) => logFailure('schedule_requeue_failed', error));
+  }
+
   async function initialize(options: { workers?: boolean } = {}) {
     const fresh = (
       await pool.query<{ fresh: boolean }>("SELECT to_regclass('first_briefs') IS NULL AS fresh")
@@ -883,26 +913,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       'SELECT id FROM schedules WHERE owner_id=$1 ORDER BY id',
       [ownerId],
     );
-    for (const { id } of schedules.rows) {
-      await transaction(async (client) => {
-        const row = (
-          await client.query<ScheduleRow>(
-            `SELECT ${columns} FROM schedules WHERE id=$1 AND owner_id=$2 FOR UPDATE`,
-            [id, ownerId],
-          )
-        ).rows[0];
-        if (!row) return;
-        const existing = row.jobId
-          ? await scheduler.getJobById(queue, row.jobId, {
-              db: { executeSql: (sql, values) => client.query(sql, values) },
-            })
-          : null;
-        if (row.enabled && existing && ['created', 'retry', 'active'].includes(existing.state))
-          return;
-        await cancelPending(client, row);
-        await enqueue(client, row, row.enabled ? (row.nextRun ?? nextOccurrence(row)) : null);
-      });
-    }
+    for (const { id } of schedules.rows) await requeue(id);
     if (options.workers !== false) await startWorkers();
   }
 
@@ -1845,6 +1856,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   return {
     initialize,
     startWorkers,
+    requeueStalled,
     scheduleCache,
     list,
     get: async (id: string, shared?: PoolClient) =>

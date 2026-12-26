@@ -1605,6 +1605,9 @@ async function initializeApplication(
     },
     minute: async () => {
       await personal.planFirstBrief().catch((error) => logFailure('first_brief_failed', error));
+      await personal
+        .requeueStalledSchedules()
+        .catch((error) => logFailure('schedule_requeue_failed', error));
       await onboardingSuggestions
         .offer()
         .catch((error) => logFailure('onboarding_offer_failed', error));
