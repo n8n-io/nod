@@ -551,7 +551,6 @@ export function AccountSettings({
                       description="Permanently delete saved workspace tool outputs older than this, including existing ones right away. Conversations and memory are unaffected."
                     >
                       <Select
-                        className="input"
                         options={toolOutputRetentionChoices}
                         value={`${account.toolOutputRetentionDays ?? 0}`}
                         disabled={account.saving}

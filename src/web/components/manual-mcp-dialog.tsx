@@ -94,7 +94,6 @@ export function ManualMcpDialog({
           </Field>
           <Field label="Authentication">
             <Select
-              className="input"
               name="auth"
               options={authOptions}
               value={auth}

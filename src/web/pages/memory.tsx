@@ -1268,7 +1268,7 @@ function AddNote({
           </Field>
           <Field label="Category">
             <Select
-              className="input memory-short-input"
+              className="memory-short-input"
               options={memoryAreas.map((value) => ({ value, label: areaLabels[value] }))}
               value={area}
               onValueChange={setArea}

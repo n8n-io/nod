@@ -274,6 +274,26 @@ export function ControlsPage() {
               onValueChange={() => {}}
             />
           </Cell>
+          {(['sm', 'lg'] as const).map((size) => (
+            <Cell key={size} label={`Size ${size}`}>
+              <Select
+                size={size}
+                aria-label={`Repeat ${size}`}
+                options={selectOptions}
+                value={repeat}
+                onValueChange={setRepeat}
+              />
+            </Cell>
+          ))}
+          <Cell label="Plain">
+            <Select
+              plain
+              aria-label="Repeat plain"
+              options={selectOptions}
+              value={repeat}
+              onValueChange={setRepeat}
+            />
+          </Cell>
           <Cell label="Inside Field" wide>
             <Field label="Repeat">
               <Select options={selectOptions} value={repeat} onValueChange={setRepeat} />

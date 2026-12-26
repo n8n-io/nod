@@ -114,6 +114,7 @@ Buttons, fields, selects and tabs share three sizes, set in `src/web/theme.css`.
 
 - Set a size with the `size` prop, or with `data-size` on a group to size every control in it. A control's own `size` wins over its group's. Menus and dialogs open outside the group, so they keep the default.
 - Use `square` for an icon button. It works at every size.
+- `Select` looks like a field and takes a `size`. Use `plain` for one that reads as text, such as the file picker in a drawer's header. A plain one follows the text around it, not the scale.
 - A new control takes its height from `--size-control`, its side padding from `--size-control-padding` and its text size from `--font-size-control`. Don't set a control's height in a page's CSS.
 - A button inside a field is `sm`.
 - A segmented control's whole track takes `--size-control`, so it lines up with a button or field beside it. Its segments fit inside.
@@ -198,7 +199,7 @@ The landing page uses n8n icons instead, except in its scripted copies of the ap
 
 Don't show a construction grid. Keep the existing reduced-motion behaviour. The brand guide doesn't define motion for product interfaces yet.
 
-The sidebar is 96 px wide when collapsed and 224 px when expanded. Keep its 44 px Nod mark and navigation icons the same size and position through the width transition. Composer and chat header controls have 32 px targets, and the buttons shown when you point at a message have 28 px targets. All use 4 px gaps.
+The sidebar is 96 px wide when collapsed and 224 px when expanded. Keep its 44 px Nod mark and navigation icons the same size and position through the width transition. Composer and chat header controls have 32 px targets, and the buttons shown when you point at a message have 24 px targets. All use 4 px gaps.
 
 The sidebar toggle sits at the middle of its divider. Its rounded panel outline has a wider sidebar pane when open and a narrow inset when closed. Keep a 44 × 44 px target around the 32 × 32 px circular face. Reveal it near the edge after 120 ms, wait 300 ms before hiding it, and keep it visible through the sidebar transition. Keyboard focus and touch keep it available; reduced motion removes the animation and delays.
 

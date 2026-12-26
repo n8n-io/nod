@@ -295,7 +295,6 @@ export function CloudKeyFields({
     return (
       <Field label="API region" hint="Match the region of your OpenAI API project.">
         <Select
-          className="input"
           options={Object.entries(openAIRegions).map(([region, label]) => ({
             value: region,
             label,
@@ -312,7 +311,6 @@ export function CloudKeyFields({
         {workspaces.length > 0 && (
           <Field label="Workspace" hint="Choose the workspace Nod should use.">
             <Select
-              className="input"
               options={workspaces.map((workspace) => ({
                 value: workspace.id,
                 label: workspace.name,
@@ -439,7 +437,6 @@ function AzureKeyFields({
       </Field>
       <Field label="Model">
         <Select
-          className="input"
           options={models.map((model) => ({ value: model.id, label: model.name }))}
           value={value.model}
           placeholder={catalog.error ? 'Models couldn’t load' : 'Choose the model it runs'}
@@ -518,7 +515,6 @@ function ModelPricingForm({
     >
       <Field label="Model" hint={connectionName(connection)}>
         <Select
-          className="input"
           options={connection.models.map(({ id, name }) => ({ value: id, label: name }))}
           value={model.id}
           disabled={models.busy || panel.dirty}
@@ -530,7 +526,6 @@ function ModelPricingForm({
       </Field>
       <Field label="Pricing">
         <Select
-          className="input"
           options={[
             { value: 'automatic', label: 'Automatic' },
             { value: 'free', label: 'Free / included' },
