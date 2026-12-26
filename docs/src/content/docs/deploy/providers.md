@@ -84,10 +84,11 @@ Check [EC2 free-tier eligibility](https://docs.aws.amazon.com/AWSEC2/latest/User
 These guides describe setups tested by contributors. Check each guide's test scope and operating limits before you choose a provider.
 
 - [Deploy on boxd](/deploy/boxd/): run Nod on a persistent VM with managed HTTPS. The guide includes the contributor's installation checks and the remaining operating checks.
+- [Deploy on Agent37](/deploy/agent37/): run Nod on a persistent VM with managed HTTPS. The guide includes the contributor's restart, schedule, and restore checks.
 
 ## Finish the network setup
 
-These steps apply to conventional VMs. For boxd, follow its [managed HTTPS instructions](/deploy/boxd/#install-nod) instead.
+These steps apply to conventional VMs. For boxd or Agent37, follow the managed HTTPS instructions in the [boxd guide](/deploy/boxd/#install-nod) or [Agent37 guide](/deploy/agent37/#install-nod) instead.
 
 For public access, point a domain at the VM and use [Nod's HTTPS setup](/deploy/self-host/#add-public-https). Open only ports 80 and 443 for the proxy and keep SSH restricted. An SSH tunnel works without a domain.
 
