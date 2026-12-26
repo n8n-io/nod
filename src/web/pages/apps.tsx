@@ -9,7 +9,7 @@ import { AppDiscoveryDialog } from '../components/app-discovery-dialog';
 import { ManualMcpDialog } from '../components/manual-mcp-dialog';
 import { IntegrationCard } from '../components/integration-card';
 import { SearchPicker } from '../ui/search-picker';
-import { Tabs } from '../ui/tabs';
+import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
 import { Tooltip } from '../ui/tooltip';
 import { PageHeader } from '../components/page-title';
 import { AppAccountManager } from '../components/app-account-manager';
@@ -87,7 +87,6 @@ export function Apps({
     refreshing: catalogRefreshing,
     refresh: refreshCatalog,
   } = usePageData<Connection[]>('/api/apps/catalog');
-  const tabsId = useId();
   const [view, setView] = useState<'all' | 'connected'>('all');
   const seen = useRef(false);
   useEffect(() => {
@@ -616,7 +615,7 @@ export function Apps({
       <PageHeader path="/apps" large>
         <SearchField
           className="page-header-search"
-          inputRef={appSearch}
+          ref={appSearch}
           type="search"
           aria-label="Search apps"
           placeholder="Search apps"
@@ -687,22 +686,21 @@ export function Apps({
             <Loading label="Checking apps…" />
           ) : null
         ) : (
-          <>
+          <Tabs
+            value={view}
+            onValueChange={(value) => {
+              selectView(value);
+              setVisibleCount(24);
+            }}
+          >
             <div className="apps-toolbar">
-              <Tabs
-                id={tabsId}
-                panelId={`${tabsId}-panel`}
+              <TabsList
                 className="apps-views"
                 label="App views"
-                value={view}
                 items={[
                   { value: 'all', label: 'All', count: groups.length },
                   { value: 'connected', label: 'Connected', count: connectedCount },
                 ]}
-                onValueChange={(value) => {
-                  selectView(value);
-                  setVisibleCount(24);
-                }}
               />
               <SearchPicker
                 multiple
@@ -710,14 +708,7 @@ export function Apps({
                 icon={<FilterIcon aria-hidden="true" />}
                 value={selectedCategories}
                 options={categories.map((value) => ({ value, label: categoryLabel(value) }))}
-                labels={{
-                  choose: 'Filter by categories',
-                  search: 'Search categories',
-                  placeholder: 'Search categories',
-                  clear: 'Clear category search',
-                  list: 'App categories',
-                  empty: 'No matching categories.',
-                }}
+                noun="categories"
                 onChange={(values) => {
                   setSelectedCategories(values);
                   setVisibleCount(24);
@@ -743,13 +734,7 @@ export function Apps({
                 </Button>
               </div>
             )}
-            <div
-              className="apps-results"
-              role="tabpanel"
-              id={`${tabsId}-panel`}
-              aria-labelledby={`${tabsId}-${view}`}
-              tabIndex={0}
-            >
+            <TabsPanel value={view} className="apps-results">
               {view === 'all' && catalogError && (
                 <Notice>
                   More apps could not be loaded. {catalogError}{' '}
@@ -803,7 +788,7 @@ export function Apps({
                       } else if (view === 'connected') {
                         setView('all');
                         setVisibleCount(24);
-                        document.getElementById(`${tabsId}-all`)?.focus();
+                        page.current?.querySelector<HTMLElement>('[role="tab"]')?.focus();
                       } else {
                         void refreshCatalog();
                         appSearch.current?.focus();
@@ -845,8 +830,8 @@ export function Apps({
                   }
                 />
               )}
-            </div>
-          </>
+            </TabsPanel>
+          </Tabs>
         )}
         <Dialog
           open={Boolean(channelChoice)}

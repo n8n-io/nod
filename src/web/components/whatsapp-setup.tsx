@@ -3,7 +3,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import type { ChannelLinkStatus, ChannelSetupSummary } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
 import { CheckIcon, CircleNotchIcon } from '../ui/icons';
-import { Checkbox } from '../ui/check-controls';
+import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { Notice } from '../ui/notice';
 import './whatsapp-setup.css';

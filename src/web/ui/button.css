@@ -22,24 +22,24 @@
   background: var(--primary);
   color: var(--primary-foreground);
 }
-.button-primary:hover:not(:disabled) {
+.button-primary:hover:not([data-disabled]) {
   background: var(--primary-hover);
 }
-.button-primary:active:not(:disabled) {
+.button-primary:active:not([data-disabled]) {
   background: var(--primary-pressed);
 }
 .button-secondary {
   background: var(--accent-soft);
   color: var(--accent);
 }
-.button-secondary:hover:not(:disabled) {
+.button-secondary:hover:not([data-disabled]) {
   background: color-mix(in srgb, var(--accent-soft), var(--accent) 8%);
 }
 .button-outline {
   background: var(--fill);
   color: var(--control-foreground);
 }
-.button-outline:hover:not(:disabled) {
+.button-outline:hover:not([data-disabled]) {
   background: var(--fill-hover);
   color: var(--color-text);
 }
@@ -47,28 +47,29 @@
   background: transparent;
   color: var(--color-text-tertiary);
 }
-.button-ghost:hover:not(:disabled) {
+.button-ghost:hover:not([data-disabled]) {
   background: var(--fill-hover);
   color: var(--color-text);
 }
-.button-outline:active:not(:disabled),
-.button-ghost:active:not(:disabled) {
+.button-outline:active:not([data-disabled]),
+.button-ghost:active:not([data-disabled]) {
   background: var(--fill-pressed);
 }
-:where(:root:not([data-theme='dark'])) .button-primary:hover:not(:disabled) {
+:where(:root:not([data-theme='dark'])) .button-primary:hover:not([data-disabled]) {
   background: color-mix(in srgb, var(--primary), var(--black) 10%);
 }
-:where(:root:not([data-theme='dark'])) .button-primary:active:not(:disabled) {
+:where(:root:not([data-theme='dark'])) .button-primary:active:not([data-disabled]) {
   background: color-mix(in srgb, var(--primary), var(--black) 18%);
 }
 .button-destructive {
   background: var(--destructive);
   color: var(--on-solid);
 }
-.button-destructive:hover:not(:disabled) {
+.button-destructive:hover:not([data-disabled]) {
   background: var(--destructive-hover);
 }
-.button:disabled {
+.button[data-disabled] {
+  cursor: not-allowed;
   opacity: 0.45;
 }
 .button:focus-visible {

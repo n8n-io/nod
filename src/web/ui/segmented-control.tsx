@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import type { ToggleGroup as ToggleGroupPrimitive } from '@base-ui/react/toggle-group';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { clsx as cn } from 'clsx';
 import { Button, type Size } from './button';
-import { Toggle, ToggleGroup } from './toggle-group';
 import './segmented-control.css';
 
 export function SegmentedControl<Value extends string>({
@@ -14,7 +14,7 @@ export function SegmentedControl<Value extends string>({
   className,
   ...props
 }: Omit<
-  ToggleGroupPrimitive.Props<Value>,
+  ToggleGroup.Props<Value>,
   'value' | 'defaultValue' | 'onValueChange' | 'multiple' | 'children' | 'className' | 'render'
 > & {
   value: Value | null;
@@ -40,11 +40,7 @@ export function SegmentedControl<Value extends string>({
           value={option.value}
           aria-label={iconOnly ? option.label : undefined}
           render={
-            iconOnly ? (
-              <Button variant="ghost" square title={option.label} />
-            ) : (
-              <Button variant="ghost" />
-            )
+            <Button variant="ghost" square={iconOnly} title={iconOnly ? option.label : undefined} />
           }
         >
           {option.icon}

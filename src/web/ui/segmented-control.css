@@ -17,7 +17,7 @@
   width: auto;
   aspect-ratio: 1;
 }
-.segmented-control .button[aria-pressed='false']:is(:hover, :active):not(:disabled) {
+.segmented-control .button[aria-pressed='false']:is(:hover, :active):not([data-disabled]) {
   background: transparent;
 }
 .segmented-control button.button[data-pressed] {

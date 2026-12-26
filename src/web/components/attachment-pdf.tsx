@@ -3,7 +3,8 @@ import { FileTextIcon, MinusIcon, PlusIcon } from '../ui/icons';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { localPreviewUrl, ownedArtifactUrl } from '../lib/attachment-url';
 import { Button } from '../ui/button';
-import { Toggle, ToggleGroup } from '../ui/toggle-group';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { PreviewLoading } from './attachment-status';
 import './artifact-drawer.css';
 

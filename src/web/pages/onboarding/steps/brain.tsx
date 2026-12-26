@@ -756,7 +756,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
     <>
       {expanded && (
         <SearchField
-          inputRef={searchInput}
+          ref={searchInput}
           placeholder="Search providers"
           aria-label="Search providers"
           value={search}

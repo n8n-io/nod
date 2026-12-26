@@ -35,7 +35,6 @@ function split<Props extends ButtonStyle & { className?: string; title?: string 
       ...(size && { 'data-size': size }),
       className: buttonVariants({ variant, square, className }),
     },
-    title,
     withTooltip: (control: ReactElement) =>
       'title' in options ? (
         <Tooltip content={title} shortcut={shortcut} side={tooltipSide} delay={tooltipDelay}>
@@ -47,18 +46,11 @@ function split<Props extends ButtonStyle & { className?: string; title?: string 
   };
 }
 
-export function Button(options: ComponentProps<'button'> & ButtonStyle) {
-  const { props, title, withTooltip } = split(options);
-  const control = <ButtonPrimitive {...props} />;
-  return withTooltip(
-    props.disabled && title ? (
-      <span className="tooltip-disabled-trigger" tabIndex={0}>
-        {control}
-      </span>
-    ) : (
-      control
-    ),
-  );
+export function Button(
+  options: ComponentProps<'button'> & ButtonStyle & { focusableWhenDisabled?: boolean },
+) {
+  const { props, withTooltip } = split(options);
+  return withTooltip(<ButtonPrimitive focusableWhenDisabled={!!options.title} {...props} />);
 }
 
 export function ButtonLink(options: ComponentProps<'a'> & ButtonStyle) {

@@ -58,7 +58,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const [request] = useState(requested);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<VaultListEntry['kind'] | null>(null);
-  const [menu, setMenu] = useState(false);
   const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState<'login' | 'card' | null>(request.add);
   const [selectedId, setSelectedId] = useState<string | null | undefined>(request.item);
@@ -67,8 +66,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const [chosen, setChosen] = useState(Boolean(request.add || request.item));
   const returnTo = useRef<string | null>(null);
   const newTrigger = useRef<HTMLButtonElement>(null);
-  const openingDialog = useRef(false);
-  const returnFromImportMenu = useRef(false);
   const items = entries ?? [];
   const empty = Boolean(entries) && !items.length;
   const deferredQuery = useDeferredValue(query);
@@ -102,12 +99,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const selected = items.find((item) => item.id === selectedId);
   const pageMode = Boolean(adding || selected);
   const backToUsage = Boolean(fromUsage) && selected?.id === fromUsage;
-
-  useEffect(() => {
-    if (importing || !returnFromImportMenu.current) return;
-    returnFromImportMenu.current = false;
-    newTrigger.current?.focus({ preventScroll: true });
-  }, [importing]);
 
   useEffect(() => {
     if (hidden || !window.location.search) return;
@@ -161,7 +152,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   }
 
   function start(kind: 'login' | 'card') {
-    setMenu(false);
     setChosen(true);
     setAdding(kind);
   }
@@ -263,13 +253,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
           <div className="secondary-heading-actions">
             <ActionMenu
               label="Add to Vault"
-              open={menu}
-              onOpenChange={(next) => {
-                if (next) openingDialog.current = false;
-                setMenu(next);
-              }}
-              contentClassName="vault-new-menu"
-              finalFocus={() => !openingDialog.current}
+              className="vault-new-menu"
               trigger={
                 <Button ref={newTrigger} type="button">
                   <PlusIcon aria-hidden="true" />
@@ -285,14 +269,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
                 <CreditCardIcon aria-hidden="true" />
                 Payment card
               </ActionMenuItem>
-              <ActionMenuItem
-                onClick={() => {
-                  openingDialog.current = true;
-                  returnFromImportMenu.current = true;
-                  setMenu(false);
-                  setImporting(true);
-                }}
-              >
+              <ActionMenuItem onClick={() => setImporting(true)}>
                 <TrayArrowDownIcon aria-hidden="true" />
                 Import passwords
               </ActionMenuItem>

@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Button, ButtonLink } from '../ui/button';
 import { Field } from '../ui/field';
-import { Input } from '../ui/input';
+import { Input, Textarea } from '../ui/input';
 import { FilterChips } from '../ui/filter-chips';
 import { SearchField } from '../ui/search-field';
 import { SegmentedControl } from '../ui/segmented-control';
-import { Toggle, ToggleGroup } from '../ui/toggle-group';
-import { Checkbox, Switch } from '../ui/check-controls';
-import { Tabs } from '../ui/tabs';
+import { Checkbox } from '../ui/checkbox';
+import { Switch } from '../ui/switch';
+import { Tabs, TabsList } from '../ui/tabs';
 import { SearchPicker } from '../ui/search-picker';
 import { TimePicker } from '../ui/time-picker';
 import { InlineName } from '../components/inline-name';
@@ -32,14 +32,6 @@ const pickerOptions = [
   { value: 'america/new_york', label: 'New York', keywords: 'usa' },
   { value: 'asia/tokyo', label: 'Tokyo', keywords: 'japan' },
 ];
-const pickerLabels = {
-  choose: 'Choose a city',
-  search: 'Search cities',
-  placeholder: 'Search…',
-  clear: 'Clear search',
-  list: 'Cities',
-  empty: 'No matching city',
-};
 export function ControlsPage() {
   const [view, setView] = useState<'preview' | 'code'>('preview');
   const [filter, setFilter] = useState<'login' | 'card' | null>(null);
@@ -49,7 +41,6 @@ export function ControlsPage() {
   const [switchOn, setSwitchOn] = useState(true);
   const [checked, setChecked] = useState(true);
   const [tab, setTab] = useState('all');
-  const [toggles, setToggles] = useState(['bold']);
   const [city, setCity] = useState('europe/helsinki');
   const [cities, setCities] = useState(['europe/berlin', 'asia/tokyo']);
   const [time, setTime] = useState('09:30');
@@ -201,11 +192,7 @@ export function ControlsPage() {
           </Cell>
           <Cell label="Field with textarea" wide>
             <Field label="Instructions">
-              <textarea
-                className="input"
-                rows={3}
-                defaultValue="Summarise new invoices every Friday."
-              />
+              <Textarea rows={3} defaultValue="Summarise new invoices every Friday." />
             </Field>
           </Cell>
         </Grid>
@@ -318,18 +305,13 @@ export function ControlsPage() {
       <Section id="pickers" source="search-picker.tsx">
         <Grid>
           <Cell label="Single" wide>
-            <SearchPicker
-              options={pickerOptions}
-              labels={pickerLabels}
-              value={city}
-              onChange={setCity}
-            />
+            <SearchPicker options={pickerOptions} noun="cities" value={city} onChange={setCity} />
           </Cell>
           <Cell label="Multiple" wide>
             <SearchPicker
               multiple
               options={pickerOptions}
-              labels={pickerLabels}
+              noun="cities"
               value={cities}
               triggerLabel={`${cities.length} cities`}
               onChange={setCities}
@@ -338,7 +320,7 @@ export function ControlsPage() {
           <Cell label="With icon" wide>
             <SearchPicker
               options={pickerOptions}
-              labels={pickerLabels}
+              noun="cities"
               value={city}
               onChange={setCity}
               icon={<MagnifyingGlassIcon />}
@@ -347,7 +329,7 @@ export function ControlsPage() {
           <Cell label="Disabled" wide>
             <SearchPicker
               options={pickerOptions}
-              labels={pickerLabels}
+              noun="cities"
               value={city}
               onChange={() => {}}
               disabled
@@ -360,7 +342,6 @@ export function ControlsPage() {
         <Grid>
           <Cell label="24-hour" wide>
             <TimePicker
-              id="time-24"
               label="Time"
               format={{ locale: 'en-GB', hourCycle: 'h23', timeZone: 'UTC' }}
               value={time}
@@ -369,7 +350,6 @@ export function ControlsPage() {
           </Cell>
           <Cell label="12-hour" wide>
             <TimePicker
-              id="time-12"
               label="Time"
               format={{ locale: 'en-US', hourCycle: 'h12', timeZone: 'UTC' }}
               value={time}
@@ -378,7 +358,6 @@ export function ControlsPage() {
           </Cell>
           <Cell label="Invalid" wide>
             <TimePicker
-              id="time-invalid"
               label="Time"
               format={{ locale: 'en-GB', hourCycle: 'h23', timeZone: 'UTC' }}
               value="07:15"
@@ -388,7 +367,6 @@ export function ControlsPage() {
           </Cell>
           <Cell label="Disabled" wide>
             <TimePicker
-              id="time-disabled"
               label="Time"
               format={{ locale: 'en-GB', hourCycle: 'h23', timeZone: 'UTC' }}
               value="18:00"
@@ -416,7 +394,7 @@ export function ControlsPage() {
         </Grid>
       </Section>
 
-      <Section id="checks" source="check-controls.tsx">
+      <Section id="switch" source="switch.tsx">
         <StateRow
           label="Switch off"
           render={(state) => (
@@ -441,6 +419,18 @@ export function ControlsPage() {
             />
           )}
         />
+        <Grid>
+          <Cell label="Interactive switch">
+            <Switch
+              aria-label="Interactive switch"
+              checked={switchOn}
+              onCheckedChange={setSwitchOn}
+            />
+          </Cell>
+        </Grid>
+      </Section>
+
+      <Section id="checkbox" source="checkbox.tsx">
         <StateRow
           label="Checkbox"
           render={(state) => (
@@ -462,26 +452,7 @@ export function ControlsPage() {
             />
           )}
         />
-        <StateRow
-          label="Indeterminate"
-          states={['default', 'hover', 'disabled']}
-          render={(state) => (
-            <Checkbox
-              aria-label={`Indeterminate ${state}`}
-              className={stateClass[state]}
-              indeterminate
-              disabled={state === 'disabled'}
-            />
-          )}
-        />
         <Grid>
-          <Cell label="Interactive switch">
-            <Switch
-              aria-label="Interactive switch"
-              checked={switchOn}
-              onCheckedChange={setSwitchOn}
-            />
-          </Cell>
           <Cell label="Interactive checkbox">
             <Checkbox
               aria-label="Interactive checkbox"
@@ -495,25 +466,18 @@ export function ControlsPage() {
       <Section id="tabs" source="tabs.tsx">
         {(['pills', 'underline'] as const).flatMap((variant) =>
           (['sm', 'md'] as const).map((size) => (
-            <Cell
-              key={`${variant}-${size}`}
-              label={`${variant} · ${size} · counts · disabled tab`}
-              wide
-            >
-              <Tabs
-                id={`tabs-${variant}-${size}`}
-                panelId="tabs-panel"
-                label={`Tabs ${variant} ${size}`}
-                items={tabItems}
-                value={tab}
-                onValueChange={setTab}
-                variant={variant}
-                size={size}
-              />
+            <Cell key={`${variant}-${size}`} label={`${variant} · ${size} · counts · disabled tab`}>
+              <Tabs value={tab} onValueChange={setTab}>
+                <TabsList
+                  label={`Tabs ${variant} ${size}`}
+                  items={tabItems}
+                  variant={variant}
+                  size={size}
+                />
+              </Tabs>
             </Cell>
           )),
         )}
-        <div id="tabs-panel" hidden />
       </Section>
 
       <Section id="segmented" source="segmented-control.tsx">
@@ -557,47 +521,6 @@ export function ControlsPage() {
           options={filterOptions}
           onValueChange={setFilter}
         />
-      </Section>
-
-      <Section id="toggles" source="toggle-group.tsx">
-        <Grid>
-          <Cell label="Single choice" wide>
-            <ToggleGroup
-              aria-label="View"
-              className="gallery-toggle"
-              value={[tab]}
-              onValueChange={([next]) => next && setTab(next)}
-            >
-              <Toggle value="all">All</Toggle>
-              <Toggle value="running">Running</Toggle>
-              <Toggle value="done">Done</Toggle>
-            </ToggleGroup>
-          </Cell>
-          <Cell label="Multiple choice" wide>
-            <ToggleGroup
-              aria-label="Formatting"
-              className="gallery-toggle"
-              multiple
-              value={toggles}
-              onValueChange={setToggles}
-            >
-              <Toggle value="bold">Bold</Toggle>
-              <Toggle value="italic">Italic</Toggle>
-              <Toggle value="underline">Underline</Toggle>
-            </ToggleGroup>
-          </Cell>
-          <Cell label="Disabled" wide>
-            <ToggleGroup
-              aria-label="Disabled view"
-              className="gallery-toggle"
-              disabled
-              value={['all']}
-            >
-              <Toggle value="all">All</Toggle>
-              <Toggle value="done">Done</Toggle>
-            </ToggleGroup>
-          </Cell>
-        </Grid>
       </Section>
     </>
   );

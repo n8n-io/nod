@@ -222,7 +222,7 @@ button.panel-row-head {
     opacity 150ms ease,
     background-color 150ms ease;
 }
-.new-bot-dialog form > .button:active:not(:disabled) {
+.new-bot-dialog form > .button:active:not([data-disabled]) {
   transform: scale(0.97);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -232,7 +232,7 @@ button.panel-row-head {
   .new-bot-dialog[data-closed] {
     animation-name: new-bot-fade-out;
   }
-  .new-bot-dialog form > .button:active:not(:disabled) {
+  .new-bot-dialog form > .button:active:not([data-disabled]) {
     transform: none;
   }
 }

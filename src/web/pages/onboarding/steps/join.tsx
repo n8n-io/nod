@@ -8,7 +8,7 @@ import {
 import { onboardingPersonProperties } from '../../../../shared/onboarding-analytics';
 import { ArrowUpRightIcon } from '../../../ui/icons';
 import { ServiceLogo } from '../../../components/service-logo';
-import { Checkbox } from '../../../ui/check-controls';
+import { Checkbox } from '../../../ui/checkbox';
 import { Input } from '../../../ui/input';
 import { api, errorMessage } from '../../../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../../../lib/analytics';

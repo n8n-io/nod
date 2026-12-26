@@ -27,11 +27,11 @@ export const pages = [
       ['pickers', 'SearchPicker'],
       ['time', 'TimePicker'],
       ['inline-name', 'InlineName'],
-      ['checks', 'Switch and Checkbox'],
+      ['switch', 'Switch'],
+      ['checkbox', 'Checkbox'],
       ['tabs', 'Tabs'],
       ['segmented', 'SegmentedControl'],
       ['filters', 'FilterChips'],
-      ['toggles', 'ToggleGroup'],
     ],
   },
   {
@@ -40,7 +40,6 @@ export const pages = [
     sections: [
       ['menus', 'ActionMenu'],
       ['dialogs', 'Dialog and AlertDialog'],
-      ['popovers', 'Popover'],
       ['tooltips', 'Tooltip'],
     ],
   },

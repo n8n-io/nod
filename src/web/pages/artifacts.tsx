@@ -7,7 +7,8 @@ import {
 } from '../../shared/attachment-kind';
 import type { Artifact, ArtifactEntry, ArtifactVersion } from '../../shared/contracts';
 import type { Bot } from '../lib/bots';
-import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
+import { Menu } from '@base-ui/react/menu';
+import { ActionMenu, ActionMenuItem, ActionMenuRadioItem } from '../ui/action-menu';
 import { useArtifactDrawer } from '../components/artifact-context';
 import { ArtifactWorkspace } from '../components/artifact-workspace';
 import { AttachTargets } from '../components/file-actions';
@@ -21,7 +22,8 @@ import { AlertDialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import { SearchField } from '../ui/search-field';
-import { Toggle, ToggleGroup } from '../ui/toggle-group';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { FilterChips } from '../ui/filter-chips';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
@@ -144,25 +146,16 @@ function ArtifactCards({
               </button>
               <ActionMenu
                 label={`Options for ${entry.title}`}
-                className="artifacts-card-menu"
                 trigger={
-                  <Button variant="ghost" square title="Options">
+                  <Button variant="ghost" square title="Options" className="artifacts-card-menu">
                     <DotsThreeIcon aria-hidden="true" />
                   </Button>
                 }
               >
-                {(close) => (
-                  <ActionMenuItem
-                    destructive
-                    onClick={() => {
-                      close();
-                      onDelete(entry);
-                    }}
-                  >
-                    <TrashIcon aria-hidden="true" />
-                    Delete
-                  </ActionMenuItem>
-                )}
+                <ActionMenuItem destructive onClick={() => onDelete(entry)}>
+                  <TrashIcon aria-hidden="true" />
+                  Delete
+                </ActionMenuItem>
               </ActionMenu>
             </div>
             {failed === entry.id && <Notice>This artifact could not be opened. Try again.</Notice>}
@@ -346,21 +339,19 @@ export function Artifacts({
                 </Button>
               }
             >
-              {(close) =>
-                artifactSorts.map((item) => (
-                  <ActionMenuItem
-                    key={item}
-                    checked={sort === item}
-                    onClick={() => {
-                      close();
-                      setSort(item);
-                      writeUiPreference('nod.artifacts-sort', item);
-                    }}
-                  >
+              <Menu.RadioGroup
+                value={sort}
+                onValueChange={(item: ArtifactSort) => {
+                  setSort(item);
+                  writeUiPreference('nod.artifacts-sort', item);
+                }}
+              >
+                {artifactSorts.map((item) => (
+                  <ActionMenuRadioItem key={item} value={item}>
                     {sortLabels[item]}
-                  </ActionMenuItem>
-                ))
-              }
+                  </ActionMenuRadioItem>
+                ))}
+              </Menu.RadioGroup>
             </ActionMenu>
             <span className="artifacts-toolbar-divider" aria-hidden="true" />
             <ToggleGroup

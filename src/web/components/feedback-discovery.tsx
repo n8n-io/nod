@@ -3,8 +3,6 @@ import { Popover } from '@base-ui/react/popover';
 import { BugIcon, XIcon } from '../ui/common-icons';
 import { BrandMark } from './brand';
 import { Button } from '../ui/button';
-import { PopoverPositioner } from '../ui/popover';
-import { useUnmountOnClose } from '../lib/unmount-on-close';
 import './feedback-discovery.css';
 
 export function FeedbackLauncher({
@@ -19,7 +17,6 @@ export function FeedbackLauncher({
   const title = useId();
   const description = useId();
   const shown = !!onDismissDiscovery;
-  const actions = useUnmountOnClose(shown);
 
   return (
     <>
@@ -43,7 +40,6 @@ export function FeedbackLauncher({
       </Button>
       <Popover.Root
         open={shown}
-        actionsRef={actions}
         onOpenChange={(open, details) => {
           details.cancel();
           details.allowPropagation();
@@ -56,7 +52,7 @@ export function FeedbackLauncher({
         }}
       >
         <Popover.Portal>
-          <PopoverPositioner
+          <Popover.Positioner
             className="feedback-discovery-positioner"
             anchor={launcher}
             align="end"
@@ -94,7 +90,7 @@ export function FeedbackLauncher({
                 <XIcon size="sm" aria-hidden="true" />
               </button>
             </Popover.Popup>
-          </PopoverPositioner>
+          </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
     </>

@@ -58,6 +58,12 @@
   border-radius: 18px 18px 0 0;
   background: var(--surface-overlay);
 }
+.voice-choice-menu > .search-field > svg {
+  left: 22px;
+}
+.voice-choice-menu > .search-field > .button {
+  right: 14px;
+}
 .voice-choice-group + .voice-choice-group,
 .voice-download-panel {
   margin-top: 5px;
@@ -97,10 +103,6 @@
   line-height: 1.4;
 }
 .voice-choice-menu .voice-choice[aria-checked='true'] {
-  color: var(--accent);
-}
-.voice-choice-menu .voice-choice > svg {
-  flex: none;
   color: var(--accent);
 }
 .voice-choice-menu .voice-sample {
@@ -151,7 +153,7 @@
   background: var(--fill);
   font-size: var(--font-size-caption);
 }
-.voice-choice-menu .voice-download-action:hover:not(:disabled) {
+.voice-choice-menu .voice-download-action:hover:not([data-disabled]) {
   background: var(--fill-hover);
 }
 .voice-download-progress {
