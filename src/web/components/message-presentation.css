@@ -31,8 +31,6 @@
   top: 8px;
   right: 8px;
   z-index: 2;
-  width: 32px;
-  height: 32px;
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   background: var(--surface-raised);

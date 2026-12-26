@@ -325,7 +325,7 @@ export function WhatsAppSetup({
             </Button>
           </div>
           {onCloud && (
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCloud}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onCloud}>
               Use Meta Cloud API instead
             </Button>
           )}
@@ -554,7 +554,6 @@ export function WhatsAppSetup({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={busy}
                     onClick={async () => setPhoneUrl(await onPhone())}
                   >

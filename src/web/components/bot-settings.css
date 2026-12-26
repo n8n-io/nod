@@ -316,8 +316,6 @@ button.panel-row-head {
 }
 .panel-tabs .tabs-tab {
   flex: 1;
-  min-height: 32px;
-  padding: 6px 12px;
 }
 .panel-tabs .tabs-tab:hover:not([data-active]) {
   background: transparent;

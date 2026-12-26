@@ -236,7 +236,6 @@ export function SearchPicker(props: SearchPickerProps) {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   disabled={!props.value.length}
                   onClick={() => {
                     props.onChange([]);
@@ -245,12 +244,7 @@ export function SearchPicker(props: SearchPickerProps) {
                 >
                   Clear all
                 </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => changeOpen(false)}
-                >
+                <Button type="button" variant="secondary" onClick={() => changeOpen(false)}>
                   Done
                 </Button>
               </div>

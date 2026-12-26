@@ -228,7 +228,7 @@ export function AudioControls({
         </Tooltip>
         <Button
           variant="ghost"
-          size="icon"
+          square
           className="audio-player-download"
           title="Download audio"
           render={<a href={item.url} download={item.name} aria-label={`Download ${item.name}`} />}

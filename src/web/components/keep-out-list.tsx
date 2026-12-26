@@ -28,7 +28,6 @@ export function KeepOutList({
         >
           <Button
             variant="ghost"
-            size="sm"
             aria-label={removeLabel(item)}
             disabled={disabled}
             onClick={() => onRemove(item)}

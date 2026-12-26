@@ -142,7 +142,7 @@ void accessReady.then(() => {
     root.replaceChildren(status);
     void import('./main').catch(() => {
       const retry = document.createElement('button');
-      retry.className = 'access-loading button button-primary button-default';
+      retry.className = 'access-loading button button-primary';
       retry.textContent = 'Nod could not load. Reload Nod.';
       retry.onclick = () => location.reload();
       root.replaceChildren(retry);

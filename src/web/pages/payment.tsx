@@ -218,7 +218,7 @@ function PaymentForm({ id, embedded, onClose }: PrivateFormProps) {
                 disabled={saving}
               />
             </Field>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" size="lg" disabled={saving}>
               Pay {request.amount}
             </Button>
           </form>

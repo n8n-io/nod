@@ -336,7 +336,8 @@ export function TimePicker({
           trigger={
             <Button
               variant="ghost"
-              size="icon"
+              square
+              size="sm"
               className="settings-time-toggle"
               title={disabled ? undefined : `Choose ${label.toLowerCase()} time`}
               disabled={disabled}

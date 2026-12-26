@@ -125,7 +125,7 @@ export function BrowserScreen({
             {screen && (
               <Button
                 variant="ghost"
-                size="icon"
+                square
                 aria-label="Enlarge browser screen"
                 title="Enlarge browser screen"
                 onClick={() => setEnlarged(true)}
@@ -134,11 +134,7 @@ export function BrowserScreen({
               </Button>
             )}
             {capturePaused && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCaptureAttempt((value) => value + 1)}
-              >
+              <Button variant="outline" onClick={() => setCaptureAttempt((value) => value + 1)}>
                 Retry view
               </Button>
             )}
@@ -147,7 +143,6 @@ export function BrowserScreen({
               data.currentBrowser.status === 'running' && (
                 <Button
                   variant="ghost"
-                  size="sm"
                   disabled={stoppingBrowser === browserId}
                   aria-label="Stop Nod"
                   onClick={() => {

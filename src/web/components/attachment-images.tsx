@@ -123,7 +123,7 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                   onPointerEnter={() => prepareFile(image)}
                   type="button"
                   variant="ghost"
-                  size="icon"
+                  square
                   aria-label={`Open ${image.name} in gallery`}
                   title="Open in gallery"
                   onClick={(event) =>

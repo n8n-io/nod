@@ -124,7 +124,7 @@ function FontSizeControls() {
           <div className="settings-segmented account-font-size-stepper">
             <Button
               type="button"
-              size="icon"
+              square
               variant="ghost"
               aria-label="Decrease font size"
               disabled={busy || smaller === undefined}
@@ -137,7 +137,7 @@ function FontSizeControls() {
             <output aria-live="polite">{percent === null ? '—' : `${percent}%`}</output>
             <Button
               type="button"
-              size="icon"
+              square
               variant="ghost"
               aria-label="Increase font size"
               disabled={busy || larger === undefined}
@@ -150,7 +150,6 @@ function FontSizeControls() {
           </div>
           <Button
             type="button"
-            size="sm"
             variant="ghost"
             aria-label="Reset font size to 100%"
             disabled={busy || factor === null || Math.abs(factor - 1) < 0.001}
@@ -256,7 +255,7 @@ export function GeneralPreferences({
               const Icon =
                 value === 'system' ? MonitorIcon : value === 'light' ? SunIcon : MoonIcon;
               return (
-                <Toggle key={value} value={value} render={<Button size="sm" variant="ghost" />}>
+                <Toggle key={value} value={value} render={<Button variant="ghost" />}>
                   <Icon size="sm" aria-hidden="true" />
                   {value[0].toUpperCase() + value.slice(1)}
                 </Toggle>
@@ -313,7 +312,7 @@ export function GeneralPreferences({
                   <Toggle
                     key={option.value}
                     value={option.value}
-                    render={<Button size="sm" variant="ghost" />}
+                    render={<Button variant="ghost" />}
                   >
                     {option.label}
                   </Toggle>
@@ -340,7 +339,7 @@ export function GeneralPreferences({
         ) : (
           <Notice>
             {loadError || 'Date and time settings could not be loaded.'}
-            <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+            <Button variant="ghost" onClick={() => void refresh()}>
               Try again
             </Button>
           </Notice>
@@ -496,7 +495,7 @@ export function QuietHours() {
     ) : (
       <Notice>
         {loadError || 'Quiet hours could not be loaded.'}
-        <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+        <Button variant="ghost" onClick={() => void refresh()}>
           Try again
         </Button>
       </Notice>

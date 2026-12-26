@@ -15,8 +15,8 @@
 
 .file-actions > :is(.button, a, .tooltip-disabled-trigger, .action-menu-root) {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: var(--size-control);
+  height: var(--size-control);
   padding: 0;
   border-radius: var(--radius-full);
   color: var(--color-text-tertiary);
@@ -281,11 +281,6 @@
 }
 
 @media (pointer: coarse) {
-  .file-actions > :is(.button, a, .tooltip-disabled-trigger, .action-menu-root) {
-    width: 44px;
-    height: 44px;
-  }
-
   .attachment-card-details {
     padding-top: 56px;
   }

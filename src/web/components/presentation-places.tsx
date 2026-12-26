@@ -133,14 +133,15 @@ export function Places({ visual }: { visual: PlacesVisual }) {
         </span>
         <ToggleGroup
           className="places-view"
+          data-size="sm"
           aria-label="Location view"
           value={[map ? 'map' : 'overview']}
           onValueChange={([value]) => value && setMap(value === 'map')}
         >
-          <Toggle value="overview" render={<Button variant="ghost" size="sm" />}>
+          <Toggle value="overview" render={<Button variant="ghost" />}>
             Overview
           </Toggle>
-          <Toggle value="map" render={<Button variant="ghost" size="sm" />}>
+          <Toggle value="map" render={<Button variant="ghost" />}>
             Map
           </Toggle>
         </ToggleGroup>

@@ -279,7 +279,7 @@ export function AccountSettings({
                   <Notice>
                     {native.error}
                     {!native.settings && (
-                      <Button variant="ghost" size="sm" onClick={() => void native.refresh()}>
+                      <Button variant="ghost" onClick={() => void native.refresh()}>
                         Try again
                       </Button>
                     )}
@@ -297,11 +297,7 @@ export function AccountSettings({
                   {onReplayOnboarding && (
                     <section className="account-region">
                       <SettingRow label="Onboarding">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => requestExit(onReplayOnboarding)}
-                        >
+                        <Button variant="secondary" onClick={() => requestExit(onReplayOnboarding)}>
                           Replay onboarding
                         </Button>
                       </SettingRow>
@@ -513,7 +509,6 @@ export function AccountSettings({
                           <code>{account.analyticsId}</code>
                           <Button
                             variant="outline"
-                            size="sm"
                             onClick={() => {
                               setPrivacyError('');
                               const copy = navigator.clipboard?.writeText(account.analyticsId!);
@@ -554,6 +549,7 @@ export function AccountSettings({
                       description="Permanently delete saved workspace tool outputs older than this, including existing ones right away. Conversations and memory are unaffected."
                     >
                       <Select
+                        className="input"
                         options={toolOutputRetentionChoices}
                         value={`${account.toolOutputRetentionDays ?? 0}`}
                         disabled={account.saving}
@@ -611,7 +607,6 @@ export function AccountSettings({
                   ) : (
                     <Button
                       variant="ghost"
-                      size="sm"
                       onClick={() => {
                         exitAction.current = null;
                         setLeaving(false);

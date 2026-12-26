@@ -212,7 +212,6 @@ function AvatarMenu({
         <Button
           type="button"
           variant="secondary"
-          size="sm"
           onClick={() => {
             onClose();
             onCustomize();
@@ -262,7 +261,7 @@ function AvatarMenu({
                 if (file) save(resizedImage(file).then(uploadAvatar), 'Avatar updated');
               }}
             />
-            <Button render={<span />} variant="secondary" size="sm">
+            <Button render={<span />} variant="secondary">
               Choose image…
             </Button>
           </label>

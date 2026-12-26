@@ -30,7 +30,7 @@ export function OverlaysPage() {
             <ActionMenu
               label="Task actions"
               trigger={
-                <Button variant="ghost" size="icon">
+                <Button variant="ghost" square>
                   <DotsThreeIcon />
                 </Button>
               }
@@ -51,11 +51,7 @@ export function OverlaysPage() {
             <ActionMenu
               label="Sort"
               align="start"
-              trigger={
-                <Button variant="outline" size="sm">
-                  Sort: {menuChoice}
-                </Button>
-              }
+              trigger={<Button variant="outline">Sort: {menuChoice}</Button>}
             >
               {(close) =>
                 ['newest', 'oldest', 'name'].map((choice) => (
@@ -78,7 +74,7 @@ export function OverlaysPage() {
               label="Disabled menu"
               disabled
               trigger={
-                <Button variant="outline" size="sm" disabled>
+                <Button variant="outline" disabled>
                   Menu
                 </Button>
               }
@@ -141,9 +137,7 @@ export function OverlaysPage() {
         <Grid>
           <Cell label="PopoverRoot + PopoverPositioner">
             <PopoverRoot>
-              <Popover.Trigger render={<Button variant="outline" size="sm" />}>
-                Open popover
-              </Popover.Trigger>
+              <Popover.Trigger render={<Button variant="outline" />}>Open popover</Popover.Trigger>
               <Popover.Portal>
                 <PopoverPositioner sideOffset={8}>
                   <Popover.Popup className="statement-pop">
@@ -162,31 +156,27 @@ export function OverlaysPage() {
           {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
             <Cell key={side} label={`side ${side}`}>
               <Tooltip content="Tooltip text" side={side}>
-                <Button variant="outline" size="sm">
-                  {side}
-                </Button>
+                <Button variant="outline">{side}</Button>
               </Tooltip>
             </Cell>
           ))}
           <Cell label="With detail">
             <Tooltip content="Settings" detail="Models, voice and privacy">
-              <Button variant="ghost" size="icon" aria-label="Settings">
+              <Button variant="ghost" square aria-label="Settings">
                 <GearIcon />
               </Button>
             </Tooltip>
           </Cell>
           <Cell label="With shortcut">
             <Tooltip content="New chat" shortcut="⌘⇧O">
-              <Button variant="ghost" size="icon" aria-label="New chat">
+              <Button variant="ghost" square aria-label="New chat">
                 <PencilSimpleIcon />
               </Button>
             </Tooltip>
           </Cell>
           <Cell label="No delay">
             <Tooltip content="Shows at once" delay={0}>
-              <Button variant="outline" size="sm">
-                Instant
-              </Button>
+              <Button variant="outline">Instant</Button>
             </Tooltip>
           </Cell>
         </Grid>

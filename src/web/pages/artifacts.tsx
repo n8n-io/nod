@@ -148,7 +148,7 @@ function ArtifactCards({
                 label={`Options for ${entry.title}`}
                 className="artifacts-card-menu"
                 trigger={
-                  <Button variant="ghost" size="icon" title="Options">
+                  <Button variant="ghost" square title="Options">
                     <DotsThreeIcon aria-hidden="true" />
                   </Button>
                 }
@@ -354,7 +354,7 @@ export function Artifacts({
             <ActionMenu
               label="Sort"
               trigger={
-                <Button variant="ghost" size="icon" title={`Sort: ${sortLabels[sort]}`}>
+                <Button variant="ghost" square title={`Sort: ${sortLabels[sort]}`}>
                   <FilterIcon />
                 </Button>
               }

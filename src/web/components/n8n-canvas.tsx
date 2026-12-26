@@ -675,7 +675,7 @@ function Canvas({ workflow }: { workflow: Workflow }) {
       <div className="n8n-canvas-controls">
         <Button
           variant="outline"
-          size="icon"
+          square
           aria-label="Fit to view"
           title="Fit to view"
           shortcut="0"
@@ -686,7 +686,6 @@ function Canvas({ workflow }: { workflow: Workflow }) {
         {workflow.url && (
           <Button
             variant="outline"
-            size="sm"
             render={<a href={workflow.url} target="_blank" rel="noopener noreferrer" />}
           >
             <ArrowSquareOutIcon aria-hidden="true" />
@@ -706,7 +705,7 @@ function Canvas({ workflow }: { workflow: Workflow }) {
             </div>
             <Button
               variant="ghost"
-              size="icon"
+              square
               aria-label="Close details"
               title="Close"
               shortcut="Esc"

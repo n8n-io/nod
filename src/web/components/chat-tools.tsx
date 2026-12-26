@@ -116,7 +116,7 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
       <span className="chat-tools">
         <Button
           variant="ghost"
-          size="icon"
+          square
           aria-label="Search chat"
           title="Search chat"
           shortcut={desktop ? shortcutLabel('f', mac) : undefined}

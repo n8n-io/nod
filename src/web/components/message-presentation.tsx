@@ -181,7 +181,7 @@ function PassCard({
           {issue.waiting && bot && (
             <>
               {' '}
-              <Button type="button" variant="ghost" size="sm" onClick={openBot}>
+              <Button type="button" variant="ghost" onClick={openBot}>
                 Open {bot.name}
               </Button>
             </>
@@ -245,7 +245,7 @@ export function MessagePresentation({
     messageId && visual.type !== 'image' ? (
       <Button
         variant="ghost"
-        size="icon"
+        square
         className="presentation-expand"
         aria-label={`Open ${visual.title}`}
         title="Open visual"

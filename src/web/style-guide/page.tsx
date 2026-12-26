@@ -187,7 +187,7 @@ export function StyleGuide() {
           onValueChange={([next]) => next && setTheme(next)}
         >
           {['light', 'dark'].map((value) => (
-            <Toggle key={value} value={value} render={<Button size="sm" variant="ghost" />}>
+            <Toggle key={value} value={value} render={<Button variant="ghost" />}>
               {value === 'light' ? 'Light' : 'Dark'}
             </Toggle>
           ))}

@@ -5,26 +5,19 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+  min-height: var(--size-control);
+  padding: 0 var(--size-control-padding);
   border: 1px solid transparent;
   border-radius: var(--radius-full);
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-control);
   font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
 }
-.button-default {
-  min-height: var(--control-height);
-  padding: 8px 24px;
-}
-.button-sm {
-  min-height: var(--control-height-sm);
-  padding: 4px 16px;
-  font-size: var(--font-size-body);
-}
-.button-icon {
+.button-square {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: var(--size-control);
+  height: var(--size-control);
   padding: 0;
 }
 .button-primary {
@@ -188,11 +181,11 @@
   gap: 4px;
 }
 .filter-chip {
-  height: 32px;
-  padding: 0 14px;
+  height: var(--size-control);
+  padding: 0 var(--size-control-padding);
   border-radius: 999px;
   color: var(--color-text-tertiary);
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-control);
   font-weight: 500;
   transition:
     background-color 120ms var(--ease-enter),

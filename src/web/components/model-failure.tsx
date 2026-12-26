@@ -18,7 +18,7 @@ export function ModelFailureFix({
   if (failure.kind === 'credits_depleted')
     return (
       <a
-        className="button button-sm button-primary"
+        className="button button-primary"
         href={failure.billingUrl ?? '/settings/models'}
         {...(failure.billingUrl ? { target: '_blank', rel: 'noreferrer' } : {})}
         onClick={onFollow}
@@ -35,7 +35,7 @@ export function ModelFailureFix({
         : undefined;
   if (!label) return null;
   return (
-    <a className="button button-sm button-primary" href="/settings/models" onClick={onFollow}>
+    <a className="button button-primary" href="/settings/models" onClick={onFollow}>
       {label}
     </a>
   );
@@ -85,7 +85,6 @@ export function ModelFailureCard({
         {useAlternative && (
           <Button
             type="button"
-            size="sm"
             variant="secondary"
             disabled={retryDisabled}
             onClick={useAlternative.use}
@@ -94,13 +93,7 @@ export function ModelFailureCard({
           </Button>
         )}
         {onRetry && !blocked && (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            disabled={retryDisabled}
-            onClick={onRetry}
-          >
+          <Button type="button" variant="secondary" disabled={retryDisabled} onClick={onRetry}>
             Try again
           </Button>
         )}

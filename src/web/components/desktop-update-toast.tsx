@@ -75,14 +75,12 @@ export function DesktopUpdateToast() {
         {failed && failed.key === activeKey && <p role="alert">{failed.message}</p>}
         <div className="desktop-update-toast-actions">
           <Button
-            size="sm"
             disabled={busy || status.checking}
             onClick={() => run('retry', () => retryDesktopUpdate(failure.id))}
           >
             {retrying || status.checking ? 'Please wait…' : 'Try again'}
           </Button>
           <Button
-            size="sm"
             variant="outline"
             render={
               <a
@@ -101,7 +99,6 @@ export function DesktopUpdateToast() {
             Download manually
           </Button>
           <Button
-            size="sm"
             variant="outline"
             disabled={dismissing}
             onClick={() => run('dismiss', () => dismissDesktopUpdate(failure.id))}

@@ -33,12 +33,7 @@ export function ResetChat({ onReset }: { onReset(): Promise<unknown> }) {
       <Tooltip content="Reset chat">
         <AlertDialogTrigger
           render={
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Reset chat"
-              onClick={() => setError('')}
-            />
+            <Button variant="ghost" square aria-label="Reset chat" onClick={() => setError('')} />
           }
         >
           <ArrowCounterClockwiseIcon size="nav" />

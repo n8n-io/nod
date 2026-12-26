@@ -10,7 +10,7 @@ import Select from '../ui/select';
 import { Section, Grid, Cell, StateRow, stateClass, selectOptions, type Repeat } from './parts';
 
 const buttonVariants = ['default', 'secondary', 'outline', 'ghost', 'destructive'] as const;
-const buttonSizes = ['default', 'sm', 'icon'] as const;
+const controlSizes = ['sm', 'md', 'lg'] as const;
 const pickerOptions = [
   { value: 'europe/helsinki', label: 'Helsinki', keywords: 'finland' },
   { value: 'europe/berlin', label: 'Berlin', keywords: 'germany' },
@@ -49,7 +49,7 @@ export function ControlsPage() {
         <h3>Variants × sizes</h3>
         <div className="gallery-matrix">
           <span />
-          {buttonSizes.map((size) => (
+          {controlSizes.map((size) => (
             <span key={size} className="gallery-row-label">
               {size}
             </span>
@@ -57,14 +57,11 @@ export function ControlsPage() {
           {buttonVariants.map((variant) => (
             <div key={variant} className="gallery-matrix-row">
               <span className="gallery-row-label">{variant}</span>
-              {buttonSizes.map((size) => (
-                <div key={size} className="gallery-stage">
-                  <Button
-                    variant={variant}
-                    size={size}
-                    aria-label={size === 'icon' ? 'Add' : undefined}
-                  >
-                    {size === 'icon' ? <PlusIcon /> : 'Save changes'}
+              {controlSizes.map((size) => (
+                <div key={size} className="gallery-stage" data-size={size}>
+                  <Button variant={variant}>Save</Button>
+                  <Button variant={variant} square aria-label="Add">
+                    <PlusIcon />
                   </Button>
                 </div>
               ))}
@@ -103,7 +100,7 @@ export function ControlsPage() {
             </Button>
           </Cell>
           <Cell label="With tooltip and shortcut">
-            <Button variant="ghost" size="icon" title="Search" shortcut="⌘K" aria-label="Search">
+            <Button variant="ghost" square title="Search" shortcut="⌘K" aria-label="Search">
               <MagnifyingGlassIcon />
             </Button>
           </Cell>
@@ -113,7 +110,7 @@ export function ControlsPage() {
             </Button>
           </Cell>
           <Cell label="Destructive icon">
-            <Button variant="destructive" size="icon" aria-label="Delete">
+            <Button variant="destructive" square aria-label="Delete">
               <TrashIcon />
             </Button>
           </Cell>
@@ -132,6 +129,19 @@ export function ControlsPage() {
             />
           )}
         />
+        {controlSizes.map((size) => (
+          <div key={size} className="gallery-stage gallery-stage-fields" data-size={size}>
+            <Input aria-label={`Input ${size}`} defaultValue="Weekly review" />
+            <Input aria-label={`Password ${size}`} type="password" defaultValue="synthetic" />
+            <SearchField
+              aria-label={`Search ${size}`}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onClear={() => setSearch('')}
+            />
+            <Button>Save</Button>
+          </div>
+        ))}
         <StateRow
           label="Placeholder"
           states={['default', 'hover', 'focus', 'disabled']}
@@ -447,7 +457,7 @@ export function ControlsPage() {
 
       <Section id="tabs" source="tabs.tsx">
         {(['pills', 'underline'] as const).flatMap((variant) =>
-          (['default', 'compact'] as const).map((size) => (
+          (['sm', 'md'] as const).map((size) => (
             <Cell
               key={`${variant}-${size}`}
               label={`${variant} · ${size} · counts · disabled tab`}

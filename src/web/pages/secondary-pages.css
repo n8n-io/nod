@@ -20,11 +20,6 @@
   align-items: center;
   gap: 4px;
 }
-.secondary-heading-actions > .button {
-  min-height: var(--control-height);
-  padding: 8px 16px;
-  font-size: var(--font-size-body);
-}
 .delete-plan-dialog {
   max-width: 440px;
   padding: 24px;

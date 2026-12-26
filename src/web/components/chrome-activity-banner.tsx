@@ -59,7 +59,7 @@ export function ChromeActivityBanner() {
           {status.profileName ? ` · ${status.profileName}` : ''}
         </p>
         <div className="desktop-update-toast-actions">
-          <Button type="button" size="sm" variant="secondary" disabled={stopping} onClick={stop}>
+          <Button type="button" variant="secondary" disabled={stopping} onClick={stop}>
             {stopping ? 'Stopping...' : 'Stop'}
           </Button>
         </div>

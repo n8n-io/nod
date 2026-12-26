@@ -261,7 +261,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               contentClassName="vault-new-menu"
               finalFocus={() => !openingDialog.current}
               trigger={
-                <button ref={newTrigger} type="button" className="button button-primary button-sm">
+                <button ref={newTrigger} type="button" className="button button-primary">
                   <PlusIcon aria-hidden="true" />
                   Add
                 </button>

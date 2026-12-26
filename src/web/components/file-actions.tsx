@@ -223,7 +223,7 @@ export function FileActions({
           <ActionMenu
             label={`Use ${item.name} in message`}
             trigger={
-              <Button variant="ghost" size="icon" title="Add to message">
+              <Button variant="ghost" square title="Add to message">
                 <PlusIcon />
               </Button>
             }
@@ -255,7 +255,7 @@ export function FileActions({
         ) : (
           <Button
             variant="ghost"
-            size="icon"
+            square
             aria-label={`Use ${item.name} in message`}
             title="Add to message"
             onClick={() => attach()}
@@ -266,7 +266,7 @@ export function FileActions({
         {image && (
           <Button
             variant="ghost"
-            size="icon"
+            square
             disabled={busy}
             aria-label={`Copy image ${item.name}`}
             title="Copy image"
@@ -280,7 +280,7 @@ export function FileActions({
             label={`Download ${item.name}`}
             disabled={busy}
             trigger={
-              <Button variant="ghost" size="icon" title="Download">
+              <Button variant="ghost" square title="Download">
                 <DownloadSimpleIcon />
               </Button>
             }
@@ -320,7 +320,7 @@ export function FileActions({
         ) : desktopFilesAvailable() ? (
           <Button
             variant="ghost"
-            size="icon"
+            square
             disabled={busy}
             aria-label={`Save ${item.name}`}
             title="Save to Downloads"
@@ -333,7 +333,7 @@ export function FileActions({
         ) : (
           <Button
             variant="ghost"
-            size="icon"
+            square
             title="Download file"
             render={
               <a href={artifact.url} download={item.name} aria-label={`Download ${item.name}`} />
@@ -345,7 +345,7 @@ export function FileActions({
         {desktopFilesAvailable() && (
           <Button
             variant="ghost"
-            size="icon"
+            square
             disabled={busy}
             aria-label={`File actions for ${item.name}`}
             title="More file actions"
@@ -423,10 +423,10 @@ export function FileActions({
             {notice}
             {notice === 'Saved to Downloads' && (
               <>
-                <Button type="button" variant="ghost" size="sm" onClick={() => void run('open')}>
+                <Button type="button" variant="ghost" onClick={() => void run('open')}>
                   Open
                 </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => void run('show')}>
+                <Button type="button" variant="ghost" onClick={() => void run('show')}>
                   Show in folder
                 </Button>
               </>

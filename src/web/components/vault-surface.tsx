@@ -100,7 +100,7 @@ export function VaultSurface({
 
 export function VaultBackButton({ label, onClick }: { label: string; onClick(): void }) {
   return (
-    <Button type="button" variant="ghost" size="sm" className="vault-back" onClick={onClick}>
+    <Button type="button" variant="ghost" className="vault-back" onClick={onClick}>
       <CaretLeftIcon aria-hidden="true" />
       {label}
     </Button>

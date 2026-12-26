@@ -120,7 +120,7 @@ export function DialogContent({
       >
         {children}
         <DialogPrimitive.Close
-          className="button button-ghost button-icon dialog-close"
+          className="button button-ghost button-square dialog-close"
           aria-label="Close"
         >
           <XIcon />
@@ -148,7 +148,7 @@ export function SearchField({
   onClear,
   clearLabel = 'Clear search',
   ...props
-}: React.InputHTMLAttributes<HTMLInputElement> & {
+}: React.ComponentProps<typeof Input> & {
   inputRef?: React.Ref<HTMLInputElement>;
   onClear?: () => void;
   clearLabel?: string;
@@ -158,7 +158,14 @@ export function SearchField({
       <MagnifyingGlassIcon aria-hidden="true" />
       <Input ref={inputRef} {...props} />
       {onClear && props.value ? (
-        <Button type="button" variant="ghost" size="icon" aria-label={clearLabel} onClick={onClear}>
+        <Button
+          type="button"
+          variant="ghost"
+          square
+          size="sm"
+          aria-label={clearLabel}
+          onClick={onClear}
+        >
           <XIcon aria-hidden="true" />
         </Button>
       ) : null}

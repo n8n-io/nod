@@ -27,7 +27,7 @@ export function FeedbackLauncher({
         id="feedback-launcher"
         type="button"
         variant="ghost"
-        size="icon"
+        square
         className="chat-report-button"
         aria-label="Report bug"
         title="Report bug"

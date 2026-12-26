@@ -102,6 +102,25 @@ Success (`--success`), warning (`--warning`), error (`--error`) and information 
 
 Native charts use the [brand's pink and neutral palette](https://guidelines.n8n.design/colors) through `--chart-1` to `--chart-12`. Use `--chart-line-1` to `--chart-line-3` for lines and bar outlines so marks stay readable on light and dark surfaces. Keep category names, values and line styles available; color alone must not identify a series. Maps, diagrams and other native visuals use the same pink selection and neutral surface tokens as the rest of the interface. Reserve success, warning, error and information colors for actual states, not chart categories.
 
+## Control sizes
+
+Buttons, fields, selects and tabs share three sizes, set in `src/web/theme.css`. Most controls need no size.
+
+| Size              | Height | Side padding | Text | Use for                                                |
+| ----------------- | ------ | ------------ | ---- | ------------------------------------------------------ |
+| `sm`              | 24px   | 8px          | 12px | Controls inside a message, a list row or another field |
+| `md`, the default | 32px   | 12px         | 14px | Everything else                                        |
+| `lg`              | 36px   | 16px         | 14px | The main action on a page, and onboarding              |
+
+- Set a size with the `size` prop, or with `data-size` on a group to size every control in it. A control's own `size` wins over its group's. Menus and dialogs open outside the group, so they keep the default.
+- Use `square` for an icon button. It works at every size.
+- A new control takes its height from `--size-control`, its side padding from `--size-control-padding` and its text size from `--font-size-control`. Don't set a control's height in a page's CSS.
+- A button inside a field is `sm`.
+- A segmented control's whole track takes `--size-control`, so it lines up with a button or field beside it. Its segments fit inside.
+- Don't add a size for one screen. If several screens need one, add it to the scale.
+
+Checkboxes, radio buttons and switches have one size. The scale doesn't grow on touch screens.
+
 ## Type
 
 On macOS, the interface uses the system font, San Francisco. On other systems it uses Inter Variable, which Nod serves from `public/fonts`. Code uses SF Mono in Safari, Menlo in other macOS browsers and the desktop app, and Geist Mono everywhere else. Inter and Geist Mono use the SIL Open Font License. Use regular weight for body text and medium for headings. Use `--font-sans` and `--font-mono` from `src/web/base.css` instead of naming a font.

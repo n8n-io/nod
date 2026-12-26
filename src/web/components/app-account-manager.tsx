@@ -226,7 +226,7 @@ export function AppAccountManager({
                     {account.canReconnect && (
                       <Button
                         variant="ghost"
-                        size="icon"
+                        square
                         className="account-reconnect"
                         aria-label={`Reconnect ${label} to ${account.name}`}
                         title={`Reconnect ${label}`}
@@ -238,7 +238,7 @@ export function AppAccountManager({
                     )}
                     <Button
                       variant="ghost"
-                      size="icon"
+                      square
                       className="account-disconnect"
                       data-disconnect-account={account.connectionId}
                       aria-label={`Disconnect ${label} from ${account.name}`}

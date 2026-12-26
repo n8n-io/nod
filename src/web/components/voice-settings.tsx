@@ -358,7 +358,6 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
             <Button
               type="button"
               variant="outline"
-              size="sm"
               className="voice-access-button"
               disabled={!recorder.supported || recorder.discovering}
               onClick={() =>
@@ -446,7 +445,6 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   onClick={() => prepareRequest.current?.abort()}
                 >
                   Cancel
@@ -455,13 +453,12 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
             </p>
           )}
           <SettingRow
-            className="voice-spoken-row"
             label="Spoken replies"
             labelId={`${id}-replies`}
             description="When Nod reads its replies aloud."
           >
             <ToggleGroup
-              className="voice-reply-options"
+              className="settings-segmented"
               aria-labelledby={`${id}-replies`}
               value={[pendingReply ?? data.speechReply]}
               disabled={saving}
@@ -477,7 +474,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
                   ['never', 'Off'],
                 ] as const
               ).map(([value, label]) => (
-                <Toggle key={value} value={value}>
+                <Toggle key={value} value={value} render={<Button variant="ghost" />}>
                   {label}
                 </Toggle>
               ))}
@@ -495,7 +492,6 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 disabled={refreshing || catalogRefreshing}
                 onClick={() => void (loadError ? refresh() : refreshVoices())}
               >

@@ -120,7 +120,6 @@ export function SharedMessageCard({
       )}
       <Button
         variant="ghost"
-        size="sm"
         className="shared-message-download"
         render={<a href={item.url} download={item.name} />}
       >

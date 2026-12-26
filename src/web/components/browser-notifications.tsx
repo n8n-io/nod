@@ -137,7 +137,6 @@ export function BrowserNotificationSettings({ ownerId }: { ownerId: string }) {
       {choice.enabled && (
         <SettingRow label="Test notification" description="Check that notifications reach you.">
           <Button
-            size="sm"
             variant="secondary"
             disabled={choice.busy}
             onClick={() => void choice.change(true)}

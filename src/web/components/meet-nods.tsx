@@ -90,7 +90,7 @@ export default function MeetNods({ onDone, onCreate }: { onDone(): void; onCreat
               </li>
             ))}
           </ul>
-          <div className="meet-nods-actions">
+          <div className="meet-nods-actions" data-size="lg">
             <Button onClick={() => answer('create')}>Create a new Nod</Button>
             <Button variant="ghost" onClick={() => answer('later')}>
               Maybe later

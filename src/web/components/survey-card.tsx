@@ -172,7 +172,7 @@ function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClose(): v
           </label>
           <div className="survey-card-footer">
             <span>Your answer goes to the Nod team.</span>
-            <Button type="submit" size="sm" disabled={!question.optional && !text.trim()}>
+            <Button type="submit" disabled={!question.optional && !text.trim()}>
               {last ? 'Send' : 'Next'}
             </Button>
           </div>

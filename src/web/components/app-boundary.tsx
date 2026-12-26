@@ -27,17 +27,14 @@ class AppBoundary extends Component<
         <main className="empty-state">
           <h1>Let’s try that again.</h1>
           <p>The workspace could not be displayed.</p>
-          <button
-            className="button button-primary button-default"
-            onClick={() => window.location.reload()}
-          >
+          <button className="button button-primary" onClick={() => window.location.reload()}>
             Reload Nod
           </button>
           {this.props.ownerId && (
             <>
               <button
                 ref={this.feedbackTrigger}
-                className="button button-outline button-default"
+                className="button button-outline"
                 onClick={() => this.setState({ feedbackOpen: true })}
               >
                 Report bug

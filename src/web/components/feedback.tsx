@@ -872,7 +872,7 @@ function FeedbackDraftDialog({
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon"
+                        square
                         aria-label="Attach files"
                         title="Attach files"
                         disabled={frozen}
@@ -941,7 +941,6 @@ function FeedbackDraftDialog({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={discarding}
                     onClick={() => setConfirmDiscard(false)}
                   >
@@ -949,7 +948,6 @@ function FeedbackDraftDialog({
                   </Button>
                   <Button
                     type="button"
-                    size="sm"
                     disabled={discarding || (!!busy && busy !== 'checking')}
                     onClick={() => void clearDraft(false)}
                   >
@@ -1044,7 +1042,6 @@ function FeedbackDraftDialog({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={(!!busy && busy !== 'checking') || discarding}
                     onClick={() => setConfirmDiscard(true)}
                   >

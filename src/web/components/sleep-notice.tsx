@@ -81,18 +81,12 @@ export function SleepNotice() {
         <div className="desktop-update-toast-actions">
           {offer ? (
             <>
-              <Button
-                type="button"
-                size="sm"
-                disabled={disabled}
-                onClick={() => void close('turn_on')}
-              >
+              <Button type="button" disabled={disabled} onClick={() => void close('turn_on')}>
                 Turn on
               </Button>
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 disabled={disabled}
                 onClick={() => void close('not_now')}
               >
@@ -100,7 +94,7 @@ export function SleepNotice() {
               </Button>
             </>
           ) : (
-            <Button type="button" size="sm" disabled={disabled} onClick={() => void close('ok')}>
+            <Button type="button" disabled={disabled} onClick={() => void close('ok')}>
               OK
             </Button>
           )}

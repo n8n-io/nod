@@ -91,7 +91,6 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
     <>
       <Button
         type="button"
-        size="sm"
         variant="secondary"
         disabled={state === 'busy'}
         onClick={() => void start()}
@@ -194,11 +193,7 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
         <div className="chat-notice-actions">
           {modelFailure && <ModelFailureFix failure={modelFailure} onFollow={followed('models')} />}
           {run.link === 'usage' && (
-            <a
-              className="button button-sm button-primary"
-              href="/usage"
-              onClick={followed('usage')}
-            >
+            <a className="button button-primary" href="/usage" onClick={followed('usage')}>
               Raise the limit
             </a>
           )}

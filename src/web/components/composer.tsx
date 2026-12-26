@@ -1060,7 +1060,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 onClick={retryReplyPreview}
                 aria-label="Retry reply availability"
               >
@@ -1073,7 +1072,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            square
             onClick={clearReply}
             aria-label="Cancel reply"
             title="Cancel reply"
@@ -1269,7 +1268,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                square
                 aria-label="Attach files"
                 title="Attach files or paste an image"
                 shortcut={shortcutLabel('u', mac)}
@@ -1292,7 +1291,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                square
                 className={`record-button${recorder.phase === 'recording' ? ' is-recording' : ''}${audioFailure ? ' has-error' : ''}`}
                 aria-label={microphoneLabel}
                 aria-description={microphoneTitle}
@@ -1368,7 +1367,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon"
+                  square
                   className="stop-button"
                   aria-label="Stop all work"
                   title="Stop all work"
@@ -1382,7 +1381,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             <Button
               ref={sendButton}
               type="submit"
-              size="icon"
+              square
               className={`send-button${hasRecording ? ' send-audio-button' : ''}`}
               title={sendDisabled ? undefined : sendLabel}
               aria-label={sendLabel}

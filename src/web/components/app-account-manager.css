@@ -133,12 +133,6 @@
 .app-disconnect-dialog[aria-busy='true'] > .dialog-close {
   visibility: hidden;
 }
-@media (pointer: coarse) {
-  .app-account-actions .button {
-    width: 40px;
-    height: 40px;
-  }
-}
 @media (max-width: 420px) {
   .app-manage-dialog {
     padding: 20px;

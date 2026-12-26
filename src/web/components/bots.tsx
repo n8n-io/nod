@@ -356,7 +356,7 @@ export function BotNav({
   return (
     <nav className="bot-nav" aria-label="Chats">
       <div className="bot-top">
-        <Button variant="ghost" size="icon" aria-label="New nod" onClick={() => newBot('sidebar')}>
+        <Button variant="ghost" square aria-label="New nod" onClick={() => newBot('sidebar')}>
           <PlusIcon aria-hidden="true" />
         </Button>
       </div>
@@ -809,7 +809,7 @@ function BotPanel({
     return () => document.removeEventListener('keydown', key);
   }, [onClose, dialogOpen]);
   const close = (
-    <Button variant="ghost" size="icon" aria-label="Close settings" onClick={onClose}>
+    <Button variant="ghost" square aria-label="Close settings" onClick={onClose}>
       <XIcon aria-hidden="true" />
     </Button>
   );

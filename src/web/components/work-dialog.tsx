@@ -72,7 +72,7 @@ export default function WorkDialog({
       {back && (
         <button
           type="button"
-          className="button button-ghost button-icon"
+          className="button button-ghost button-square"
           aria-label="Back"
           onClick={() => onView(back)}
         >

@@ -18,11 +18,7 @@ export function PreviewUnavailable({
       <FileGlyph name={item.name} mimeType={item.mimeType ?? ''} size="xl" />
       <span>{message}</span>
       {item.downloadUrl && ownedArtifactUrl(item.downloadUrl) && (
-        <Button
-          variant="outline"
-          size="sm"
-          render={<a href={item.downloadUrl} download={item.name} />}
-        >
+        <Button variant="outline" render={<a href={item.downloadUrl} download={item.name} />}>
           <DownloadSimpleIcon aria-hidden="true" />
           Download
         </Button>

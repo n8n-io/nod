@@ -135,7 +135,7 @@ export function VaultActivityPages({
       <VaultActivityList entries={[...activity.entries, ...more]} opener={opener} />
       {error && <Notice>{error}</Notice>}
       {next && (
-        <Button variant="ghost" size="sm" disabled={loading} onClick={() => void load()}>
+        <Button variant="ghost" disabled={loading} onClick={() => void load()}>
           Show earlier
         </Button>
       )}

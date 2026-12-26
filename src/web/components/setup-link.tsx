@@ -170,7 +170,6 @@ function SetupAction({
         <Button
           type="button"
           variant="outline"
-          size="sm"
           data-setup={setup}
           className="setup-app-action"
           disabled={app?.available === false}

@@ -543,7 +543,7 @@ export default function ArtifactDrawer({
               <div className="artifact-drawer-nav">
                 <Button
                   variant="ghost"
-                  size="icon"
+                  square
                   aria-label="Previous file"
                   title="Previous file"
                   shortcut="←"
@@ -557,7 +557,7 @@ export default function ArtifactDrawer({
                 </span>
                 <Button
                   variant="ghost"
-                  size="icon"
+                  square
                   aria-label="Next file"
                   title="Next file"
                   shortcut="→"
@@ -571,7 +571,7 @@ export default function ArtifactDrawer({
             {copyable && (
               <Button
                 variant="ghost"
-                size="icon"
+                square
                 aria-label={copied ? 'Copied' : 'Copy contents'}
                 title={copied ? 'Copied' : 'Copy contents'}
                 onClick={() => void copy()}
@@ -583,7 +583,7 @@ export default function ArtifactDrawer({
             {dockable && (
               <Button
                 variant="ghost"
-                size="icon"
+                square
                 className="artifact-drawer-expand"
                 aria-label={expanded ? besideLabel : 'Full width'}
                 aria-pressed={expanded}
@@ -595,7 +595,7 @@ export default function ArtifactDrawer({
             )}
             <Button
               variant="ghost"
-              size="icon"
+              square
               aria-label="Close preview"
               title="Close"
               shortcut="Esc"

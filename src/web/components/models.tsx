@@ -741,7 +741,6 @@ function ModelOverrides() {
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             aria-label={`Open ${row.title}: ${modelOf(data, row.model)?.name ?? 'Model unavailable'}`}
             onClick={() => openWork(row.kind, row.id, row.botId)}
           >
@@ -898,7 +897,6 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
           ref={addButton}
           type="button"
           variant="secondary"
-          size="sm"
           disabled={busy}
           onClick={(event) => {
             trigger.current = event.currentTarget;
@@ -959,7 +957,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
+                    square
                     title="Manage"
                     onClick={(event) => {
                       trigger.current = event.currentTarget;
@@ -1277,7 +1275,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
               </p>
               <div className="model-service-actions">
                 {flow.signIn.url && (
-                  <Button type="button" variant="secondary" size="sm" onClick={flow.reopen}>
+                  <Button type="button" variant="secondary" onClick={flow.reopen}>
                     Open sign-in
                     <ArrowSquareOutIcon />
                   </Button>
@@ -1285,7 +1283,6 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   disabled={flow.pending || models.busy}
                   onClick={() =>
                     void flow.cancel().then((done) => {
@@ -1315,7 +1312,7 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
                         type="url"
                       />
                     </Field>
-                    <Button type="submit" size="sm" disabled={models.busy || !callback.trim()}>
+                    <Button type="submit" disabled={models.busy || !callback.trim()}>
                       Complete sign-in
                     </Button>
                   </form>
@@ -1557,7 +1554,6 @@ export function ModelPicker({
         ref={trigger}
         type="button"
         variant={label && appearance !== 'quiet' ? 'secondary' : 'ghost'}
-        size="sm"
         className="model-picker-trigger"
         disabled={models.loading}
         onClick={openPicker}
@@ -1809,7 +1805,6 @@ export function ModelPicker({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     onClick={() => {
                       setSearch('');
                       setProvider('all');

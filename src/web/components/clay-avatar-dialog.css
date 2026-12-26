@@ -292,12 +292,6 @@
   pointer-events: none;
 }
 
-.clay-dialog-foot .button {
-  height: 40px;
-  padding: 0 22px;
-  border-radius: 999px;
-}
-
 .clay-dialog-foot {
   display: flex;
   align-items: center;

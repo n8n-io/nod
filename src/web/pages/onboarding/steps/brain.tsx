@@ -284,7 +284,6 @@ function Waiting({ c }: { c: Connect }) {
       </p>
       <Button
         variant="ghost"
-        size="sm"
         disabled={c.locked}
         onClick={() => void c.flow.cancel().then((done) => done && setCallback(''))}
       >
@@ -854,7 +853,6 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
             <span data-analytics-private>{c.models.error}</span>{' '}
             <Button
               variant="ghost"
-              size="sm"
               disabled={c.models.refreshing}
               onClick={() => {
                 c.models.setError('');

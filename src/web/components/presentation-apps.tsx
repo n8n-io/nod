@@ -66,7 +66,6 @@ export function ConnectApps({
                 ) : (
                   <Button
                     variant="secondary"
-                    size="sm"
                     aria-label={`${mine && signIn.error ? 'Try again' : 'Connect'} ${name(slug)}`}
                     disabled={Boolean(signIn.pending)}
                     onClick={() => start(slug)}

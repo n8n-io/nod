@@ -574,7 +574,6 @@ export function Apps({
                 accounts.length ? (
                   <Button
                     variant="ghost"
-                    size="sm"
                     className="app-manage"
                     data-manage-service={key}
                     data-pointer-restored={pointerRestoredService === key || undefined}
@@ -596,7 +595,6 @@ export function Apps({
                 ) : (
                   <Button
                     variant="outline"
-                    size="sm"
                     className="app-connect"
                     data-connect-service={key}
                     aria-label={`Connect ${service.name}`}
@@ -640,7 +638,6 @@ export function Apps({
         <Button
           ref={manualMcpTrigger}
           variant="outline"
-          size="sm"
           onClick={(event) => openManualMcp(event.currentTarget)}
         >
           <PlusIcon aria-hidden="true" />
@@ -658,7 +655,6 @@ export function Apps({
             <div className="notice-actions">
               <Button
                 variant="outline"
-                size="sm"
                 onClick={() => {
                   captureAnalytics('app_connection_chat_requested');
                   navigate('/');
@@ -685,7 +681,7 @@ export function Apps({
           <Notice>
             {loadError}{' '}
             {!connections && (
-              <Button variant="ghost" size="sm" disabled={loading} onClick={() => void refresh()}>
+              <Button variant="ghost" disabled={loading} onClick={() => void refresh()}>
                 Retry
               </Button>
             )}
@@ -717,7 +713,6 @@ export function Apps({
                 multiple
                 triggerLabel="Categories"
                 icon={<FilterIcon aria-hidden="true" />}
-                className="app-category-trigger"
                 value={selectedCategories}
                 options={categories.map((value) => ({ value, label: categoryLabel(value) }))}
                 labels={{
@@ -740,7 +735,6 @@ export function Apps({
                   <Button
                     key={name}
                     variant="secondary"
-                    size="sm"
                     className="app-category-chip"
                     aria-label={`Remove ${categoryLabel(name)} filter`}
                     onClick={() => toggleCategory(name)}
@@ -749,7 +743,7 @@ export function Apps({
                     <XIcon size="sm" aria-hidden="true" />
                   </Button>
                 ))}
-                <Button variant="ghost" size="sm" onClick={clearCategories}>
+                <Button variant="ghost" onClick={clearCategories}>
                   Clear all
                 </Button>
               </div>
@@ -766,7 +760,6 @@ export function Apps({
                   More apps could not be loaded. {catalogError}{' '}
                   <Button
                     variant="ghost"
-                    size="sm"
                     disabled={catalogLoading || catalogRefreshing}
                     onClick={() => void refreshCatalog()}
                   >
@@ -844,7 +837,6 @@ export function Apps({
                   actions={
                     <Button
                       variant="outline"
-                      size="sm"
                       onClick={() =>
                         onAsk(
                           query.trim()

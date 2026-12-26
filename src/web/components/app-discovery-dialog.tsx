@@ -550,7 +550,6 @@ export function AppDiscoveryDialog({
             {discovery.setupUrl && (
               <Button
                 variant="ghost"
-                size="sm"
                 className="app-discovery-setup"
                 render={<a href={discovery.setupUrl} target="_blank" rel="noopener noreferrer" />}
               >

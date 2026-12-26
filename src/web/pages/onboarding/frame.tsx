@@ -32,7 +32,7 @@ export function OnboardingFrame({
   const progressSteps = steps.filter((item) => item !== 'welcome');
   const index = progressSteps.findIndex((item) => item === step);
   return (
-    <div className="ob" data-step={step}>
+    <div className="ob" data-step={step} data-size="lg">
       {!welcome && (
         <header className="ob-header">
           <div className="ob-brand">
@@ -56,7 +56,6 @@ export function OnboardingFrame({
               <Button
                 id="feedback-launcher"
                 variant="ghost"
-                size="sm"
                 className="ob-feedback"
                 onClick={onFeedback}
                 aria-label="Report bug"

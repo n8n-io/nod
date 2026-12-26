@@ -49,7 +49,7 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
           />
         </Field>
         {error && <Notice>{error}</Notice>}
-        <Button type="submit" disabled={busy || !key.trim()}>
+        <Button type="submit" size="lg" disabled={busy || !key.trim()}>
           {busy ? 'Connecting…' : 'Connect'}
         </Button>
         <p className="server-access-note">

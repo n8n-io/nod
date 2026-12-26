@@ -129,7 +129,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
   return (
     <Button
       variant="ghost"
-      size="icon"
+      square
       aria-label={copied ? 'Copied' : label}
       title={copied ? 'Copied' : label}
       onClick={() =>
@@ -558,7 +558,7 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
             Call {shown.calls.indexOf(selected) + 1} · {callLabel(selected)} · {selected.provider} ·{' '}
             {selected.model} · {selected.messages.length} messages sent
           </span>
-          <Button variant="ghost" size="sm" onClick={() => setMessagesOpen(!messagesOpen)}>
+          <Button variant="ghost" onClick={() => setMessagesOpen(!messagesOpen)}>
             {messagesOpen ? 'Collapse all' : 'Expand all'}
           </Button>
         </div>
@@ -667,7 +667,7 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
           <div className="artifact-drawer-actions">
             <Button
               variant="ghost"
-              size="icon"
+              square
               aria-label={expanded ? 'Exit full screen' : 'Full screen'}
               title={expanded ? 'Exit full screen' : 'Full screen'}
               aria-pressed={expanded}
@@ -677,7 +677,7 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
             </Button>
             <Button
               variant="ghost"
-              size="icon"
+              square
               aria-label="Reload trace"
               title="Reload"
               disabled={!current || loading}
@@ -685,13 +685,7 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
             >
               <ArrowsClockwiseIcon />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Close trace"
-              title="Close"
-              onClick={onClose}
-            >
+            <Button variant="ghost" square aria-label="Close trace" title="Close" onClick={onClose}>
               <XIcon />
             </Button>
           </div>
@@ -735,7 +729,7 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
           value={view}
           onValueChange={setView}
           variant="underline"
-          size="compact"
+          size="sm"
           className="trace-tabs"
         />
         <div id={`${id}-panel`} role="tabpanel" className="artifact-drawer-body trace-body">

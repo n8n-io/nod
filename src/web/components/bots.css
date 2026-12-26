@@ -422,8 +422,6 @@
   margin-left: auto;
   width: auto;
   max-width: 65%;
-  min-height: 32px;
-  height: 32px;
   field-sizing: content;
   padding: 0 20px 0 0;
   border-color: transparent;
@@ -881,8 +879,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 6px 14px;
+  min-height: var(--size-control);
+  padding: 0 var(--size-control-padding);
   border: 0;
   border-radius: var(--radius-full);
   background: var(--accent-soft);

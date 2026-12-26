@@ -37,13 +37,6 @@
 .composer-right {
   gap: var(--chat-action-gap);
 }
-.composer-right > .button,
-.composer-microphone > .button,
-.stop-slot > .button {
-  width: var(--chat-action-size);
-  min-width: var(--chat-action-size);
-  height: var(--chat-action-size);
-}
 .action-menu-surface.microphone-picker {
   width: min(280px, calc(100vw - 24px));
   max-height: min(320px, var(--available-height));
@@ -60,11 +53,6 @@
 }
 .voice-recorder-header {
   justify-content: space-between;
-}
-.voice-recorder-header > .button-icon {
-  width: 28px;
-  height: 28px;
-  flex: none;
 }
 .voice-recorder-level svg,
 .recording-preview-position svg {

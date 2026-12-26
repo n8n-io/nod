@@ -209,10 +209,6 @@
   align-items: center;
   gap: 0;
 }
-.vault-inset .button-icon {
-  width: 32px;
-  height: 32px;
-}
 .vault-inset .vault-detail-actions {
   margin-right: -8px;
 }
@@ -276,10 +272,6 @@
 @media (max-width: 720px) {
   .vault-item.button {
     min-height: 60px;
-  }
-  .vault-inset .button-icon {
-    width: 40px;
-    height: 40px;
   }
 }
 .vault-seg {

@@ -77,13 +77,13 @@ a svg {
 .input {
   min-width: 0;
   width: 100%;
-  min-height: var(--input-height);
-  padding: 8px 16px;
+  min-height: var(--size-control);
+  padding: 0 var(--size-control-padding);
   border: 1px solid var(--border);
   border-radius: var(--input-radius);
   background: var(--input-background);
   color: var(--color-text);
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-control);
   transition:
     border-color 160ms ease,
     box-shadow 160ms ease;
@@ -101,10 +101,8 @@ a svg {
 .input:disabled {
   opacity: 0.55;
 }
-@media (max-width: 640px) {
-  .input {
-    min-height: 44px;
-  }
+textarea.input {
+  padding-block: 8px;
 }
 .input[data-popup-open],
 .input:focus-visible {

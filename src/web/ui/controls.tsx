@@ -8,6 +8,8 @@ import { PasswordInput } from './password-input';
 import { Tooltip, type TooltipProps } from './tooltip';
 import { XIcon } from './core-icons';
 
+export type Size = 'sm' | 'md' | 'lg';
+
 const buttonVariants = cva('button', {
   variants: {
     variant: {
@@ -17,24 +19,39 @@ const buttonVariants = cva('button', {
       outline: 'button-outline',
       destructive: 'button-destructive',
     },
-    size: { default: 'button-default', sm: 'button-sm', icon: 'button-icon' },
+    square: { true: 'button-square' },
   },
-  defaultVariants: { variant: 'default', size: 'default' },
+  defaultVariants: { variant: 'default' },
 });
 
 export function Button(
   options: useRender.ComponentProps<'button'> &
     VariantProps<typeof buttonVariants> & {
+      size?: Size;
       shortcut?: string;
       tooltipSide?: TooltipProps['side'];
       tooltipDelay?: number;
     },
 ) {
-  const { className, variant, size, render, title, shortcut, tooltipSide, tooltipDelay, ...props } =
-    options;
+  const {
+    className,
+    variant,
+    size,
+    square,
+    render,
+    title,
+    shortcut,
+    tooltipSide,
+    tooltipDelay,
+    ...props
+  } = options;
   const control = useRender({
     render: render ?? <button />,
-    props: { ...props, className: cn(buttonVariants({ variant, size }), className) },
+    props: {
+      ...props,
+      ...(size && { 'data-size': size }),
+      className: cn(buttonVariants({ variant, square }), className),
+    },
   });
   if (!('title' in options)) return control;
   return (
@@ -66,14 +83,27 @@ function fieldAria(
 
 export const Input = React.forwardRef<
   HTMLInputElement,
-  React.InputHTMLAttributes<HTMLInputElement>
->(({ className, ...props }, ref) => {
+  Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size'> & { size?: Size }
+>(({ className, size, ...props }, ref) => {
   const { label, hintId } = React.useContext(FieldContext);
   const aria = fieldAria(props, hintId);
   return props.type === 'password' ? (
-    <PasswordInput ref={ref} className={className} {...props} {...aria} revealLabel={label} />
+    <PasswordInput
+      ref={ref}
+      className={className}
+      size={size}
+      {...props}
+      {...aria}
+      revealLabel={label}
+    />
   ) : (
-    <InputPrimitive ref={ref} className={cn('input', className)} {...props} {...aria} />
+    <InputPrimitive
+      ref={ref}
+      data-size={size}
+      className={cn('input', className)}
+      {...props}
+      {...aria}
+    />
   );
 });
 Input.displayName = 'Input';
@@ -133,7 +163,7 @@ export function Notice({
         <Button
           type="button"
           variant="ghost"
-          size="icon"
+          square
           className="notice-dismiss"
           aria-label="Dismiss notification"
           onClick={onDismiss}

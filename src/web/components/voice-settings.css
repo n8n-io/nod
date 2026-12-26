@@ -29,9 +29,6 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  min-height: 38px;
-  height: 38px;
-  padding: 8px 13px;
   gap: 12px;
   font-weight: 400;
 }
@@ -43,12 +40,6 @@
 .voice-picker-trigger > svg {
   flex: none;
   color: var(--color-text-tertiary);
-}
-.voice-settings .voice-sample {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0;
 }
 .voice-choice-menu.action-menu-surface {
   width: 340px;
@@ -113,10 +104,6 @@
   color: var(--accent);
 }
 .voice-choice-menu .voice-sample {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0;
   background: transparent;
 }
 .voice-choice-menu .voice-sample[data-active='true'] {
@@ -227,33 +214,7 @@
 .voice-settings > .field-hint {
   margin-top: -6px;
 }
-.voice-spoken-row .voice-reply-options {
-  max-width: 100%;
-}
-@container account-settings (max-width: 480px) {
-  .voice-settings .voice-reply-options {
-    width: auto;
-  }
-  .voice-settings .voice-reply-options button {
-    padding-inline: 9px;
-    font-size: var(--font-size-caption);
-  }
-}
-@container account-settings (max-width: 380px) {
-}
 @media (pointer: coarse) {
-  .voice-settings .voice-picker-trigger,
-  .voice-settings .voice-sample,
-  .voice-access-button {
-    min-height: 44px;
-    height: 44px;
-  }
-  .voice-settings .voice-sample,
-  .voice-choice-menu .voice-sample {
-    width: 44px;
-    height: 44px;
-    min-height: 44px;
-  }
   .voice-choice-menu .action-menu-item {
     min-height: 44px;
   }

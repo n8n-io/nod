@@ -71,7 +71,7 @@ export function VoiceSample({
   const props = {
     type: 'button',
     variant: 'ghost',
-    size: 'icon',
+    square: true,
     className: 'voice-sample',
     'aria-label': label,
     title: label,

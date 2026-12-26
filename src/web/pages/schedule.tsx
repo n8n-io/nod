@@ -314,7 +314,7 @@ export function ScheduleRow({
         </div>
         <Button
           variant="ghost"
-          size="icon"
+          square
           className="schedule-row-run"
           disabled={
             starting ||
@@ -374,7 +374,6 @@ export function ScheduleRow({
                 {activeRun && (
                   <Button
                     variant="outline"
-                    size="sm"
                     disabled={stopping || starting}
                     aria-label={`Stop this run for ${schedule.title}`}
                     aria-busy={stopping}
@@ -386,7 +385,6 @@ export function ScheduleRow({
                 <ScheduleEditor schedule={schedule} change={change} />
                 <Button
                   variant="ghost"
-                  size="sm"
                   aria-label={`Ask Nod about ${schedule.title}`}
                   onClick={() =>
                     onAsk(
@@ -453,7 +451,6 @@ export function ScheduleDetail({
         {activeRun ? (
           <Button
             variant="outline"
-            size="sm"
             disabled={stopping || starting}
             aria-busy={stopping}
             onClick={() => void stopRun()}
@@ -462,7 +459,6 @@ export function ScheduleDetail({
           </Button>
         ) : (
           <Button
-            size="sm"
             disabled={
               starting ||
               Boolean(activeStatus && !questionMessageId) ||
@@ -481,7 +477,6 @@ export function ScheduleDetail({
         <ScheduleEditor schedule={schedule} change={change} />
         <Button
           variant="ghost"
-          size="sm"
           onClick={() =>
             onAsk(scheduleAskText(schedule, date, scheduleLabel(schedule.cron ?? '', dateFormat)))
           }
@@ -692,7 +687,6 @@ function ScheduleRunDetail({
       {run.attachmentMessageId && (
         <Button
           variant="ghost"
-          size="sm"
           className="schedule-run-files"
           onClick={() => focusMessage(run.attachmentMessageId!)}
         >
@@ -730,7 +724,6 @@ function ScheduleRuns({
           Could not load runs. {history.error}{' '}
           <Button
             variant="ghost"
-            size="sm"
             disabled={history.refreshing}
             onClick={() => void history.refresh()}
           >
@@ -759,7 +752,6 @@ function ScheduleRuns({
               <Button
                 variant="ghost"
                 className="schedule-history-more"
-                size="sm"
                 disabled={history.loadingEarlier}
                 onClick={() => void history.loadEarlier()}
               >

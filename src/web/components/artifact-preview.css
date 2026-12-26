@@ -615,11 +615,6 @@
   white-space: nowrap;
 }
 
-.artifact-zoom .button-sm {
-  min-height: 32px;
-  padding: 0 12px;
-}
-
 .artifact-zoom-fit {
   display: contents;
 }

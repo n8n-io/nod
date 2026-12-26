@@ -1404,7 +1404,12 @@ export const MessageBubble = memo(function MessageBubble({
                     {formatTime(message.createdAt, dateFormat)}
                   </time>
                 </TooltipTrigger>
-                <div className="message-actions" role="group" aria-label="Message actions">
+                <div
+                  className="message-actions"
+                  data-size="sm"
+                  role="group"
+                  aria-label="Message actions"
+                >
                   {onReply && (
                     <TooltipTrigger content="Reply">
                       <button
@@ -1543,13 +1548,7 @@ export const MessageBubble = memo(function MessageBubble({
         </div>
         {onRetry && !streaming && !modelFailure && (
           <div className="message-retry">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={answersDisabled}
-              onClick={onRetry}
-            >
+            <Button type="button" variant="outline" disabled={answersDisabled} onClick={onRetry}>
               Retry
             </Button>
           </div>
@@ -1588,7 +1587,6 @@ export const MessageBubble = memo(function MessageBubble({
               ref={quoteButton}
               type="button"
               variant="outline"
-              size="sm"
               className="selection-reply"
               style={{ position: 'fixed', ...quotePoint, zIndex: 60 }}
               onMouseDown={(event) => event.preventDefault()}

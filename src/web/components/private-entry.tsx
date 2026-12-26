@@ -179,7 +179,7 @@ export function PrivateEntryWorkspace({
             }}
           >
             <div className="private-entry-toolbar">
-              <Button variant="ghost" size="icon" aria-label="Close private entry" onClick={close}>
+              <Button variant="ghost" square aria-label="Close private entry" onClick={close}>
                 <XIcon aria-hidden="true" />
               </Button>
             </div>

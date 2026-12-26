@@ -98,7 +98,7 @@ export function FeedbackPage() {
               Dismissible notice. Dismiss it to see it go.
             </Notice>
           ) : (
-            <Button variant="outline" size="sm" onClick={() => setNotices(true)}>
+            <Button variant="outline" onClick={() => setNotices(true)}>
               Show dismissible notice again
             </Button>
           )}
@@ -142,13 +142,11 @@ export function FeedbackPage() {
                 <p role="alert">The download server returned 503 Service Unavailable.</p>
                 <p>You can keep using Nod.</p>
                 <div className="desktop-update-toast-actions">
-                  <Button type="button" size="sm">
-                    Try again
-                  </Button>
-                  <Button variant="outline" size="sm" render={<a href="#desktop-toast" />}>
+                  <Button type="button">Try again</Button>
+                  <Button variant="outline" render={<a href="#desktop-toast" />}>
                     Download Nod
                   </Button>
-                  <Button type="button" variant="ghost" size="sm">
+                  <Button type="button" variant="ghost">
                     Dismiss
                   </Button>
                 </div>
@@ -161,7 +159,7 @@ export function FeedbackPage() {
                 <strong>Using your Chrome</strong>
                 <p>docs.n8n.io · Default</p>
                 <div className="desktop-update-toast-actions">
-                  <Button type="button" size="sm" variant="secondary">
+                  <Button type="button" variant="secondary">
                     Stop
                   </Button>
                 </div>

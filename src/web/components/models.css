@@ -480,12 +480,7 @@
   }
 }
 @media (pointer: coarse) {
-  .model-option,
-  .model-key-form .button,
-  .model-connect-methods .button,
-  .model-service .button,
-  .model-service-actions .button,
-  .model-picker-trigger {
+  .model-option {
     min-height: 44px;
   }
 }
