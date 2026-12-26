@@ -1,0 +1,39 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "input": { "page": 1, "pageSize": 10 },
+  "output": {
+    "addresses": [
+      {
+        "addressLine": "Sample address, Sample City",
+        "addressTag": "Home",
+        "id": "synthetic-address",
+        "phoneNumber": "0000000000"
+      }
+    ],
+    "pagination": { "hasMore": false, "page": 1, "pageSize": 10, "total": 1, "totalPages": 1 },
+    "resolution": {
+      "candidateAddressIds": ["synthetic-address"],
+      "defaultAddressId": "synthetic-address",
+      "needsUserClarification": false,
+      "resolutionSource": "ranked_saved_address"
+    }
+  },
+  "source": "https://mcp.swiggy.com/builders/docs/reference/instamart/get_addresses/",
+  "tool": {
+    "annotations": { "readOnlyHint": true },
+    "description": "List the authenticated user's saved Swiggy delivery addresses, one page at a time.",
+    "inputSchema": {
+      "properties": {
+        "explicitAddressId": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "page": { "type": "number" },
+        "pageSize": { "type": "number" },
+        "selectedAddressId": { "type": "string" }
+      },
+      "type": "object"
+    },
+    "name": "get_addresses"
+  },
+  "type": "mcp"
+}
