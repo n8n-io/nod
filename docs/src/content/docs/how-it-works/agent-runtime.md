@@ -298,7 +298,9 @@ On the Anthropic API, Nod can mark the common tools and the instructions that pr
 
 Each [trust check](/trust/approvals/) evaluates the current action and its arguments. Nod puts the shared instructions and your recent words before the action. For a read of an app with a large schema, Nod can put the schema and rules before the arguments. The provider can reuse the shared input. Nod always asks for a new decision.
 
-For a long list of messages on the Anthropic API, Nod can mark the end of the last message separately. On the OpenAI Responses API, Nod can mark the shared policy for reuse when the model supports explicit cache boundaries. Nod leaves the cache settings for ChatGPT subscriptions unchanged.
+For a long list of messages on the Anthropic API, Nod can mark the end of the last message separately. On the OpenAI Responses API, Nod can mark the shared policy for reuse when the model supports explicit cache boundaries.
+
+With **Sign in with ChatGPT**, Nod sends a cache key and leaves the cache lifetime to OpenAI. Even when Pi requests long retention, the subscription request omits both the lifetime and explicit cache boundaries. To see how many input tokens OpenAI reported reusing for a request, check `cacheReadTokens` in its model usage record.
 
 When a model's cache lifetime is known, as for Anthropic, the chat's Pi session stays open after a turn so Pi can keep a large conversation's cache warm for up to 30 minutes. Each refresh gets one Usage record, even if it fails or is cancelled. A cancelled refresh stays unknown if its usage has not arrived. Stop does not wait for a later reply.
 
