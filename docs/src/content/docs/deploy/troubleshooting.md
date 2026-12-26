@@ -45,9 +45,9 @@ Another program uses port `4310`. Set another `PORT` in `.env` and [apply the co
 
 ### This host is not permitted.
 
-When `NOD_PUBLIC_URL` is set to an HTTPS or remote address, Nod answers only at that exact host. A request for any other host gets this error, including `127.0.0.1`, `localhost`, or a reverse proxy that changes the `Host` header. When `NOD_PUBLIC_URL` is an HTTP loopback origin (such as the Docker default `http://localhost:4310`) or is unset, Nod accepts `localhost`, `127.0.0.1` and `[::1]` on that port.
+When `NOD_PUBLIC_URL` is set to an HTTPS or remote address, Nod answers at that exact host and also at `localhost`, `127.0.0.1` and `[::1]` on its `PORT` for an SSH tunnel. A request for any other host gets this error. When `NOD_PUBLIC_URL` is an HTTP loopback origin (such as the Docker default `http://localhost:4310`) or is unset, Nod accepts `localhost`, `127.0.0.1` and `[::1]` on that port.
 
-Open Nod at the configured address, and make sure a reverse proxy passes the public `Host` header through unchanged. To use another address, change `NOD_PUBLIC_URL` and [apply the configuration](/deploy/configuration/#apply-configuration-changes). Nod accepts one remote address at a time.
+Open Nod at the configured address. A reverse proxy can pass the public `Host` header or set `Host` to `localhost`, `127.0.0.1` or `[::1]` on `PORT`; any other `Host` gets this error. To use another address, change `NOD_PUBLIC_URL` and [apply the configuration](/deploy/configuration/#apply-configuration-changes). Nod accepts one remote address at a time.
 
 ### You lost the access link
 

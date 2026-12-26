@@ -107,7 +107,7 @@ On your own computer, open a tunnel to the server:
 ssh -L 4310:127.0.0.1:4310 <user>@<server-address>
 ```
 
-Keep that connection open and visit `http://localhost:4310`. Leave `NOD_PUBLIC_URL` at its local default for this setup. The token is still required.
+Keep that connection open and visit `http://localhost:4310`. This works whether `NOD_PUBLIC_URL` is left at its local default or set to an HTTPS address. The token is still required.
 
 To use another port, change `PORT` in `.env` and use that port in the tunnel and browser address. The default `NOD_PUBLIC_URL` follows `PORT`.
 
