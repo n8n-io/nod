@@ -10873,13 +10873,14 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createRoot } = await import('react-dom/client');
       const { sessionStore } = await import('./src/web/lib/session.ts');
       const { useAppState } = await import('./src/web/hooks/use-app-state.ts');
+      const { streamsForChat } = await import('./src/web/lib/streams.ts');
       const { Chat } = await import('./src/web/pages/chat.tsx');
       await sessionStore.refresh();
       let app;
       function Screen() {
         app = useAppState(ownerId);
         return app.state ? createElement(Chat, {
-          ownerId, state: app.state, streams: app.streams,
+          ownerId, state: app.state, streams: streamsForChat(app.streams, null),
           refresh: app.refresh, resetConversation: app.resetConversation,
         }) : createElement('p', null, 'Loading');
       }
@@ -10959,6 +10960,40 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.ok(document.querySelector('[data-message-id="after-timeout"]'));
         await complete(timedOut, state([message('timed-out-reply', 'Synthetic expired reply')]));
         assert.equal(document.querySelector('[data-message-id="timed-out-reply"]'), null);
+
+        const streaming = [
+          { id: 'finished-turn', status: 'succeeded' },
+          { id: 'waiting-turn', status: 'waiting' },
+          { id: 'active-turn', status: 'running' },
+        ];
+        await act(async () => {
+          for (const turn of streaming)
+            event({ type: 'delta', threadId, turnId: turn.id, streamId: turn.id + '-draft',
+              text: 'Synthetic fragment from ' + turn.id });
+          await new Promise(resolve => requestAnimationFrame(resolve));
+        });
+        const showsFragment = id => document.body.textContent.includes('Synthetic fragment from ' + id);
+        for (const turn of streaming) assert.equal(showsFragment(turn.id), true);
+        const source = sources.at(-1);
+        source.readyState = 0;
+        await act(async () => source.onerror());
+        assert.equal(app.connected, false);
+        source.readyState = 1;
+        await act(async () => source.onopen());
+        const beforeReconnect = reads.length;
+        await act(async () => event({ type: 'refresh', eventRevision: 'reconnected' }));
+        assert.equal(reads.length, beforeReconnect + 1);
+        const final = { ...message('final-after-reconnect', 'Synthetic final answer'),
+          turnId: streaming[0].id, streamId: 'persisted-final-stream' };
+        await complete(reads.at(-1), { ...state([final]), turns: streaming.map(turn => ({
+          ...turn, source: 'user', createdAt: final.createdAt,
+        })) });
+        assert.equal(app.connected, true);
+        assert.ok(document.querySelector('[data-message-id="final-after-reconnect"]'));
+        assert.equal(showsFragment('finished-turn'), false);
+        assert.equal(showsFragment('waiting-turn'), false);
+        assert.equal(showsFragment('active-turn'), true);
+
         await act(async () => event({ type: 'refresh' }));
         const old = reads.at(-1);
         await act(async () => event({ type: 'refresh' }));

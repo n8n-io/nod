@@ -50,7 +50,7 @@ export function persistedStreams(state: AppState): StreamAction {
     threadId: state.threadId,
     streamIds: state.messages.flatMap((message) => (message.streamId ? [message.streamId] : [])),
     discardedTurnIds: state.turns
-      .filter((turn) => turn.status === 'failed' || turn.status === 'cancelled')
+      .filter((turn) => turn.status !== 'queued' && turn.status !== 'running')
       .map((turn) => turn.id),
     activeBotIds: (state.bots ?? []).map((bot) => bot.id),
     clearedAt: state.chatClearedAt ?? null,
