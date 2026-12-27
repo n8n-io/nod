@@ -155,7 +155,14 @@ if (!archive) {
   await rm(`${path}.tmp`, { force: true });
   const images = ['images/postgres.tar.zst', 'images/workspace.tar.zst', 'images/browser.tar.zst'];
   await create(
-    { cwd: assets, file: `${path}.tmp`, gzip: { level: 6 }, portable: true, noMtime: true },
+    {
+      cwd: assets,
+      file: `${path}.tmp`,
+      gzip: { level: 6 },
+      portable: true,
+      noMtime: true,
+      strict: true,
+    },
     files.map((entry) => entry.path).sort((a, b) => images.indexOf(a) - images.indexOf(b)),
   );
   await rename(`${path}.tmp`, path);

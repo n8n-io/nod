@@ -1,18 +1,25 @@
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip } from 'node:zlib';
 import { list } from 'tar';
 
 export async function imageIdentities(file, references, { architecture, revision }) {
   const entries = new Map();
-  await list({
-    file,
-    filter: (path, entry) =>
-      entry.type === 'File' &&
-      entry.size <= 1024 ** 2 &&
-      (['index.json', 'manifest.json'].includes(path) ||
-        /^blobs\/sha256\/[a-f0-9]{64}$/.test(path)),
-    onEntry: async (entry) => {
-      entries.set(entry.path, Buffer.from(await entry.bytes()));
-    },
+  await pipeline(createReadStream(file), createGunzip(), async (archive) => {
+    const chunks = archive[Symbol.asyncIterator]();
+    await list({
+      input: { [Symbol.asyncIterator]: () => ({ next: () => chunks.next() }) },
+      filter: (path, entry) =>
+        entry.type === 'File' &&
+        entry.size <= 1024 ** 2 &&
+        (['index.json', 'manifest.json'].includes(path) ||
+          /^blobs\/sha256\/[a-f0-9]{64}$/.test(path)),
+      onEntry: async (entry) => {
+        entries.set(entry.path, Buffer.from(await entry.bytes()));
+      },
+    });
+    while (!(await chunks.next()).done);
   });
   const hash = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
   const blob = (digest) => {
