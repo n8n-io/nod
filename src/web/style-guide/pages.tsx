@@ -1,9 +1,16 @@
 import type { ComponentType } from 'react';
 import { ButtonPage, TextLinkPage, ActionMenuPage } from './actions';
-import { ActionCardPage, IntegrationCardPage, ConnectRowPage, SettingRowPage } from './cards';
+import {
+  ActionCardPage,
+  AnswerChoicesPage,
+  IntegrationCardPage,
+  ConnectRowPage,
+  SettingRowPage,
+} from './cards';
 import {
   NoticePage,
   LoadingPage,
+  LiveLinePage,
   StatusPage,
   DesktopToastPage,
   SetupProgressPage,
@@ -18,7 +25,13 @@ import {
   InlineNamePage,
 } from './forms';
 import { ColourPage, TextSizesPage, AvatarsPage, LogosPage, BrandPage } from './foundations';
-import { TabsPage, SegmentedControlPage, FilterChipsPage } from './navigation';
+import {
+  TabsPage,
+  SegmentedControlPage,
+  FilterChipsPage,
+  PageHeaderPage,
+  SubpagePage,
+} from './navigation';
 import { DialogPage, TooltipPage } from './overlays';
 import { IconsPage } from './icons';
 
@@ -79,6 +92,8 @@ export const groups: { title: string; pages: GuidePage[] }[] = [
         Page: SegmentedControlPage,
       },
       { id: 'filters', title: 'FilterChips', Page: FilterChipsPage },
+      { id: 'page-header', title: 'PageHeader', Page: PageHeaderPage },
+      { id: 'subpage', title: 'SubpageHeading and SubpageLink', Page: SubpagePage },
     ],
   },
   {
@@ -93,6 +108,7 @@ export const groups: { title: string; pages: GuidePage[] }[] = [
     pages: [
       { id: 'notices', title: 'Notice', Page: NoticePage },
       { id: 'loading', title: 'Loading and Skeleton', Page: LoadingPage },
+      { id: 'live-line', title: 'LiveLine', Page: LiveLinePage },
       {
         id: 'status',
         title: 'Status marks',
@@ -114,6 +130,11 @@ export const groups: { title: string; pages: GuidePage[] }[] = [
     title: 'Cards and rows',
     pages: [
       { id: 'action-card', title: 'ActionCard', Page: ActionCardPage },
+      {
+        id: 'answer-choices',
+        title: 'AnswerChoices and ChoiceAnswer',
+        Page: AnswerChoicesPage,
+      },
       {
         id: 'integration',
         title: 'IntegrationCard',

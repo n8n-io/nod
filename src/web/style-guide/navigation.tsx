@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { PageHeader } from '../components/page-title';
+import { SubpageHeading, SubpageLink } from '../components/settings-subpage';
+import { Button } from '../ui/button';
+import { SearchField } from '../ui/search-field';
 import { FilterChips } from '../ui/filter-chips';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Tabs, TabsList } from '../ui/tabs';
@@ -92,5 +96,73 @@ export function FilterChipsPage() {
         onValueChange={setFilter}
       />
     </Section>
+  );
+}
+
+export function PageHeaderPage() {
+  const [search, setSearch] = useState('');
+  return (
+    <>
+      <Section title="Default">
+        <Grid columns={2}>
+          <Cell label="Title only" wide>
+            <PageHeader path="/usage" />
+          </Cell>
+          <Cell label="With subtitle" wide>
+            <PageHeader path="/tasks" />
+          </Cell>
+        </Grid>
+      </Section>
+      <Section title="Large">
+        <Grid columns={2}>
+          <Cell label="Title only" wide>
+            <PageHeader path="/channels" large />
+          </Cell>
+          <Cell label="With search" wide>
+            <PageHeader path="/apps" large>
+              <SearchField
+                className="page-header-search"
+                aria-label="Search apps"
+                placeholder="Search apps"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onClear={() => setSearch('')}
+              />
+            </PageHeader>
+          </Cell>
+        </Grid>
+      </Section>
+    </>
+  );
+}
+
+const subpagePath = '/style-guide.html#subpage';
+
+export function SubpagePage() {
+  return (
+    <>
+      <Section title="SubpageHeading">
+        <SubpageHeading title="Blocked apps" parent="Computer use" parentPath={subpagePath} />
+        <SubpageHeading title="Spending history" parent="Usage" parentPath={subpagePath}>
+          <Button variant="ghost">Export</Button>
+        </SubpageHeading>
+      </Section>
+      <Section title="SubpageLink">
+        <div>
+          <SubpageLink
+            label="Blocked apps"
+            description="Apps Nod never uses."
+            value="None"
+            path={subpagePath}
+          />
+          <SubpageLink
+            label="Websites"
+            description="Websites Nod can open in Chrome."
+            value="12"
+            path={subpagePath}
+          />
+        </div>
+      </Section>
+    </>
   );
 }

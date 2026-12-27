@@ -6,12 +6,13 @@ import { Loading, Skeleton } from '../ui/loading';
 import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { ChoiceBadge } from '../components/choice';
+import { LiveLine } from '../components/live-line';
 import { TaskMark } from '../components/task-mark';
 import { StatusIcon, statusLabels } from '../components/turn-status';
 import { SetupProgress } from '../components/setup-progress';
 import { ArrowUpIcon } from '../ui/core-icons';
 import { taskLabels } from '../../shared/task-status';
-import { type TaskStatus, type TurnStatus } from '../../shared/contracts';
+import { type Activity, type TaskStatus, type TurnStatus } from '../../shared/contracts';
 import { Cell, Grid, Section } from './parts';
 
 const turnStatuses: TurnStatus[] = [
@@ -130,6 +131,68 @@ export function LoadingPage() {
             <Skeleton style={{ width: '70%' }} />
             <Skeleton style={{ width: '45%' }} />
           </span>
+        </Cell>
+      </Grid>
+    </Section>
+  );
+}
+
+function activity(details: Partial<Activity>): Activity {
+  const now = new Date().toISOString();
+  return {
+    turnId: 'example',
+    taskId: null,
+    title: null,
+    step: null,
+    site: null,
+    since: now,
+    doing: 'tool',
+    quietSince: now,
+    ...details,
+  };
+}
+
+const recentActivity = [
+  { id: 'search', summary: 'Searched for trains to Turku', site: 'example.com' },
+  { id: 'compare', summary: 'Compared the morning departures', site: null },
+];
+
+export function LiveLinePage() {
+  const [examples] = useState(() => [
+    { label: 'Idle words', item: activity({ doing: 'model' }) },
+    { label: 'Queued', item: activity({ doing: 'queued' }) },
+    { label: 'Step', item: activity({ step: 'Checking your calendar' }) },
+    {
+      label: 'Step with site',
+      item: activity({ step: 'Comparing train times', site: 'example.com' }),
+    },
+    {
+      label: 'Quiet for 4 minutes',
+      item: activity({
+        step: 'Reading the report',
+        quietSince: new Date(Date.now() - 4 * 60_000).toISOString(),
+      }),
+    },
+    {
+      label: 'Recent activity (click to open)',
+      item: activity({ step: 'Picking the best train', recent: recentActivity }),
+    },
+  ]);
+  return (
+    <Section>
+      <Grid columns={2}>
+        {examples.map(({ label, item }) => (
+          <Cell key={label} label={label}>
+            <LiveLine item={item} />
+          </Cell>
+        ))}
+        <Cell label="Clipped (click to open)" wide>
+          <LiveLine
+            clipped
+            item={activity({
+              step: 'Comparing every morning and afternoon departure with the meetings in your calendar, the walking time to the station and the price of each ticket',
+            })}
+          />
         </Cell>
       </Grid>
     </Section>

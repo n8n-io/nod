@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BrandMark } from '../components/brand';
-import { NodGlyph } from '../ui/motion';
+import { Button } from '../ui/button';
+import { NodGlyph, Rise } from '../ui/motion';
 import { BotAvatar, NodAvatar } from '../components/bot-avatar';
 import { ServiceLogo } from '../components/service-logo';
 import { FileGlyph } from '../components/attachment-glyph';
@@ -366,27 +367,47 @@ export function LogosPage() {
 }
 
 export function BrandPage() {
+  const [shown, setShown] = useState(true);
   return (
-    <Section>
-      <Grid>
-        <Cell label="BrandMark">
-          <BrandMark />
-        </Cell>
-        <Cell label="BrandMark small">
-          <BrandMark small />
-        </Cell>
-        {(['idle', 'thinking', 'still', 'bounce'] as const).map((mode) => (
-          <Cell key={mode} label={`NodGlyph ${mode}`}>
-            <NodGlyph size={48} mode={mode} />
+    <>
+      <Section title="Brand">
+        <Grid>
+          <Cell label="BrandMark">
+            <BrandMark />
           </Cell>
-        ))}
-        <Cell label="NodGlyph progress 40%">
-          <NodGlyph size={48} mode="bounce" progress={0.4} />
-        </Cell>
-        <Cell label="NodGlyph waiting">
-          <NodGlyph size={48} mode="bounce" progress={0.4} waiting />
-        </Cell>
-      </Grid>
-    </Section>
+          <Cell label="BrandMark small">
+            <BrandMark small />
+          </Cell>
+          {(['idle', 'thinking', 'still', 'bounce'] as const).map((mode) => (
+            <Cell key={mode} label={`NodGlyph ${mode}`}>
+              <NodGlyph size={48} mode={mode} />
+            </Cell>
+          ))}
+          <Cell label="NodGlyph progress 40%">
+            <NodGlyph size={48} mode="bounce" progress={0.4} />
+          </Cell>
+          <Cell label="NodGlyph waiting">
+            <NodGlyph size={48} mode="bounce" progress={0.4} waiting />
+          </Cell>
+        </Grid>
+      </Section>
+      <Section title="Rise">
+        <p className="gallery-note">
+          Items rise in one after another. Hide them, then show them again.
+        </p>
+        <div>
+          <Button variant="secondary" onClick={() => setShown((current) => !current)}>
+            {shown ? 'Hide' : 'Show'}
+          </Button>
+        </div>
+        <div className="gallery-stack">
+          {['First', 'Second', 'Third'].map((label, index) => (
+            <Rise key={label} show={shown} index={index}>
+              {label}
+            </Rise>
+          ))}
+        </div>
+      </Section>
+    </>
   );
 }

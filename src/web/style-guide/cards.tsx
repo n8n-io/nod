@@ -4,10 +4,18 @@ import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
 import Select from '../ui/select';
 import { SettingRow } from '../ui/setting-row';
-import { ActionCard } from '../components/action-card';
+import { ActionCard, ApprovalCard, ApprovalFields } from '../components/action-card';
+import { AnswerChoices } from '../components/answer-choices';
+import { ChoiceAnswer } from '../components/choice';
 import { IntegrationCard } from '../components/integration-card';
 import { ConnectRow } from '../components/connect-row';
 import { Cell, Grid, Section, selectOptions, type Repeat } from './parts';
+
+const emailFields = [
+  { label: 'To', value: 'alex@example.com' },
+  { label: 'Subject', value: 'Friday plans' },
+];
+const emailBody = 'Hi Alex,\n\nDoes lunch at noon on Friday still work for you?';
 
 export function ActionCardPage() {
   return (
@@ -25,18 +33,21 @@ export function ActionCardPage() {
               </div>
             }
           >
-            <p>To: alex@example.com · Subject: Friday plans</p>
+            <ApprovalFields fields={emailFields} body={emailBody} />
           </ActionCard>
         </Cell>
         <Cell label="Settled" wide>
-          <ActionCard
-            label="Sent email"
-            title="Email sent"
-            logo={<ServiceLogo slug="gmail" size="md" />}
-            settled
+          <ApprovalCard
+            approval={{
+              id: 'example',
+              state: 'done',
+              title: 'Send email',
+              app: 'Gmail',
+              slug: 'gmail',
+            }}
           >
-            <p>To: alex@example.com · Subject: Friday plans</p>
-          </ActionCard>
+            <ApprovalFields fields={emailFields} body={emailBody} />
+          </ApprovalCard>
         </Cell>
         <Cell label="Body only" wide>
           <ActionCard label="Note">
@@ -45,6 +56,89 @@ export function ActionCardPage() {
         </Cell>
       </Grid>
     </Section>
+  );
+}
+
+const answerOptions = [
+  { id: '00000000-0000-4000-8000-000000000001', label: 'Friday morning' },
+  {
+    id: '00000000-0000-4000-8000-000000000002',
+    label: 'Friday afternoon',
+    description: 'After the team lunch',
+  },
+  { id: '00000000-0000-4000-8000-000000000003', label: 'Next week' },
+];
+const singleChoice = { multiple: false, options: answerOptions };
+const multipleChoice = { multiple: true, options: answerOptions };
+const answerQuestion = { id: 'example', text: 'When should I book the train?' };
+
+export function AnswerChoicesPage() {
+  return (
+    <>
+      <Section title="AnswerChoices">
+        <Grid columns={2}>
+          <Cell label="Pick one (click to answer)" wide>
+            <AnswerChoices
+              choices={singleChoice}
+              question={answerQuestion}
+              title={answerQuestion.text}
+              track={false}
+              onAnswer={async () => true}
+              onDismiss={async () => true}
+            />
+          </Cell>
+          <Cell label="Pick several" wide>
+            <AnswerChoices
+              choices={multipleChoice}
+              question={answerQuestion}
+              title="Which times work for you?"
+              track={false}
+              onAnswer={async () => true}
+            />
+          </Cell>
+          <Cell label="Disabled" wide>
+            <AnswerChoices
+              choices={singleChoice}
+              question={answerQuestion}
+              title={answerQuestion.text}
+              track={false}
+              disabled
+              onAnswer={async () => true}
+            />
+          </Cell>
+          <Cell label="Send fails (click to show error)" wide>
+            <AnswerChoices
+              choices={singleChoice}
+              question={answerQuestion}
+              title={answerQuestion.text}
+              track={false}
+              onAnswer={async () => false}
+            />
+          </Cell>
+        </Grid>
+      </Section>
+      <Section title="ChoiceAnswer">
+        <Grid columns={2}>
+          <Cell label="One choice" wide>
+            <ChoiceAnswer
+              choices={singleChoice}
+              answer={{ choiceIds: [answerOptions[0]!.id] }}
+              title={answerQuestion.text}
+            />
+          </Cell>
+          <Cell label="Several choices and a written answer" wide>
+            <ChoiceAnswer
+              choices={multipleChoice}
+              answer={{
+                choiceIds: [answerOptions[0]!.id, answerOptions[1]!.id],
+                text: 'Not before 9:00',
+              }}
+              title="Which times work for you?"
+            />
+          </Cell>
+        </Grid>
+      </Section>
+    </>
   );
 }
 

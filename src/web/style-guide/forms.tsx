@@ -6,6 +6,7 @@ import { SearchField } from '../ui/search-field';
 import { Checkbox } from '../ui/checkbox';
 import { Switch } from '../ui/switch';
 import { TimePicker } from '../ui/time-picker';
+import { TimeZonePicker } from '../ui/time-zone-picker';
 import { InlineName } from '../components/inline-name';
 import { MagnifyingGlassIcon } from '../ui/common-icons';
 import Select from '../ui/select';
@@ -156,6 +157,7 @@ export function SearchFieldPage() {
 }
 
 export function SelectPage() {
+  const [zone, setZone] = useState('Europe/Helsinki');
   const [repeat, setRepeat] = useState<Repeat | ''>('weekly');
   const [city, setCity] = useState('europe/helsinki');
   const [cities, setCities] = useState(['europe/berlin', 'asia/tokyo']);
@@ -266,6 +268,16 @@ export function SelectPage() {
               onValueChange={() => {}}
               disabled
             />
+          </Cell>
+        </Grid>
+      </Section>
+      <Section title="TimeZonePicker">
+        <Grid>
+          <Cell label="With value" wide>
+            <TimeZonePicker value={zone} onValueChange={setZone} />
+          </Cell>
+          <Cell label="Disabled" wide>
+            <TimeZonePicker value="UTC" onValueChange={() => {}} disabled />
           </Cell>
         </Grid>
       </Section>
