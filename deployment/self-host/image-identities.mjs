@@ -10,10 +10,8 @@ export async function imageIdentities(file, references, { architecture, revision
       entry.size <= 1024 ** 2 &&
       (['index.json', 'manifest.json'].includes(path) ||
         /^blobs\/sha256\/[a-f0-9]{64}$/.test(path)),
-    onReadEntry: (entry) => {
-      const chunks = [];
-      entry.on('data', (chunk) => chunks.push(chunk));
-      entry.on('end', () => entries.set(entry.path, Buffer.concat(chunks)));
+    onEntry: async (entry) => {
+      entries.set(entry.path, Buffer.from(await entry.bytes()));
     },
   });
   const hash = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
