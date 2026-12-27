@@ -106,9 +106,6 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
       if (!controller.signal.aborted) setBusy(false);
     }
   }
-  function retry() {
-    if (retryable) void remove(true);
-  }
   function close() {
     setOpen(false);
     setRetryable(false);
@@ -154,7 +151,7 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
                 Check status
               </Button>
               {retryable && (
-                <Button variant="destructive" disabled={busy} onClick={retry}>
+                <Button variant="destructive" disabled={busy} onClick={() => void remove(true)}>
                   Try deleting again
                 </Button>
               )}

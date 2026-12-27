@@ -1,4 +1,3 @@
-import { focusMessage } from '../lib/bots';
 import {
   createContext,
   useCallback,
@@ -1597,7 +1596,6 @@ function ReviewCard({
 export function Memory({
   section = 'notes',
   onDone,
-  onDirtyChange,
   onOpenSource,
   onOpenSkills,
   importRequest = 0,
@@ -1606,7 +1604,6 @@ export function Memory({
 }: {
   section?: Section;
   onDone(): void;
-  onDirtyChange?(dirty: boolean): void;
   onOpenSource?(messageId: string, view: MemoryNavigationState, botId?: string): void;
   onOpenSkills?(): void;
   importRequest?: number;
@@ -1667,22 +1664,16 @@ export function Memory({
   });
   const locked = dirty || saving > 0;
   function openSource(messageId: string, botId?: string) {
-    if (onOpenSource)
-      onOpenSource(
-        messageId,
-        {
-          stage,
-          query,
-          selection: selectionRef.current ?? null,
-        },
-        botId,
-      );
-    else focusMessage(messageId, botId);
+    onOpenSource?.(
+      messageId,
+      {
+        stage,
+        query,
+        selection: selectionRef.current ?? null,
+      },
+      botId,
+    );
   }
-  useEffect(() => {
-    onDirtyChange?.(dirty || saving > 0 || exporting);
-    return () => onDirtyChange?.(false);
-  }, [dirty, saving, exporting, onDirtyChange]);
 
   async function send(path: string, method: string, body?: object) {
     const request = new AbortController();

@@ -274,8 +274,6 @@ function AvatarField({
   const available = useClayAvailable();
   const [menuOpen, setMenuOpen] = useState(false);
   const [clayOpen, setClayOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const customizing = useRef(false);
   const openMenu = () => {
     customizing.current = false;
@@ -284,16 +282,8 @@ function AvatarField({
   const customize = () => {
     customizing.current = true;
     setMenuOpen(false);
-    setError('');
     setClayOpen(true);
   };
-  useEffect(() => {
-    if (!available && clayOpen && !bot) {
-      setClayOpen(false);
-      openMenu();
-    }
-  }, [available, clayOpen, bot]);
-  const fallback = parseClayAvatar(avatar) ?? defaultBotClayAvatar;
   return (
     <span className="avatar-wrap">
       <Popover.Root
@@ -341,36 +331,7 @@ function AvatarField({
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
-      {bot
-        ? clayOpen && <EditBotDialog bot={bot} onClose={() => setClayOpen(false)} />
-        : available && (
-            <ClayAvatarDialog
-              open={clayOpen}
-              mode="edit"
-              title={`Edit ${name}`}
-              initialName={name}
-              canEditName={false}
-              avatar={avatar}
-              fallbackAvatar={fallback}
-              busy={busy}
-              error={error}
-              onClearError={() => setError('')}
-              onOpenChange={setClayOpen}
-              onSubmit={async ({ avatar: next }) => {
-                setBusy(true);
-                setError('');
-                try {
-                  await onPick(next);
-                  toast('Avatar updated');
-                  setClayOpen(false);
-                } catch (cause) {
-                  setError(errorMessage(cause));
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            />
-          )}
+      {bot && clayOpen && <EditBotDialog bot={bot} onClose={() => setClayOpen(false)} />}
     </span>
   );
 }

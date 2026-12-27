@@ -14,11 +14,6 @@
   line-height: 1.35;
   overflow-wrap: break-word;
 }
-.card-count {
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-caption);
-  font-variant-numeric: tabular-nums;
-}
 .card-status {
   flex: none;
   margin-left: auto;
@@ -47,7 +42,6 @@
   background: var(--error-soft);
 }
 .card-band {
-  margin: 0;
   padding: 12px 16px;
 }
 .card-band + .card-band {
@@ -71,7 +65,6 @@
   min-height: 48px;
   padding: 10px 0;
   border-top: 1px solid var(--border);
-  background: transparent;
 }
 .card-pick-input .choice-card-badge {
   width: 18px;
@@ -93,12 +86,8 @@
 .card-pick-write {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0;
-  border: 0;
   outline: none;
   color: var(--color-text);
-  background: transparent;
-  font: inherit;
   font-size: var(--font-size-body);
   line-height: 20px;
 }
@@ -122,7 +111,6 @@
   margin-left: auto;
 }
 .card-pick-hint {
-  margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-body);
   line-height: 18px;
@@ -181,9 +169,6 @@
   display: grid;
   grid-template-columns: repeat(var(--tiles, 2), minmax(0, 1fr));
   gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .card-tiles[data-count='3'] {
   --tiles: 3;
@@ -196,25 +181,19 @@
   height: 100%;
   padding: 12px 14px 14px;
   background: var(--color-bg-subtle);
-  font: inherit;
   border: 1px solid var(--border);
   border-radius: 12px;
   color: inherit;
   text-align: left;
-  text-decoration: none;
 }
 .message-presentation .card-tile > * {
   align-self: stretch;
   justify-content: flex-start;
 }
-.message-presentation button.card-tile {
-  cursor: pointer;
-}
 .message-presentation .card-tile:has(.card-tile-image) {
   overflow: hidden;
 }
 .card-tile-image {
-  display: block;
   margin: -12px -14px 8px;
   width: calc(100% + 28px);
   max-width: none;
@@ -279,9 +258,6 @@ img:is(.card-thumb[data-logo], .card-contender-image) {
   box-shadow: 0 0 0 1px var(--brand);
   background: color-mix(in srgb, var(--brand) 7%, var(--color-bg-subtle));
 }
-.card-items[data-gutter='choice'] li[data-chosen] {
-  background: color-mix(in srgb, var(--brand) 6%, var(--surface-raised));
-}
 :is(.card-tiles, .card-items)[data-settled] li:not([data-chosen]) {
   opacity: 0.5;
 }
@@ -341,7 +317,6 @@ img:is(.card-thumb[data-logo], .card-contender-image) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 12px 16px;
-  margin: 0;
 }
 .card-stats > div {
   display: flex;
@@ -354,7 +329,6 @@ img:is(.card-thumb[data-logo], .card-contender-image) {
   font-size: var(--font-size-caption);
 }
 .card-stats dd {
-  margin: 0;
   font-size: var(--font-size-title);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -369,9 +343,6 @@ img:is(.card-thumb[data-logo], .card-contender-image) {
   margin-top: 10px;
 }
 .card-items {
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .card-items > li + li {
   border-top: 1px solid var(--border);
@@ -383,13 +354,8 @@ img:is(.card-thumb[data-logo], .card-contender-image) {
   width: 100%;
   min-height: 48px;
   padding: 10px 0;
-  border: 0;
-  border-radius: 0;
   color: inherit;
-  background: transparent;
-  font: inherit;
   text-align: left;
-  text-decoration: none;
 }
 .card-items li[data-tall] .card-row {
   align-items: flex-start;
@@ -397,10 +363,6 @@ img:is(.card-thumb[data-logo], .card-contender-image) {
 }
 .card-items li[data-tall] .card-dot {
   margin-top: 8px;
-}
-button.card-row,
-a.card-row {
-  cursor: pointer;
 }
 .card-dot {
   flex: 0 0 auto;
@@ -507,14 +469,9 @@ a.card-row {
 }
 .card-open.button {
   justify-self: start;
-  gap: 6px;
   color: var(--control-foreground);
 }
-.card-open.button:hover:not(:disabled) {
-  color: var(--color-text);
-}
 .card-detail p {
-  margin: 0;
   color: var(--color-text-secondary);
 }
 .card-times {
@@ -588,9 +545,6 @@ a.card-row {
   flex: 1 1 auto;
   min-width: 0;
 }
-.card-row[data-choice] {
-  cursor: pointer;
-}
 .card-row[data-choice][aria-disabled] {
   cursor: default;
 }
@@ -600,12 +554,8 @@ a.card-row {
   flex: 0 0 32px;
   height: 32px;
   margin: 8px 6px 0 0;
-  padding: 0;
-  border: 0;
   border-radius: var(--control-radius);
   color: var(--color-text-tertiary);
-  background: transparent;
-  cursor: pointer;
 }
 .card-items li[data-open] .card-toggle svg {
   transform: rotate(180deg);
@@ -649,7 +599,6 @@ a.card-row {
   display: grid;
 }
 .card-map-tiles img {
-  display: block;
   width: 100%;
   height: 100%;
   user-select: none;
@@ -672,7 +621,6 @@ a.card-row {
   font-variant-numeric: tabular-nums;
   box-shadow: var(--shadow-sm);
   transform: translate(-50%, -50%);
-  cursor: pointer;
   transition: transform 120ms ease;
 }
 .card-map-pin[aria-pressed='true'] {
@@ -690,7 +638,6 @@ a.card-row {
   background: color-mix(in srgb, var(--surface-raised) 80%, transparent);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
-  text-decoration: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .card-map-pin {
@@ -716,11 +663,6 @@ a.card-row {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   font-weight: 400;
-}
-.card-journey ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .card-journey li {
   position: relative;
@@ -748,7 +690,6 @@ a.card-row {
   left: 71px;
   width: 10px;
   height: 10px;
-  box-sizing: border-box;
   border: 2px solid var(--color-text-tertiary);
   border-radius: 50%;
   background: transparent;
@@ -785,7 +726,6 @@ a.card-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  margin: 0;
   line-height: 1.45;
 }
 .card-facts > div {
@@ -803,7 +743,6 @@ a.card-row {
 }
 .card-facts dd {
   min-width: 0;
-  margin: 0;
   text-align: right;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
@@ -841,7 +780,6 @@ a.card-row {
   gap: 6px;
 }
 .card-fact-copy code {
-  font-family: var(--font-mono);
   font-size: var(--font-size-body);
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -852,21 +790,13 @@ a.card-row {
   justify-content: center;
   width: 24px;
   height: 24px;
-  padding: 0;
-  border: 0;
   border-radius: 6px;
   color: var(--color-text-tertiary);
-  background: transparent;
-  cursor: pointer;
   flex: none;
 }
 .card-copy:hover {
   color: var(--color-text);
   background: var(--fill-hover);
-}
-.card-copy:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
 .card-band.card-reference {
   display: flex;
@@ -887,7 +817,6 @@ a.card-row {
   font-size: var(--font-size-caption);
 }
 .card-reference-value {
-  font-family: var(--font-mono);
   font-size: var(--font-size-body);
   font-weight: 550;
   letter-spacing: 0.015em;
@@ -905,18 +834,12 @@ a.card-row {
   border-radius: var(--radius-full);
   color: var(--color-text-secondary);
   background: var(--surface-raised);
-  font: inherit;
   font-size: var(--font-size-caption);
   font-weight: 500;
-  cursor: pointer;
 }
 .card-reference-copy:hover {
   color: var(--color-text);
   border-color: var(--border-strong);
-}
-.card-reference-copy:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
 .card-band.card-action-bar {
   display: flex;
@@ -925,20 +848,12 @@ a.card-row {
   gap: 12px;
 }
 .card-action-link.button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   min-width: 0;
   max-width: 100%;
   color: var(--control-foreground);
-  text-decoration: none;
 }
 .card-action-link.button:hover {
-  color: var(--color-text);
   text-decoration: none;
-}
-.card-action-link svg {
-  flex: none;
 }
 .card-action-label {
   overflow: hidden;
@@ -956,9 +871,6 @@ a.card-row {
 .card-schedule {
   display: grid;
   gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .card-schedule li {
   display: grid;
@@ -994,7 +906,6 @@ a.card-row {
 }
 .card-compare {
   width: 100%;
-  border-collapse: collapse;
   font-size: var(--font-size-body);
   font-variant-numeric: tabular-nums;
   table-layout: fixed;
@@ -1029,7 +940,6 @@ a.card-row {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  box-sizing: border-box;
   width: 100%;
   height: 100%;
   padding: 8px 8px 10px;
@@ -1037,12 +947,8 @@ a.card-row {
   border-radius: 14px;
   color: inherit;
   background: var(--color-bg-subtle);
-  font: inherit;
   font-size: var(--font-size-body);
   text-align: left;
-}
-button.card-contender {
-  cursor: pointer;
 }
 .message-presentation button.card-contender[aria-disabled] {
   cursor: default;
@@ -1080,7 +986,6 @@ button.card-contender {
 }
 .card-contender .card-radio {
   width: 18px;
-  box-sizing: border-box;
 }
 .card-contender:not(:has(.card-contender-image)) {
   padding: 6px 8px 8px;
@@ -1101,8 +1006,6 @@ button.card-contender {
   padding-right: 22px;
 }
 .card-contender-image {
-  display: block;
-  box-sizing: border-box;
   width: 100%;
   aspect-ratio: 4 / 3;
   margin-bottom: 8px;
@@ -1158,7 +1061,6 @@ button.card-contender {
   background: var(--color-text);
 }
 .card-verdict {
-  margin: 0;
   font-weight: 500;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -1204,14 +1106,10 @@ button.card-contender {
   line-height: 1.55;
 }
 .card-pick-open {
-  display: inline-flex;
-  align-items: center;
   align-self: flex-start;
-  gap: 6px;
   flex: none;
   color: var(--color-text-secondary);
   font-size: var(--font-size-body);
-  text-decoration: none;
   white-space: nowrap;
 }
 .card-pick-open:hover {

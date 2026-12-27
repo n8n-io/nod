@@ -322,8 +322,6 @@ function AuthenticatedApp({
     theme: session.settings!.theme,
     usageData: session.settings!.usageData,
     traces: session.capabilities.traces ? session.settings!.traces : undefined,
-    teamBotsNotified: session.settings!.teamBotsNotified,
-    teamBotsDismissed: session.settings!.teamBotsDismissed,
     botsIntroSeen: session.settings!.botsIntroSeen,
     toolOutputRetentionDays: session.settings!.toolOutputRetentionDays ?? 0,
     saving,
@@ -331,8 +329,6 @@ function AuthenticatedApp({
     onTheme: (theme) => onAccountUpdate({ theme }),
     onUsageData: (usageData) => onAccountUpdate({ usageData }),
     onTraces: (traces) => onAccountUpdate({ traces }),
-    onTeamBotsNotify: () => onAccountUpdate({ teamBotsNotified: true }),
-    onTeamBotsDismiss: () => onAccountUpdate({ teamBotsDismissed: true }),
     onBotsIntroSeen: () => onAccountUpdate({ botsIntroSeen: true }),
     onToolOutputRetention: (toolOutputRetentionDays) =>
       onAccountUpdate({ toolOutputRetentionDays }),

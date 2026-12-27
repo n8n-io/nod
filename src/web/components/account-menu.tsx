@@ -18,8 +18,6 @@ export interface AccountControls {
   theme: AccountTheme;
   usageData: boolean;
   traces?: boolean;
-  teamBotsNotified: boolean;
-  teamBotsDismissed: boolean;
   botsIntroSeen: boolean;
   toolOutputRetentionDays?: ToolOutputRetentionDays;
   saving: boolean;
@@ -27,8 +25,6 @@ export interface AccountControls {
   onTheme(theme: AccountTheme): Promise<void>;
   onUsageData(usageData: boolean): Promise<void>;
   onTraces(traces: boolean): Promise<void>;
-  onTeamBotsNotify(): Promise<void>;
-  onTeamBotsDismiss(): Promise<void>;
   onBotsIntroSeen(): Promise<void>;
   onToolOutputRetention?(days: ToolOutputRetentionDays): Promise<void>;
 }

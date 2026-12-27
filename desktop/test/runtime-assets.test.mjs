@@ -5136,7 +5136,7 @@ test('native runtime can stop after the streaming runtime pack is removed', asyn
   const source = await readFile(new URL('../runtime/index.mjs', import.meta.url), 'utf8');
   const stop = runInNewContext(
     `${source.slice(source.indexOf('function computerHome('), source.indexOf('export async function preloadRuntimeImages('))}
-    ${source.slice(source.indexOf('async function stopComputer('))}; stopComputer`,
+    ${source.slice(source.indexOf('export async function stopRuntime(')).replace('export ', '')}; stopRuntime`,
     {
       process: { platform: 'darwin' },
       resolve,
@@ -5213,7 +5213,7 @@ test('a failed computer start stops a computer that may be running, and quit ret
   const wrapper = source
     .slice(
       source.indexOf('export function prepareRuntime('),
-      source.indexOf('async function stopComputer('),
+      source.indexOf('export async function stopRuntime('),
     )
     .replaceAll('export ', '');
   for (const terminal of ['before-start', 'stopped', 'cleanup-failed']) {
@@ -5238,7 +5238,7 @@ test('a failed computer start stops a computer that may be running, and quit ret
         progress.step = 'start';
         throw startupError;
       },
-      stopComputer: async () => {
+      stopRuntime: async () => {
         stops++;
         if (terminal === 'cleanup-failed' && stops === 1) throw cleanupError;
       },

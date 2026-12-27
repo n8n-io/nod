@@ -37,10 +37,7 @@ if (
 )
   throw new Error('The requested runtime fingerprint does not match these inputs.');
 const baseUrl = process.env.NOD_RUNTIME_RELEASE_BASE_URL;
-const exactUrl = process.env.NOD_RUNTIME_RELEASE_URL;
-if (baseUrl && exactUrl) throw new Error('Choose one runtime release URL setting.');
 if (baseUrl) runtimeUrl(baseUrl);
-if (exactUrl) runtimeUrl(exactUrl);
 function included(path) {
   if (notices.has(path)) return true;
   if (
@@ -163,7 +160,7 @@ if (!archive) {
 }
 if (archive.bytes >= 2 * 1024 ** 3)
   throw new Error('The runtime pack exceeds GitHub’s per-asset release limit.');
-const configured = baseUrl ? `${baseUrl.replace(/\/$/, '')}/${file}` : exactUrl;
+const configured = baseUrl ? `${baseUrl.replace(/\/$/, '')}/${file}` : undefined;
 if (configured) runtimeUrl(configured, file);
 const release = {
   version: 1,

@@ -640,16 +640,13 @@ test(
   },
 );
 
-// Checkpoint quiescence
-
-function syntheticComputer(): Computer & { canCheckpoint?: () => boolean } {
+function syntheticComputer(): Computer {
   return {
     ...fakeComputer({
       act: async () => ({ text: 'Synthetic page', url: 'https://example.test/' }),
       injectCredentials: async () => ({ status: 'submitted' }),
       currentPage: async () => ({ origin: 'https://example.test', url: 'https://example.test/' }),
     }),
-    canCheckpoint: () => true,
   };
 }
 
@@ -777,109 +774,14 @@ for (const kind of ['login', 'card'] as const)
     }
   });
 
-test('quiesce refuses a pending request without aborting or querying its browser', async () => {
-  const entered = deferred();
-  const release = deferred();
-  const computer = syntheticComputer();
-  let checks = 0;
-  let disposals = 0;
-  let aborted = false;
-  computer.canCheckpoint = () => {
-    checks++;
-    return true;
-  };
-  computer.act = async (_id, _input, signal) => {
-    signal?.addEventListener('abort', () => {
-      aborted = true;
-    });
-    entered.resolve();
-    await release.promise;
-    return { text: 'Finished', url: 'https://example.test/' };
-  };
-  computer.dispose = async () => {
-    disposals++;
-  };
-  const f = await workerFixture(() => computer);
-  const active = f.request({ method: 'act', threadId: 'task', input: { action: 'snapshot' } });
-  try {
-    await entered.promise;
-    assert.equal(result(await f.request({ method: 'quiesce' })), false);
-    assert.equal(checks, 0);
-    assert.equal(disposals, 0);
-    assert.equal(aborted, false);
-    release.resolve();
-    result(await active);
-    assert.equal(result(await f.request({ method: 'quiesce' })), true);
-    assert.equal(disposals, 1);
-  } finally {
-    release.resolve();
-    await active;
-    await f.close();
-  }
-});
-
-async function browserFixture() {
-  const directory = await mkdtemp('/tmp/sk-checkpoint-browser-');
-  const browser = stagedLoginBrowser();
-  let before = async (_command: string[]) => {};
-  const computer = createBrowserFixture({
-    dataRoot: directory,
-    run: async (executable, args, options) => {
-      const owned = ownerBrowserCommand(args);
-      if (owned) return owned;
-      await before(args.slice(args.indexOf('--idle-timeout') + 2));
-      return browser.run(executable, args, options);
-    },
-  });
-  return {
-    computer,
-    open: () => computer.act('task', { action: 'open', url: 'https://1.1.1.1/login' }),
-    before(value: typeof before) {
-      before = value;
-    },
-    async close() {
-      before = async () => {};
-      await computer.dispose();
-      await rm(directory, { recursive: true, force: true });
-    },
-  };
-}
-
-test('checkpoint status blocks credential injection until the private call finishes', async () => {
-  const f = await browserFixture();
-  const entered = deferred();
-  const release = deferred();
-  try {
-    await f.open();
-    const selector = '#account';
-    f.before(async (command) => {
-      if (command[0] === 'focus') {
-        entered.resolve();
-        await release.promise;
-      }
-    });
-    const injecting = f.computer.injectCredentials({
-      threadId: 'task',
-      origin: 'https://1.1.1.1',
-      kind: 'identifier',
-      username: 'synthetic@example.test',
-      usernameSelector: selector,
-    });
-    assert.equal(f.computer.canCheckpoint(), false);
-    await entered.promise;
-    assert.equal(f.computer.canCheckpoint(), false);
-    release.resolve();
-    assert.deepEqual(await injecting, { status: 'submitted' });
-    assert.equal(f.computer.canCheckpoint(), true);
-  } finally {
-    release.resolve();
-    await f.close();
-  }
-});
-
 // Daemon transport fences and credential feedback
 
-async function transportFixture() {
+async function transportFixture(
+  options: Pick<
+    Parameters<typeof createAgentBrowserComputer>[0],
+    'maxLiveSessions' | 'evictIdleMs'
+  > = {},
+) {
   const directory = await mkdtemp('/tmp/sk-transport-');
   const pages = stagedLoginBrowser();
   const actions: string[] = [];
@@ -935,6 +837,7 @@ async function transportFixture() {
     server.listen(join(directory, `${browserSessionId('fixture')}.sock`), resolve),
   );
   const computer = createAgentBrowserComputer({
+    ...options,
     dataRoot: directory,
     headless: true,
     onDiagnostic: (event) => diagnostics.push(event),
@@ -1997,7 +1900,7 @@ test('currentPage reports browser_not_open instead of an untyped error when no b
 });
 
 test('an aborted live handoff url poll does not kill or fence the browser', async () => {
-  const browser = await transportFixture();
+  const browser = await transportFixture({ maxLiveSessions: 1, evictIdleMs: 0 });
   const sockets = new Set<Socket>();
   const streamServer = createHttpServer();
   const urlPollStarted = deferred();
@@ -2054,16 +1957,20 @@ test('an aborted live handoff url poll does not kill or fence the browser', asyn
     assert.ok((await browser.computer.screenshot('fixture'))?.length);
     assert.equal(browser.computer.screenStatus!('fixture').state, 'live');
     releaseUrlPoll.resolve();
+    const openOther = () =>
+      browser.computer.act('other', { action: 'open', url: 'https://1.1.1.1/login' });
     const active = new AbortController();
     const stream = browser.computer.view('fixture', active.signal)[Symbol.asyncIterator]();
     try {
       assert.equal((await stream.next()).done, false);
-      assert.equal(browser.computer.canCheckpoint(), false);
+      await assert.rejects(openOther(), { code: 'browser_sessions_busy' });
+      assert.equal(browser.actions.includes('close'), false);
     } finally {
       active.abort();
       await stream.return?.();
     }
-    assert.equal(browser.computer.canCheckpoint(), true);
+    await openOther().catch(() => {});
+    assert.equal(browser.actions.includes('close'), true);
   } finally {
     releaseUrlPoll.resolve();
     for (const socket of sockets) socket.destroy();

@@ -343,7 +343,6 @@ export async function findRuntimeAssets({ resourcesPath, signal, cacheRoot, rele
   for (const root of [
     process.env.NOD_RUNTIME_ASSETS,
     join(resourcesPath, 'runtime-assets'),
-    join(resourcesPath, 'desktop/runtime/assets'),
     join(resourcesPath, '.local/desktop-runtime-assets'),
   ].filter(Boolean)) {
     try {

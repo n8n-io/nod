@@ -3880,7 +3880,7 @@ test('adding a model key keeps the service reason and removes the key', async ()
     const service = createModelService({
       database: {} as pg.Pool,
       ownerId: 'fixture-add-key-owner',
-      keyStore: { id: 'fixture', configured: true, getKey: async () => secret },
+      keyStore: { configured: true, getKey: async () => secret },
       backend: createPiModelBackend({
         fetch: async () =>
           Response.json(
@@ -4093,7 +4093,6 @@ test('compatible model discovery retains HTTP failures and private values throug
     database,
     ownerId: 'synthetic-discovery-owner',
     keyStore: {
-      id: 'synthetic-discovery-key-store',
       configured: true,
       getKey: async () => Buffer.alloc(32),
     },
@@ -6137,7 +6136,6 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
       type: 'claude_cli',
       accountId: 'fixture-claude-account',
       email: 'fixture-claude@example.com',
-      plan: 'max',
       checkedAt: Date.now(),
     });
     for (

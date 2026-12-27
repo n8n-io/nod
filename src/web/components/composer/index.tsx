@@ -90,11 +90,9 @@ interface ComposerProps {
   privateReply?: boolean;
   restoreReply?(reply: Message['replyTo']): void;
   ready: boolean;
-  allowClearWithoutModel?: boolean;
   busy?: boolean;
   text?: string;
   setText?(value: SetStateAction<string>): void;
-  onEdit?(): void;
   replyTo: (NonNullable<Message['replyTo']> & { from?: string }) | null | undefined;
   replyPreviewPending?: boolean;
   retryReplyPreview?(): void;
@@ -119,13 +117,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     active = true,
     name = 'Nod',
     placeholder: emptyPlaceholder,
-    ready: readyProp,
-    allowClearWithoutModel = false,
+    ready,
     busy = false,
     text: controlledText,
     setText: controlledSetText,
     enableMentions,
-    onEdit,
     replyTo,
     clearReply,
     onSend,
@@ -144,11 +140,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const [internalText, setInternalText] = useState(controlledText ?? '');
   const text = controlledText !== undefined ? controlledText : internalText;
   const setText = (value: SetStateAction<string>) => {
-    onEdit?.();
     if (controlledSetText) controlledSetText(value);
     else setInternalText(value);
   };
-  const ready = readyProp || (allowClearWithoutModel && text.trim().toLowerCase() === '/clear');
   const [restored] = useState(() => (draftKey ? readChatDraft(draftKey) : null));
   const restoredOnce = useRef(false);
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
@@ -167,7 +161,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   } = usePageData<{
     transcription: boolean;
     transcriptionFormat?: 'wav';
-    local?: { state: 'not_downloaded' | 'downloading' | 'ready' | 'failed'; progress?: number };
     localInput?: {
       state: 'not_downloaded' | 'downloading' | 'ready' | 'failed';
       progress?: number;
@@ -1024,9 +1017,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     audioFailure ||
     (hasRecording
       ? microphoneLabel
-      : canRecord && !hasRecording
-        ? 'Press and hold to record\nRight-click for microphone settings'
-        : `${microphoneLabel}\nRight-click for microphone settings`);
+      : 'Press and hold to record\nRight-click for microphone settings');
   const sendLabel = sendingAudio
     ? 'Sending audio'
     : hasRecording

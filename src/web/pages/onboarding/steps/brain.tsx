@@ -456,7 +456,7 @@ function ServerForm({ c, provider }: { c: Connect; provider: 'compatible' | 'bif
           c.clearError();
         }}
       />
-      <p className="ob-brain-note ob-brain-server-hint" id="ob-brain-url-hint">
+      <p className="ob-brain-note" id="ob-brain-url-hint">
         {provider === 'compatible'
           ? 'Ollama, LM Studio, vLLM or any OpenAI-compatible server.'
           : 'The address of your Bifrost gateway. I use its public price list to track spending.'}
@@ -843,7 +843,6 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
       <Messages
         revealed={revealed}
         typing={typing}
-        className="ob-brain-messages"
         items={[
           <Bubble>
             I work with most AI providers. Which one do you want me to use? You can change it later.

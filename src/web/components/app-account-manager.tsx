@@ -311,7 +311,6 @@ export function AppAccountManager({
               )}
               {showAddAccount && (
                 <Button
-                  data-add-account
                   disabled={busy || addAccount?.status === 'not_configured'}
                   onClick={() => addAccount && onConnect(addAccount, true)}
                 >
@@ -361,7 +360,6 @@ export function AppAccountManager({
           <DialogActions>
             <Button
               ref={keepAccount}
-              data-keep-account
               variant="secondary"
               disabled={disconnecting}
               onClick={() => setSelected(undefined)}

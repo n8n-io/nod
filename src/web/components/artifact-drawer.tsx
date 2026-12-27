@@ -310,22 +310,6 @@ export default function ArtifactDrawer({
       theme.disconnect();
     };
   }, []);
-  useEffect(() => {
-    const element = root.current;
-    if (!element) return;
-    const publish = () =>
-      document.documentElement.style.setProperty(
-        '--artifact-drawer-space',
-        `${element.offsetWidth}px`,
-      );
-    publish();
-    const observer = new ResizeObserver(publish);
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      document.documentElement.style.removeProperty('--artifact-drawer-space');
-    };
-  }, []);
   useLayoutEffect(() => {
     const focused = document.activeElement;
     if (

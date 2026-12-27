@@ -28,11 +28,6 @@
   --tone-c: 0.13;
   --tone-h: 292;
 }
-:is(.app-shell, .bot-tone)[data-tone='ink'] {
-  --tone-l: 0.75;
-  --tone-c: 0;
-  --tone-h: 0;
-}
 
 :is(.app-shell, .bot-tone)[data-tone]:where(:not([data-tone='pink'])) {
   --accent: oklch(0.44 calc(var(--tone-c) * 0.85) var(--tone-h));

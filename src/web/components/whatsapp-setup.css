@@ -280,7 +280,6 @@
   border: 1px solid var(--border);
   border-radius: var(--input-radius);
   background: #fff;
-  line-height: 0;
 }
 
 .whatsapp-setup-qr svg {
