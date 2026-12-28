@@ -29,7 +29,7 @@ Run `pnpm verify --all`. It needs Docker and uses a disposable database. Under e
 
 ## 3. Start the same version unpackaged
 
-Packaged builds block remote debugging, so you test the same commit unpackaged. Run `pnpm run desktop:dev -- --agent --scripted-model`. It prints a debugging port, a throwaway profile and the scripted model's address. Connect with `pnpm exec agent-browser connect <port>`. Use `snapshot` to read a screen and `screenshot <file>` to save it. Never point the app at a normal Nod profile.
+Packaged builds block remote debugging, so you test the same commit unpackaged. Run `pnpm run desktop:dev --agent --scripted-model`. It prints a debugging port, a throwaway profile and the scripted model's address. Connect with `pnpm exec agent-browser connect <port>`. Use `snapshot` to read a screen and `screenshot <file>` to save it. Never point the app at a normal Nod profile.
 
 Go through onboarding. On the first step, press "Not now" on the "Private computer" panel if it covers the buttons. In "Connect an AI provider" select "More providers", then "Your own server", enter the printed address and select "Connect". A message with the word "slowly" gets a reply that takes about 20 seconds, which leaves time to press "Stop all work".
 
