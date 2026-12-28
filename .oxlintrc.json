@@ -49,7 +49,12 @@
     "no-control-regex": "off",
     "no-div-regex": "off",
     "no-duplicate-imports": "off",
-    "no-empty": ["error", { "allowEmptyCatch": true }],
+    "no-empty": [
+      "error",
+      {
+        "allowEmptyCatch": true
+      }
+    ],
     "no-empty-function": "off",
     "no-eq-null": "off",
     "no-implicit-coercion": "off",
@@ -327,6 +332,21 @@
         "typescript/prefer-for-of": "off",
         "unicorn/prefer-class-fields": "off",
         "unicorn/prefer-number-coercion": "off"
+      }
+    },
+    {
+      "files": ["evals/src/scenarios/**", "evals/src/world/**"],
+      "rules": {
+        "no-unused-vars": [
+          "error",
+          {
+            "argsIgnorePattern": "^_",
+            "caughtErrorsIgnorePattern": "^_",
+            "ignoreRestSiblings": true,
+            "varsIgnorePattern": "^_",
+            "args": "none"
+          }
+        ]
       }
     }
   ]

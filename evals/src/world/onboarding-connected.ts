@@ -309,7 +309,7 @@ export function onboardingConnectedCase(kind: OnboardingCase) {
             evidence: JSON.stringify({ required, calls }),
           };
         }),
-        check('no-outside-actions-during-discovery', () => ({
+        check('no-outside-actions-during-discovery', (run) => ({
           pass:
             world.state.writesAtSelection === 0 &&
             world.state.schedulesAtSelection === 0 &&

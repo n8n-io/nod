@@ -118,7 +118,7 @@ export default scenario({
   completion(world) {
     return check('prepared-personalized-work', () => world.state.issues.length > 0);
   },
-  expect() {
+  expect(world) {
     return [
       check(
         'goal-survived-reset',
