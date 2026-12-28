@@ -43,7 +43,7 @@ pnpm run test:integration
 pnpm run build
 ```
 
-`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run check:ui` checks component CSS ownership, `@keyframes` reachability, and conflicting selectors across independent stylesheets under `src/web`. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint, the import checks, the stylesheet checks and the [guardrail baseline](#keep-counts-from-rising). `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
+`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run check:ui` checks component CSS ownership, `@keyframes` reachability, and conflicting selectors across independent stylesheets under `src/web`. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint, the import checks, the stylesheet checks, the [feature map](/contribute/feature-map/) check and the [guardrail baseline](#keep-counts-from-rising). `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
 
 ### Keep counts from rising
 

@@ -1,0 +1,431 @@
+{
+  "features": {
+    "chat": {
+      "name": "Chat",
+      "where": "Sidebar, Chat (/). A nod's own chat opens from Chats in the sidebar (/bot/<id>)",
+      "current": ["src/web/pages/chat", "src/web/pages/bot-chat.tsx"],
+      "planned": "src/web/features/chat"
+    },
+    "bots": {
+      "name": "Nods",
+      "where": "Sidebar, Chats: the list of nods, New nod, and each nod's settings and work",
+      "current": [
+        "src/web/components/bots.tsx",
+        "src/web/components/bots.css",
+        "src/web/components/bot-settings.tsx",
+        "src/web/components/bot-settings.css",
+        "src/web/components/bot-work.tsx",
+        "src/web/components/bot-work.css",
+        "src/web/components/work-dialog.tsx",
+        "src/web/components/remove-bot-dialog.tsx",
+        "src/web/components/clay-avatar-dialog.tsx",
+        "src/web/components/clay-avatar-dialog.css"
+      ],
+      "planned": "src/web/features/bots"
+    },
+    "settings": {
+      "name": "Settings",
+      "where": "Account menu, Settings (/settings and its sections). Memory is /settings/memory, Usage is /usage, Vault is /vault",
+      "current": [
+        "src/web/pages/settings.ts",
+        "src/web/pages/memory.tsx",
+        "src/web/pages/memory.css",
+        "src/web/pages/usage.tsx",
+        "src/web/pages/usage.css",
+        "src/web/pages/vault.tsx",
+        "src/web/components/account-settings.tsx",
+        "src/web/components/account-settings.css",
+        "src/web/components/settings-nav.tsx",
+        "src/web/components/vault-details.tsx",
+        "src/web/components/vault-details.css",
+        "src/web/components/vault-import-dialog.tsx",
+        "src/web/components/vault-card.tsx",
+        "src/web/components/vault-site.tsx"
+      ],
+      "planned": "src/web/features/settings"
+    },
+    "scheduled": {
+      "name": "Scheduled",
+      "where": "Sidebar, Scheduled (/tasks): schedules, their runs and open tasks",
+      "current": [
+        "src/web/pages/tasks.tsx",
+        "src/web/pages/tasks.css",
+        "src/web/pages/schedule.tsx",
+        "src/web/components/delete-plan.tsx"
+      ],
+      "planned": "src/web/features/scheduled"
+    },
+    "onboarding": {
+      "name": "Onboarding",
+      "where": "First start, before the chat (/onboarding)",
+      "current": ["src/web/pages/onboarding"],
+      "planned": "src/web/features/onboarding"
+    },
+    "channels": {
+      "name": "Channels",
+      "where": "Sidebar, Channels (/channels): Telegram and WhatsApp",
+      "current": ["src/web/pages/channels.tsx", "src/web/pages/channels.css"],
+      "planned": "src/web/features/channels"
+    },
+    "apps": {
+      "name": "Apps",
+      "where": "Sidebar, Apps (/apps): connect and manage apps",
+      "current": ["src/web/pages/apps.tsx", "src/web/pages/apps.css"],
+      "planned": "src/web/features/apps"
+    },
+    "artifacts": {
+      "name": "Artifacts",
+      "where": "Sidebar, Artifacts (/artifacts): files Nod made",
+      "current": ["src/web/pages/artifacts.tsx", "src/web/pages/artifacts.css"],
+      "planned": "src/web/features/artifacts"
+    },
+    "payment": {
+      "name": "Payment",
+      "where": "A payment card in the chat opens the secure payment page (/payments/<id>), where the owner types the security code",
+      "current": ["src/web/pages/payment.tsx", "src/web/pages/payment.css"],
+      "planned": "src/web/features/payment"
+    },
+    "browser": {
+      "name": "Browser",
+      "where": "Workspace browser (/browser): the browser Nod uses, shown to the owner for a sign-in or a step only they can do",
+      "current": ["src/web/pages/browser.tsx", "src/web/pages/browser.css"],
+      "planned": "src/web/features/browser"
+    },
+    "privacy": {
+      "name": "Privacy",
+      "where": "The Privacy page (/privacy), reached from the welcome screen before sign-in",
+      "current": ["src/web/pages/privacy.tsx", "src/web/pages/privacy.css"],
+      "planned": "src/web/features/privacy"
+    },
+    "prepared": {
+      "name": "Prepared work",
+      "where": "A prepared result opened from a link in the chat: its title, Needs checking and Sources",
+      "current": ["src/web/pages/prepared.tsx", "src/web/pages/prepared.css"],
+      "planned": "src/web/features/prepared"
+    }
+  },
+  "shared": {
+    "src/web/pages/plan-controls.css": "src/web/components",
+    "src/web/pages/secondary-pages.css": "src/web/app"
+  },
+  "flows": {
+    "chat-reply": {
+      "name": "Send a message and get a reply",
+      "feature": "chat",
+      "code": [
+        "src/web/pages/chat",
+        "src/web/components/composer",
+        "src/web/components/message",
+        "src/server/thread.ts",
+        "src/server/turn-chain.ts",
+        "src/server/tasks.ts",
+        "src/runtime/turn.ts",
+        "src/providers/pi"
+      ],
+      "verify": {
+        "tests": ["tests/e2e.test.ts", "tests/thread.test.ts"],
+        "open": "/",
+        "steps": [
+          "Type a message in the box that says \"Message Nod…\"",
+          "Select \"Send message\"",
+          "Send two more messages while Nod is still working"
+        ],
+        "expect": "Each message appears in the chat once. A working line shows while Nod works. Every message gets a reply, a reaction or a task, and none is answered twice."
+      }
+    },
+    "chat-stop": {
+      "name": "Stop work in progress",
+      "feature": "chat",
+      "code": [
+        "src/web/pages/chat/working.tsx",
+        "src/web/components/composer",
+        "src/web/components/task-stack.tsx",
+        "src/server/thread.ts",
+        "src/server/turn-cancellation.ts",
+        "src/server/turn-manage.ts",
+        "src/server/tasks.ts"
+      ],
+      "verify": {
+        "tests": ["tests/e2e.test.ts", "tests/thread.test.ts"],
+        "open": "/",
+        "steps": [
+          "Ask Nod for something that takes a while",
+          "While it works, select \"Stop all work\" in the message box"
+        ],
+        "expect": "The work stops and the working line goes away. Nothing it had started writes or replies afterwards. Stopping one task leaves the other tasks running."
+      }
+    },
+    "approvals": {
+      "name": "Approve or decline an action",
+      "feature": "chat",
+      "code": [
+        "src/server/trust.ts",
+        "src/server/trust-review.ts",
+        "src/server/trust-basis.ts",
+        "src/server/approvals.ts",
+        "src/server/approval-targets.ts",
+        "src/server/action-presentation.ts",
+        "src/providers/pi/authorize.ts",
+        "src/shared/presentation.ts",
+        "src/web/components/action-card.tsx",
+        "src/web/components/message"
+      ],
+      "verify": {
+        "tests": [
+          "tests/approvals.test.ts",
+          "tests/approvals-application-1.test.ts",
+          "tests/approvals-application-2.test.ts",
+          "tests/approvals-application-3.test.ts",
+          "tests/trust-jev.test.ts",
+          "tests/e2e.test.ts"
+        ],
+        "open": "/",
+        "steps": [
+          "Connect an app with made-up data, then ask Nod for work that ends in a step your message does not cover, such as sending a message",
+          "On the card in the chat, select the first button, which starts with the action's verb, such as \"Send\"",
+          "Get a second card and select the other button, \"Cancel\" or \"No\""
+        ],
+        "expect": "The card names the exact action and its details before anything runs. Approving runs it once. Declining shows \"Not run\". An action that failed or was interrupted shows \"May have run\" and is never run again."
+      }
+    },
+    "schedules": {
+      "name": "Create, run and pause a schedule",
+      "feature": "scheduled",
+      "code": [
+        "src/web/pages/tasks.tsx",
+        "src/web/pages/schedule.tsx",
+        "src/web/components/plan-controls.tsx",
+        "src/web/components/schedule-run.tsx",
+        "src/web/components/delete-plan.tsx",
+        "src/server/schedules.ts",
+        "src/server/tasks.ts"
+      ],
+      "verify": {
+        "tests": ["tests/schedules.test.ts", "tests/e2e.test.ts"],
+        "open": "/tasks",
+        "steps": [
+          "In the chat, ask Nod to do something every weekday at 9:00",
+          "Open \"Scheduled\" in the sidebar and open the new schedule",
+          "Select \"Run now\"",
+          "Turn on the pause switch"
+        ],
+        "expect": "The schedule is listed with its next run. \"Run now\" starts one run and its result appears under \"Runs\". A paused schedule shows \"Paused\" and does not run until it is resumed."
+      }
+    },
+    "vault": {
+      "name": "Save a login and let Nod sign in without seeing it",
+      "feature": "settings",
+      "code": [
+        "src/web/pages/vault.tsx",
+        "src/web/components/vault-item-form.tsx",
+        "src/web/components/vault-details.tsx",
+        "src/web/components/vault-surface.tsx",
+        "src/web/components/private-entry.tsx",
+        "src/web/pages/browser.tsx",
+        "src/server/vault.ts",
+        "src/server/vault-access.ts",
+        "src/server/vault-use.ts",
+        "src/server/vault-crypto.ts",
+        "src/server/vault-app-grants.ts",
+        "src/server/authenticator.ts",
+        "src/server/chat-verification.ts",
+        "src/providers/agent-browser/credentials.ts",
+        "src/providers/keychain"
+      ],
+      "verify": {
+        "tests": [
+          "tests/vault.test.ts",
+          "tests/vault-chat-code.test.ts",
+          "tests/browser-sign-in.test.ts"
+        ],
+        "open": "/vault",
+        "steps": [
+          "Open \"Vault\", select \"Add\", then \"Login\", and save a made-up login for a public site",
+          "In the chat, ask Nod to sign in to that site",
+          "When Nod asks for a verification code, type a made-up code in the chat"
+        ],
+        "expect": "The login is listed under \"Logins\". Nod uses it only when your words cover the sign-in and asks otherwise. The password and the code never appear in the chat, in what the model sees or in a log."
+      }
+    },
+    "onboarding": {
+      "name": "Set up Nod for the first time",
+      "feature": "onboarding",
+      "code": [
+        "src/web/pages/onboarding",
+        "src/web/app.tsx",
+        "src/server/onboarding-profile.ts",
+        "src/server/onboarding-suggestions.ts",
+        "src/server/preferences.ts",
+        "src/ports/onboarding-email.ts"
+      ],
+      "verify": {
+        "tests": [
+          "tests/memory-application.test.ts",
+          "tests/analytics.test.ts",
+          "tests/vault.test.ts"
+        ],
+        "open": "/onboarding",
+        "steps": [
+          "Open Nod with a new owner, or open /onboarding in the development server or the desktop app to replay it",
+          "Select \"Get started\"",
+          "Answer each step and select \"Continue\" until the chat opens"
+        ],
+        "expect": "After the last step the chat opens, and opening Nod again goes to the chat, not to onboarding. The answers reach memory, and the updates email is sent only with consent."
+      }
+    },
+    "apps": {
+      "name": "Connect an app and use it",
+      "feature": "apps",
+      "code": [
+        "src/web/pages/apps.tsx",
+        "src/web/components/app-connection-dialog.tsx",
+        "src/web/components/app-account-manager.tsx",
+        "src/web/components/app-discovery-dialog.tsx",
+        "src/web/components/integration-card.tsx",
+        "src/server/integrations.ts",
+        "src/server/integration-connection.ts",
+        "src/server/app-catalog.ts",
+        "src/server/app-access.ts",
+        "src/server/app-reads.ts",
+        "src/shared/app-definitions.ts",
+        "src/apps",
+        "src/providers/composio"
+      ],
+      "verify": {
+        "tests": ["tests/integrations.test.ts", "tests/accounts.test.ts"],
+        "open": "/apps",
+        "steps": [
+          "Open \"Apps\" in the sidebar and search for an app",
+          "Select its \"Connect\" button and finish the sign-in",
+          "In the chat, ask Nod to read something from that app"
+        ],
+        "expect": "The app moves to the \"Connected\" view with its account. Nod reads from it without asking. An action your words do not cover asks first."
+      }
+    },
+    "channels": {
+      "name": "Chat with Nod from Telegram or WhatsApp",
+      "feature": "channels",
+      "code": [
+        "src/web/pages/channels.tsx",
+        "src/web/components/integration-card.tsx",
+        "src/server/channels.ts",
+        "src/server/channel-session.ts",
+        "src/server/channel-settings.ts",
+        "src/server/channel-media.ts",
+        "src/server/channel-text.ts",
+        "src/ports/messaging.ts",
+        "src/providers/chat-sdk"
+      ],
+      "verify": {
+        "tests": [
+          "tests/channels.test.ts",
+          "tests/channel-delivery.test.ts",
+          "tests/channel-application.test.ts",
+          "tests/channel-stream-isolation.test.ts"
+        ],
+        "open": "/channels",
+        "steps": [
+          "Open \"Channels\" in the sidebar and select \"Connect\" for Telegram",
+          "Link an account with the code or link the page shows",
+          "Send Nod a message from that account"
+        ],
+        "expect": "The channel shows \"Connected\" with its allowed account. The message appears in the chat, and the reply is delivered to the same channel once."
+      }
+    },
+    "bots": {
+      "name": "Create a nod and work with it",
+      "feature": "bots",
+      "code": [
+        "src/web/components/bots.tsx",
+        "src/web/components/bot-settings.tsx",
+        "src/web/components/bot-work.tsx",
+        "src/web/components/work-dialog.tsx",
+        "src/web/pages/bot-chat.tsx",
+        "src/web/lib/bots.ts",
+        "src/shared/bots.ts",
+        "src/server/bots.ts"
+      ],
+      "verify": {
+        "tests": ["tests/e2e.test.ts"],
+        "open": "/",
+        "steps": [
+          "Select \"New nod\" in the sidebar and name it",
+          "Open its chat and send a message",
+          "Open its settings and remove it"
+        ],
+        "expect": "The nod appears under \"Chats\" in the sidebar. Its replies, tasks and schedules stay in its own chat. Removing it stops its chat and retires what it left."
+      }
+    },
+    "memory": {
+      "name": "See and change what Nod remembers",
+      "feature": "settings",
+      "code": [
+        "src/web/pages/memory.tsx",
+        "src/server/memory.ts",
+        "src/server/memory-ops.ts",
+        "src/server/memory-learning.ts",
+        "src/server/memory-recall.ts",
+        "src/server/memory-tree.ts",
+        "src/server/memory-lint.ts",
+        "src/ports/memory-curator.ts",
+        "src/ports/memory-recall.ts"
+      ],
+      "verify": {
+        "tests": ["tests/memory-application.test.ts"],
+        "open": "/settings/memory",
+        "steps": [
+          "Open Settings, then \"Memory\"",
+          "Select \"Add a note\", write a made-up fact and select \"Save\"",
+          "Select \"Edit\" and change it, then \"Forget\" and confirm"
+        ],
+        "expect": "The note is listed after it is saved and shows the edit after a reload. A note with a card number or a login link is refused. A forgotten note is gone after a reload."
+      }
+    },
+    "artifacts": {
+      "name": "Find and open a file Nod made",
+      "feature": "artifacts",
+      "code": [
+        "src/web/pages/artifacts.tsx",
+        "src/web/components/artifact-workspace.tsx",
+        "src/web/components/artifact-drawer.tsx",
+        "src/web/components/artifact-context.tsx",
+        "src/web/components/attachment-frame.tsx",
+        "src/server/artifacts.ts",
+        "src/server/output-retention.ts",
+        "src/server/object-storage.ts"
+      ],
+      "verify": {
+        "tests": ["tests/approvals.test.ts", "tests/url-guards.test.ts"],
+        "open": "/artifacts",
+        "steps": [
+          "In the chat, ask Nod to make a small HTML page",
+          "Open \"Artifacts\" in the sidebar and search for it by title",
+          "Open it, then delete it from its options"
+        ],
+        "expect": "The file is listed with its title and opens beside the list. An HTML artifact renders inside a sandboxed frame and loads nothing from the network. A deleted artifact is gone after a reload."
+      }
+    },
+    "usage": {
+      "name": "See what the work cost",
+      "feature": "settings",
+      "code": [
+        "src/web/pages/usage.tsx",
+        "src/web/components/vault-activity.tsx",
+        "src/server/usage-report.ts",
+        "src/server/ledger.ts",
+        "src/server/activity-log.ts",
+        "src/ports/provider-usage.ts"
+      ],
+      "verify": {
+        "tests": ["tests/ledger.test.ts", "tests/usage-time-zone.test.ts"],
+        "open": "/usage",
+        "steps": [
+          "Send a message in the chat and wait for the reply",
+          "Open \"Usage\" (/usage)",
+          "Open the newest request under \"Activity\""
+        ],
+        "expect": "The request is listed with its cost and its steps, dated in the computer's time zone."
+      }
+    }
+  }
+}

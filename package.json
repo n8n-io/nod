@@ -20,7 +20,7 @@
     "desktop:test": "pnpm --dir desktop test",
     "build": "pnpm run typecheck && vite build && node desktop/scripts/build-ui.mjs",
     "check": "pnpm run check:apps && pnpm run typecheck && pnpm run lint && pnpm run format:check",
-    "lint": "oxlint && node scripts/check-architecture.mjs && node scripts/check-ui.mjs && node scripts/check-guardrails.mjs",
+    "lint": "oxlint && node scripts/check-architecture.mjs && node scripts/check-ui.mjs && node scripts/check-feature-map.mjs && node scripts/check-guardrails.mjs",
     "lint:baseline": "node scripts/check-guardrails.mjs --update",
     "create:app": "tsx scripts/create-app.ts",
     "check:apps": "tsx scripts/check-apps.ts",
