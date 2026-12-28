@@ -106,14 +106,17 @@ Two folders outside `src` follow the same rule. `evals` can import from `evals`,
 
 Inside `web`, a folder imports only from the folders below it. Pages, the style guide and the files at the top of `web` can import from all of them.
 
-| Folder           | Can import from                                    |
-| ---------------- | -------------------------------------------------- |
-| `web/lib`        | `web/lib`, `web/fonts`                             |
-| `web/ui`         | `web/ui`, `web/lib`                                |
-| `web/hooks`      | `web/hooks`, `web/lib`                             |
-| `web/components` | `web/components`, `web/hooks`, `web/ui`, `web/lib` |
+| Folder                | Can import from                                                    |
+| --------------------- | ------------------------------------------------------------------ |
+| `web/lib`             | `web/lib`, `web/fonts`                                             |
+| `web/ui`              | `web/ui`, `web/lib`                                                |
+| `web/hooks`           | `web/hooks`, `web/lib`                                             |
+| `web/components`      | `web/components`, `web/hooks`, `web/ui`, `web/lib`                 |
+| `web/features/<name>` | its own folder, `web/components`, `web/hooks`, `web/ui`, `web/lib` |
 
-Each exception is one exact pair of files, listed at the top of the script. An exception that no import uses fails the check. The lists named `known…` hold imports older than their rule: fix them, and don't add to them.
+A feature folder never imports another feature folder. A code file stays in `web/components` only while two or more features, pages or top-level files use it. [Where to put web code](/contribute/interface-design/#where-to-put-web-code) says what counts as a user.
+
+Each exception is one exact pair of files, or one file in `web/components` that has a single user, listed at the top of the script. An exception that no longer applies fails the check. The lists named `known…` hold code older than its rule: fix it, and don't add to them.
 
 The same check keeps vendor packages (Pi, Composio, chat adapters and agent-browser) inside `providers`. It also stops `runtime`, `ports`, `shared` and `web` from reading `process.env`. Configuration belongs in [`src/server/composition.ts`](https://github.com/n8n-io/nod/blob/main/src/server/composition.ts), with the feedback-only exception below.
 

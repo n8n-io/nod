@@ -3,7 +3,7 @@ import type { AppState, Artifact, MessageHistoryPage } from '../../shared/contra
 import { api, errorMessage } from '../lib/api';
 import { Button } from '../ui/button';
 import { Notice } from '../ui/notice';
-import { ChatTop } from '../components/bots';
+import { ChatTop } from '../features/bots/bots';
 import { ChatBot, type Bot } from '../lib/bots';
 import { streamsForChat, type ActiveStream } from '../lib/streams';
 import { Chat } from './chat';

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Tooltip } from '@base-ui/react/tooltip';
-import { ArrowUpIcon } from '../ui/core-icons';
+import { ArrowUpIcon } from '../../ui/core-icons';
 import {
   type DesktopUpdateStatus,
   desktopUpdateStatus,
   restartDesktopUpdate,
   subscribeDesktopUpdateStatus,
-} from '../lib/desktop';
+} from '../../lib/desktop';
 import './desktop-update-button.css';
 
 type Failed = { key: string; message: string };

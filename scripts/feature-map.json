@@ -9,19 +9,7 @@
     "bots": {
       "name": "Nods",
       "where": "Sidebar, Chats: the list of nods, New nod, and each nod's settings and work",
-      "current": [
-        "src/web/components/bots.tsx",
-        "src/web/components/bots.css",
-        "src/web/components/bot-settings.tsx",
-        "src/web/components/bot-settings.css",
-        "src/web/components/bot-work.tsx",
-        "src/web/components/bot-work.css",
-        "src/web/components/work-dialog.tsx",
-        "src/web/components/remove-bot-dialog.tsx",
-        "src/web/components/clay-avatar-dialog.tsx",
-        "src/web/components/clay-avatar-dialog.css"
-      ],
-      "planned": "src/web/features/bots"
+      "current": ["src/web/features/bots"]
     },
     "settings": {
       "name": "Settings",
@@ -336,10 +324,7 @@
       "name": "Create a nod and work with it",
       "feature": "bots",
       "code": [
-        "src/web/components/bots.tsx",
-        "src/web/components/bot-settings.tsx",
-        "src/web/components/bot-work.tsx",
-        "src/web/components/work-dialog.tsx",
+        "src/web/features/bots",
         "src/web/pages/bot-chat.tsx",
         "src/web/lib/bots.ts",
         "src/shared/bots.ts",

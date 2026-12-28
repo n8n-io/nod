@@ -5,21 +5,21 @@ import {
   type ClayAvatarConfig,
   type ClayCharacter,
   type ClayColor,
-} from '../../shared/clay-avatar';
-import { botNameLimit } from '../../shared/bot-profile';
+} from '../../../shared/clay-avatar';
+import { botNameLimit } from '../../../shared/bot-profile';
 import {
   clayCharacterOptions,
   clayColors,
   clayFinishes,
   setClayFinish,
   useClayFinish,
-} from '../lib/clay-avatar';
-import { ClayAvatar } from './clay-avatar';
-import { PencilSimpleIcon } from '../ui/icons';
-import { Button } from '../ui/button';
-import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
-import { Notice } from '../ui/notice';
-import { SegmentedControl } from '../ui/segmented-control';
+} from '../../lib/clay-avatar';
+import { ClayAvatar } from '../../components/clay-avatar';
+import { PencilSimpleIcon } from '../../ui/icons';
+import { Button } from '../../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
+import { Notice } from '../../ui/notice';
+import { SegmentedControl } from '../../ui/segmented-control';
 import './clay-avatar-dialog.css';
 
 const finishOptions = clayFinishes.map(({ id, label }) => ({ value: id, label }));

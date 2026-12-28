@@ -1,10 +1,16 @@
 import { useState } from 'react';
-import { api, errorMessage } from '../lib/api';
-import { botsChanged, type Bot } from '../lib/bots';
+import { api, errorMessage } from '../../lib/api';
+import { botsChanged, type Bot } from '../../lib/bots';
 import { toast } from './bot-toast';
-import { Button } from '../ui/button';
-import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
-import { Notice } from '../ui/notice';
+import { Button } from '../../ui/button';
+import {
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../../ui/dialog';
+import { Notice } from '../../ui/notice';
 
 async function removeBot(id: string) {
   await api(`/api/bots/${id}`, { method: 'DELETE' });

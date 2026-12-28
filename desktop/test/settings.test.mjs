@@ -11288,7 +11288,7 @@ test('the update notice shows failure recovery and keeps newer status after a la
         import {flushSync} from 'react-dom';
         import {createElement, Fragment} from 'react';
         import {DesktopUpdateToast} from './src/web/components/desktop-update-toast';
-        import {DesktopUpdateButton, summarizeUpdateHighlights} from './src/web/components/desktop-update-button';
+        import {DesktopUpdateButton, summarizeUpdateHighlights} from './src/web/features/bots/desktop-update-button';
         export {flushSync, summarizeUpdateHighlights};
         const root = createRoot(document.getElementById('root'));
         export function mount() {

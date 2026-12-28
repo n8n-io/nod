@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import ts from 'typescript';
@@ -51,6 +51,7 @@ const webFolders = {
   ui: ['ui', 'lib'],
   hooks: ['hooks', 'lib'],
   components: ['components', 'hooks', 'ui', 'lib'],
+  features: ['features', 'components', 'hooks', 'ui', 'lib'],
 };
 const bridges = [
   'src/server/feedback-delivery.ts -> src/providers/n8n/feedback.ts',
@@ -77,19 +78,95 @@ const knownUpwardWebImports = [
   'src/web/components/plan-controls.tsx -> src/web/pages/plan-controls.css',
   'src/web/components/private-entry.tsx -> src/web/pages/payment.tsx',
   'src/web/components/settings-nav.tsx -> src/web/pages/usage.css',
-  'src/web/components/work-dialog.tsx -> src/web/pages/schedule.tsx',
-  'src/web/components/work-dialog.tsx -> src/web/pages/tasks.tsx',
-  'src/web/components/work-dialog.tsx -> src/web/pages/tasks.css',
+  'src/web/features/bots/work-dialog.tsx -> src/web/pages/schedule.tsx',
+  'src/web/features/bots/work-dialog.tsx -> src/web/pages/tasks.tsx',
+  'src/web/features/bots/work-dialog.tsx -> src/web/pages/tasks.css',
   'src/web/hooks/use-presentations.ts -> src/web/components/message-presentation.tsx',
 ];
-const exceptions = new Set([...bridges, ...knownEvalsVendorImports, ...knownUpwardWebImports]);
+const knownOneUserComponents = [
+  'src/web/components/account-settings.tsx',
+  'src/web/components/added-skill-review.tsx',
+  'src/web/components/app-boundary.tsx',
+  'src/web/components/browser-screen.tsx',
+  'src/web/components/chrome-activity-banner.tsx',
+  'src/web/components/composer/bot-mentions.tsx',
+  'src/web/components/composer/index.tsx',
+  'src/web/components/composer/voice-recorder.tsx',
+  'src/web/components/computer-notice.tsx',
+  'src/web/components/computer-use-settings.tsx',
+  'src/web/components/delete-plan.tsx',
+  'src/web/components/desktop-update-toast.tsx',
+  'src/web/components/feedback-discovery.tsx',
+  'src/web/components/inline-name.tsx',
+  'src/web/components/keep-out-list.tsx',
+  'src/web/components/local-files-settings.tsx',
+  'src/web/components/manual-mcp-dialog.tsx',
+  'src/web/components/meet-nods.tsx',
+  'src/web/components/recording-seek.tsx',
+  'src/web/components/server-access.tsx',
+  'src/web/components/settings-nav.tsx',
+  'src/web/components/settings-preferences.tsx',
+  'src/web/components/setup-notice.tsx',
+  'src/web/components/sidebar.tsx',
+  'src/web/components/survey-card.tsx',
+  'src/web/components/task-reply.tsx',
+  'src/web/components/task-stack.tsx',
+  'src/web/components/telegram-setup.tsx',
+  'src/web/components/tool-output-retention.tsx',
+  'src/web/components/trace-drawer.tsx',
+  'src/web/components/turn-status.tsx',
+  'src/web/components/vault-card.tsx',
+  'src/web/components/vault-details.tsx',
+  'src/web/components/vault-import-dialog.tsx',
+  'src/web/components/vault-site.tsx',
+  'src/web/components/voice-connections.tsx',
+  'src/web/components/voice-picker.tsx',
+  'src/web/components/voice-settings.tsx',
+  'src/web/components/whatsapp-setup.tsx',
+];
+const exceptions = new Set([
+  ...bridges,
+  ...knownEvalsVendorImports,
+  ...knownUpwardWebImports,
+  ...knownOneUserComponents,
+]);
 const usedExceptions = new Set();
+const webImporters = new Map();
+
+function known(entry) {
+  if (!exceptions.has(entry)) return false;
+  usedExceptions.add(entry);
+  return true;
+}
 
 function excepted(from, to) {
-  const pair = `${from} -> ${to}`;
-  if (!exceptions.has(pair)) return false;
-  usedExceptions.add(pair);
-  return true;
+  return known(`${from} -> ${to}`);
+}
+
+function webName(folder, feature) {
+  return folder === 'features' ? `web/features/${feature}` : `web/${folder}`;
+}
+
+function upwardFix(folder, targetFolder) {
+  if (targetFolder === 'features')
+    return 'Move this file into the feature when only that feature uses it, or move the piece both need down into web/components.';
+  if (folder === 'features')
+    return 'Move the shared piece down into web/components, or have the page or root file that uses the feature pass it in.';
+  return 'Move the shared piece down into one of them, or have the page pass it in.';
+}
+
+function usersOf(file, seen = new Set()) {
+  const users = new Set();
+  if (seen.has(file)) return users;
+  seen.add(file);
+  for (const importer of webImporters.get(file) ?? []) {
+    const [, , folder, entry] = importer.split('/');
+    if (!importer.startsWith('src/web/')) users.add(layerOf(importer));
+    else if (entry === undefined) users.add(folder);
+    else if (folder === 'features' || folder === 'pages') users.add(`${folder}/${entry}`);
+    else if (folder !== 'style-guide') for (const user of usersOf(importer, seen)) users.add(user);
+  }
+  return users;
 }
 
 function layerOf(path) {
@@ -116,7 +193,8 @@ function resolveLocal(fromFile, specifier) {
     resolve(base, 'index.js'),
   ];
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return relative(root, candidate).replaceAll('\\', '/');
+    if (statSync(candidate, { throwIfNoEntry: false })?.isFile())
+      return relative(root, candidate).replaceAll('\\', '/');
   }
   return null;
 }
@@ -302,6 +380,8 @@ for (const file of scannedFiles) {
       if (dependency.startsWith('.')) {
         const resolved = resolveLocal(file, dependency);
         if (resolved && !importIsTypeOnly(node)) runtimeEdges.add(resolved);
+        if (resolved?.startsWith('src/web/') && resolved !== name)
+          webImporters.set(resolved, (webImporters.get(resolved) ?? new Set()).add(name));
         const target =
           resolved ?? relative(root, resolve(dirname(file), dependency)).replaceAll('\\', '/');
         const allowed = (name === 'src/server/composition.ts' ? composition : layers[layer]) ?? [];
@@ -312,11 +392,21 @@ for (const file of scannedFiles) {
               `Import of ${dependency} crosses the ${layer} boundary. ${layer} can import only from ${allowed.join(', ') || 'nothing'}. Move the shared code into one of them, or have a caller that may import it pass it in.`,
             );
         } else if (layer === 'src/web' && targetLayer === 'src/web') {
-          const folder = name.split('/')[2];
+          const [, , folder, feature] = name.split('/');
+          const [, , targetFolder, targetFeature] = target.split('/');
           const below = webFolders[folder];
-          if (below && !below.includes(target.split('/')[2]) && !excepted(name, target))
+          if (below && !below.includes(targetFolder)) {
+            if (!excepted(name, target))
+              problem(
+                `Import of ${dependency} reaches up from ${webName(folder, feature)}, which can import only from ${below.map((item) => webName(item, feature)).join(', ')} and shared. ${upwardFix(folder, targetFolder)}`,
+              );
+          } else if (
+            folder === 'features' &&
+            targetFolder === 'features' &&
+            feature !== targetFeature
+          )
             problem(
-              `Import of ${dependency} reaches up from web/${folder}, which can import only from ${below.map((item) => `web/${item}`).join(', ')} and shared. Move the shared piece down into one of them, or have the page pass it in.`,
+              `Import of ${dependency} reaches from web/features/${feature} into web/features/${targetFeature}. A feature never imports another feature. Move what both need down into web/components, or have the page or root file that uses both pass it in.`,
             );
         }
       }
@@ -334,10 +424,21 @@ for (const file of scannedFiles) {
   runtimeGraph.set(name, [...runtimeEdges]);
 }
 
+for (const file of [...runtimeGraph.keys()].sort()) {
+  if (!file.startsWith('src/web/components/')) continue;
+  const users = [...usersOf(file)].sort();
+  if (users.length > 1 || known(file)) continue;
+  failures.push(
+    users.length
+      ? `${file}: Only ${users[0]} uses this file, and web/components holds what two or more features or pages use. Move it into the feature that uses it (src/web/features/<name>), or beside the page that uses it.`
+      : `${file}: No feature or page uses this file, and web/components holds what two or more features or pages use. Delete it, or move it into the feature it belongs to (src/web/features/<name>).`,
+  );
+}
+
 for (const pair of exceptions) {
   if (!usedExceptions.has(pair))
     failures.push(
-      `Exception "${pair}" is no longer used. Remove it from scripts/check-architecture.mjs.`,
+      `Exception "${pair}" ${pair.includes(' -> ') ? 'is no longer used' : 'no longer has fewer than two users'}. Remove it from scripts/check-architecture.mjs.`,
     );
 }
 

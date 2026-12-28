@@ -15,7 +15,7 @@ Use it when a request names something on the screen, such as "the list in the le
 flowchart LR
   map[scripts/feature-map.json]:::accent --> lint[pnpm run lint<br/>fails when the map is wrong]
   map --> verify[pnpm verify<br/>runs a flow's tests]:::go
-  map --> folders[Feature folders<br/>not moved yet]:::muted
+  map --> folders[Feature folders<br/>moved one at a time]:::muted
 ```
 
 The map is [`scripts/feature-map.json`](https://github.com/n8n-io/nod/blob/main/scripts/feature-map.json). It has three parts.

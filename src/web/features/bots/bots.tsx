@@ -12,11 +12,15 @@ import {
   type ReactNode,
 } from 'react';
 import { ContextMenu } from '@base-ui/react/context-menu';
-import type { Activity, Schedule, Task } from '../../shared/contracts';
-import { botEmojis, pickBotName, type BotOpenSource } from '../../shared/bot-profile';
-import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
-import { botActivity, botPath, type Bot } from '../lib/bots';
-import { clayRoles } from '../lib/clay-avatar';
+import type { Activity, Schedule, Task } from '../../../shared/contracts';
+import { botEmojis, pickBotName, type BotOpenSource } from '../../../shared/bot-profile';
+import {
+  defaultNodClayAvatar,
+  parseClayAvatar,
+  pickBotClayAvatar,
+} from '../../../shared/clay-avatar';
+import { botActivity, botPath, type Bot } from '../../lib/bots';
+import { clayRoles } from '../../lib/clay-avatar';
 import {
   SquaresFourIcon,
   FileTextIcon,
@@ -26,21 +30,21 @@ import {
   GearIcon,
   XIcon,
   type IconComponent,
-} from '../ui/common-icons';
-import { Tooltip } from '../ui/tooltip';
-import { NodAvatar, BotAvatar } from './bot-avatar';
-import { LiveLine } from './live-line';
-import { sidebarItems } from '../lib/navigation';
-import { Button } from '../ui/button';
-import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
-import { Loading } from '../ui/loading';
-import { ActionMenuItem, ActionMenuPopup } from '../ui/action-menu';
+} from '../../ui/common-icons';
+import { Tooltip } from '../../ui/tooltip';
+import { NodAvatar, BotAvatar } from '../../components/bot-avatar';
+import { LiveLine } from '../../components/live-line';
+import { sidebarItems } from '../../lib/navigation';
+import { Button } from '../../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
+import { Loading } from '../../ui/loading';
+import { ActionMenuItem, ActionMenuPopup } from '../../ui/action-menu';
 import { sortSchedules, sortWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
-import { usePageData } from '../hooks/use-page-data';
-import { schedulesPath } from '../lib/schedule-reconciliation';
-import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
-import { desktopSettingsAvailable } from '../lib/desktop';
+import { usePageData } from '../../hooks/use-page-data';
+import { schedulesPath } from '../../lib/schedule-reconciliation';
+import { readUiPreference, writeUiPreference } from '../../lib/ui-preferences';
+import { desktopSettingsAvailable } from '../../lib/desktop';
 import './bots.css';
 const DesktopUpdateButton = lazy(() =>
   import('./desktop-update-button').then((module) => ({ default: module.DesktopUpdateButton })),

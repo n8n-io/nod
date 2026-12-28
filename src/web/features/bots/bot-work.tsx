@@ -1,16 +1,16 @@
 import { useContext, type ReactNode } from 'react';
-import { ChatBots } from '../lib/bots';
-import { BotAvatar } from './bot-avatar';
+import { ChatBots } from '../../lib/bots';
+import { BotAvatar } from '../../components/bot-avatar';
 import Markdown from 'react-markdown';
-import type { Schedule, Task } from '../../shared/contracts';
-import { taskHeadline, taskLabels } from '../../shared/task-status';
-import { usePageData } from '../hooks/use-page-data';
-import { useDateFormat } from '../lib/date-format';
-import { newPlanPrompt, scheduleDate, scheduleLabel } from '../lib/schedules';
-import { schedulesPath } from '../lib/schedule-reconciliation';
-import { CalendarDotsIcon, CheckIcon, CaretRightIcon, ListChecksIcon } from '../ui/common-icons';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
+import type { Schedule, Task } from '../../../shared/contracts';
+import { taskHeadline, taskLabels } from '../../../shared/task-status';
+import { usePageData } from '../../hooks/use-page-data';
+import { useDateFormat } from '../../lib/date-format';
+import { newPlanPrompt, scheduleDate, scheduleLabel } from '../../lib/schedules';
+import { schedulesPath } from '../../lib/schedule-reconciliation';
+import { CalendarDotsIcon, CheckIcon, CaretRightIcon, ListChecksIcon } from '../../ui/common-icons';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
 import './bot-work.css';
 
 export type WorkView =

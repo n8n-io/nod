@@ -1,17 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Activity, Schedule, Task } from '../../shared/contracts';
-import { taskHeadline } from '../../shared/task-status';
-import { usePageData } from '../hooks/use-page-data';
-import { schedulesPath } from '../lib/schedule-reconciliation';
-import { ScheduleDetail, ScheduleRow } from '../pages/schedule';
-import { TaskCard } from '../pages/tasks';
-import { NewPlan } from './plan-controls';
-import { ScheduleIdeas } from './schedule-ideas';
-import { CaretDownIcon, CaretLeftIcon } from '../ui/icons';
-import { Button } from '../ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
+import type { Activity, Schedule, Task } from '../../../shared/contracts';
+import { taskHeadline } from '../../../shared/task-status';
+import { usePageData } from '../../hooks/use-page-data';
+import { schedulesPath } from '../../lib/schedule-reconciliation';
+import { ScheduleDetail, ScheduleRow } from '../../pages/schedule';
+import { TaskCard } from '../../pages/tasks';
+import { NewPlan } from '../../components/plan-controls';
+import { ScheduleIdeas } from '../../components/schedule-ideas';
+import { CaretDownIcon, CaretLeftIcon } from '../../ui/icons';
+import { Button } from '../../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
 import {
   StatusPill,
   WorkRow,
@@ -20,9 +20,9 @@ import {
   sortWork,
   type WorkView,
 } from './bot-work';
-import { useDateFormat } from '../lib/date-format';
+import { useDateFormat } from '../../lib/date-format';
 import './work-dialog.css';
-import '../pages/tasks.css';
+import '../../pages/tasks.css';
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (

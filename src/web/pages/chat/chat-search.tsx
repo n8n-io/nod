@@ -13,7 +13,7 @@ import { api, errorMessage, requestAccountVersion } from '../../lib/api';
 import { analyticsForCurrentSession } from '../../lib/analytics';
 import { navigate, sidebarItems } from '../../lib/navigation';
 import { botPath, focusMessage } from '../../lib/bots';
-import { newBot } from '../../components/bots';
+import { newBot } from '../../features/bots/bots';
 import { formatDateTime, useDateFormat } from '../../lib/date-format';
 import { useArtifactDrawer } from '../../components/artifact-context';
 import { ownedArtifactUrl } from '../../lib/attachment-url';

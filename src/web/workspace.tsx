@@ -1,8 +1,8 @@
 import { plainText } from '../shared/plain-text';
 import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftIcon } from './ui/common-icons';
-import { ChatTop, BotNav, PanelProvider, NewBotDialog, newBot } from './components/bots';
-import { Toasts } from './components/bot-toast';
+import { ChatTop, BotNav, PanelProvider, NewBotDialog, newBot } from './features/bots/bots';
+import { Toasts } from './features/bots/bot-toast';
 import {
   ChatBots,
   chatUnread,

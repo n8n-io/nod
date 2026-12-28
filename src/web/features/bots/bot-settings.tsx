@@ -1,30 +1,42 @@
 import { lazy, Suspense, useState, useEffect, useRef, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import type { Task } from '../../shared/contracts';
-import { botInstructionsLimit, botNameLimit, type BotOpenSource } from '../../shared/bot-profile';
-import { defaultBotClayAvatar, parseClayAvatar } from '../../shared/clay-avatar';
-import { api, errorMessage } from '../lib/api';
-import { botsChanged, type Bot } from '../lib/bots';
-import { useClayAvailable } from '../lib/clay-avatar';
-import { useModels } from '../hooks/use-models';
-import { modelOf } from './model-targets';
-import { PencilSimpleIcon, CaretRightIcon } from '../ui/icons';
-import { NodAvatar, BotAvatar } from './bot-avatar';
+import type { Task } from '../../../shared/contracts';
+import {
+  botInstructionsLimit,
+  botNameLimit,
+  type BotOpenSource,
+} from '../../../shared/bot-profile';
+import { defaultBotClayAvatar, parseClayAvatar } from '../../../shared/clay-avatar';
+import { api, errorMessage } from '../../lib/api';
+import { botsChanged, type Bot } from '../../lib/bots';
+import { useClayAvailable } from '../../lib/clay-avatar';
+import { useModels } from '../../hooks/use-models';
+import { modelOf } from '../../components/model-targets';
+import { PencilSimpleIcon, CaretRightIcon } from '../../ui/icons';
+import { NodAvatar, BotAvatar } from '../../components/bot-avatar';
 import { toast } from './bot-toast';
 import { ClayAvatarDialog } from './clay-avatar-dialog';
-import { Button } from '../ui/button';
-import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
-import { Input, Textarea } from '../ui/input';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
+import { Button } from '../../ui/button';
+import {
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../../ui/dialog';
+import { Input, Textarea } from '../../ui/input';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import { Tabs, TabsList, TabsPanel } from '../../ui/tabs';
 import { PanelWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import './bot-settings.css';
-import './emoji-picker.css';
+import '../../components/emoji-picker.css';
 
-const EmojiCatalog = lazy(() => import('./emoji-catalog'));
-const BotModel = lazy(() => import('./model-choices').then((m) => ({ default: m.BotModel })));
+const EmojiCatalog = lazy(() => import('../../components/emoji-catalog'));
+const BotModel = lazy(() =>
+  import('../../components/model-choices').then((m) => ({ default: m.BotModel })),
+);
 function NodModelName() {
   const models = useModels();
   const data = models.data;
