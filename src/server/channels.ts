@@ -59,11 +59,25 @@ export async function channelReplyBot(
     )
   ).rows[0]?.bot_id;
 }
+const runContinuationsSql = `WITH RECURSIVE link AS (
+    SELECT c.id,c.parent_turn_id,c.created_at,p.channel,(SELECT min(s.finished_at) FROM turns s WHERE s.owner_id=c.owner_id
+      AND s.parent_turn_id=c.id AND s.status='succeeded' AND s.started_at IS NULL) AS steered_at
+    FROM schedule_runs r JOIN turns c ON c.owner_id=r.owner_id AND c.session_id=r.turn_id AND c.channel='web'
+    JOIN turns p ON p.id=c.parent_turn_id AND p.owner_id=c.owner_id AND p.session_id=c.session_id
+    WHERE r.owner_id=$1 AND (c.source='resume' OR (p.waiting_reason IN ('question','approval') AND EXISTS (
+      SELECT 1 FROM messages a WHERE a.id=c.message_id AND a.owner_id=c.owner_id AND a.reply_to_message_id=(
+        SELECT q.id FROM messages q WHERE q.turn_id=p.id AND q.owner_id=p.owner_id AND q.role='assistant'
+        ORDER BY q.created_at DESC,q.id DESC LIMIT 1))))
+  ), run AS (
+    SELECT id,channel,steered_at FROM link WHERE channel<>'web'
+    UNION
+    SELECT link.id,run.channel,link.steered_at FROM run JOIN link ON link.parent_turn_id=run.id
+      AND link.created_at<COALESCE(run.steered_at,'infinity')
+  ) SELECT id,channel,COALESCE(steered_at,'infinity') AS until FROM run`;
 const scheduledBotSql = (approvals: boolean) => `(EXISTS (
     SELECT 1 FROM turns su
     WHERE su.id=m.turn_id AND su.owner_id=m.owner_id
-      AND (EXISTS (SELECT 1 FROM schedule_runs r JOIN turns root ON root.id=r.turn_id AND root.owner_id=r.owner_id
-          WHERE r.owner_id=su.owner_id AND r.turn_id=su.session_id AND (su.channel<>'web' OR root.channel<>'web'))
+      AND (EXISTS (SELECT 1 FROM schedule_runs r WHERE r.owner_id=su.owner_id AND r.turn_id=su.session_id)
         OR (su.task_id IS NULL AND su.channel<>'web' AND EXISTS (SELECT 1 FROM messages um
           JOIN messages rm ON rm.id=um.reply_to_message_id AND rm.owner_id=um.owner_id AND rm.bot_id=m.bot_id
           JOIN turns rt ON rt.id=rm.turn_id AND rt.owner_id=rm.owner_id AND rt.task_id IS NULL
@@ -1488,6 +1502,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   async function enqueueOutbox() {
     const scheduled = await scheduledBot();
+    const { approvals, runs } = deliveryTables;
+    const continuations = runs
+      ? runContinuationsSql
+      : 'SELECT NULL::uuid AS id,NULL::text AS channel,NULL::timestamptz AS until';
     await pool.query(
       `INSERT INTO channel_outbox(message_id,source_id)
       SELECT DISTINCT ON (m.id) m.id,i.source_id FROM messages m
@@ -1510,16 +1528,15 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       `INSERT INTO channel_outbox(message_id,source_id)
       SELECT DISTINCT ON (m.id) m.id,i.source_id FROM messages m
       JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
-      LEFT JOIN turns root ON u.channel='web' AND m.bot_id IS NOT NULL AND root.id=u.session_id AND root.owner_id=u.owner_id
-      JOIN channel_inbox i ON i.channel=COALESCE(root.channel,u.channel) AND i.owner_id=m.owner_id AND i.created_at<=m.created_at
+      LEFT JOIN (${continuations}) run ON run.id=u.id AND m.bot_id IS NOT NULL AND m.created_at<run.until
+      JOIN channel_inbox i ON i.channel=COALESCE(run.channel,u.channel) AND i.owner_id=m.owner_id AND i.created_at<=m.created_at
         AND (u.channel_source_id IS NULL OR i.source_id=u.channel_source_id)
-      WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state<>'pending' AND COALESCE(root.channel,u.channel)<>'web'
+      WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state<>'pending' AND COALESCE(run.channel,u.channel)<>'web'
         AND m.speaker_bot_id IS NULL AND (m.bot_id IS NULL OR ${scheduled}) AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
       ORDER BY m.id,(i.turn_id IS NOT DISTINCT FROM m.turn_id) DESC,i.received_at DESC,i.source_id
       ON CONFLICT(message_id) DO NOTHING`,
       [ownerId],
     );
-    const { approvals } = deliveryTables;
     await pool.query(
       `INSERT INTO channel_outbox(message_id,source_id)
       SELECT DISTINCT ON (m.id) m.id,i.source_id FROM messages m

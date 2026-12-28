@@ -5317,7 +5317,7 @@ async function scheduledRunFixture(t: TestContext, provider = 'telegram') {
   const fixture = await outboxFixture(t, undefined, provider);
   const { pool, threadId } = fixture;
   await pool.query(
-    'ALTER TABLE turns ADD COLUMN error text; ALTER TABLE turns ALTER COLUMN session_id DROP EXPRESSION',
+    'ALTER TABLE turns ADD COLUMN error text,ADD COLUMN parent_turn_id uuid,ADD COLUMN finished_at timestamptz; ALTER TABLE turns ALTER COLUMN session_id DROP EXPRESSION',
   );
   const { createSchedules } = await import('../src/server/schedules.ts');
   const schedulesFor = async (
@@ -6043,14 +6043,17 @@ for (const provider of ['telegram', 'whatsapp'])
           "INSERT INTO approvals(id,owner_id,confirmation_message_id,status) VALUES($1,'local-development',$2,'pending')",
           [randomUUID(), messageId],
         );
-      const approveInNod = async (sessionId: string) => {
-        await pool.query("UPDATE approvals SET status='confirmed'");
+      const inNod = async (source: 'resume' | 'user', sessionId: string, parentId = sessionId) => {
         const turnId = randomUUID();
         await pool.query(
-          "INSERT INTO turns(id,owner_id,thread_id,source,channel,session_id,status) VALUES($1,'local-development',$2,'resume','web',$3,'succeeded')",
-          [turnId, threadId, sessionId],
+          "INSERT INTO turns(id,owner_id,thread_id,source,channel,session_id,parent_turn_id,status) VALUES($1,'local-development',$2,$3,'web',$4,$5,'succeeded')",
+          [turnId, threadId, source, sessionId, parentId],
         );
         return turnId;
+      };
+      const approveInNod = async (sessionId: string, parentId = sessionId) => {
+        await pool.query("UPDATE approvals SET status='confirmed'");
+        return inNod('resume', sessionId, parentId);
       };
       const texts = () => posts.map((post) => post.text);
       const delivery = async (
@@ -6096,7 +6099,8 @@ for (const provider of ['telegram', 'whatsapp'])
         await card(await say(resumed, 'Pay the bill of 60?'));
         await channels.drain();
         assert.deepEqual(texts(), ['Penny: Paid the first bill']);
-        await say(await approveInNod(paying.turnId), 'Paid both bills');
+        const paid = await approveInNod(paying.turnId, resumed);
+        await say(paid, 'Paid both bills');
         await pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [paying.turnId]);
         await channels.drain();
         await channels.drain();
@@ -6110,6 +6114,12 @@ for (const provider of ['telegram', 'whatsapp'])
           ).rowCount,
           0,
         );
+
+        const request = await inNod('user', paying.turnId, paid);
+        await say(request, 'Private statement');
+        await say(await approveInNod(paying.turnId, request), 'Private folder opened');
+        await channels.drain();
+        assert.equal(posts.length, 2);
 
         const unpaired = await schedulesFor(
           async () => 'web',
