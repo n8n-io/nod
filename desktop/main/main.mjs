@@ -23,7 +23,7 @@ import {
 } from 'electron';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import { appendFile, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { homedir, uptime } from 'node:os';
@@ -141,6 +141,7 @@ app.setPath(
   developmentDataRoot || join(app.getPath('appData'), testInstall ? 'nod Setup Test' : 'nod'),
 );
 const profileRoot = join(app.getPath('userData'), 'profiles', 'local');
+const developmentUI = !app.isPackaged && process.env.NOD_DESKTOP_DEV === 'true';
 const agentDesktop = app.isPackaged
   ? process.platform === 'darwin'
     ? join(process.resourcesPath, '..', 'Helpers')
@@ -3685,7 +3686,7 @@ async function startEngine({ database, signal }) {
     BROWSER_CONTAINER: containers.browser,
     WORKSPACE_CONTAINER: containers.workspace,
     ...providerEnvironment,
-    NODE_ENV: 'production',
+    NODE_ENV: developmentUI ? 'development' : 'production',
     PORT: String(port),
     NOD_DESKTOP: 'true',
     NOD_HOST: '127.0.0.1',
@@ -4119,6 +4120,11 @@ else {
         headers.set('X-Content-Type-Options', 'nosniff');
         return new Response(request.method === 'HEAD' ? null : response.body, { headers });
       });
+      if (developmentUI)
+        watch(dirname(setupPath), (_event, file) => {
+          if (file === 'index.html' && existsSync(setupPath) && !setupWindow?.isDestroyed())
+            setupWindow?.webContents.reloadIgnoringCache();
+        });
       appLinksReady = true;
       if (app.isPackaged && !testInstall) app.setAsDefaultProtocolClient('nod');
       if (

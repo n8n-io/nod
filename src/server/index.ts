@@ -62,7 +62,7 @@ const { app } = await createApplication(createDefaultAdapters(process.env, compu
   modelRefresh: true,
 });
 closeApplication = () => app.close();
-if (!desktopMode && process.env.NODE_ENV !== 'production') {
+if (process.env.NODE_ENV !== 'production') {
   const { createServer } = await import('vite');
   const vite = await createServer({
     server: {
