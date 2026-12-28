@@ -1473,10 +1473,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   }
 
   let deliveryTables = { approvals: false, runs: false };
-  async function scheduledBot() {
+  async function scheduledBot(database: Pick<Pool, 'query'> = pool) {
     if (!deliveryTables.approvals || !deliveryTables.runs)
       deliveryTables = (
-        await pool.query<typeof deliveryTables>(
+        await database.query<typeof deliveryTables>(
           "SELECT to_regclass('approvals') IS NOT NULL AS approvals,to_regclass('schedule_runs') IS NOT NULL AS runs",
         )
       ).rows[0]!;
@@ -1553,7 +1553,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     state: 'preparing' | 'sending',
     database: Pool | PoolClient = pool,
   ) {
-    const scheduled = await scheduledBot();
+    const scheduled = await scheduledBot(database);
     const result = await database.query(
       `SELECT 1 FROM messages m JOIN channel_outbox o ON o.message_id=m.id
        WHERE m.id=$1 AND m.owner_id=$2 AND m.hidden_at IS NULL AND o.claim_id=$4 AND o.state=$5
