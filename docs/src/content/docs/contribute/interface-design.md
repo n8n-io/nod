@@ -28,7 +28,7 @@ Use CSS classes for the web interface. Nod imports the Tailwind Preflight reset.
 Keep a feature's components, style sheets, hooks and helpers together. Start with the folder that owns the change under `src/web`. The folders below are listed from top to bottom, and an import points down only.
 
 - The app is `pages/` and the files at the top of `src/web`, such as `app.tsx` and `workspace.tsx`. It holds the routes and the shell, and only the app joins two features. Follow `pages/onboarding/` or `pages/chat/` for a page with several parts. Chat keeps search, unread state and the loading screen beside its `index.tsx`.
-- `features/<name>/` holds one feature: its components, dialogs and style sheets. `features/bots/` holds the list of nods, their settings and their work. A feature imports from its own folder and the folders below it. Import the file you need, and don't add an `index` file to a feature.
+- `features/<name>/` holds one feature: its components, dialogs and style sheets. `features/bots/` holds the list of nods, their settings and their work. `features/scheduled/` holds the Scheduled page, and the schedule rows and task cards that a nod's work also shows are in `components/`. A feature imports from its own folder and the folders below it. Import the file you need, and don't add an `index` file to a feature.
 - `components/` holds what two or more features or pages use. For example, `components/message/` owns message bubbles, actions and formatted text.
 - `ui/` holds controls that work across features, such as buttons, dialogs and pickers. A file here can import local code only from `ui/`, `lib/` and `src/shared/`.
 - `lib/` holds shared infrastructure such as API requests and navigation. Keep hooks shared across features in `hooks/`.

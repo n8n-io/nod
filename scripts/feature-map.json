@@ -35,13 +35,7 @@
     "scheduled": {
       "name": "Scheduled",
       "where": "Sidebar, Scheduled (/tasks): schedules, their runs and open tasks",
-      "current": [
-        "src/web/pages/tasks.tsx",
-        "src/web/pages/tasks.css",
-        "src/web/pages/schedule.tsx",
-        "src/web/components/delete-plan.tsx"
-      ],
-      "planned": "src/web/features/scheduled"
+      "current": ["src/web/features/scheduled"]
     },
     "onboarding": {
       "name": "Onboarding",
@@ -182,8 +176,10 @@
       "name": "Create, run and pause a schedule",
       "feature": "scheduled",
       "code": [
-        "src/web/pages/tasks.tsx",
-        "src/web/pages/schedule.tsx",
+        "src/web/features/scheduled",
+        "src/web/components/schedule-row.tsx",
+        "src/web/components/task-card.tsx",
+        "src/web/components/tasks.css",
         "src/web/components/plan-controls.tsx",
         "src/web/components/schedule-run.tsx",
         "src/web/components/delete-plan.tsx",

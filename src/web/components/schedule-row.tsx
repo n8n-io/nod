@@ -13,24 +13,24 @@ import type {
   ScheduleHistory,
   ScheduleRun,
 } from '../../shared/contracts';
-import { StatusIcon, statusLabels } from '../components/turn-status';
+import { StatusIcon, statusLabels } from './turn-status';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage, requestAccountVersion } from '../lib/api';
 import { pageDataCache } from '../lib/page-data-cache';
 import { schedulesPath, uncertainScheduleMutation } from '../lib/schedule-reconciliation';
 import { scheduleDate, scheduleLabel } from '../lib/schedules';
 import { useDateFormat } from '../lib/date-format';
-import { DeletePlan } from '../components/delete-plan';
-import { LiveLine } from '../components/live-line';
+import { DeletePlan } from './delete-plan';
+import { LiveLine } from './live-line';
 import { describeModelFailure } from '../../shared/model-quota';
-import { ModelFailureInline } from '../components/model-failure';
-import { MessageText } from '../components/message';
-import { PauseSwitch, ScheduleEditor, useDirectChange } from '../components/plan-controls';
+import { ModelFailureInline } from './model-failure';
+import { MessageText } from './message';
+import { PauseSwitch, ScheduleEditor, useDirectChange } from './plan-controls';
 import { Button } from '../ui/button';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import { money } from '../lib/money';
-import { ScheduleCost, ScheduleModel } from '../components/model-choices';
+import { ScheduleCost, ScheduleModel } from './model-choices';
 import './tasks.css';
 
 const instructionNotice = (

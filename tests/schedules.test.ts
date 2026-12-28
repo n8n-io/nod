@@ -3553,7 +3553,7 @@ test('waiting scheduled runs open their pending question without starting anothe
   const { act, createElement } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const { pageDataCache } = await import('../src/web/lib/page-data-cache.ts');
-  const { Scheduled } = await import('../src/web/pages/tasks.tsx');
+  const { Scheduled } = await import('../src/web/features/scheduled/tasks.tsx');
   const root = createRoot(dom.window.document.getElementById('root')!);
   t.after(async () => {
     await act(async () => root.unmount());
@@ -3930,7 +3930,7 @@ test('failed app reads on scheduled runs keep Run now and are not classified as 
   const { createRoot } = await import('react-dom/client');
   const { ScheduleRunTrack } = await import('../src/web/components/schedule-run.tsx');
   const { pageDataCache } = await import('../src/web/lib/page-data-cache.ts');
-  const { Scheduled } = await import('../src/web/pages/tasks.tsx');
+  const { Scheduled } = await import('../src/web/features/scheduled/tasks.tsx');
   const root = createRoot(dom.window.document.getElementById('root')!);
   t.after(async () => {
     await act(async () => root.unmount());

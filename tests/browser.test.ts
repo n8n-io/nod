@@ -11319,7 +11319,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createRoot } = await import('react-dom/client');
       const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
       const { Apps } = await import('./src/web/pages/apps.tsx');
-      const { Scheduled } = await import('./src/web/pages/tasks.tsx');
+      const { Scheduled } = await import('./src/web/features/scheduled/tasks.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       const { setRequestAccount } = await import('./src/web/lib/api.ts');
       const { configureAnalytics, setAnalyticsClient, capturePageview } = await import('./src/web/lib/analytics.ts');
@@ -13187,7 +13187,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { TaskNeedsYou } = await import('./src/web/components/task-reply.tsx');
-      const { TaskCard } = await import('./src/web/pages/tasks.tsx');
+      const { TaskCard } = await import('./src/web/components/task-card.tsx');
 
       const scoutId = '11111111-1111-4111-8111-111111111111';
       let currentMessage = null;

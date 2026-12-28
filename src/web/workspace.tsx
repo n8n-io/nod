@@ -37,7 +37,9 @@ const BotChat = lazy(() => import('./pages/bot-chat').then((m) => ({ default: m.
 const Apps = lazy(() => import('./pages/apps').then((m) => ({ default: m.Apps })));
 const Channels = lazy(() => import('./pages/channels').then((m) => ({ default: m.Channels })));
 const Artifacts = lazy(() => import('./pages/artifacts').then((m) => ({ default: m.Artifacts })));
-const Scheduled = lazy(() => import('./pages/tasks').then((m) => ({ default: m.Scheduled })));
+const Scheduled = lazy(() =>
+  import('./features/scheduled/tasks').then((m) => ({ default: m.Scheduled })),
+);
 const PreparedWork = lazy(() =>
   import('./pages/prepared').then((m) => ({ default: m.PreparedWork })),
 );

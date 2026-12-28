@@ -32,7 +32,7 @@ import '../components/sidebar.css';
 import '../components/task-mark.css';
 import '../components/task-stack.css';
 import '../features/bots/work-dialog.css';
-import '../pages/tasks.css';
+import '../components/tasks.css';
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { SegmentedControl } from '../ui/segmented-control';
 import { BrandMark } from '../components/brand';
