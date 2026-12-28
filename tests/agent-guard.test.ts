@@ -6232,6 +6232,155 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   assert.deepEqual(discussed.replies, [explained]);
 });
 
+test('a scheduled task that ends with NO_REPLY sends nothing, and one naming a no_reply sender still reaches the owner', async () => {
+  type Step = { note?: string; final?: string; send?: Record<string, unknown>; error?: string };
+  const queuedMessage = () => ({
+    id: randomUUID(),
+    text: 'Anything new?',
+    attachments: [],
+    createdAt: '2026-07-18T08:00:00.000Z',
+  });
+  const task = async (
+    turns: Step[],
+    {
+      steered = false,
+      before = async () => {},
+      ...overrides
+    }: Partial<RuntimeContext> & {
+      steered?: boolean;
+      before?: (tools: Map<string, AgentTool>) => Promise<unknown>;
+    } = {},
+  ) => {
+    const deltas: string[] = [];
+    const requests: string[] = [];
+    const queued = steered ? [queuedMessage()] : [];
+    const run = await taskFixture(
+      async (tools, emit, options, request) => {
+        requests.push(request);
+        if (requests.length === 1) await before(tools);
+        if (steered && requests.length === 1) await options.nextMessages!();
+        const step = turns[requests.length - 1] ?? turns.at(-1)!;
+        if (step.note) {
+          emit({ type: 'message_start' });
+          emit({ type: 'text_delta', text: step.note });
+          emit({ type: 'message_end', status: 'succeeded', beforeTool: 'bash' });
+        }
+        if (step.send) await call(tools, 'send_message', step.send);
+        emit({ type: 'message_start' });
+        if (step.error) {
+          emit({ type: 'error', message: step.error });
+          emit({ type: 'message_end', status: 'failed' });
+          return;
+        }
+        const final = step.final ?? '';
+        for (const text of final.match(/\S+\s*/g) ?? []) emit({ type: 'text_delta', text });
+        emit({ type: 'final', text: final });
+        emit({ type: 'message_end', status: 'succeeded' });
+      },
+      {
+        background: true,
+        scheduledRun: true,
+        delta: (text) => void deltas.push(text),
+        takeMessages: async () => queued.splice(0),
+        ...overrides,
+      },
+    );
+    return { ...run, requests, deltas: deltas.join('') };
+  };
+  const assertQuiet = (run: Awaited<ReturnType<typeof task>>, label: string) => {
+    assert.deepEqual(run.replies, [], label);
+    assert.equal(run.result.status, 'succeeded', label);
+    assert.equal(run.result.result, undefined, label);
+    assert.equal(run.result.completed, undefined, label);
+    assert.equal(run.result.spokenReply, undefined, label);
+    assert.doesNotMatch(run.deltas, /NO_REPLY/i, label);
+  };
+
+  const note = 'Checking the synthetic inbox.';
+  for (const final of [
+    'Nothing new. NO_REPLY',
+    'Nothing new. `NO_REPLY.`',
+    'NO_REPLY — nothing new since the last check.',
+    `${'Checked one more synthetic folder without a finding. '.repeat(5)}NO_REPLY`,
+  ])
+    for (const steered of [false, true])
+      for (const again of ['NO_REPLY', '', final]) {
+        const label = JSON.stringify({ final, steered, again });
+        const quiet = await task([{ note: steered ? '' : note, final }, { final: again }], {
+          steered,
+        });
+        assertQuiet(quiet, label);
+        assert.equal(quiet.requests.length, 2, label);
+        assert.match(quiet.requests[1]!, /Your text was not sent.*contains NO_REPLY/, label);
+      }
+
+  const progress = await task([{ note, final: 'NO_REPLY' }]);
+  assertQuiet(progress, 'progress note');
+  assert.equal(progress.requests.length, 1);
+  for (const steered of [false, true])
+    assertQuiet(
+      await task([{ note: 'Nothing new. NO_REPLY' }, { note, final: '' }], { steered }),
+      'marker in a progress note',
+    );
+  const unmarked = await task([{ note: 'Synthetic price dropped to 50 EUR.' }]);
+  assert.deepEqual(unmarked.replies, ['Synthetic price dropped to 50 EUR.']);
+
+  for (const alert of [
+    'Synthetic alert from NO_REPLY <alerts@bank.example>: card locked. Call the bank now.',
+    'Synthetic wire of $25,000 awaits approval. From: NO_REPLY',
+  ]) {
+    for (const intent of [undefined, 'final']) {
+      const sent = await task([
+        { final: alert },
+        { send: { text: alert, ...(intent ? { intent } : {}) } },
+      ]);
+      assert.deepEqual(sent.replies, [alert], alert);
+      assert.equal(sent.result.status, 'succeeded', alert);
+      assert.equal(sent.result.spokenReply, alert, alert);
+    }
+    const midway = await task(
+      [
+        { note: alert, send: { text: 'Synthetic check finished.', intent: 'final' } },
+        { send: { text: alert } },
+      ],
+      { steered: true },
+    );
+    assert.deepEqual(midway.replies, ['Synthetic check finished.', alert], alert);
+    const owned = await task([{ note, final: alert }], { scheduledRun: false });
+    assert.equal(owned.requests.length, 1, alert);
+    assert.deepEqual(owned.replies, [alert], alert);
+  }
+  const address = 'Synthetic alert from no_reply@bank.example: card locked.';
+  const addressed = await task([{ final: address }]);
+  assert.equal(addressed.requests.length, 1);
+  assert.deepEqual(addressed.replies, [address]);
+  const reworded = await task([
+    { final: 'Card locked, says NO_REPLY.' },
+    { final: 'Synthetic card locked.' },
+  ]);
+  assert.deepEqual(reworded.replies, ['Synthetic card locked.']);
+  assert.equal(reworded.result.completed, 'Synthetic card locked.');
+
+  await assert.rejects(
+    task([{ final: 'Nothing new. NO_REPLY' }, { error: 'Synthetic model outage.' }]),
+    /Synthetic model outage/,
+  );
+
+  const unread = await task([{ final: 'Nothing new. NO_REPLY' }, { final: 'NO_REPLY' }], {
+    before: async (tools) => {
+      await call(tools, 'apps', { action: 'GMAIL_FETCH_EMAILS', args: {} }).catch(() => {});
+      await call(tools, 'browser', { action: 'open', url: 'https://example.com/' });
+    },
+    integration: async (_action, _args, _signal, admit) => {
+      await admit?.(false, true);
+      throw new ScheduledAppReadError('HTTP 401: Synthetic inbox sign-in expired.', false);
+    },
+  });
+  assert.deepEqual(unread.replies, []);
+  assert.equal(unread.result.status, 'failed');
+  assert.match(unread.result.error ?? '', /Synthetic inbox sign-in expired/);
+});
+
 describe('memory evidence resend', () => {
   const message = (id: string) => ({
     id,
