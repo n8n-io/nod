@@ -155,7 +155,7 @@ interface ChannelOptions {
     },
   ) => Promise<string>;
   reacted?: (messageId: string, reaction: string | null) => Promise<unknown>;
-  subscribe: (listener: () => void) => () => void;
+  subscribe: (listener: () => void, activity: () => void) => () => void;
   refresh?: () => void;
   intervalMs?: number;
   resolveAttachments?: (threadId: string, ids: string[]) => Promise<MessagingAttachment[]>;
@@ -545,7 +545,12 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     }
   }
 
-  async function react(messageId: string, reaction: string | null, signal?: AbortSignal) {
+  async function sendReaction(
+    messageId: string,
+    reaction: string | null,
+    signal?: AbortSignal,
+    acknowledgement?: { channel?: string },
+  ) {
     signal?.throwIfAborted();
     const row = (
       await pool.query<ChannelIdentity & { source_id: string; thread_id: string; at: Date }>(
@@ -560,6 +565,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       closed ||
       replacing ||
       !transport.react ||
+      (acknowledgement && row.provider !== 'telegram' && row.provider !== 'whatsapp') ||
+      (acknowledgement?.channel && acknowledgement.channel !== conversationChannel(row)) ||
       !permitted(row) ||
       !row.source_id.startsWith(prefix) ||
       (replyWindowMs !== undefined && Date.now() - row.at.getTime() >= replyWindowMs)
@@ -1983,7 +1990,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
 
   const presence = new Map<string, { at: number; status: string }>();
   const confirmedProgress = new Map<string, string>();
-  const acknowledged = new Set<string>();
+  const acknowledged = new Map<string, boolean>();
+  let acknowledging: { messageId: string; done: Promise<void> } | undefined;
   let presenceRunning: Promise<void> | undefined;
   let nextPresence: LiveWork[] | undefined;
   let progressCall: { turnId: string; controller: AbortController } | undefined;
@@ -2181,34 +2189,41 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     }
   }
 
+  async function acknowledge(messageId: string, reaction: string | null, channel?: string) {
+    const free = await pool.query(
+      `SELECT 1 FROM messages WHERE id=$1 AND owner_id=$2 AND role='user'
+         AND assistant_reaction IS NULL AND assistant_reacted_at IS NULL`,
+      [messageId, ownerId],
+    );
+    const sent =
+      Boolean(free.rowCount) &&
+      (await sendReaction(messageId, reaction, AbortSignal.timeout(5000), { channel })) === 'sent';
+    if (reaction) acknowledged.set(messageId, sent);
+    else acknowledged.delete(messageId);
+  }
+
   async function acknowledgeStep(work: LiveWork[]) {
-    const pending = new Set(work.flatMap((item) => item.receivedMessageIds ?? []));
-    const changes: Array<[string, string | null]> = [
-      ...[...pending]
-        .filter((id) => !acknowledged.has(id))
-        .map((id) => [id, '👀'] as [string, string]),
-      ...[...acknowledged]
-        .filter((id) => !pending.has(id))
-        .map((id) => [id, null] as [string, null]),
-    ];
-    for (const [messageId, reaction] of changes) {
-      if (presenceUnavailable()) return;
-      const free = await pool.query(
-        "SELECT 1 FROM messages WHERE id=$1 AND owner_id=$2 AND role='user' AND assistant_reaction IS NULL",
-        [messageId, ownerId],
+    if (!transport.react) return;
+    const pending = new Map<string, string | undefined>();
+    for (const item of work) {
+      if (item.acknowledgedMessageId && item.channel !== 'web')
+        pending.set(item.acknowledgedMessageId, item.channel);
+      for (const id of item.receivedMessageIds ?? []) pending.set(id, undefined);
+    }
+    for (const messageId of new Set([...pending.keys(), ...acknowledged.keys()])) {
+      if (presenceUnavailable() || nextPresence) return;
+      if (pending.has(messageId) === acknowledged.has(messageId)) continue;
+      if (acknowledged.get(messageId) === false) {
+        acknowledged.delete(messageId);
+        continue;
+      }
+      const reaction = pending.has(messageId) ? '👀' : null;
+      const done = acknowledge(messageId, reaction, pending.get(messageId)).catch((cause) =>
+        logFailure('channel_reaction_failed', cause),
       );
-      const sent = free.rowCount
-        ? await react(messageId, reaction, AbortSignal.timeout(5000)).then(
-            () => true,
-            (cause) => {
-              logFailure('channel_reaction_failed', cause);
-              return false;
-            },
-          )
-        : true;
-      if (!sent) continue;
-      if (reaction) acknowledged.add(messageId);
-      else acknowledged.delete(messageId);
+      acknowledging = { messageId, done };
+      await done;
+      acknowledging = undefined;
     }
   }
 
@@ -2240,11 +2255,14 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       });
   }
 
+  function updatePresence() {
+    void requestPresence().catch((cause) => logFailure('channel_presence_failed', cause));
+  }
+
   function drain() {
     if (closed || replacing || options.admission?.paused || options.admission?.closed)
       return Promise.resolve();
-    if (presenceRunning)
-      void requestPresence().catch((cause) => logFailure('channel_presence_failed', cause));
+    if (presenceRunning) updatePresence();
     drainRequested = true;
     if (running) return running;
     const release = options.admission?.enter();
@@ -2295,7 +2313,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             if (outbox) outbox = await attempt(outboxStep);
           }
           await attempt(deliveryNotices);
-          void requestPresence().catch((cause) => logFailure('channel_presence_failed', cause));
+          updatePresence();
         }
       } finally {
         lastError = processingFailed
@@ -2307,9 +2325,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     })();
     return running;
   }
-  const unsubscribe = options.subscribe(() => {
-    void drain();
-  });
+  const unsubscribe = options.subscribe(() => void drain(), updatePresence);
   transport.onInput?.(() => void drain());
   const timer = setInterval(() => {
     void drain();
@@ -2437,7 +2453,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     ownerChannel,
     paired: () => pairedChannels().length > 0,
     status,
-    react,
+    async react(messageId: string, reaction: string | null, signal?: AbortSignal) {
+      if (acknowledging?.messageId === messageId) await acknowledging.done;
+      return sendReaction(messageId, reaction, signal);
+    },
     async pairing() {
       if (closed || replacing || !transport.pairing) throw new Error('QR pairing is unavailable.');
       return transport.pairing();

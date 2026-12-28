@@ -281,6 +281,8 @@ The last command reads saved results without model calls. Give reviewers only `r
 - **Conversation:** A clean conversation passes every applicable standard product check, including optional style checks. Missing checks are not passes. The report flags any standard product check with more failures on the conversations where both versions were graded. The report pairs changes by scenario and uses 95% intervals to test for drops greater than one percentage point in required passes or two points in clean conversations. Too little variation to estimate an interval is inconclusive.
 - **Cost:** Unlike the regular regression score, this comparison includes the entire fixed set, even known gaps. It divides all agent spend by required passes and resamples whole paired scenarios for a 95% interval on the cost ratio. Half price requires an upper bound of 0.5 or less. The total includes priced requests from discarded retries. A missing request or price leaves the full comparison unknown. Budget estimates do not count as prices. The separately labeled subset drops the whole affected scenario from both sides and cannot qualify the change.
 
+Each attempt records `firstReactionSeconds` separately from `firstReplySeconds`. The first measures when the server published 👀 for the first user turn, not when a device displayed it. It is null if there was no such event. A reaction never counts as a text reply or changes a grade.
+
 Use `--enforce` on `cost-check` to fail unless the automatic checks reach **READY FOR BLIND REVIEW**. That is not a release approval. Investigate disagreements, missing evidence, slower replies and unexpected changes to approval behavior before shipping.
 
 ## Efficiency traps

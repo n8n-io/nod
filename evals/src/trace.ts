@@ -111,6 +111,7 @@ export interface Run {
   compactions?: number;
   compactionTurns?: string[];
   firstReplySeconds: number | null;
+  firstReactionSeconds?: number | null;
   acknowledgement: { turnsWithTools: number; acknowledged: number };
   seconds: number;
   world: World;
@@ -552,6 +553,7 @@ export async function collect(options: {
       !(message.botId && !message.turnId) &&
       Boolean(replyText(message)),
   );
+  const reactionAt = firstUser?.turnId ? stack.acknowledgements?.get(firstUser.turnId) : undefined;
   const firstReplySeconds =
     firstUser && firstAnswer ? Math.max(0, (firstAnswer.at - firstUser.at) / 1000) : null;
   const replies = messages
@@ -608,6 +610,8 @@ export async function collect(options: {
     compactions,
     compactionTurns,
     firstReplySeconds,
+    firstReactionSeconds:
+      firstUser && reactionAt ? Math.max(0, (reactionAt - firstUser.at) / 1000) : null,
     acknowledgement: { turnsWithTools, acknowledged },
     seconds: options.seconds,
     world,

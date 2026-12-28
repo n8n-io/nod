@@ -4855,16 +4855,88 @@ test(
   },
 );
 
+async function liveActivity(pool: pg.Pool) {
+  const { createActivity } = await import('../src/server/activity.ts');
+  await pool.query(`ALTER TABLE turns ADD COLUMN IF NOT EXISTS bot_id uuid, ADD COLUMN IF NOT EXISTS background boolean DEFAULT false;
+    CREATE TABLE turn_events(id uuid DEFAULT gen_random_uuid(),turn_id uuid,type text,summary text,site text,detail text,call_id uuid,run_id uuid,created_at timestamptz DEFAULT clock_timestamp());`);
+  return createActivity({ pool, ownerId: 'local-development' });
+}
+
+test(
+  'channel acknowledgements clear on the first reply without replacing real reactions or clearing queued follow-ups',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    for (const provider of ['telegram', 'whatsapp'])
+      await t.test(provider, async (t) => {
+        const { pool, transport, receive, turnOf, reply, create } = await outboxFixture(
+          t,
+          undefined,
+          provider,
+        );
+        const activity = await liveActivity(pool);
+        const reactions: [string, string | null][] = [];
+        transport.react = async ({ messageId, reaction }) => {
+          reactions.push([messageId, reaction]);
+          return 'sent';
+        };
+        let changed!: () => void;
+        const channels = await create({
+          activity: activity.read,
+          subscribe: (_, onActivity) => {
+            changed = onActivity;
+            return () => {};
+          },
+        });
+        try {
+          for (const id of ['first', 'existing', 'replaced', 'queued']) receive('111', id, 'chat');
+          await channels.drain();
+          const first = await turnOf('first');
+          await pool.query(`ALTER TABLE messages ADD COLUMN assistant_reaction text, ADD COLUMN assistant_reacted_at timestamptz;
+            INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,assistant_reaction)
+            SELECT i.message_id,i.owner_id,'user',i.text,u.thread_id,u.id,
+              CASE WHEN i.source_id LIKE '%:existing' THEN '👍' END
+            FROM channel_inbox i JOIN turns u ON u.id=i.turn_id;
+            UPDATE turns u SET message_id=i.message_id FROM channel_inbox i WHERE i.turn_id=u.id`);
+          await pool.query(
+            "UPDATE turns SET status='running',created_at=now()-interval '5 seconds',started_at=now()-interval '5 seconds' WHERE id=$1",
+            [first.turn_id],
+          );
+          changed();
+          await until(() => reactions.some(([id]) => id === 'queued'));
+          assert.deepEqual(reactions, [
+            ['first', '👀'],
+            ['replaced', '👀'],
+            ['queued', '👀'],
+          ]);
+          await reply(first.turn_id, 'A reply.', randomUUID(), 0);
+          changed();
+          await until(() => reactions.some(([id, emoji]) => id === 'first' && !emoji));
+          await pool.query(
+            "UPDATE messages SET assistant_reaction='❤️',assistant_reacted_at=now() WHERE turn_id=$1",
+            [(await turnOf('replaced')).turn_id],
+          );
+          await pool.query("UPDATE turns SET status='cancelled'");
+          changed();
+          await until(() => reactions.some(([id, emoji]) => id === 'queued' && !emoji));
+          assert.deepEqual(reactions.slice(3), [
+            ['first', null],
+            ['queued', null],
+          ]);
+        } finally {
+          activity.close();
+          await channels.close();
+        }
+      });
+  },
+);
+
 test(
   'live work keeps task status through tool calls and clears finished or stopped work without exposing another owner',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
-    const { createActivity } = await import('../src/server/activity.ts');
     const { pool, threadId, receive, turnOf, reply, create } = await outboxFixture(t);
-    await pool.query(`ALTER TABLE turns ADD COLUMN IF NOT EXISTS bot_id uuid;
-      CREATE TABLE turn_events(id uuid DEFAULT gen_random_uuid(),turn_id uuid,type text,summary text,site text,detail text,call_id uuid,run_id uuid,created_at timestamptz DEFAULT clock_timestamp());`);
     const channels = await create();
-    const activity = createActivity({ pool, ownerId: 'local-development' });
+    const activity = await liveActivity(pool);
     const emit = (turnId: string, type: string, summary = '') =>
       pool.query('INSERT INTO turn_events(turn_id,type,summary) VALUES($1,$2,$3)', [
         turnId,
