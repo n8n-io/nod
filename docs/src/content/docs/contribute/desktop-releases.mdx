@@ -264,6 +264,40 @@ Developer ID builds submit the signed app to Apple and attach its ticket before 
 
 The Mac build logs show separate times for signing, notarization, ZIP creation, and disk image creation. Use these times and the Actions step times to compare releases. Compare runtime rebuilds with other rebuilds, and runtime reuse with other reuse runs.
 
+## Count the fixes that follow a release
+
+To see how many fixes followed each desktop release, run this in a full checkout that has the `nod-v*` tags:
+
+```sh title="Terminal"
+node scripts/release-fixes.mjs --last=10
+```
+
+The script reads Git history only. For each release, it prints the changes it shipped, the fixes and reverts that followed, and the usual count.
+
+| Option                | What it prints                                                    |
+| --------------------- | ----------------------------------------------------------------- |
+| `--last=<count>`      | Only the newest releases                                          |
+| `--release=<version>` | Each follow-up for one release, with the pull requests it matched |
+| `--json`              | The same data as JSON, with every follow-up commit                |
+
+A commit on `main` counts for a release when all of these are true:
+
+- Its title starts with `fix` or `revert`.
+- It merged within seven days after the release's tagged commit.
+- It changes a file that this release was the latest to ship a change to, or it names a pull request that the release shipped.
+
+A release's own `chore(release)` commit isn't a change. A release shows **more than usual** when its count is more than 1.5 times the median of the 10 releases before it whose seven days are over. A release shows **week not over** until then, and its count can still rise.
+
+Nothing posts the count to a GitHub release. Run the script to see it.
+
+:::caution[The count is a rough signal]
+It tracks how often the files a release shipped change again, not how bad the release was. A small release that broke something important scores low.
+:::
+
+- **Pull request references rarely match.** Most merged commits have an empty body, so few fixes name the change they repair.
+- **Shared files pull in unrelated fixes.** A lockfile, a large server file or a shared test file links a fix to a release that didn't cause the bug.
+- **Titles decide what a fix is.** A fix for a bug a user reported counts the same as a fix for last week's change, and a fix merged under another type isn't counted.
+
 ## How installed apps update
 
 Drafts are never offered to the installer or the updater.

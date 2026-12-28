@@ -61,6 +61,7 @@ import { bindRecovery, recoveryContext } from '../../.github/scripts/desktop-rel
 import { run, verifyDiskImage, verifyRuntimeRelease } from '../scripts/release-tools.mjs';
 import { draftServerRelease } from '../../.github/scripts/server-release.mjs';
 import { imageIdentities } from '../../deployment/self-host/image-identities.mjs';
+import { releaseFixes } from '../../scripts/release-fixes.mjs';
 import { packageLinuxBundle } from '../scripts/linux-release.mjs';
 
 test('Linux keeps the runtime cache in the XDG data directory', () => {
@@ -510,6 +511,73 @@ test('a version prepared but never published can be prepared again', async (t) =
   const changelog = await readFile(join(f.root, 'desktop/CHANGELOG.md'), 'utf8');
   assert.deepEqual(changelog.match(/^## \S+ - /gm), ['## 0.1.1 - ', '## 0.1.0 - ']);
   await assert.rejects(prepareRelease(f.root, '0.1.0', highlights), /already exists/);
+});
+
+test('follow-up fixes count for the release that last shipped their files, within seven days', async (t) => {
+  const f = await releaseRepository(t);
+  const day = 86_400;
+  let clock = Date.UTC(2026, 0, 1) / 1000;
+  const change = async (title, files, wait = 3600) => {
+    clock += wait;
+    for (const file of files) await writeFile(join(f.root, file), `${title} ${clock}\n`);
+    for (const args of [
+      ['add', '.'],
+      ['commit', '--quiet', '-m', title],
+    ])
+      execFileSync('git', args, {
+        cwd: f.root,
+        env: {
+          PATH: process.env.PATH,
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_AUTHOR_NAME: 'Synthetic Release Test',
+          GIT_AUTHOR_EMAIL: 'test@example.invalid',
+          GIT_COMMITTER_NAME: 'Synthetic Release Test',
+          GIT_COMMITTER_EMAIL: 'test@example.invalid',
+          GIT_AUTHOR_DATE: `${clock} +0000`,
+          GIT_COMMITTER_DATE: `${clock} +0000`,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+  };
+  await change('feat: add a (#1)', ['a.mjs']);
+  await change('feat: add b (#2)', ['b.mjs']);
+  await change('chore(release): Nod desktop 0.1.0 (#3)', ['desktop/release.json']);
+  f.git('tag', 'nod-v0.1.0');
+  await change('fix: repair a (#4)', ['a.mjs'], day);
+  await change('fix: repair a again (#5)', ['a.mjs']);
+  await change('fix(desktop): correct the manifest (#6)', ['desktop/release.json']);
+  await change('fix: handle c after #2 (#7)', ['c.mjs']);
+  await change('revert: add b (#8)', ['b.mjs']);
+  await change('chore(release): Nod desktop 0.1.1 (#9)', ['desktop/release.json']);
+  f.git('tag', 'nod-v0.1.1');
+  await change('fix: repair b late (#10)', ['b.mjs'], 6 * day);
+  await change('fix: repair a too late (#11)', ['a.mjs'], 2 * day);
+  for (let patch = 2; patch < 10; patch++) {
+    await change(`feat: add quiet ${patch}`, [`quiet-${patch}.mjs`], 8 * day);
+    f.git('tag', `nod-v0.1.${patch}`);
+  }
+  await change('feat: add d (#30)', ['d.mjs'], 8 * day);
+  f.git('tag', 'nod-v0.2.0');
+  await change('fix: repair d (#31)', ['d.mjs'], day);
+  const { releases } = releaseFixes(f.root);
+  const row = (version) => {
+    const found = releases.find((release) => release.version === version);
+    return [found.changes, found.fixes, found.reverts, found.flagged, found.open];
+  };
+  assert.deepEqual(row('0.1.0'), [3, 3, 1, false, false]);
+  assert.deepEqual(
+    releases[0].followUps.map((entry) => [entry.title, entry.names, entry.sameFiles]),
+    [
+      ['fix: repair a (#4)', [], ['#1']],
+      ['fix: repair a again (#5)', [], ['#1']],
+      ['fix: handle c after #2 (#7)', ['#2'], []],
+      ['revert: add b (#8)', [], ['#2']],
+    ],
+  );
+  assert.deepEqual(row('0.1.1'), [5, 1, 0, false, false]);
+  assert.deepEqual(row('0.1.9'), [1, 0, 0, false, false]);
+  assert.deepEqual(row('0.2.0'), [1, 1, 0, true, true]);
 });
 
 test('release videos are optional and attached videos stay bound to the reviewed release', async (t) => {
