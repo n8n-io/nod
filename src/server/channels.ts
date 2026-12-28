@@ -59,6 +59,18 @@ export async function channelReplyBot(
     )
   ).rows[0]?.bot_id;
 }
+const scheduledBotSql = (approvals: boolean) => `(EXISTS (
+    SELECT 1 FROM turns su JOIN schedule_runs r ON r.owner_id=su.owner_id
+    WHERE su.id=m.turn_id AND su.owner_id=m.owner_id AND su.task_id IS NULL AND su.channel<>'web'
+      AND (r.turn_id=su.session_id OR r.turn_id=(SELECT rt.session_id FROM messages um
+        JOIN messages rm ON rm.id=um.reply_to_message_id AND rm.owner_id=um.owner_id AND rm.bot_id=m.bot_id
+        JOIN turns rt ON rt.id=rm.turn_id AND rt.owner_id=rm.owner_id
+        WHERE um.id=su.message_id AND um.owner_id=su.owner_id)))
+  AND EXISTS (SELECT 1 FROM bots b WHERE b.id=m.bot_id AND b.owner_id=m.owner_id AND b.archived_at IS NULL)${
+    approvals
+      ? ' AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=m.owner_id AND a.confirmation_message_id=m.id)'
+      : ''
+  })`;
 const activeRelaySql = `m.bot_id=t.bot_id AND t.state='open' AND NOT ${laterSupersedingTurnSql}
   AND (t.report_main OR EXISTS (SELECT 1 FROM tasks parent
     WHERE parent.owner_id=t.owner_id AND parent.id=t.coordinator_id AND parent.state='open'))`;
@@ -1276,6 +1288,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     const channel = conversationChannel(pending);
     if (closed || replacing) return false;
     const permittedBeforeAnswer = permitted(pending);
+    const scheduled = await scheduledBot();
     const latestOutbox = async (database: Pick<Pool, 'query'>) =>
       (
         await database.query<{ id: string | null; bot: boolean }>(
@@ -1284,7 +1297,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       WHERE i.owner_id=$1 AND i.channel=$2 AND i.thread_id=$3 AND o.state='sent'
         AND o.updated_at<=(SELECT created_at FROM channel_inbox WHERE source_id=$4 AND owner_id=$1)
       ORDER BY o.updated_at DESC LIMIT 1)
-      SELECT CASE WHEN m.hidden_at IS NULL AND ${activeRelaySql}
+      SELECT CASE WHEN m.hidden_at IS NULL AND (${activeRelaySql} OR ${scheduled})
         AND ${waitingTurnSql('u', 'question')} AND u.handoff_browser_id IS NULL
         AND NOT EXISTS(SELECT 1 FROM channel_inbox i WHERE i.owner_id=$1 AND i.channel=$2 AND i.thread_id=$3 AND i.state='submitted' AND i.created_at>l.updated_at)
         THEN m.id END AS id,
@@ -1459,7 +1472,19 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     return true;
   }
 
+  let deliveryTables = { approvals: false, runs: false };
+  async function scheduledBot() {
+    if (!deliveryTables.approvals || !deliveryTables.runs)
+      deliveryTables = (
+        await pool.query<typeof deliveryTables>(
+          "SELECT to_regclass('approvals') IS NOT NULL AS approvals,to_regclass('schedule_runs') IS NOT NULL AS runs",
+        )
+      ).rows[0]!;
+    return deliveryTables.runs ? scheduledBotSql(deliveryTables.approvals) : 'false';
+  }
+
   async function enqueueOutbox() {
+    const scheduled = await scheduledBot();
     await pool.query(
       `INSERT INTO channel_outbox(message_id,source_id)
       SELECT DISTINCT ON (m.id) m.id,i.source_id FROM messages m
@@ -1485,14 +1510,12 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       JOIN channel_inbox i ON i.channel=u.channel AND i.owner_id=m.owner_id AND i.created_at<=m.created_at
         AND (u.channel_source_id IS NULL OR i.source_id=u.channel_source_id)
       WHERE m.role='assistant' AND m.owner_id=$1 AND m.hidden_at IS NULL AND i.state<>'pending' AND u.channel<>'web'
-        AND m.bot_id IS NULL AND m.speaker_bot_id IS NULL AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
+        AND m.speaker_bot_id IS NULL AND (m.bot_id IS NULL OR ${scheduled}) AND NOT EXISTS (SELECT 1 FROM channel_outbox q WHERE q.message_id=m.id)
       ORDER BY m.id,(i.turn_id IS NOT DISTINCT FROM m.turn_id) DESC,i.received_at DESC,i.source_id
       ON CONFLICT(message_id) DO NOTHING`,
       [ownerId],
     );
-    const approvals = Boolean(
-      (await pool.query("SELECT to_regclass('approvals') AS name")).rows[0]?.name,
-    );
+    const { approvals } = deliveryTables;
     await pool.query(
       `INSERT INTO channel_outbox(message_id,source_id)
       SELECT DISTINCT ON (m.id) m.id,i.source_id FROM messages m
@@ -1530,6 +1553,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     state: 'preparing' | 'sending',
     database: Pool | PoolClient = pool,
   ) {
+    const scheduled = await scheduledBot();
     const result = await database.query(
       `SELECT 1 FROM messages m JOIN channel_outbox o ON o.message_id=m.id
        WHERE m.id=$1 AND m.owner_id=$2 AND m.hidden_at IS NULL AND o.claim_id=$4 AND o.state=$5
@@ -1537,7 +1561,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
        AND (m.bot_id IS NULL OR EXISTS (
          SELECT 1 FROM turns u JOIN tasks t ON t.id=u.task_id AND t.owner_id=u.owner_id
          WHERE u.id=m.turn_id AND u.owner_id=m.owner_id
-           AND u.status IN ('waiting','failed') AND ${activeRelaySql}))
+           AND u.status IN ('waiting','failed') AND ${activeRelaySql}) OR ${scheduled})
        AND (m.answer_choices IS NULL OR ${pendingAnswerChoicesSql})
        AND (m.thread_id IS NULL OR EXISTS (
          SELECT 1 FROM threads th WHERE th.id=m.thread_id AND th.owner_id=$2 AND th.archived_at IS NULL FOR SHARE))`,
