@@ -1,11 +1,11 @@
 ---
 title: Pull requests
-description: Title a pull request, prepare it for review, get it merged and understand how Dependabot updates merge on their own.
+description: Title a pull request, show its UI changes, prepare it for review, get it merged and understand how Dependabot updates merge on their own.
 sidebar:
   order: 4
 ---
 
-This page explains how to title and prepare a pull request, how it gets reviewed and merged, and how dependency updates flow in.
+This page explains how to title and prepare a pull request, what a UI change has to show, how it gets reviewed and merged, and how dependency updates flow in.
 
 ## Write the title
 
@@ -37,12 +37,25 @@ The title matters beyond the check. Desktop release notes group merged changes b
 ## Prepare the pull request
 
 - **Keep it focused** on one change, and fill in the template.
-- **Explain why** the change is needed and how you tested it. Add screenshots or a short video for UI changes. For a new feature, make a [feature video](/contribute/feature-videos/).
+- **Explain why** the change is needed and how you tested it. For a UI change, [show the result](#show-ui-changes). For a new feature, make a [feature video](/contribute/feature-videos/).
 - **Call out safety-sensitive changes.** Changes to approvals, the trust check, Vault, sign-in, the sandbox or owner isolation get a closer review and need tests.
 - **Keep secrets out.** No keys, credentials, real accounts or private content in code, tests, logs or screenshots.
 - **Follow the existing style.** Nod's code has no comments or JSDoc, and its docs use short, plain sentences.
 
 The template's checklist asks you to review the change, take responsibility for it, and list the checks that apply. That applies whether you or a coding agent wrote it. Documentation and media changes do not need application tests or builds. See [Checks and tests](/contribute/checks-and-tests/) to choose the checks.
+
+## Show UI changes
+
+A pull request that changes a file under `src/web` or `desktop/ui` shows the result in its description, so a reviewer can see it without checking out the branch. The **UI evidence** status fails until the description has one of these:
+
+- **A screenshot or a video.** Drag a PNG, JPEG, GIF, WebP, MP4, MOV or WebM file into the description, or link to one. An SVG doesn't count, because badges and buttons use them.
+- **A reason there is nothing to show.** Add a line that starts with `No visual change:` and says why.
+
+```text
+No visual change: moves the search hook into its own file
+```
+
+Text inside an HTML comment doesn't count, so the template's own hint never passes the check. The check runs again when you edit the description or push a commit. It takes its script from `main` and reads the pull request's file list and description from GitHub, so a pull request can't weaken its own check. It looks for a link, not at the picture: the reviewer still judges whether the capture shows the change. Use made-up data in every capture.
 
 ## Review and merge
 
@@ -60,7 +73,7 @@ flowchart LR
 - Keep the pull request title as the commit title when you merge.
 
 :::note[For maintainers]
-Require **Conventional PR title** in the status checks for `main`. In the merge settings, use the pull request title and a blank body for both squash merges and merge commits. In the Actions settings, keep the default workflow permissions read-only; every workflow declares the permissions it needs.
+Require **Conventional PR title** and **UI evidence** in the status checks for `main`. In the merge settings, use the pull request title and a blank body for both squash merges and merge commits. In the Actions settings, keep the default workflow permissions read-only; every workflow declares the permissions it needs.
 :::
 
 ## From merge to release

@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What changes and why. Add screenshots or a short video for UI changes. For a feature a user can see, add a feature video: https://nod.n8n.io/docs/contribute/feature-videos/ -->
+<!-- What changes and why. A change under src/web or desktop/ui needs a screenshot or a short video here, or a line "No visual change: <reason>". The UI evidence check reads this description and skips comments like this one: https://nod.n8n.io/docs/contribute/pull-requests/#show-ui-changes. For a feature a user can see, add a feature video: https://nod.n8n.io/docs/contribute/feature-videos/ -->
 
 ## How to test
 
