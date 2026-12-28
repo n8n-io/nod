@@ -7,6 +7,8 @@ import {
   type DragEvent,
   type FormEvent,
 } from 'react';
+import { useTimeout } from '../hooks/use-timeout';
+import { useWindowEvent } from '../hooks/use-window-event';
 import { Toast } from '@base-ui/react/toast';
 import { CheckIcon, CopyIcon, PaperclipIcon, PaperPlaneTiltIcon, XIcon } from '../ui/icons';
 import {
@@ -238,20 +240,19 @@ function FeedbackDraftDialog({
     }
   }
 
+  useWindowEvent('beforeunload', (event) => {
+    if (!dirty.current) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+
   useEffect(() => {
     active.current = true;
     void restoreDraft();
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirty.current) return;
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', beforeUnload);
     return () => {
       active.current = false;
       restoreVersion.current++;
       storageVersion.current++;
-      window.removeEventListener('beforeunload', beforeUnload);
       if (dirty.current && allowSave.current)
         void saveFeedbackDraft(
           ownerId,
@@ -341,11 +342,7 @@ function FeedbackDraftDialog({
     if (open && valid && includeReport && !pendingId && !reportRef.current) void prepareReport();
   }, [open, valid, includeReport, pendingId]);
 
-  useEffect(() => {
-    if (copyStatus !== 'copied') return;
-    const timer = setTimeout(() => setCopyStatus('idle'), 2000);
-    return () => clearTimeout(timer);
-  }, [copyStatus]);
+  useTimeout(() => setCopyStatus('idle'), copyStatus === 'copied' ? 2000 : null);
 
   useEffect(
     () => () => {

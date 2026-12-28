@@ -10,6 +10,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { useTimeout } from '../hooks/use-timeout';
+import { useWindowEvent } from '../hooks/use-window-event';
 import {
   CheckIcon,
   CaretLeftIcon,
@@ -230,9 +232,12 @@ export default function ArtifactDrawer({
   const [pageWidth, setPageWidth] = useState(0);
   const [width, setWidth] = useState<number | null>(storedWidth);
   const [expanded, setExpanded] = useState(fullView);
-  useEffect(() => {
-    if (visible && fullView) setExpanded(true);
-  }, [visible, fullView]);
+  const fullNow = visible && fullView;
+  const [fullBefore, setFullBefore] = useState(false);
+  if (fullNow !== fullBefore) {
+    setFullBefore(fullNow);
+    if (fullNow) setExpanded(true);
+  }
   const [mode, setMode] = useState<'preview' | 'code'>('preview');
   const [copyError, setCopyError] = useState('');
   const viewed = useRef<ImagePreview[]>([]);
@@ -325,35 +330,30 @@ export default function ArtifactDrawer({
       if (!visible || media.closest('.artifact-retained[hidden]')) media.pause();
     });
   }, [current.id, visible]);
-  useEffect(() => {
+  const shownKey = `${current.id}:${visible}`;
+  const [resetKey, setResetKey] = useState(shownKey);
+  if (resetKey !== shownKey) {
+    setResetKey(shownKey);
     setMode('preview');
     setCopied(false);
     setCopyError('');
     setClosing(false);
-  }, [current.id, visible]);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1600);
-    return () => clearTimeout(timer);
-  }, [copied]);
+  }
+  useTimeout(() => setCopied(false), copied ? 1600 : null);
   const close = useCallback(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       release.current?.();
       onClose();
     } else setClosing(true);
   }, [onClose]);
-  useEffect(() => {
-    const forward = (event: MessageEvent) => {
-      if (
-        event.data === 'nod:close' &&
-        event.source &&
-        event.source === root.current?.querySelector('iframe')?.contentWindow
-      )
-        close();
-    };
-    window.addEventListener('message', forward);
-    return () => window.removeEventListener('message', forward);
-  }, [close]);
+  useWindowEvent('message', (event) => {
+    if (
+      event.data === 'nod:close' &&
+      event.source &&
+      event.source === root.current?.querySelector('iframe')?.contentWindow
+    )
+      close();
+  });
   const move = (next: number) => {
     if (next < 0 || next >= items.length) return;
     onSelect(items[next].id);

@@ -1,4 +1,5 @@
-import { useEffect, type CSSProperties } from 'react';
+import { type CSSProperties } from 'react';
+import { useWindowEvent } from '../../../hooks/use-window-event';
 import { dataSharingDetailsUrl } from '../../../components/data-sharing';
 import { LockKeyIcon, CursorIcon, ShieldCheckIcon, PaperPlaneTiltIcon } from '../../../ui/icons';
 import { Button } from '../../../ui/button';
@@ -40,16 +41,12 @@ export function Welcome({
     ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname),
   note = true,
 }: Omit<StepProps, 'ownerId'> & { actionLabel?: string; local?: boolean; note?: boolean }) {
-  useEffect(() => {
-    const press = (event: KeyboardEvent) => {
-      const surface =
-        event.target === document.body || event.target === document.querySelector('.ob-main');
-      if (event.key !== 'Enter' || !surface || event.repeat) return;
-      onNext();
-    };
-    window.addEventListener('keydown', press);
-    return () => window.removeEventListener('keydown', press);
-  }, [onNext]);
+  useWindowEvent('keydown', (event) => {
+    const surface =
+      event.target === document.body || event.target === document.querySelector('.ob-main');
+    if (event.key !== 'Enter' || !surface || event.repeat) return;
+    onNext();
+  });
 
   return (
     <section className="ob-step ob-welcome">

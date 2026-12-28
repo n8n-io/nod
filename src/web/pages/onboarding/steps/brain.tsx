@@ -6,6 +6,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
+import { useFocusWhen } from '../../../hooks/use-focus-when';
 import {
   CheckIcon,
   CaretDownIcon,
@@ -728,9 +729,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
     if (view === 'done' && picked) setPicked(undefined);
   }
 
-  useEffect(() => {
-    if (expanded) searchInput.current?.focus();
-  }, [expanded]);
+  useFocusWhen(searchInput, expanded);
 
   useEffect(() => {
     if (view !== 'list' || !restore) return;

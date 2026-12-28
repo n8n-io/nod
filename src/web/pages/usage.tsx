@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useWindowEvent } from '../hooks/use-window-event';
 import { Collapsible } from '@base-ui/react/collapsible';
 import { NumberField } from '@base-ui/react/number-field';
 import { CaretRightIcon, DownloadSimpleIcon, CircleNotchIcon, PencilSimpleIcon } from '../ui/icons';
@@ -846,13 +847,9 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
   const page = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const shown = useRef(history);
-  useEffect(() => {
-    const update = () => {
-      if (window.location.pathname === '/usage') setView(usageView());
-    };
-    window.addEventListener('popstate', update);
-    return () => window.removeEventListener('popstate', update);
-  }, []);
+  useWindowEvent('popstate', () => {
+    if (window.location.pathname === '/usage') setView(usageView());
+  });
   useEffect(() => {
     if (shown.current === history) return;
     shown.current = history;

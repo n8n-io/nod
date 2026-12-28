@@ -8,6 +8,8 @@ import {
   useState,
   type PointerEvent,
 } from 'react';
+import { useFocusWhen } from '../hooks/use-focus-when';
+import { useWindowEvent } from '../hooks/use-window-event';
 import {
   FileTextIcon,
   HandIcon,
@@ -450,21 +452,17 @@ function AttachmentEditor({
     };
   }, []);
 
-  useEffect(() => {
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (
-        draftChanged ||
-        JSON.stringify(marks.current) !== savedMarks.current ||
-        drawing.current ||
-        moving.current?.moved
-      ) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    };
-    window.addEventListener('beforeunload', beforeUnload);
-    return () => window.removeEventListener('beforeunload', beforeUnload);
-  }, [draftChanged]);
+  useWindowEvent('beforeunload', (event) => {
+    if (
+      draftChanged ||
+      JSON.stringify(marks.current) !== savedMarks.current ||
+      drawing.current ||
+      moving.current?.moved
+    ) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
 
   useEffect(() => {
     if (!url) return;
@@ -575,14 +573,10 @@ function AttachmentEditor({
     return () => area.removeEventListener('wheel', wheel);
   }, [fitted, locked, draft]);
 
-  useEffect(() => {
-    const release = () => {
-      setSpaceHeld(false);
-      endPan();
-    };
-    window.addEventListener('blur', release);
-    return () => window.removeEventListener('blur', release);
-  }, []);
+  useWindowEvent('blur', () => {
+    setSpaceHeld(false);
+    endPan();
+  });
 
   useLayoutEffect(() => {
     const editor = commentEditor.current;
@@ -606,9 +600,7 @@ function AttachmentEditor({
     });
   }, [draft, fitted, scroll]);
 
-  useEffect(() => {
-    if (draft) commentInput.current?.focus({ preventScroll: true });
-  }, [!!draft]);
+  useFocusWhen(commentInput, !!draft, true);
 
   function changeTool(next: typeof tool) {
     setPanMode(false);
