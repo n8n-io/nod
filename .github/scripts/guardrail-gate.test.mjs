@@ -103,6 +103,24 @@ test('a new disable comment or switched-off rule is counted in a checkout', asyn
   }
 });
 
+test('a style that reads a custom property nothing sets is counted, and a set, fallback or library one is not', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-guardrails-'));
+  try {
+    execFileSync('git', ['init', '--quiet'], { cwd: root });
+    await mkdir(join(root, 'src/web'), { recursive: true });
+    await writeFile(join(root, 'src/web/tokens.css'), ':root {\n  --ink: black;\n}\n');
+    await writeFile(join(root, 'src/web/a.tsx'), "export const style = { '--row': 2 };\n");
+    await writeFile(
+      join(root, 'src/web/a.css'),
+      '.a {\n  color: var(--ink);\n  order: var(--row);\n  width: var(--anchor-width);\n' +
+        '  gap: var(--gap, 4px);\n  background: var(--canvas);\n}\n',
+    );
+    assert.deepEqual(measure(root)['css-var'], { 'src/web/a.css#--canvas': 1 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('a new effect or timer fails in a page, and an effect in the hook folders waits for a person', async () => {
   const checkout = async (files) => {
     const root = await mkdtemp(join(tmpdir(), 'nod-guardrails-'));

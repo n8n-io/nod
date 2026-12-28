@@ -289,6 +289,34 @@ const exemption = new RegExp(
   'g',
 );
 
+const styled = (path) => /\.(?:css|astro)$/.test(path) && !testCode(path);
+const suppliedProperties = ['--sl-', '--__sl-', '--shiki-', '--available-', '--anchor-'];
+const propertyRead = /var\(\s*(--[\w-]+)\s*\)/g;
+const propertySet =
+  /(?<![\w-])(--[a-zA-Z][\w-]*)\s*:|['"`](--[a-zA-Z][\w-]*)['"`]|@property\s+(--[\w-]+)/g;
+const definedIn = new WeakMap();
+
+function definedProperties(tree) {
+  if (!definedIn.has(tree)) {
+    const names = new Set();
+    for (const path of tree.paths)
+      if ((styled(path) || code.test(path) || path.endsWith('.html')) && !testCode(path))
+        for (const [, declared, quoted, registered] of tree.read(path).matchAll(propertySet))
+          names.add(declared ?? quoted ?? registered);
+    definedIn.set(tree, names);
+  }
+  return definedIn.get(tree);
+}
+
+function countUndefinedProperties({ text, tree }) {
+  const defined = definedProperties(tree);
+  const found = {};
+  for (const [, name] of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(propertyRead))
+    if (!defined.has(name) && !suppliedProperties.some((prefix) => name.startsWith(prefix)))
+      found[name] = (found[name] ?? 0) + 1;
+  return found;
+}
+
 const ruleTable = 'docs/src/content/docs/contribute/checks-and-tests.md';
 const plain = (text) =>
   text
@@ -445,6 +473,12 @@ export const rules = [
     fix: 'Every rule in AGENTS.md has one row in the table under "Find the check behind each rule" in docs/src/content/docs/contribute/checks-and-tests.md, and every row has one rule. Start the row with the opening words of the rule. In the second column put, in backticks, what fails when the rule is broken: a guardrail rule id from scripts/check-guardrails.mjs, or the path of a script, workflow or test file you have opened and read. When nothing fails, write "Prose only". Delete the row of a rule that is gone, and correct a row that names an id or a file that no longer exists.',
     files: (path) => path === 'AGENTS.md',
     measure: countTableGaps,
+  },
+  {
+    id: 'css-var',
+    fix: 'The style reads var(--name) and nothing in the repository sets --name, so the browser drops the declaration without an error. Use a custom property that exists: the app declares its tokens in src/web/theme.css and the docs site in docs/src/styles/theme.css. Declare a new one there before you read it. When a parent sets the property only sometimes, give a fallback: var(--name, value). A name that a library sets at run time gets its prefix in suppliedProperties in scripts/check-guardrails.mjs.',
+    files: styled,
+    measure: countUndefinedProperties,
   },
 ];
 

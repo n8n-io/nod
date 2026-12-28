@@ -45,6 +45,7 @@
     "src/web/pages/usage.tsx": 4
   },
   "comment": {},
+  "css-var": {},
   "defer": {
     "src/web/app.tsx": 2,
     "src/web/components/account-settings.tsx": 3,

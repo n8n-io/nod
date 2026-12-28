@@ -64,6 +64,7 @@ The checker counts these patterns:
 | `api-direct`     | `api()` calls under `src/web`, outside `src/web/lib` and `src/web/hooks`                                                                                                      | Read with `usePageData(path, schema)` and write with `apiWrite(path, schema, options)`. Keep the schema and its type in `src/shared`.     |
 | `function-lines` | Functions longer than 200 lines, outside tests and `src/web/lib/clay`. Each long one is listed by name and can't grow                                                         | Move a step into a named function and call it. Move part of a component into its own component or into a hook in `src/web/hooks`.         |
 | `rule-table`     | Rules in `AGENTS.md` without a row in [Find the check behind each rule](#find-the-check-behind-each-rule), and rows that name a rule, a guardrail rule or a file that is gone | Add the row, or correct the one that is stale.                                                                                            |
+| `css-var`        | `var(--name)` in a stylesheet or an Astro component when nothing in the repository sets `--name` and no fallback is given                                                     | Use a custom property that exists, declare the new one in `src/web/theme.css` or `docs/src/styles/theme.css`, or give a fallback.         |
 
 The baseline is also the list of timers that stay, such as the zero-delay fallback for `requestIdleCallback` in `src/web/workspace.tsx`. A new one needs the comment from a person described below.
 
@@ -140,6 +141,8 @@ When the same kind of mistake has been fixed twice, add a check that fails on th
 3. Fix the class at the highest level that works. Change the design first, so the mistake can't be written: one owner for each piece of state and one supported way to do a task. Then use types. Then add a lint rule or a guardrail rule whose message names the fix. Then test the behaviour. Write a rule in `AGENTS.md` last, and only for a judgment call, because nothing fails when someone skips it.
 4. Prove the check on the past mistake. Check out the parent of a commit that fixed it, outside the repository, and run the check there. It must fail there and pass on your branch.
 5. Add the row: a new rule in `AGENTS.md` gets a row in [Find the check behind each rule](#find-the-check-behind-each-rule), and a new guardrail rule gets a row in [Keep counts from rising](#keep-counts-from-rising).
+
+The `css-var` rule came from this loop. Three changes read a custom property that nothing set, and the browser dropped each declaration without an error. The rule reports the seven names that one of those changes left in the docs previews and none on the current code.
 
 To run one guardrail rule on an older commit:
 
