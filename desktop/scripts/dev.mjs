@@ -1,17 +1,19 @@
 import { spawn } from 'node:child_process';
 import { watch } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startScriptedModel } from '../../scripts/scripted-model.mjs';
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const root = resolve(desktop, '..');
 const electron = createRequire(join(desktop, 'package.json'))('electron');
 const options = process.argv.slice(2);
 const agent = options.find((value) => /^--agent(?:=\d+)?$/.test(value));
+const scripted = '--scripted-model';
 const say = (message) => console.log(`[desktop:dev] ${message}`);
 const script = (name) =>
   new Promise((done) =>
@@ -30,20 +32,31 @@ const freePort = () =>
       });
   });
 
+if (options.includes(scripted) && !agent) {
+  console.error(`${scripted} needs --agent, so it only ever serves a throwaway profile.`);
+  process.exit(1);
+}
 if (!(await script('postgres-binaries.mjs')) || !(await script('build-ui.mjs'))) process.exit(1);
 const profile = agent
   ? await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'nod-agent-'))
   : undefined;
 const debugPort = agent ? Number(agent.split('=')[1]) || (await freePort()) : undefined;
+const model = options.includes(scripted)
+  ? await startScriptedModel({ log: (line) => say(`Scripted model: ${line}`) })
+  : undefined;
+const home = model ? join(await realpath(profile), 'home') : undefined;
+if (home) await mkdir(home);
 const env = {
   ...process.env,
   NOD_DESKTOP_DEV: 'true',
   ...(profile ? { NOD_DESKTOP_USER_DATA: profile } : {}),
+  ...(home ? { HOME: home } : {}),
 };
 const launch = (args, stdio) => spawn(electron, ['.', ...args], { cwd: desktop, env, stdio });
 const args = [
-  ...options.filter((value) => value !== agent),
+  ...options.filter((value) => value !== agent && value !== scripted),
   ...(debugPort ? [`--remote-debugging-port=${debugPort}`] : []),
+  ...(model && process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
 ];
 let restarting = false;
 let closing = false;
@@ -60,6 +73,10 @@ function start() {
     process.exit(code ?? 0);
   });
   if (agent) say(`Agent mode: debugging port ${debugPort}, throwaway profile ${profile}`);
+  if (model)
+    say(
+      `Scripted model: in "Connect an AI provider" select "More providers", then "Your own server", and enter ${model.url}`,
+    );
 }
 
 function restart(file) {
