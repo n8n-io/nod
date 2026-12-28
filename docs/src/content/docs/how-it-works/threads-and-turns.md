@@ -13,7 +13,7 @@ The short version: you have one thread. Every piece of work on it runs in a sess
 
 Each owner has one active row in the `threads` table, shared by web, Telegram and WhatsApp. The thread ID keys the sandbox workspace and the chat session: its persistent Pi session (the transcript) and its browser. Each bot's chat uses the bot's ID as its session, with its own Pi transcript and browser window. Every turn records its bot, inherited from the chat, task or schedule that started it. Each chat keeps its own history, questions and approvals. For an [assignment from main chat](/how-it-works/task-sessions/#assignments-from-main-chat), the bot can also post its answer in main chat under its name.
 
-The code lives in [`src/server/thread.ts`](https://github.com/n8n-io/nod/blob/main/src/server/thread.ts).
+The code lives in [`src/server/thread.ts`](https://github.com/n8n-io/nod/blob/main/src/server/thread.ts). The records a turn writes are in [`src/server/turn-records.ts`](https://github.com/n8n-io/nod/blob/main/src/server/turn-records.ts): assistant messages, turn events, and the rows that finish or fail a turn.
 
 ## Every piece of work is a turn
 

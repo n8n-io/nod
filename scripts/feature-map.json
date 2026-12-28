@@ -105,6 +105,7 @@
         "src/web/components/composer",
         "src/web/components/message",
         "src/server/thread.ts",
+        "src/server/turn-records.ts",
         "src/server/turn-chain.ts",
         "src/server/tasks.ts",
         "src/runtime/turn.ts",
@@ -129,6 +130,7 @@
         "src/web/components/composer",
         "src/web/components/task-stack.tsx",
         "src/server/thread.ts",
+        "src/server/turn-records.ts",
         "src/server/turn-cancellation.ts",
         "src/server/turn-manage.ts",
         "src/server/tasks.ts"

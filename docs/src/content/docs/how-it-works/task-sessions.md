@@ -127,6 +127,7 @@ For a combined answer, Nod queues a separate task. The assignments share its fir
 
 - [`src/server/tasks.ts`](https://github.com/n8n-io/nod/blob/main/src/server/tasks.ts): task ledger, dispatch, updates, reply targets and controls.
 - [`src/server/thread.ts`](https://github.com/n8n-io/nod/blob/main/src/server/thread.ts): turn queue, session routing, input delivery and interruption handling.
+- [`src/server/turn-records.ts`](https://github.com/n8n-io/nod/blob/main/src/server/turn-records.ts): the assistant messages, turn events and failure notices a turn writes.
 - [Threads and turns](/how-it-works/threads-and-turns/): execution and session lifecycle.
 - [Workspace and files](/use/workspace/): file access and delivery.
 - [Memory](/how-it-works/memory/): shared owner context.
