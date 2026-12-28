@@ -5841,6 +5841,31 @@ test(
       await assistant(replyTurn, 'Paid the first bill', penny);
       await channels.drain();
       assert.equal(posts.at(-1)?.text, 'Penny: Paid the first bill');
+      const paid = (
+        await pool.query<{ id: string }>(
+          "SELECT id FROM messages WHERE turn_id=$1 AND role='assistant'",
+          [replyTurn],
+        )
+      ).rows[0]!.id;
+      receive(
+        '111',
+        'owner-followed-up',
+        'private-chat-4997',
+        'And the second?',
+        `provider-${posts.length}`,
+      );
+      await channels.drain();
+      assert.deepEqual(routed.at(-1), { replyTo: paid, bot: penny });
+      const followUp = (await turnOf('owner-followed-up')).turn_id;
+      const followed = randomUUID();
+      await pool.query(
+        "INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,bot_id,reply_to_message_id) VALUES($1,'local-development','user','And the second?',$2,$3,$4,$5)",
+        [followed, threadId, followUp, penny, paid],
+      );
+      await pool.query('UPDATE turns SET message_id=$2 WHERE id=$1', [followUp, followed]);
+      await assistant(followUp, 'Paid the second bill', penny);
+      await channels.drain();
+      assert.equal(posts.at(-1)?.text, 'Penny: Paid the second bill');
 
       const question = await run(
         schedules,

@@ -60,12 +60,14 @@ export async function channelReplyBot(
   ).rows[0]?.bot_id;
 }
 const scheduledBotSql = (approvals: boolean) => `(EXISTS (
-    SELECT 1 FROM turns su JOIN schedule_runs r ON r.owner_id=su.owner_id
+    SELECT 1 FROM turns su
     WHERE su.id=m.turn_id AND su.owner_id=m.owner_id AND su.task_id IS NULL AND su.channel<>'web'
-      AND (r.turn_id=su.session_id OR r.turn_id=(SELECT rt.session_id FROM messages um
-        JOIN messages rm ON rm.id=um.reply_to_message_id AND rm.owner_id=um.owner_id AND rm.bot_id=m.bot_id
-        JOIN turns rt ON rt.id=rm.turn_id AND rt.owner_id=rm.owner_id
-        WHERE um.id=su.message_id AND um.owner_id=su.owner_id)))
+      AND (EXISTS (SELECT 1 FROM schedule_runs r WHERE r.owner_id=su.owner_id AND r.turn_id=su.session_id)
+        OR EXISTS (SELECT 1 FROM messages um
+          JOIN messages rm ON rm.id=um.reply_to_message_id AND rm.owner_id=um.owner_id AND rm.bot_id=m.bot_id
+          JOIN turns rt ON rt.id=rm.turn_id AND rt.owner_id=rm.owner_id AND rt.task_id IS NULL
+          JOIN channel_outbox ro ON ro.message_id=rm.id AND ro.state='sent'
+          WHERE um.id=su.message_id AND um.owner_id=su.owner_id)))
   AND EXISTS (SELECT 1 FROM bots b WHERE b.id=m.bot_id AND b.owner_id=m.owner_id AND b.archived_at IS NULL)${
     approvals
       ? ' AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.owner_id=m.owner_id AND a.confirmation_message_id=m.id)'
