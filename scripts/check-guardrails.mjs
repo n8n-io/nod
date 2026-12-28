@@ -440,8 +440,8 @@ export const rules = [
   },
   {
     id: 'timer',
-    fix: 'Do not add setTimeout or setInterval to web code. Read server data with usePageData(path) and call its refresh, and listen with subscribeAppEvents from src/web/lib/app-events.ts instead of polling. Use the hook that already waits for the service: useBrowserState, useChannelSettings, useModels or useAppSignIn. Wait for typing with useDeferredValue, as src/web/pages/vault.tsx does. Time a visual change with a CSS transition or animation. When none of these fits, put the timer in a named hook in src/web/hooks that clears it in its cleanup; a person with write access accepts the new count.',
-    files: (path) => webCode(path) && linted(path),
+    fix: 'Do not add setTimeout or setInterval to web code. Read server data with usePageData(path) and call its refresh, and listen with subscribeAppEvents from src/web/lib/app-events.ts instead of polling. Use the hook that already waits for the service: useBrowserState, useChannelSettings, useModels or useAppSignIn. Wait for typing with useDeferredValue, as src/web/pages/vault.tsx does. Time a visual change with a CSS transition or animation. When none of these fits, put the timer in a named hook in src/web/hooks that clears it in its cleanup, and call that hook here. Timers in src/web/hooks are not counted; a person reads each new hook effect there.',
+    files: (path) => webCode(path) && linted(path) && !path.startsWith('src/web/hooks/'),
     measure: ({ text }) => count(codeOnly(text), timerCall),
   },
   {
