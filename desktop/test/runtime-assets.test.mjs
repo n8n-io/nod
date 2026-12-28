@@ -338,6 +338,7 @@ async function imageArchive(t, change = () => {}) {
     'manifest.json',
   ]);
   return {
+    file: archive,
     expected,
     read: (options = {}) =>
       imageIdentities(
@@ -372,6 +373,10 @@ test('server bundle rejects image substitution and corrupt archive identity meta
     manifest.push(manifest[0]);
   });
   await assert.rejects(duplicate.read(), /exactly once/);
+  const damaged = await imageArchive(t);
+  const bytes = await readFile(damaged.file);
+  await writeFile(damaged.file, bytes.subarray(0, -8));
+  await assert.rejects(damaged.read(), { code: 'Z_BUF_ERROR' });
 });
 
 test('server release refuses unapproved, public, branch and source-mismatched uploads', async (t) => {
