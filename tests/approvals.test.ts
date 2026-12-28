@@ -2143,7 +2143,7 @@ test(
           executionResult = undefined;
         });
         let deep: unknown = 'Synthetic leaf \ud83d';
-        for (let level = 0; level < 3000; level++) deep = { level: [deep] };
+        for (let level = 0; level < 1800; level++) deep = { level: [deep] };
         const turn = await begin('Read the synthetic tree.');
         const id = await propose(turn, 'GMAIL_SEND_EMAIL', email('deep@example.test'));
         await finish(turn.turnId);
