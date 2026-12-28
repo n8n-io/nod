@@ -2,7 +2,12 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
-import { isNoReplyMarker, isQuietReply, mixesNoReply } from '../shared/quiet-reply.ts';
+import {
+  endsWithNoReplyLine,
+  isNoReplyMarker,
+  isQuietReply,
+  mixesNoReply,
+} from '../shared/quiet-reply.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -613,7 +618,7 @@ export function createAgentRuntime(dependencies: {
       Boolean(context.scheduledRun) && mixesNoReply(stripToolMarkup(value));
     const isSilent = (value: string) => isNoReplyMarker(value) || mixesMarker(value);
     const isQuietNudgeReply = (value: string) => {
-      if (isQuietReply(value)) return true;
+      if (isQuietReply(value) || endsWithNoReplyLine(value)) return true;
       const trimmed = value.trim();
       return (
         trimmed.length <= 160 &&
@@ -1534,12 +1539,13 @@ export function createAgentRuntime(dependencies: {
           partial?: boolean,
         ) => {
           const chat = !context.taskContext && !handoff;
+          const shown = stripToolMarkup(text);
           if (
             context.scheduledRun &&
             !presentation &&
             !heldMarker &&
-            isQuietReply(text) &&
-            !isNoReplyMarker(text)
+            (isQuietReply(shown) || endsWithNoReplyLine(shown)) &&
+            !isNoReplyMarker(shown)
           ) {
             heldMarker = true;
             silenced = true;
@@ -2204,8 +2210,12 @@ export function createAgentRuntime(dependencies: {
               (retryText && !isPlaceholder(retryText) ? retryText : '') ||
               (quietSend ? '' : undelivered);
             const declined = nudgeSucceeded && (text ? isQuietNudgeReply(text) : silenced);
-            if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
-              silentSchedule = !taskRecorded;
+            const sent =
+              !declined &&
+              text &&
+              !endsWithNoReplyLine(text) &&
+              (await deliverReply(text)).delivered;
+            if (!declined && !sent && !lastReply) silentSchedule = !taskRecorded;
           }
         }
       }

@@ -5956,6 +5956,7 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     'Synthetic fraud alert: $4,000 charge. Sent by NO_REPLY',
     'no_reply-alerts@bank.example: Your synthetic card was locked.',
     `NO_REPLY: ${'Synthetic digest item with a real update for the owner. '.repeat(5)}`.trim(),
+    `${'Synthetic digest item with a real update for the owner. '.repeat(5)}\nSent by:\nNO_REPLY`,
   ]) {
     const results: unknown[] = [];
     const alert = await fixture(async (tools, emit) => {
@@ -6005,7 +6006,53 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   assert.deepEqual(notedTask.replies, ['Synthetic finding for the owner.']);
   assert.doesNotMatch(JSON.stringify(notedTask), /NO_REPLY/);
 
-  for (const ending of ['', 'Synthetic mail came from NO_REPLY.']) {
+  const routine = 'Checked one more synthetic folder without a finding. '.repeat(5).trim();
+  for (const ending of [
+    '\nNO_REPLY',
+    '\n\nNO_REPLY.\n',
+    '\r\n**NO_REPLY**',
+    '\n```\nNO_REPLY\n```',
+    '\nNO_REPLY\u200b',
+  ]) {
+    const text = `${routine}${ending}`;
+    const label = JSON.stringify(ending);
+    for (const intent of [undefined, 'update', 'final']) {
+      const quiet = await sendThenEnd({ text, ...(intent ? { intent } : {}) });
+      assert.deepEqual(quiet.replies, [], label);
+      assert.equal(quiet.prompts, 1, label);
+      assert.equal(quiet.result.status, 'succeeded', label);
+      assert.equal(quiet.result.spokenReply, undefined, label);
+    }
+    for (const again of [text, '', undefined]) {
+      let prompts = 0;
+      const ended = await fixture(async (_tools, emit) => {
+        const final = prompts++ ? again : text;
+        emit({ type: 'message_start' });
+        if (final === undefined) {
+          emit({ type: 'error', message: 'Synthetic model outage.' });
+          emit({ type: 'message_end', status: 'failed' });
+          return;
+        }
+        emit({ type: 'final', text: final });
+        emit({ type: 'message_end', status: 'succeeded' });
+      }, scheduled);
+      assert.equal(prompts, 2, label);
+      assert.deepEqual(ended.replies, [], label);
+      assert.equal(ended.result.status, again === undefined ? 'failed' : 'succeeded', label);
+      if (again === undefined)
+        assert.match(ended.result.error ?? '', /Synthetic model outage/, label);
+    }
+  }
+
+  for (const ending of [
+    '',
+    'Synthetic mail came from NO_REPLY.',
+    'If nothing changed, reply with NO_REPLY.',
+    '\nIf nothing changed, reply with NO_REPLY.',
+    '\nFrom: NO_REPLY',
+    '\nNO_REPLY@bank.example',
+    '\nNO_REPLY\nSynthetic card locked. Call the bank now.',
+  ]) {
     const mentioned = `Synthetic note: ${'the feed lists NO_REPLY as a sender label in long entries. '.repeat(4)}${ending}`;
     const longer = await sendThenEnd({ text: mentioned });
     assert.deepEqual(longer.replies, [mentioned.trim()]);
@@ -6316,6 +6363,15 @@ test('a scheduled task that ends with NO_REPLY sends nothing, and one naming a n
         assert.equal(quiet.requests.length, 2, label);
         assert.match(quiet.requests[1]!, /Your text was not sent.*contains NO_REPLY/, label);
       }
+
+  const routine = `${'Checked one more synthetic folder without a finding. '.repeat(5)}\n\nNO_REPLY`;
+  for (const intent of [undefined, 'final']) {
+    const held = await task([
+      { note, send: { text: routine, ...(intent ? { intent } : {}) }, final: 'NO_REPLY' },
+    ]);
+    assertQuiet(held, 'long message with a marker line');
+    assert.equal(held.requests.length, 1);
+  }
 
   const progress = await task([{ note, final: 'NO_REPLY' }]);
   assertQuiet(progress, 'progress note');
