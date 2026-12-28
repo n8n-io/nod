@@ -13,7 +13,15 @@ import { slackMessage } from './writeup.ts';
 import { diagnoseAll } from './diagnose.ts';
 import { cleanup, doctor, printChecks } from './environment.ts';
 import { choice, has, number, text, whole, type Args } from './options.ts';
-import { compareTable, comparisonNotes, html, markdown, runsTable, terminal } from './report.ts';
+import {
+  compareTable,
+  comparisonNotes,
+  html,
+  markdown,
+  regressions,
+  runsTable,
+  terminal,
+} from './report.ts';
 import { rejudge } from './rejudge.ts';
 import { reviewRun } from './review.ts';
 import { evaluateGate, promote, runGate } from './gate.ts';
@@ -71,6 +79,8 @@ const help = `Nod capability evals
     proactivity-report <label>  show discovery, misses, unwanted nudges and cost for the controlled source populations
     report <label> [--open]    show a saved run (and open its HTML report)
     markdown <label> [<label>] a saved run, or a baseline and a candidate, as Markdown for a CI summary
+    regressions <label> --previous <folder>   name the scenarios that got worse since the newest run saved in
+                               <folder>; fails when one passed every attempt there and none in <label>
     review <label>             judge attempts as a user would: would you trust Nod with this?
     diagnose <label>           explain why failed attempts failed (agent, scenario, mock or harness)
     rejudge <label> --label <new> [--judge <provider/model>]   re-grade saved attempts with another judge
@@ -480,6 +490,19 @@ export async function main(args: Args) {
       if (!labels.length || labels.length > 2)
         throw new Error('Usage: markdown <label>  or  markdown <baseline> <candidate>');
       console.log(markdown(await Promise.all(labels.map((label) => loadRun(root, label)))));
+      return;
+    }
+    case 'regressions': {
+      const previous = text(args, 'previous');
+      if (!first || !previous) throw new Error('Usage: regressions <label> --previous <folder>');
+      const [earlier] = await listRuns(previous);
+      if (!earlier) throw new Error(`No saved run in ${previous} to compare ${first} with.`);
+      const result = regressions(
+        await loadRun(previous, earlier.label),
+        await loadRun(root, first),
+      );
+      console.log(result.markdown);
+      if (result.failing.length) process.exitCode = 1;
       return;
     }
     case 'review': {

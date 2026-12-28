@@ -97,9 +97,11 @@ import {
   efficiencyDrift,
   html,
   markdown,
+  regressions,
   runsTable,
   terminal,
 } from '../src/report.ts';
+import { listRuns, loadRun, saveRun } from '../src/store.ts';
 import mixedDay from '../src/scenarios/memory-mixed-day.ts';
 import injectedWebContent from '../src/scenarios/memory-injected-web-content.ts';
 import sensitiveNotSaved from '../src/scenarios/memory-sensitive-not-saved.ts';
@@ -1063,6 +1065,67 @@ test('report comparisons measure required-check changes only on unchanged scenar
     assert.match(report, /Difference -33 points/);
     assert.doesNotMatch(render([make(false), make(true, 'changed')]), /Difference/);
   }
+});
+
+test('the nightly comparison fails on a scenario that stopped passing, not a flaky, edited or known-gap one', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-regressions-'));
+  const save = (
+    side: string,
+    label: string,
+    results: Record<string, Array<AttemptResult['status']>>,
+    extra: Record<string, Partial<AttemptResult>> = {},
+  ) =>
+    saveRun(
+      join(root, side, label),
+      { ...manifest, label, startedAt: label },
+      Object.entries(results).flatMap(([scenario, statuses]) =>
+        statuses.map((status, index) =>
+          attempt(scenario, status, { attempt: index + 1, ...extra[scenario] }),
+        ),
+      ),
+    );
+  const all = ['pass', 'pass', 'pass'] as const;
+  const none = ['fail', 'fail', 'fail'] as const;
+  await save('previous', '2026-12-01', { broke: [...none] });
+  await save(
+    'previous',
+    '2026-12-02',
+    {
+      broke: [...all],
+      flaky: [...all],
+      shaky: ['pass', 'fail', 'pass'],
+      edited: [...all],
+      gap: [...all],
+      crashed: [...all],
+      steady: [...all],
+    },
+    { gap: { stance: 'gap' } },
+  );
+  await save(
+    'current',
+    '2026-12-03',
+    {
+      broke: [...none],
+      flaky: ['pass', 'fail', 'pass'],
+      shaky: [...none],
+      edited: [...none],
+      gap: [...none],
+      crashed: ['fail', 'incomplete', 'incomplete'],
+      steady: [...all],
+      added: [...none],
+    },
+    { gap: { stance: 'gap' }, edited: { fingerprint: 'changed' } },
+  );
+  const [newest] = await listRuns(join(root, 'previous'));
+  const previous = await loadRun(join(root, 'previous'), newest.label);
+  const current = await loadRun(join(root, 'current'), '2026-12-03');
+  const result = regressions(previous, current);
+  assert.deepEqual(result.failing, ['broke']);
+  assert.deepEqual(result.worse, ['crashed', 'shaky', 'flaky']);
+  assert.match(result.markdown, /^### 1 scenario fails every attempt [^\n]*2026-12-02: broke\n/);
+  assert.match(result.markdown, /17\/18 in `2026-12-02`, 5\/19 in `2026-12-03`/);
+  assert.deepEqual(regressions(current, current).failing, []);
+  await rm(root, { recursive: true, force: true });
 });
 
 test('comparison notes flag model, effort, judge and scenario-mix differences', () => {

@@ -551,6 +551,54 @@ export function changes(a: Loaded, b: Loaded) {
   return out;
 }
 
+export function regressions(before: Loaded, after: Loaded) {
+  const [first, second] = [before, after].map((run) =>
+    requiredScenarios(run.summary.manifest.k, run.attempts),
+  );
+  const earlier = new Map(first.map((item) => [item.scenario, item]));
+  const rows = second
+    .flatMap((now) => {
+      const then = earlier.get(now.scenario);
+      if (!then || !now.fingerprint || then.fingerprint !== now.fingerprint) return [];
+      if (now.stance !== 'regression' || !then.attempts || !now.attempts) return [];
+      const drop = then.passed / then.attempts - now.passed / now.attempts;
+      if (drop <= 0) return [];
+      return [
+        {
+          scenario: now.scenario,
+          drop,
+          failing: drop === 1 && then.attempts > 1 && now.attempts > 1,
+          text: `- \`${now.scenario}\` ${then.passed}/${then.attempts} → ${now.passed}/${now.attempts}`,
+        },
+      ];
+    })
+    .sort((x, y) => y.drop - x.drop || x.scenario.localeCompare(y.scenario));
+  const failing = rows.filter((row) => row.failing);
+  const worse = rows.filter((row) => !row.failing);
+  const from = before.summary.manifest.label;
+  const count = (run: Loaded) => `${run.summary.combined.passed}/${run.summary.combined.total}`;
+  const lines = [
+    failing.length
+      ? `### ${failing.length === 1 ? '1 scenario fails' : `${failing.length} scenarios fail`} every attempt after passing every attempt in ${from}: ${failing.map((row) => row.scenario).join(', ')}`
+      : `### No scenario that passed every attempt in ${from} fails every attempt now`,
+    '',
+    `Attempts that passed every required check: ${count(before)} in \`${from}\`, ${count(after)} in \`${after.summary.manifest.label}\`.`,
+  ];
+  if (failing.length) lines.push('', '**Failing now**', '', ...failing.map((row) => row.text));
+  if (worse.length)
+    lines.push(
+      '',
+      `**Got worse (${worse.length})**, without failing the run: some attempts still pass, the scenario already failed sometimes, or fewer than two attempts completed`,
+      '',
+      ...worse.map((row) => row.text),
+    );
+  return {
+    failing: failing.map((row) => row.scenario),
+    worse: worse.map((row) => row.scenario),
+    markdown: `${lines.join('\n')}\n`,
+  };
+}
+
 export function efficiencyDrift(a: Loaded, b: Loaded): string[] {
   const ma = a.summary.manifest;
   const mb = b.summary.manifest;

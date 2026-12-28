@@ -432,6 +432,32 @@ jobs:
           if [ -n "$BUDGET" ]; then gate_args+=(--budget "$BUDGET"); fi
           pnpm run eval:capability gate "${gate_args[@]}"
           echo "verdict=$(node -p "require('./.local/capability-evals/$CANDIDATE-gate.json').verdict")" >> "$GITHUB_OUTPUT"
+      - name: Compare with the last green nightly run
+        if: github.event_name == 'schedule'
+        env:
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow evals.yml --event schedule \
+            --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)"
+          if [ -z "$previous" ] || ! gh run download "$previous" --repo "$GITHUB_REPOSITORY" \
+            --name capability-evals --dir "$RUNNER_TEMP/previous"; then
+            echo "::warning title=Eval regressions::No green nightly run still has results to compare with, so this run was scored alone."
+            exit 0
+          fi
+          status=0
+          node --import tsx evals/src/cli.ts regressions "$CANDIDATE" --previous "$RUNNER_TEMP/previous" \
+            > "$RUNNER_TEMP/regressions.md" || status=$?
+          cat "$RUNNER_TEMP/regressions.md"
+          cat "$RUNNER_TEMP/regressions.md" >> "$GITHUB_STEP_SUMMARY"
+          headline="$(sed -n '1s/^### //p' "$RUNNER_TEMP/regressions.md")"
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Eval regressions::${headline:-The comparison with nightly run $previous did not finish. The error is in the log of this step.}"
+            exit 1
+          fi
+          echo "::notice title=Eval regressions::$headline"
       - name: Save the reports
         id: upload
         if: always() && needs.plan.outputs.candidate != ''
