@@ -24,6 +24,7 @@ type Entry = {
 function createPageDataCache(
   fetcher: (path: string, signal: AbortSignal) => Promise<unknown>,
   refreshIntervalMs = 2000,
+  maxEntries = 50,
 ) {
   const entries = new Map<string, Entry>();
   let activePaths = 0;
@@ -35,6 +36,10 @@ function createPageDataCache(
   function entry(path: string) {
     let value = entries.get(path);
     if (!value) {
+      for (const [idlePath, idle] of entries) {
+        if (entries.size < maxEntries) break;
+        if (!idle.listeners.size && !idle.pending) entries.delete(idlePath);
+      }
       value = {
         snapshot: { data: null, error: '', loading: true, refreshing: false },
         listeners: new Set(),
@@ -143,6 +148,10 @@ function createPageDataCache(
           if (--activePaths === 0) window.removeEventListener('focus', refreshActive);
           clearTimeout(value.timer);
           value.timer = undefined;
+          if (entries.get(path) === value) {
+            entries.delete(path);
+            entries.set(path, value);
+          }
         }
       };
     },
