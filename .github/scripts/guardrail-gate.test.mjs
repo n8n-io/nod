@@ -4,7 +4,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { compare, measure, parseRenames } from '../../scripts/check-guardrails.mjs';
+import {
+  compare,
+  findComments,
+  measure,
+  parseRenames,
+  rules,
+} from '../../scripts/check-guardrails.mjs';
 import { decide, readBypasses } from './guardrail-gate.mjs';
 
 test('a removed violation does not hide a new one, and a moved file keeps its count', () => {
@@ -45,6 +51,36 @@ test('a bypass needs write access, the rule and the listed violations', () => {
   assert.notEqual(checker[0].print, edited[0].print);
 });
 
+test('comments are counted, also inside a catch block, and look-alikes are not', () => {
+  const slashes = '/'.repeat(2);
+  const open = `/${'*'}`;
+  const close = `${'*'}/`;
+  const count = (source) => findComments(source).length;
+  assert.equal(count(`const a = 1; ${slashes} why\n`), 1);
+  assert.equal(count(`${open}${'*'} about b ${close}\nconst b = 2;\n`), 1);
+  assert.equal(count(`const c = <p>{${open} hidden ${close}}</p>;\n`), 1);
+  assert.equal(count(`const d = \`\${e ${open} inner ${close}}\`;\n`), 1);
+  const quiet = [
+    '#!/usr/bin/env node',
+    `${slashes}/ <reference types="vite/client" />`,
+    `const url = 'https:${slashes}example.test/a';`,
+    `const glob = "src/**/${'*'}.ts";`,
+    `const pattern = /^https?:\\/\\/[^/]+\\/${'*'}/.test(url) ? 4 / 2 : 1;`,
+    `const text = \`${slashes} not a comment \${url} ${open} nor this ${close}\`;`,
+    `const link = <a href="https:${slashes}example.test">https:${slashes}example.test</a>;`,
+  ].join('\n');
+  assert.equal(count(quiet), 0);
+  const swallowed = ['try { run(); } catch', `{ ${slashes} ignored\n}`].join(' ');
+  const counted = (id, path) =>
+    rules.find((rule) => rule.id === id).measure({ path, text: swallowed });
+  assert.equal(counted('comment', 'src/server/a.ts'), 1);
+  assert.equal(counted('empty-catch', 'src/server/a.ts'), 1);
+  const comment = rules.find((rule) => rule.id === 'comment');
+  assert.equal(comment.files('src/web/lib/clay/models.js'), false);
+  assert.equal(comment.files('docs/src/scripts/nod-avatars/mesh.js'), false);
+  assert.equal(comment.files('tests/browser.test.ts'), true);
+});
+
 test('a new disable comment or switched-off rule is counted in a checkout', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nod-guardrails-'));
   try {
@@ -59,6 +95,7 @@ test('a new disable comment or switched-off rule is counted in a checkout', asyn
       [
         ['lint-off', '.oxlintrc.json#no-empty', 1],
         ['lint-disable', 'src/web/a.tsx', 1],
+        ['comment', 'src/web/a.tsx', 1],
       ],
     );
   } finally {

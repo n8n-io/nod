@@ -51,11 +51,12 @@ pnpm run build
 
 The checker counts these patterns:
 
-| Rule           | Counts                                                               | Do instead                                                                                           |
-| -------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `lint-off`     | Oxlint rules, overrides and ignore patterns switched off             | Keep the rule on and fix the code.                                                                   |
-| `lint-disable` | Comments that switch off a lint rule or a type error                 | Fix what the rule or the type checker reports.                                                       |
-| `empty-catch`  | `catch` blocks with nothing in them, also in scripts kept as strings | Catch only the failure you expect and put its outcome in the block. Let every other error propagate. |
+| Rule           | Counts                                                                                 | Do instead                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `lint-off`     | Oxlint rules, overrides and ignore patterns switched off                               | Keep the rule on and fix the code.                                                                                              |
+| `lint-disable` | Comments that switch off a lint rule or a type error                                   | Fix what the rule or the type checker reports.                                                                                  |
+| `empty-catch`  | `catch` blocks with nothing in them, also in scripts kept as strings                   | Catch only the failure you expect and put its outcome in the block. Let every other error propagate.                            |
+| `comment`      | Code comments and JSDoc, outside `docs/src/scripts/nod-avatars` and `src/web/lib/clay` | Delete the comment and say it in the code, a test or the docs. A comment inside a `catch` block still counts as an empty block. |
 
 Oxlint itself rejects unused variables, imports and parameters, and every other empty block. Start a name with `_` only for a parameter you must accept and don't use.
 

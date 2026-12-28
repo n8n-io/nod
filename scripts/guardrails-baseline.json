@@ -1,4 +1,5 @@
 {
+  "comment": {},
   "empty-catch": {
     ".claude/skills/feature-video/scripts/capture.mjs": 6,
     ".claude/skills/feature-video/scripts/render.mjs": 3,

@@ -9,6 +9,112 @@ const code = /\.[cm]?[jt]sx?$/;
 const linted = (path) =>
   (code.test(path) || path.endsWith('.astro')) && !path.startsWith('src/web/lib/clay/');
 const off = (value) => value === 'off' || (Array.isArray(value) && value[0] === 'off');
+const commentFree = ['docs/src/scripts/nod-avatars/', 'src/web/lib/clay/'];
+const toolDirective = /^\/\/\/\s*<reference\s/;
+const regexAfter = new Set([...'(,=:[!&|?{};+-*%>~^']);
+const regexAfterWord =
+  /(?:^|[^\w$.])(?:return|typeof|case|do|else|in|of|void|delete|throw|new|yield|await)$/;
+
+export function findComments(text) {
+  const found = [];
+  const templates = [];
+  let depth = 0;
+  let last = '';
+  let index = text.startsWith('#!') ? Math.max(text.indexOf('\n'), 0) : 0;
+  const lineEnd = (from) => {
+    const end = text.indexOf('\n', from);
+    return end < 0 ? text.length : end;
+  };
+  const template = () => {
+    while (index < text.length) {
+      const char = text[index];
+      if (char === '\\') index += 2;
+      else if (char === '`') {
+        index += 1;
+        last = char;
+        return;
+      } else if (char === '$' && text[index + 1] === '{') {
+        index += 2;
+        templates.push(depth);
+        depth = 0;
+        last = '{';
+        return;
+      } else index += 1;
+    }
+  };
+  const quoted = (quote) => {
+    index += 1;
+    while (index < text.length && text[index] !== quote && text[index] !== '\n')
+      index += text[index] === '\\' ? 2 : 1;
+    index += 1;
+    last = quote;
+  };
+  const regex = () => {
+    let cursor = index + 1;
+    let inClass = false;
+    while (cursor < text.length && text[cursor] !== '\n') {
+      const char = text[cursor];
+      if (char === '\\') cursor += 1;
+      else if (char === '[') inClass = true;
+      else if (char === ']') inClass = false;
+      else if (char === '/' && !inClass) {
+        index = cursor + 1;
+        last = 'r';
+        return;
+      }
+      cursor += 1;
+    }
+    index += 1;
+    last = '/';
+  };
+  while (index < text.length) {
+    const char = text[index];
+    const next = text[index + 1];
+    if (char === '/' && next === '/' && text[index - 1] !== ':') {
+      const end = lineEnd(index);
+      if (!toolDirective.test(text.slice(index, end))) found.push([index, end]);
+      index = end;
+    } else if (char === '/' && next === '*') {
+      const close = text.indexOf('*/', index + 2);
+      const end = close < 0 ? text.length : close + 2;
+      found.push([index, end]);
+      index = end;
+    } else if (char === "'" || char === '"') quoted(char);
+    else if (char === '`') {
+      index += 1;
+      template();
+    } else if (char === '}' && depth === 0 && templates.length) {
+      depth = templates.pop();
+      index += 1;
+      template();
+    } else if (
+      char === '/' &&
+      next !== '>' &&
+      (last === '' ||
+        regexAfter.has(last) ||
+        regexAfterWord.test(text.slice(Math.max(0, index - 12), index).trimEnd()))
+    )
+      regex();
+    else {
+      if (char === '{') depth += 1;
+      else if (char === '}') depth = Math.max(0, depth - 1);
+      if (char.trim()) last = char;
+      index += 1;
+    }
+  }
+  return found;
+}
+
+function withoutComments(text) {
+  let kept = '';
+  let from = 0;
+  for (const [start, end] of findComments(text)) {
+    kept += text.slice(from, start);
+    from = end;
+  }
+  return kept + text.slice(from);
+}
+
 const emptyCatch = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g;
 const exemption = new RegExp(
   `(?:${['oxlint', 'eslint'].join('|')})-disable|@ts-(?:ignore|expect-error|nocheck)`,
@@ -45,7 +151,14 @@ export const rules = [
     id: 'empty-catch',
     fix: 'Do not swallow the error. Catch only the failure you expect and put its outcome in the block: return the fallback value, record the bounded reason, or throw an error that keeps the cause. Let every other error propagate.',
     files: (path) => linted(path),
-    measure: ({ text }) => text.match(emptyCatch)?.length ?? 0,
+    measure: ({ path, text }) =>
+      (code.test(path) ? withoutComments(text) : text).match(emptyCatch)?.length ?? 0,
+  },
+  {
+    id: 'comment',
+    fix: 'Delete the comment and say it in the code: a clearer name, a smaller function, or a test that shows the case. Explanations for people go in docs/ or the pull request description. A comment does not make an empty catch block acceptable.',
+    files: (path) => code.test(path) && !commentFree.some((folder) => path.startsWith(folder)),
+    measure: ({ text }) => findComments(text).length,
   },
 ];
 
