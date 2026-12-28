@@ -1,6 +1,5 @@
 import {
   Suspense,
-  createContext,
   lazy,
   useContext,
   useEffect,
@@ -19,7 +18,7 @@ import {
   parseClayAvatar,
   pickBotClayAvatar,
 } from '../../../shared/clay-avatar';
-import { botActivity, botPath, type Bot } from '../../lib/bots';
+import { PanelContext, botActivity, botPath, newBot, type Bot } from '../../lib/bots';
 import { clayRoles } from '../../lib/clay-avatar';
 import {
   SquaresFourIcon,
@@ -70,10 +69,6 @@ function botLine(bot: Bot) {
   const last = bot.lastMessage;
   if (!last) return bot.job || 'No messages yet';
   return last.from === 'owner' ? `You: ${last.text}` : last.text;
-}
-
-export function newBot(source: BotOpenSource) {
-  window.dispatchEvent(new CustomEvent<BotOpenSource>('nod:new-bot', { detail: source }));
 }
 
 const navBleed = 1.4;
@@ -496,22 +491,6 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
     </Suspense>
   ) : null;
 }
-
-const PanelContext = createContext<{
-  shown: boolean;
-  toggle(): void;
-  needs: number;
-  running: number;
-  open: Task[];
-}>({
-  shown: false,
-  toggle() {},
-  needs: 0,
-  running: 0,
-  open: [],
-});
-
-export const usePanel = () => useContext(PanelContext);
 
 function useFirstWork(
   chat: string,

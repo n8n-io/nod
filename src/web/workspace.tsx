@@ -1,7 +1,7 @@
 import { plainText } from '../shared/plain-text';
 import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftIcon } from './ui/common-icons';
-import { ChatTop, BotNav, PanelProvider, NewBotDialog, newBot } from './features/bots/bots';
+import { ChatTop, BotNav, PanelProvider, NewBotDialog } from './features/bots/bots';
 import { Toasts } from './features/bots/bot-toast';
 import {
   ChatBots,
@@ -9,6 +9,7 @@ import {
   readChatCursors,
   botIdOf,
   botPath,
+  newBot,
   writeChatCursor,
 } from './lib/bots';
 import { streamsForChat } from './lib/streams';

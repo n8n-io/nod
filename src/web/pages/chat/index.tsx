@@ -49,7 +49,7 @@ import { ChatTools } from './chat-tools';
 import { ServiceLogo } from '../../components/service-logo';
 import { Composer, type ComposerHandle, type ComposerSendResult } from '../../components/composer';
 import type { Bot } from '../../lib/bots';
-import { usePanel } from '../../features/bots/bots';
+import { usePanel } from '../../lib/bots';
 import { AnswerChoices, MessageBubble, type MessageWork } from '../../components/message';
 import { conversationFiles, reuseFile } from '../../components/attachment-files';
 import { ArtifactWorkspace } from '../../components/artifact-workspace';

@@ -1,6 +1,7 @@
-import { createContext } from 'react';
-import type { Activity } from '../../shared/contracts';
+import { createContext, useContext } from 'react';
+import type { Activity, Task } from '../../shared/contracts';
 import type { Bot } from '../../shared/bots';
+import type { BotOpenSource } from '../../shared/bot-profile';
 
 export type { Bot };
 
@@ -48,3 +49,23 @@ export function focusMessage(messageId: string, botId?: string) {
 export const ChatBots = createContext<Bot[]>([]);
 
 export const botsChanged = () => window.dispatchEvent(new Event('nod:bots-changed'));
+
+export function newBot(source: BotOpenSource) {
+  window.dispatchEvent(new CustomEvent<BotOpenSource>('nod:new-bot', { detail: source }));
+}
+
+export const PanelContext = createContext<{
+  shown: boolean;
+  toggle(): void;
+  needs: number;
+  running: number;
+  open: Task[];
+}>({
+  shown: false,
+  toggle() {},
+  needs: 0,
+  running: 0,
+  open: [],
+});
+
+export const usePanel = () => useContext(PanelContext);

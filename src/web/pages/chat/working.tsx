@@ -1,7 +1,7 @@
 import type { Activity, Task } from '../../../shared/contracts';
 import { taskHeadline } from '../../../shared/task-status';
 import { BotAvatar, NodAvatar } from '../../components/bot-avatar';
-import { usePanel } from '../../features/bots/bots';
+import { usePanel } from '../../lib/bots';
 import { LiveLine } from '../../components/live-line';
 import type { Bot } from '../../lib/bots';
 import { Tooltip } from '../../ui/tooltip';
