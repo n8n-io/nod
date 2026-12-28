@@ -32,6 +32,8 @@ Keep a feature's components, style sheets, hooks and helpers together. Start wit
 - `ui/` holds controls that work across features, such as buttons, dialogs and pickers. A file here can import local code only from `ui/`, `lib/` and `src/shared/`. The lint check enforces this boundary.
 - `lib/` holds shared infrastructure such as API requests and navigation. Keep hooks shared across features in `hooks/`.
 
+Call `useEffect` and `useLayoutEffect` only in `hooks/` and `ui/`. The lint check rejects a new effect anywhere else under `src/web`, also in a hook kept beside its feature, so put a hook that needs an effect in `hooks/`. See [Keep counts from rising](/contribute/checks-and-tests/#keep-counts-from-rising).
+
 ## How style sheets load
 
 Import a component's style sheet in the component. This lets a dialog or browser handoff load its styles when it opens. Keep page styles for page layout. Style a variant with a class or attribute on the component. When a message wraps an action card, the message owns the spacing around the card.

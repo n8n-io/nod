@@ -51,12 +51,13 @@ pnpm run build
 
 The checker counts these patterns:
 
-| Rule           | Counts                                                                                 | Do instead                                                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `lint-off`     | Oxlint rules, overrides and ignore patterns switched off                               | Keep the rule on and fix the code.                                                                                              |
-| `lint-disable` | Comments that switch off a lint rule or a type error                                   | Fix what the rule or the type checker reports.                                                                                  |
-| `empty-catch`  | `catch` blocks with nothing in them, also in scripts kept as strings                   | Catch only the failure you expect and put its outcome in the block. Let every other error propagate.                            |
-| `comment`      | Code comments and JSDoc, outside `docs/src/scripts/nod-avatars` and `src/web/lib/clay` | Delete the comment and say it in the code, a test or the docs. A comment inside a `catch` block still counts as an empty block. |
+| Rule           | Counts                                                                                                                | Do instead                                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `lint-off`     | Oxlint rules, overrides and ignore patterns switched off                                                              | Keep the rule on and fix the code.                                                                                               |
+| `lint-disable` | Comments that switch off a lint rule or a type error                                                                  | Fix what the rule or the type checker reports.                                                                                   |
+| `empty-catch`  | `catch` blocks with nothing in them, also in scripts kept as strings                                                  | Catch only the failure you expect and put its outcome in the block. Let every other error propagate.                             |
+| `comment`      | Code comments and JSDoc, outside `docs/src/scripts/nod-avatars` and `src/web/lib/clay`                                | Delete the comment and say it in the code, a test or the docs. A comment inside a `catch` block still counts as an empty block.  |
+| `effect`       | `useEffect` and `useLayoutEffect` calls and renamed imports under `src/web`, outside `src/web/hooks` and `src/web/ui` | Read server data with `usePageData`, use the hook in `src/web/hooks` that owns the state, or add a named hook there and call it. |
 
 Oxlint itself rejects unused variables, imports and parameters, and every other empty block. Start a name with `_` only for a parameter you must accept and don't use.
 
@@ -73,6 +74,8 @@ On a pull request, the Guardrails workflow counts your branch with the checker a
 ```
 
 The status lists each rule with the eight-character code to use. The code changes when the listed violations change, so a new violation needs a new comment. Agents never post this comment.
+
+`pnpm run lint` allows a new effect in `src/web/hooks` and `src/web/ui`. The workflow counts the effects in these two folders on the base branch and on your branch, and reports a higher count as `effect-home`. A person with write access reads the new effect and accepts it with the same comment.
 
 ### Check startup size
 

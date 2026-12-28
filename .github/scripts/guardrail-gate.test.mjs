@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
   compare,
@@ -11,7 +11,7 @@ import {
   parseRenames,
   rules,
 } from '../../scripts/check-guardrails.mjs';
-import { decide, readBypasses } from './guardrail-gate.mjs';
+import { countRises, decide, readBypasses } from './guardrail-gate.mjs';
 
 test('a removed violation does not hide a new one, and a moved file keeps its count', () => {
   const baseline = { effects: { 'src/web/a.tsx': 2, 'src/web/b.tsx': 1 } };
@@ -100,5 +100,39 @@ test('a new disable comment or switched-off rule is counted in a checkout', asyn
     );
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a new effect fails in a page and waits for a person in the hook folders', async () => {
+  const checkout = async (files) => {
+    const root = await mkdtemp(join(tmpdir(), 'nod-guardrails-'));
+    execFileSync('git', ['init', '--quiet'], { cwd: root });
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), text);
+    }
+    return root;
+  };
+  const call = 'useEffect(() => {}, []);\n';
+  const base = await checkout({ 'src/web/hooks/use-a.ts': call, 'src/web/pages/a.tsx': call });
+  const head = await checkout({
+    'src/web/hooks/use-a.ts': call + call,
+    'src/web/pages/a.tsx': `${call}const label = 'useEffect(() => {})';\nuseEffectEvent(() => {});\n`,
+    'src/web/components/b.tsx':
+      "import { useEffect as run } from 'react';\nReact.useLayoutEffect(() => {}, []);\n",
+  });
+  try {
+    const baseline = { effect: { 'src/web/pages/a.tsx': 1 } };
+    const listed = (rises) => rises.map((rise) => [rise.rule, rise.key, rise.now]);
+    assert.deepEqual(listed(compare(baseline, measure(head)).rises), [
+      ['effect', 'src/web/components/b.tsx', 2],
+    ]);
+    assert.deepEqual(listed(countRises(base, head, baseline, new Map())), [
+      ['effect', 'src/web/components/b.tsx', 2],
+      ['effect-home', 'src/web/hooks/use-a.ts', 2],
+    ]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+    await rm(head, { recursive: true, force: true });
   }
 });

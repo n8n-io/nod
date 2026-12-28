@@ -3,7 +3,13 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compare, measure, parseRenames, rules } from '../../scripts/check-guardrails.mjs';
+import {
+  compare,
+  measure,
+  parseRenames,
+  reviewRules,
+  rules,
+} from '../../scripts/check-guardrails.mjs';
 
 export const guarded = [
   'scripts/check-guardrails.mjs',
@@ -54,7 +60,14 @@ export function decide(rises, checkerChanges, bypasses) {
   });
 }
 
-export function report(groups, ruleList = rules) {
+export const countRises = (base, head, baseline, renames) =>
+  compare(
+    { ...baseline, ...measure(base, reviewRules) },
+    measure(head, [...rules, ...reviewRules]),
+    renames,
+  ).rises;
+
+export function report(groups, ruleList = [...rules, ...reviewRules]) {
   const lines = [];
   for (const group of groups) {
     lines.push(
@@ -111,7 +124,7 @@ async function main() {
     git('diff', '--no-ext-diff', '--no-textconv', '-M', '--name-status', '-z', 'HEAD^1', 'HEAD'),
   );
   const baseline = JSON.parse(readFileSync('scripts/guardrails-baseline.json', 'utf8'));
-  const { rises } = compare(baseline, measure(head), renames);
+  const rises = countRises(resolve('.'), head, baseline, renames);
   const checkerChanges = guarded
     .filter((path) => changed.includes(path))
     .map((path) => {

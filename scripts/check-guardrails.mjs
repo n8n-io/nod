@@ -15,8 +15,9 @@ const regexAfter = new Set([...'(,=:[!&|?{};+-*%>~^']);
 const regexAfterWord =
   /(?:^|[^\w$.])(?:return|typeof|case|do|else|in|of|void|delete|throw|new|yield|await)$/;
 
-export function findComments(text) {
+function scan(text) {
   const found = [];
+  const strings = [];
   const templates = [];
   let depth = 0;
   let last = '';
@@ -26,28 +27,32 @@ export function findComments(text) {
     return end < 0 ? text.length : end;
   };
   const template = () => {
+    const start = index;
     while (index < text.length) {
       const char = text[index];
       if (char === '\\') index += 2;
       else if (char === '`') {
         index += 1;
         last = char;
-        return;
+        break;
       } else if (char === '$' && text[index + 1] === '{') {
         index += 2;
         templates.push(depth);
         depth = 0;
         last = '{';
-        return;
+        break;
       } else index += 1;
     }
+    strings.push([start, index]);
   };
   const quoted = (quote) => {
+    const start = index;
     index += 1;
     while (index < text.length && text[index] !== quote && text[index] !== '\n')
       index += text[index] === '\\' ? 2 : 1;
     index += 1;
     last = quote;
+    strings.push([start, index]);
   };
   const regex = () => {
     let cursor = index + 1;
@@ -58,6 +63,7 @@ export function findComments(text) {
       else if (char === '[') inClass = true;
       else if (char === ']') inClass = false;
       else if (char === '/' && !inClass) {
+        strings.push([index, cursor + 1]);
         index = cursor + 1;
         last = 'r';
         return;
@@ -102,18 +108,36 @@ export function findComments(text) {
       index += 1;
     }
   }
-  return found;
+  return { comments: found, strings };
 }
 
-function withoutComments(text) {
+export const findComments = (text) => scan(text).comments;
+
+function without(text, ranges) {
   let kept = '';
   let from = 0;
-  for (const [start, end] of findComments(text)) {
+  for (const [start, end] of ranges) {
     kept += text.slice(from, start);
     from = end;
   }
   return kept + text.slice(from);
 }
+
+const withoutComments = (text) => without(text, findComments(text));
+
+function codeOnly(text) {
+  const { comments, strings } = scan(text);
+  return without(
+    text,
+    [...comments, ...strings].sort(([left], [right]) => left - right),
+  );
+}
+
+const effectHomes = ['src/web/hooks/', 'src/web/ui/'];
+const effectHome = (path) => effectHomes.some((folder) => path.startsWith(folder));
+const webCode = (path) => path.startsWith('src/web/') && code.test(path);
+const effect = /(?<![\w$])use(?:Layout)?Effect\s*(?:\(|as\s)/g;
+const countEffects = ({ text }) => codeOnly(text).match(effect)?.length ?? 0;
 
 const emptyCatch = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g;
 const exemption = new RegExp(
@@ -159,6 +183,21 @@ export const rules = [
     fix: 'Delete the comment and say it in the code: a clearer name, a smaller function, or a test that shows the case. Explanations for people go in docs/ or the pull request description. A comment does not make an empty catch block acceptable.',
     files: (path) => code.test(path) && !commentFree.some((folder) => path.startsWith(folder)),
     measure: ({ text }) => findComments(text).length,
+  },
+  {
+    id: 'effect',
+    fix: 'Do not call useEffect or useLayoutEffect in a page or component, and do not rename the import. Read server data with usePageData(path). Take shared state from the hook that owns it in src/web/hooks: useAppState, useSession, useModels, useChannelSettings, usePresentations, useBrowserState, useBrowserTimeZone, useHistoryEntry or usePhone. Compute a value from props or state while rendering, and do the work that follows a click in its event handler. When none of these fits, add a named hook in src/web/hooks that owns the effect and its cleanup, and call that hook here.',
+    files: (path) => webCode(path) && !effectHome(path),
+    measure: countEffects,
+  },
+];
+
+export const reviewRules = [
+  {
+    id: 'effect-home',
+    fix: 'An effect may live in src/web/hooks or src/web/ui, and a person with write access reads each new one before it merges. Use an existing hook when one covers the case. Keep one purpose per hook, return a cleanup for every listener, subscription and timer, and list every dependency.',
+    files: (path) => webCode(path) && effectHome(path),
+    measure: countEffects,
   },
 ];
 
@@ -282,7 +321,10 @@ function serialize(baseline) {
 }
 
 function run(args) {
-  const current = measure();
+  const current = measure(
+    repository,
+    args.includes('--report') ? [...rules, ...reviewRules] : rules,
+  );
   if (args.includes('--json')) {
     console.log(JSON.stringify(current));
     return 0;
