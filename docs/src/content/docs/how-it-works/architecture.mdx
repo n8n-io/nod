@@ -100,6 +100,21 @@ For calendar plans, Pi uses availability tools when available and code for durat
 | `providers` | `providers`, `ports`, `shared`                                                                                                                                |
 | `server`    | `server`, `ports`, `shared`. `composition.ts` also imports `runtime` and `providers`. The startup feedback exception below is limited to one provider import. |
 
+The check reads every kind of import: `import`, `export … from`, `import()`, inline `import('…')` types and `require`, including a function made with `createRequire`. It also fails when files import each other in a circle at runtime.
+
+Two folders outside `src` follow the same rule. `evals` can import from `evals`, `shared`, `ports`, `providers`, `runtime` and `server`. `extension` can import only from `extension`.
+
+Inside `web`, a folder imports only from the folders below it. Pages, the style guide and the files at the top of `web` can import from all of them.
+
+| Folder           | Can import from                                    |
+| ---------------- | -------------------------------------------------- |
+| `web/lib`        | `web/lib`, `web/fonts`                             |
+| `web/ui`         | `web/ui`, `web/lib`                                |
+| `web/hooks`      | `web/hooks`, `web/lib`                             |
+| `web/components` | `web/components`, `web/hooks`, `web/ui`, `web/lib` |
+
+Each exception is one exact pair of files, listed at the top of the script. An exception that no import uses fails the check. The lists named `known…` hold imports older than their rule: fix them, and don't add to them.
+
 The same check keeps vendor packages (Pi, Composio, chat adapters and agent-browser) inside `providers`. It also stops `runtime`, `ports`, `shared` and `web` from reading `process.env`. Configuration belongs in [`src/server/composition.ts`](https://github.com/n8n-io/nod/blob/main/src/server/composition.ts), with the feedback-only exception below.
 
 The desktop startup report helper (`desktop/main/feedback.mjs`) uses the same feedback factory as normal composition: `src/server/feedback-delivery.ts`. This factory imports only the n8n feedback provider and its port type. It reads only the `NOD_FEEDBACK_*` values from the environment it receives. It does not load `.env`, the server configuration module, the database, or the runtime. The import check permits this one provider import so a failed engine can still report its startup failure. No other provider selection moves out of `composition.ts`.

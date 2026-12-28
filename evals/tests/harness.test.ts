@@ -53,6 +53,7 @@ import { createSimulator, judgeCriteria, simulatorFailure, withFallback } from '
 import { formatMountedCapabilities } from '../src/diagnose.ts';
 import { createCapture, proactiveBaselineInstructions } from '../src/capture.ts';
 import {
+  collectUsage,
   createSpend,
   estimateCancelledRequestUsd,
   estimateOpenAIRequestUsd,
@@ -85,7 +86,6 @@ import type { AttemptResult, RunManifest } from '../src/results.ts';
 import {
   capturedTools,
   collect,
-  collectUsage,
   handedReads,
   requireBackgroundPrompts,
   type Run,

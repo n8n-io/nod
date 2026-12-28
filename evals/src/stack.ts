@@ -16,8 +16,8 @@ import { ChannelSetupFailure } from '../../src/ports/channel-settings.ts';
 import { integrationDatabaseUrl } from '../../scripts/local-database.ts';
 import { accessCookie, accessKey } from '../../src/server/access.ts';
 import { createCapture, type Observation } from './capture.ts';
-import { collectUsage, type Run } from './trace.ts';
-import { estimateAnthropicRequestUsd, estimateCancelledRequestUsd } from './spend.ts';
+import type { Run } from './trace.ts';
+import { collectUsage, estimateAnthropicRequestUsd, estimateCancelledRequestUsd } from './spend.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repository = resolve(here, '../..');

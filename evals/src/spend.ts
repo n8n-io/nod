@@ -1,4 +1,6 @@
 import type { Api, Model } from '@earendil-works/pi-ai';
+import type { Stack } from './stack.ts';
+import type { Run } from './trace.ts';
 
 export type AttemptCost = {
   costUsd: number | null;
@@ -143,5 +145,54 @@ export function mergeAttemptCosts<T extends AttemptCost>(attempts: T[]) {
     modelCalls: attempts.reduce((sum, attempt) => sum + (attempt.modelCalls ?? 0), 0),
     tokens: attempts.reduce((sum, attempt) => sum + (attempt.tokens ?? 0), 0),
     judgeTokens: attempts.reduce((sum, attempt) => sum + (attempt.judgeTokens ?? 0), 0),
+  };
+}
+
+export async function collectUsage(pool: Stack['pool']): Promise<Run['usage']> {
+  const usage = (
+    await pool.query(`SELECT m.cost_usd,m.details,
+    CASE WHEN (to_jsonb(t)->>'proactive')::boolean THEN 'observer' WHEN t.background THEN 'background'
+      WHEN t.id IS NOT NULL THEN 'foreground' ELSE 'housekeeping' END AS role
+    FROM model_usage m LEFT JOIN turns t ON t.id=m.turn_id AND t.owner_id=m.owner_id
+    WHERE NOT COALESCE((m.details->>'evalSeed')::boolean, false)`)
+  ).rows;
+  const tokens = usage.reduce(
+    (total, row) =>
+      total +
+      ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'].reduce(
+        (sum, key) => sum + (row.details[key] ?? 0),
+        0,
+      ),
+    0,
+  );
+  const costs = usage.map(({ cost_usd, details }) => {
+    const estimate = details.status === 'cancelled' ? details.budgetEstimateUsd : undefined;
+    return estimate === undefined
+      ? { recorded: cost_usd, budget: cost_usd }
+      : {
+          recorded: null,
+          budget: validCost(estimate) ? Math.max(estimate, cost_usd ?? 0) : null,
+        };
+  });
+  const recorded = costs.map((row) => row.recorded);
+  const costUsd =
+    recorded.length && recorded.every(validCost)
+      ? recorded.reduce((total, price) => total + price, 0)
+      : null;
+  const estimates = costs.map((row) => row.budget);
+  const budgetCostUsd =
+    costUsd === null && estimates.length && estimates.every(validCost)
+      ? sumBudgetCosts(estimates)
+      : null;
+  return {
+    tokens,
+    modelCalls: usage.length,
+    costUsd,
+    ...(budgetCostUsd !== null ? { budgetCostUsd } : {}),
+    requests: usage.map((row) => ({
+      ...row.details,
+      costUsd: row.cost_usd,
+      ...(row.role ? { role: row.role } : {}),
+    })),
   };
 }
