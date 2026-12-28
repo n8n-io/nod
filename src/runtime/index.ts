@@ -1534,7 +1534,13 @@ export function createAgentRuntime(dependencies: {
           partial?: boolean,
         ) => {
           const chat = !context.taskContext && !handoff;
-          if (!presentation && !heldMarker && mixesMarker(text)) {
+          if (
+            context.scheduledRun &&
+            !presentation &&
+            !heldMarker &&
+            isQuietReply(text) &&
+            !isNoReplyMarker(text)
+          ) {
             heldMarker = true;
             silenced = true;
             quietSends++;

@@ -6005,9 +6005,12 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   assert.deepEqual(notedTask.replies, ['Synthetic finding for the owner.']);
   assert.doesNotMatch(JSON.stringify(notedTask), /NO_REPLY/);
 
-  const mentioned = `Synthetic note: ${'the feed lists NO_REPLY as a sender label in long entries. '.repeat(4)}`;
-  const longer = await sendThenEnd({ text: mentioned });
-  assert.deepEqual(longer.replies, [mentioned.trim()]);
+  for (const ending of ['', 'Synthetic mail came from NO_REPLY.']) {
+    const mentioned = `Synthetic note: ${'the feed lists NO_REPLY as a sender label in long entries. '.repeat(4)}${ending}`;
+    const longer = await sendThenEnd({ text: mentioned });
+    assert.deepEqual(longer.replies, [mentioned.trim()]);
+    assert.equal(longer.prompts, 1);
+  }
 
   let nudged = 0;
   const askedAgain = await fixture(async (tools, emit, _options, request) => {
