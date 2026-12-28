@@ -157,7 +157,7 @@ jobs:
           NOD_DESKTOP_RELEASE_ACCEPTANCE: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
         run: |
           pids=()
-          (node --test .github/scripts/ci-scope.test.mjs && node .github/scripts/ci-scope.mjs --format) &
+          (node --test .github/scripts/ci-scope.test.mjs .github/scripts/guardrail-gate.test.mjs && node .github/scripts/ci-scope.mjs --format) &
           pids+=("$!")
           pnpm run check:apps &
           pids+=("$!")

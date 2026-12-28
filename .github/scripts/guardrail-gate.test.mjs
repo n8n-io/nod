@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { compare, measure, parseRenames } from '../../scripts/check-guardrails.mjs';
+import { decide, readBypasses } from './guardrail-gate.mjs';
+
+test('a removed violation does not hide a new one, and a moved file keeps its count', () => {
+  const baseline = { effects: { 'src/web/a.tsx': 2, 'src/web/b.tsx': 1 } };
+  const swapped = compare(baseline, { effects: { 'src/web/a.tsx': 1, 'src/web/b.tsx': 2 } });
+  assert.deepEqual(swapped.rises, [{ rule: 'effects', key: 'src/web/b.tsx', was: 1, now: 2 }]);
+  assert.deepEqual(swapped.drops, [{ rule: 'effects', key: 'src/web/a.tsx', was: 2, now: 1 }]);
+  const { renames, changed } = parseRenames(
+    ['R100', 'src/web/a.tsx', 'src/web/features/a.tsx', 'M', 'src/web/b.tsx', ''].join('\0'),
+  );
+  assert.deepEqual(changed, ['src/web/a.tsx', 'src/web/features/a.tsx', 'src/web/b.tsx']);
+  const moved = { effects: { 'src/web/features/a.tsx': 2, 'src/web/b.tsx': 1 } };
+  assert.deepEqual(compare(baseline, moved, renames), { rises: [], drops: [] });
+  assert.equal(compare(baseline, moved).rises.length, 1);
+});
+
+test('a bypass needs write access, the rule and the listed violations', () => {
+  const rises = [{ rule: 'effects', key: 'src/web/b.tsx', was: 1, now: 2 }];
+  const [listed] = decide(rises, [], []);
+  assert.equal(listed.bypass, null);
+  const comment = (login, body, type = 'User') => ({ body, user: { login, type } });
+  const canWrite = (login) => login === 'maintainer';
+  const accept = `/bypass effects ${listed.print}: one effect until the hook lands`;
+  const read = (comments) => decide(rises, [], readBypasses(comments, canWrite))[0].bypass;
+  assert.equal(read([comment('maintainer', accept)])?.reason, 'one effect until the hook lands');
+  assert.equal(read([comment('visitor', accept)]), null);
+  assert.equal(read([comment('maintainer', accept, 'Bot')]), null);
+  assert.equal(read([comment('maintainer', `/bypass effects ${listed.print}:`)]), null);
+  assert.equal(read([comment('maintainer', accept.replace('effects', 'timers'))]), null);
+  const more = [...rises, { rule: 'effects', key: 'src/web/c.tsx', was: 0, now: 1 }];
+  assert.equal(
+    decide(more, [], readBypasses([comment('maintainer', accept)], canWrite))[0].bypass,
+    null,
+  );
+  const checker = decide([], [{ path: 'scripts/check-guardrails.mjs', blob: 'aaa' }], []);
+  assert.equal(checker[0].rule, 'checker');
+  const edited = decide([], [{ path: 'scripts/check-guardrails.mjs', blob: 'bbb' }], []);
+  assert.notEqual(checker[0].print, edited[0].print);
+});
+
+test('a new disable comment or switched-off rule is counted in a checkout', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-guardrails-'));
+  try {
+    execFileSync('git', ['init', '--quiet'], { cwd: root });
+    await mkdir(join(root, 'src/web'), { recursive: true });
+    await writeFile(join(root, '.oxlintrc.json'), JSON.stringify({ rules: { 'no-empty': 'off' } }));
+    await writeFile(join(root, 'src/web/a.tsx'), `// ${'oxlint'}-disable-next-line\nexport {};\n`);
+    await writeFile(join(root, 'src/web/b.tsx'), 'export {};\n');
+    const { rises } = compare({}, measure(root));
+    assert.deepEqual(
+      rises.map((rise) => [rise.rule, rise.key, rise.now]),
+      [
+        ['lint-off', '.oxlintrc.json#no-empty', 1],
+        ['lint-disable', 'src/web/a.tsx', 1],
+      ],
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

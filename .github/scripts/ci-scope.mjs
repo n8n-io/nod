@@ -328,7 +328,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       scope.types ||
       scope.ci ||
       paths === null ||
-      paths.some((path) => /\.[cm]?[jt]sx?$|\.oxlintrc\.json$/.test(path))
+      paths.some((path) =>
+        /\.[cm]?[jt]sx?$|\.oxlintrc\.json$|^scripts\/guardrails-baseline\.json$/.test(path),
+      )
     )
       quality.push('lint');
     if (scope.types) quality.push('types');

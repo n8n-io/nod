@@ -43,7 +43,25 @@ pnpm run test:integration
 pnpm run build
 ```
 
-`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run check:ui` checks component CSS ownership, `@keyframes` reachability, and conflicting selectors across independent stylesheets under `src/web`. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint and the import checks. `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
+`pnpm run check` checks types, lint rules, import boundaries, and formatting. `pnpm run check:ui` checks component CSS ownership, `@keyframes` reachability, and conflicting selectors across independent stylesheets under `src/web`. `pnpm run typecheck` uses the pinned Bun type checker. `pnpm run lint` runs Oxlint, the import checks, the stylesheet checks and the [guardrail baseline](#keep-counts-from-rising). `pnpm install` installs both tools. The application and its tests still run on Node.js. `pnpm test` runs deterministic tests and skips database cases without `TEST_DATABASE_URL`. The integration command runs every test in Linux with disposable PostgreSQL and Chromium fixtures. The build command checks types and builds the app.
+
+### Keep counts from rising
+
+`pnpm run lint` also runs `scripts/check-guardrails.mjs`. It counts patterns that Nod is removing and compares each file with `scripts/guardrails-baseline.json`. A count above the baseline fails and names the fix. A count below it fails until you run `pnpm run lint:baseline`, which lowers the baseline and never raises it. The pre-commit hook runs that command for you.
+
+To see each count by folder:
+
+```sh title="Terminal"
+node scripts/check-guardrails.mjs --report
+```
+
+On a pull request, the Guardrails workflow counts your branch with the checker and the baseline from the base branch, so a pull request can't weaken its own check. It reports as the `Guardrail baseline` status. A higher count, or a change to the checker, fails until a person with write access accepts it in a comment:
+
+```text
+/bypass lint-off 3fa9c2e1: this rule reports generated code
+```
+
+The status lists each rule with the eight-character code to use. The code changes when the listed violations change, so a new violation needs a new comment. Agents never post this comment.
 
 ### Check startup size
 
@@ -130,10 +148,10 @@ Build the server image for Linux arm64 and amd64. Check that the browser command
 
 `pnpm install` sets up Git hooks with [Lefthook](https://github.com/evilmartians/lefthook).
 
-| Hook       | What runs                                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Pre-commit | Prettier formats your staged files. If [Gitleaks](https://github.com/gitleaks/gitleaks) is installed, it scans them for secrets. |
-| Pre-push   | `pnpm run typecheck` and `pnpm run lint` run in parallel.                                                                        |
+| Hook       | What runs                                                                                                                                                                                                |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pre-commit | Prettier formats your staged files, and the guardrail baseline is lowered to match your change. If [Gitleaks](https://github.com/gitleaks/gitleaks) is installed, it scans the staged files for secrets. |
+| Pre-push   | `pnpm run typecheck` and `pnpm run lint` run in parallel.                                                                                                                                                |
 
 Secret scanning skips its generic keyword check in tests and fixtures. Known key formats fail everywhere, so keep test values synthetic.
 
