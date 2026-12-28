@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { VaultActivity } from '../src/shared/contracts.ts';
 import type { TrustView } from '../src/shared/trust.ts';
 import type { ModelsResponse } from '../src/shared/models.ts';
-import { VaultUse } from '../src/web/components/vault-activity.tsx';
+import { VaultUse } from '../src/web/features/settings/vault-activity.tsx';
 import {
   browserDateFormat,
   dayKey,
@@ -140,7 +140,7 @@ test('Usage uses the computer time zone for activity and opened logs', async (t)
     return Response.json(data.get(path));
   });
   const { createRoot } = await import('react-dom/client');
-  const { Usage } = await import('../src/web/pages/usage.tsx');
+  const { Usage } = await import('../src/web/features/settings/usage.tsx');
   const root = createRoot(dom.window.document.getElementById('root')!);
   unmount = () => root.unmount();
   await act(async () => root.render(createElement(Usage)));

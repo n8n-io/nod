@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
+import { ActionMenu, ActionMenuItem } from '../../ui/action-menu';
 import {
   CaretRightIcon,
   CreditCardIcon,
@@ -7,25 +7,25 @@ import {
   TrayArrowDownIcon,
   PlusIcon,
   VaultIcon,
-} from '../ui/icons';
-import type { VaultListEntry } from '../../shared/contracts';
-import { vaultListSchema } from '../../shared/vault-entries';
-import { usePageData } from '../hooks/use-page-data';
-import { VaultDetails } from '../components/vault-details';
-import { VaultSiteAccess } from '../components/vault-site';
-import { VaultEntryIcon, VaultSurface } from '../components/vault-surface';
-import { formatCardExpiry, VaultItemForm } from '../components/vault-item-form';
-import { VaultCardPayments } from '../components/vault-card';
-import { VaultImportDialog } from '../components/vault-import-dialog';
-import { originLabel } from '../lib/vault-name';
+} from '../../ui/icons';
+import type { VaultListEntry } from '../../../shared/contracts';
+import { vaultListSchema } from '../../../shared/vault-entries';
+import { usePageData } from '../../hooks/use-page-data';
+import { VaultDetails } from './vault-details';
+import { VaultSiteAccess } from './vault-site';
+import { VaultEntryIcon, VaultSurface } from '../../components/vault-surface';
+import { formatCardExpiry, VaultItemForm } from '../../components/vault-item-form';
+import { VaultCardPayments } from './vault-card';
+import { VaultImportDialog } from './vault-import-dialog';
+import { originLabel } from '../../lib/vault-name';
 import { clsx as cn } from 'clsx';
-import { Button } from '../ui/button';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import { SearchField } from '../ui/search-field';
-import { FilterChips } from '../ui/filter-chips';
+import { Button } from '../../ui/button';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import { SearchField } from '../../ui/search-field';
+import { FilterChips } from '../../ui/filter-chips';
 import './usage.css';
-import '../components/vault-details.css';
+import '../../components/vault-details.css';
 
 const kinds = [
   { value: 'login', label: 'Logins' },

@@ -15,22 +15,10 @@
       "name": "Settings",
       "where": "Account menu, Settings (/settings and its sections). Memory is /settings/memory, Usage is /usage, Vault is /vault",
       "current": [
-        "src/web/pages/settings.ts",
-        "src/web/pages/memory.tsx",
-        "src/web/pages/memory.css",
-        "src/web/pages/usage.tsx",
-        "src/web/pages/usage.css",
-        "src/web/pages/vault.tsx",
-        "src/web/components/account-settings.tsx",
+        "src/web/features/settings",
         "src/web/components/account-settings.css",
-        "src/web/components/settings-nav.tsx",
-        "src/web/components/vault-details.tsx",
-        "src/web/components/vault-details.css",
-        "src/web/components/vault-import-dialog.tsx",
-        "src/web/components/vault-card.tsx",
-        "src/web/components/vault-site.tsx"
-      ],
-      "planned": "src/web/features/settings"
+        "src/web/components/vault-details.css"
+      ]
     },
     "scheduled": {
       "name": "Scheduled",
@@ -202,9 +190,9 @@
       "name": "Save a login and let Nod sign in without seeing it",
       "feature": "settings",
       "code": [
-        "src/web/pages/vault.tsx",
+        "src/web/features/settings/vault.tsx",
         "src/web/components/vault-item-form.tsx",
-        "src/web/components/vault-details.tsx",
+        "src/web/features/settings/vault-details.tsx",
         "src/web/components/vault-surface.tsx",
         "src/web/components/private-entry.tsx",
         "src/web/pages/browser.tsx",
@@ -343,7 +331,7 @@
       "name": "See and change what Nod remembers",
       "feature": "settings",
       "code": [
-        "src/web/pages/memory.tsx",
+        "src/web/features/settings/memory.tsx",
         "src/server/memory.ts",
         "src/server/memory-ops.ts",
         "src/server/memory-learning.ts",
@@ -392,8 +380,8 @@
       "name": "See what the work cost",
       "feature": "settings",
       "code": [
-        "src/web/pages/usage.tsx",
-        "src/web/components/vault-activity.tsx",
+        "src/web/features/settings/usage.tsx",
+        "src/web/features/settings/vault-activity.tsx",
         "src/server/usage-report.ts",
         "src/server/ledger.ts",
         "src/server/activity-log.ts",

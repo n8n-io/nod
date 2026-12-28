@@ -1,18 +1,18 @@
 import { useId, useRef, useState } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { Progress } from '@base-ui/react/progress';
-import type { SpeechVoice } from '../../shared/speech';
+import type { SpeechVoice } from '../../../shared/speech';
 import {
   CaretDownIcon,
   DownloadSimpleIcon,
   CircleNotchIcon,
   PlayIcon,
   StopIcon,
-} from '../ui/icons';
-import { ActionMenuItem, ActionMenuPopup, ActionMenuRadioItem } from '../ui/action-menu';
-import { ModelProviderLogo } from './models';
-import { Button } from '../ui/button';
-import { SearchField } from '../ui/search-field';
+} from '../../ui/icons';
+import { ActionMenuItem, ActionMenuPopup, ActionMenuRadioItem } from '../../ui/action-menu';
+import { ModelProviderLogo } from '../../components/models';
+import { Button } from '../../ui/button';
+import { SearchField } from '../../ui/search-field';
 
 export const voiceProviderNames = {
   local: 'Free voices',

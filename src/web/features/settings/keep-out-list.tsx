@@ -1,6 +1,6 @@
-import { XIcon } from '../ui/icons';
-import { Button } from '../ui/button';
-import { SettingRow } from '../ui/setting-row';
+import { XIcon } from '../../ui/icons';
+import { Button } from '../../ui/button';
+import { SettingRow } from '../../ui/setting-row';
 
 export function KeepOutList({
   title,

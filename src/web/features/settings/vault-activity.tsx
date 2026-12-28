@@ -1,13 +1,13 @@
-import { Tooltip } from '../ui/tooltip';
+import { Tooltip } from '../../ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
-import type { VaultActivity, VaultActivityEntry } from '../../shared/contracts';
-import { api, errorMessage } from '../lib/api';
-import { formatDayLabel, formatTime, useDateFormat, type DateFormat } from '../lib/date-format';
-import { Button } from '../ui/button';
-import { Notice } from '../ui/notice';
-import { becauseText } from '../../shared/trust';
-import { vaultActivityTitle, vaultReasons as reasons } from '../../shared/vault-activity';
-import './vault-details.css';
+import type { VaultActivity, VaultActivityEntry } from '../../../shared/contracts';
+import { api, errorMessage } from '../../lib/api';
+import { formatDayLabel, formatTime, useDateFormat, type DateFormat } from '../../lib/date-format';
+import { Button } from '../../ui/button';
+import { Notice } from '../../ui/notice';
+import { becauseText } from '../../../shared/trust';
+import { vaultActivityTitle, vaultReasons as reasons } from '../../../shared/vault-activity';
+import '../../components/vault-details.css';
 
 function pill(entry: VaultActivityEntry): [string, string] {
   if (entry.action === 'asked') return ['Not used', 'is-held'];

@@ -1,12 +1,18 @@
 import { useRef, useState } from 'react';
-import type { VaultImportResult } from '../../shared/contracts';
-import { parsePasswordCsv, type ImportedLogin } from '../../shared/password-import';
-import { api, errorMessage } from '../lib/api';
-import { formatNumber } from '../lib/date-format';
-import { Button, buttonVariants } from '../ui/button';
-import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
-import { Notice } from '../ui/notice';
-import './vault-details.css';
+import type { VaultImportResult } from '../../../shared/contracts';
+import { parsePasswordCsv, type ImportedLogin } from '../../../shared/password-import';
+import { api, errorMessage } from '../../lib/api';
+import { formatNumber } from '../../lib/date-format';
+import { Button, buttonVariants } from '../../ui/button';
+import {
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../../ui/dialog';
+import { Notice } from '../../ui/notice';
+import '../../components/vault-details.css';
 
 function logins(count: number) {
   return count === 1 ? '1 login' : `${formatNumber(count)} logins`;

@@ -1,13 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChromeBrowserSettings, ChromeWebsites, useChromeBrowser } from './chrome-browser-settings';
-import { SubpageHeading, SubpageLink } from './settings-subpage';
-import { XIcon } from '../ui/icons';
-import { Switch } from '../ui/switch';
-import { SettingRow } from '../ui/setting-row';
-import { Button, ButtonLink } from '../ui/button';
-import { Notice } from '../ui/notice';
-import { api, errorMessage, post } from '../lib/api';
-import { usePageData } from '../hooks/use-page-data';
+import {
+  ChromeBrowserSettings,
+  ChromeWebsites,
+  useChromeBrowser,
+} from '../../components/chrome-browser-settings';
+import { SubpageHeading, SubpageLink } from '../../components/settings-subpage';
+import { XIcon } from '../../ui/icons';
+import { Switch } from '../../ui/switch';
+import { SettingRow } from '../../ui/setting-row';
+import { Button, ButtonLink } from '../../ui/button';
+import { Notice } from '../../ui/notice';
+import { api, errorMessage, post } from '../../lib/api';
+import { usePageData } from '../../hooks/use-page-data';
 import './computer-use-settings.css';
 
 type Permission = 'granted' | 'denied' | 'not_required' | 'unknown';

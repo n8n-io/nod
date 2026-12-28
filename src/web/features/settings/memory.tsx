@@ -22,7 +22,7 @@ import {
   TrashIcon,
   ArrowUUpLeftIcon,
   XIcon,
-} from '../ui/icons';
+} from '../../ui/icons';
 import {
   areaLabels,
   memoryAreas,
@@ -43,36 +43,43 @@ import {
   type MemoryUpdate,
   type MemoryView,
   skillTitle,
-} from '../../shared/memory';
-import { memoryImportPrompt, parseMemoryImport, type ImportedNote } from '../lib/memory-import';
-import { Switch } from '../ui/switch';
-import { Button } from '../ui/button';
-import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
-import { Field } from '../ui/field';
-import { Input, Textarea } from '../ui/input';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import { SearchField } from '../ui/search-field';
+} from '../../../shared/memory';
+import { memoryImportPrompt, parseMemoryImport, type ImportedNote } from '../../lib/memory-import';
+import { Switch } from '../../ui/switch';
+import { Button } from '../../ui/button';
+import {
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../../ui/dialog';
+import { Field } from '../../ui/field';
+import { Input, Textarea } from '../../ui/input';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import { SearchField } from '../../ui/search-field';
 import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
-import Select from '../ui/select';
-import { SettingRow } from '../ui/setting-row';
-import { useHistoryEntry } from '../hooks/use-history-entry';
-import { usePageData } from '../hooks/use-page-data';
-import { api, ApiError, errorMessage } from '../lib/api';
-import { downloadExport } from '../lib/download';
-import { Tooltip } from '../ui/tooltip';
-import { AddedSkillReview, SkillBody, SkillHeader } from '../components/added-skill-review';
-import { useSettingsDraft } from '../components/settings-drafts';
+import Select from '../../ui/select';
+import { SettingRow } from '../../ui/setting-row';
+import { useHistoryEntry } from '../../hooks/use-history-entry';
+import { usePageData } from '../../hooks/use-page-data';
+import { api, ApiError, errorMessage } from '../../lib/api';
+import { downloadExport } from '../../lib/download';
+import { Tooltip } from '../../ui/tooltip';
+import { AddedSkillReview, SkillBody, SkillHeader } from './added-skill-review';
+import { useSettingsDraft } from '../../components/settings-drafts';
 import {
   dayKey,
   formatCalendarDate,
   formatDayLabel,
   formatNumber,
   useDateFormat,
-} from '../lib/date-format';
+} from '../../lib/date-format';
 import { clsx as cn } from 'clsx';
-import { confirmNavigation, isPrimaryModifier } from '../lib/navigation';
+import { confirmNavigation, isPrimaryModifier } from '../../lib/navigation';
+import { channels, reasons } from './memory-labels';
 import './memory.css';
 
 type Stage = MemoryStatus | 'archive' | 'skills';
@@ -109,22 +116,6 @@ const skillStages: Array<{ id: Stage; label: string; hint: string }> = [
     hint: 'Skills Nod wrote that moved out when 40 were full. You can bring them back.',
   },
 ];
-const reasons: Record<MemoryArchived['reason'], string> = {
-  superseded: 'Replaced',
-  merged: 'Merged',
-  duplicate: 'Duplicate',
-  expired: 'Expired',
-  stale: 'Not mentioned again',
-  obsolete: 'No longer true',
-  contradicted: 'Contradicted',
-  manual: 'Archived by you',
-};
-const channels: Record<string, string> = {
-  web: 'Nod web',
-  telegram: 'Telegram',
-  whatsapp: 'WhatsApp',
-};
-
 const archivedKey = (item: MemoryArchived) => `${item.path}@${item.archived}`;
 const archivedSkillKey = (item: ArchivedLearnedSkill) => `${item.name}@${item.archived}`;
 const noteCount = (count: number) => (count === 1 ? '1 note' : `${formatNumber(count)} notes`);

@@ -1,31 +1,31 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { AccountPreferences, AccountTheme } from '../../shared/account';
-import type { ModelsResponse } from '../../shared/models';
-import type { HourCycle } from '../../shared/contracts';
-import type { AccountControls } from './account-menu';
-import type { useDesktopSettings } from './desktop-settings';
-import { MinusIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
-import { Switch } from '../ui/switch';
-import { Button } from '../ui/button';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import { SegmentedControl } from '../ui/segmented-control';
-import Select from '../ui/select';
-import { TimeZonePicker } from '../ui/time-zone-picker';
-import { TimePicker } from '../ui/time-picker';
-import { useSettingsDraft } from './settings-drafts';
-import { SettingRow } from '../ui/setting-row';
-import { usePageData } from '../hooks/use-page-data';
-import { errorMessage } from '../lib/api';
+import type { AccountPreferences, AccountTheme } from '../../../shared/account';
+import type { ModelsResponse } from '../../../shared/models';
+import type { HourCycle } from '../../../shared/contracts';
+import type { AccountControls } from '../../components/account-menu';
+import type { useDesktopSettings } from '../../components/desktop-settings';
+import { MinusIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../../ui/icons';
+import { Switch } from '../../ui/switch';
+import { Button } from '../../ui/button';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import { SegmentedControl } from '../../ui/segmented-control';
+import Select from '../../ui/select';
+import { TimeZonePicker } from '../../ui/time-zone-picker';
+import { TimePicker } from '../../ui/time-picker';
+import { useSettingsDraft } from '../../components/settings-drafts';
+import { SettingRow } from '../../ui/setting-row';
+import { usePageData } from '../../hooks/use-page-data';
+import { errorMessage } from '../../lib/api';
 import {
   desktopRuntimeAvailable,
   desktopZoomAvailable,
   getDesktopZoomFactor,
   setDesktopZoomFactor,
-} from '../lib/desktop';
-import { savePreferences } from '../lib/preferences';
-import { localeRegion } from '../../shared/date-locale';
-import { communityLinks, legalLinks } from '../../shared/onboarding';
+} from '../../lib/desktop';
+import { savePreferences } from '../../lib/preferences';
+import { localeRegion } from '../../../shared/date-locale';
+import { communityLinks, legalLinks } from '../../../shared/onboarding';
 import {
   dateFormatFrom,
   formatCalendarDate,
@@ -34,7 +34,7 @@ import {
   regionLocale,
   regions,
   useBrowserRegion,
-} from '../lib/date-format';
+} from '../../lib/date-format';
 
 const clocks: Array<{ value: HourCycle; label: string }> = [
   { value: 'auto', label: 'Automatic' },

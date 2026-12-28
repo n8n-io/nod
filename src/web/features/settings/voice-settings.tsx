@@ -1,15 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { AccountPreferences } from '../../shared/account';
-import type { SpeechVoice } from '../../shared/speech';
-import { useModels } from '../hooks/use-models';
-import { usePageData } from '../hooks/use-page-data';
-import { useVoiceRecorder } from './composer/use-voice-recorder';
-import { api, apiResponse, errorMessage, responseError } from '../lib/api';
-import { desktopSettingsAvailable } from '../lib/desktop';
-import { savePreferences } from '../lib/preferences';
-import Select from '../ui/select';
-import { SettingRow } from '../ui/setting-row';
-import { useSettingsDraft } from './settings-drafts';
+import type { AccountPreferences } from '../../../shared/account';
+import type { SpeechVoice } from '../../../shared/speech';
+import { useModels } from '../../hooks/use-models';
+import { usePageData } from '../../hooks/use-page-data';
+import { useVoiceRecorder } from '../../components/composer/use-voice-recorder';
+import { api, apiResponse, errorMessage, responseError } from '../../lib/api';
+import { desktopSettingsAvailable } from '../../lib/desktop';
+import { savePreferences } from '../../lib/preferences';
+import Select from '../../ui/select';
+import { SettingRow } from '../../ui/setting-row';
+import { useSettingsDraft } from '../../components/settings-drafts';
 import { VoiceConnections } from './voice-connections';
 import {
   VoicePicker,
@@ -19,9 +19,9 @@ import {
   type ConnectedVoiceProvider,
   type LocalVoiceStatus,
 } from './voice-picker';
-import { Button } from '../ui/button';
-import { AlertDialog, Dialog, DialogActions, DialogContent, DialogTitle } from '../ui/dialog';
-import { Notice } from '../ui/notice';
+import { Button } from '../../ui/button';
+import { AlertDialog, Dialog, DialogActions, DialogContent, DialogTitle } from '../../ui/dialog';
+import { Notice } from '../../ui/notice';
 import './voice-settings.css';
 
 interface SpeechSettings {

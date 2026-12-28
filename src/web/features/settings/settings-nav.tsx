@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
-import { settingsSections } from '../lib/settings-sections';
-import type { AccountTab } from './account-menu';
+import { settingsSections } from '../../lib/settings-sections';
+import type { AccountTab } from '../../components/account-menu';
 import {
   BellIcon,
   BrainIcon,
@@ -12,10 +12,10 @@ import {
   GearIcon,
   ShieldCheckIcon,
   VaultIcon,
-} from '../ui/common-icons';
-import { usePageData } from '../hooks/use-page-data';
-import { modelsNeedAttention, type ModelsResponse } from '../../shared/models';
-import '../pages/usage.css';
+} from '../../ui/common-icons';
+import { usePageData } from '../../hooks/use-page-data';
+import { modelsNeedAttention, type ModelsResponse } from '../../../shared/models';
+import './usage.css';
 
 const plain = (event: MouseEvent) =>
   !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);

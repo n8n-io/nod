@@ -1,34 +1,39 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CopyIcon, EyeIcon, EyeSlashIcon } from '../ui/icons';
+import { CopyIcon, EyeIcon, EyeSlashIcon } from '../../ui/icons';
 import type {
   VaultEntry,
   VaultEntryDetails,
   VaultEntryPassword,
   VaultCardNumber,
   VaultListEntry,
-} from '../../shared/contracts';
-import { api, ApiError } from '../lib/api';
-import { originLabel, suggestLoginName } from '../lib/vault-name';
+} from '../../../shared/contracts';
+import { api, ApiError } from '../../lib/api';
+import { originLabel, suggestLoginName } from '../../lib/vault-name';
 import {
   clearVaultSecret,
   formatCardExpiry,
   parseCardExpiry,
   VaultFields,
   type VaultSecretName,
-} from './vault-item-form';
-import { useSettingsDraft } from './settings-drafts';
-import { VaultBackButton, VaultEntryIcon, VaultSurface, VaultTitle } from './vault-surface';
-import { Button } from '../ui/button';
+} from '../../components/vault-item-form';
+import { useSettingsDraft } from '../../components/settings-drafts';
+import {
+  VaultBackButton,
+  VaultEntryIcon,
+  VaultSurface,
+  VaultTitle,
+} from '../../components/vault-surface';
+import { Button } from '../../ui/button';
 import {
   AlertDialog,
   DialogActions,
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from '../ui/dialog';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import './vault-details.css';
+} from '../../ui/dialog';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import '../../components/vault-details.css';
 
 function hasChanges(form: HTMLFormElement, details: VaultEntryDetails) {
   const data = new FormData(form);

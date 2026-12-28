@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useWindowEvent } from '../hooks/use-window-event';
+import { useWindowEvent } from '../../hooks/use-window-event';
 import { Collapsible } from '@base-ui/react/collapsible';
 import { NumberField } from '@base-ui/react/number-field';
-import { CaretRightIcon, DownloadSimpleIcon, CircleNotchIcon, PencilSimpleIcon } from '../ui/icons';
+import {
+  CaretRightIcon,
+  DownloadSimpleIcon,
+  CircleNotchIcon,
+  PencilSimpleIcon,
+} from '../../ui/icons';
 import {
   becauseText,
   type TrustEntry,
@@ -11,13 +16,13 @@ import {
   type TrustStep,
   type TrustView,
   trustStepPage as stepPage,
-} from '../../shared/trust';
-import { modelSource, type ModelsResponse } from '../../shared/models';
-import type { VaultActivity, VaultActivityEntry } from '../../shared/contracts';
-import { vaultListSchema } from '../../shared/vault-entries';
-import { usePageData } from '../hooks/use-page-data';
-import { api, errorMessage } from '../lib/api';
-import { navigate } from '../lib/navigation';
+} from '../../../shared/trust';
+import { modelSource, type ModelsResponse } from '../../../shared/models';
+import type { VaultActivity, VaultActivityEntry } from '../../../shared/contracts';
+import { vaultListSchema } from '../../../shared/vault-entries';
+import { usePageData } from '../../hooks/use-page-data';
+import { api, errorMessage } from '../../lib/api';
+import { navigate } from '../../lib/navigation';
 import {
   browserDateFormat,
   formatDayLabel,
@@ -25,9 +30,9 @@ import {
   useBrowserDateFormat,
   useDateFormat,
   type DateFormat,
-} from '../lib/date-format';
-import { SettingRow } from '../ui/setting-row';
-import { Button } from '../ui/button';
+} from '../../lib/date-format';
+import { SettingRow } from '../../ui/setting-row';
+import { Button } from '../../ui/button';
 import {
   Dialog,
   DialogActions,
@@ -35,16 +40,16 @@ import {
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-} from '../ui/dialog';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import { SubpageHeading } from '../components/settings-subpage';
-import { VaultUse } from '../components/vault-activity';
-import { money } from '../lib/money';
-import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../components/workspace-command';
-import '../components/account-region.css';
+} from '../../ui/dialog';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import { SubpageHeading } from '../../components/settings-subpage';
+import { VaultUse } from './vault-activity';
+import { money } from '../../lib/money';
+import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../../components/workspace-command';
+import '../../components/account-region.css';
 import './usage.css';
-import '../components/vault-details.css';
+import '../../components/vault-details.css';
 
 const day = 86_400_000;
 const sources: Record<TrustSource, string> = {

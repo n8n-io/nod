@@ -1,15 +1,15 @@
 import { createRoot } from 'react-dom/client';
 import { BrandMark } from '../../src/web/components/brand';
 import { MessageBubble } from '../../src/web/components/message';
-import { Usage } from '../../src/web/pages/usage';
-import { Vault } from '../../src/web/pages/vault';
+import { Usage } from '../../src/web/features/settings/usage';
+import { Vault } from '../../src/web/features/settings/vault';
 import { Payment } from '../../src/web/pages/payment';
 import { pageDataCache } from '../../src/web/lib/page-data-cache';
 import '../../src/web/styles.css';
 import '../../src/web/theme.css';
 import '../../src/web/pages/chat/chat-layout.css';
 import '../../src/web/pages/secondary-pages.css';
-import '../../src/web/pages/usage.css';
+import '../../src/web/features/settings/usage.css';
 import '../../src/web/components/private-entry.css';
 import '../../src/web/components/vault-details.css';
 import './trust-tour.css';

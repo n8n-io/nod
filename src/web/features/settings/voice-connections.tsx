@@ -1,17 +1,17 @@
 import { useLayoutEffect, useState } from 'react';
-import type { SpeechVoice } from '../../shared/speech';
-import { useModelSignIn, useModels } from '../hooks/use-models';
-import { CheckIcon, ArrowSquareOutIcon } from '../ui/icons';
-import { modelProviderNames } from '../../shared/models';
-import { ModelKeyHelp } from './models';
-import { useSettingsDraft } from './settings-drafts';
-import { navigate } from '../lib/navigation';
-import type { ModelConnection } from '../../shared/models';
-import { Button } from '../ui/button';
-import { AlertDialog, DialogActions, DialogContent, DialogTitle } from '../ui/dialog';
-import { Field } from '../ui/field';
-import { Input } from '../ui/input';
-import { Notice } from '../ui/notice';
+import type { SpeechVoice } from '../../../shared/speech';
+import { useModelSignIn, useModels } from '../../hooks/use-models';
+import { CheckIcon, ArrowSquareOutIcon } from '../../ui/icons';
+import { modelProviderNames } from '../../../shared/models';
+import { ModelKeyHelp } from '../../components/models';
+import { useSettingsDraft } from '../../components/settings-drafts';
+import { navigate } from '../../lib/navigation';
+import type { ModelConnection } from '../../../shared/models';
+import { Button } from '../../ui/button';
+import { AlertDialog, DialogActions, DialogContent, DialogTitle } from '../../ui/dialog';
+import { Field } from '../../ui/field';
+import { Input } from '../../ui/input';
+import { Notice } from '../../ui/notice';
 
 export function VoiceConnections({
   voices,

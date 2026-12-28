@@ -6854,7 +6854,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { VoiceSettings } = await import('./src/web/components/voice-settings.tsx');
+      const { VoiceSettings } = await import('./src/web/features/settings/voice-settings.tsx');
       const { SettingsDraftContext } = await import('./src/web/components/settings-drafts.tsx');
       const drafts = new Map();
       const register = draft => { drafts.set(draft.id, draft); return () => { if (drafts.get(draft.id)?.revision === draft.revision) drafts.delete(draft.id); }; };
@@ -11317,7 +11317,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { AccountSettings } = await import('./src/web/features/settings/account-settings.tsx');
       const { Apps } = await import('./src/web/pages/apps.tsx');
       const { Scheduled } = await import('./src/web/features/scheduled/tasks.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
@@ -11706,7 +11706,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { AccountSettings } = await import('./src/web/features/settings/account-settings.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       const root = createRoot(document.getElementById('root'));
       const account = { user: { id: 'synthetic-owner', email: null, name: 'Synthetic owner', avatarUrl: null },
@@ -11857,7 +11857,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       document.head.innerHTML = '<style>.settings-scroll { overflow-y: auto; }</style>';
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { AccountSettings } = await import('./src/web/features/settings/account-settings.tsx');
       const { navigate } = await import('./src/web/lib/navigation.ts');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       let preferences = { quietHoursEnabled: true, quietStart: '22:00', quietEnd: '08:00',

@@ -1,17 +1,17 @@
 import { useState } from 'react';
-import { Button } from '../ui/button';
+import { Button } from '../../ui/button';
 import {
   AlertDialog,
   DialogActions,
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from '../ui/dialog';
-import { Notice } from '../ui/notice';
-import Select, { type SelectOption } from '../ui/select';
-import { SettingRow } from '../ui/setting-row';
-import { errorMessage } from '../lib/api';
-import type { ToolOutputRetentionDays } from '../../shared/account';
+} from '../../ui/dialog';
+import { Notice } from '../../ui/notice';
+import Select, { type SelectOption } from '../../ui/select';
+import { SettingRow } from '../../ui/setting-row';
+import { errorMessage } from '../../lib/api';
+import type { ToolOutputRetentionDays } from '../../../shared/account';
 
 const choices: readonly SelectOption<`${ToolOutputRetentionDays}`>[] = [
   { value: '0', label: 'Never' },

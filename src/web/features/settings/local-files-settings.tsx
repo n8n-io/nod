@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { KeepOutList } from './keep-out-list';
-import { Switch } from '../ui/switch';
-import { SettingRow } from '../ui/setting-row';
-import { Notice } from '../ui/notice';
-import { api, errorMessage } from '../lib/api';
-import { usePageData } from '../hooks/use-page-data';
-import { savePreferences } from '../lib/preferences';
-import type { AccountPreferences } from '../../shared/account';
+import { Switch } from '../../ui/switch';
+import { SettingRow } from '../../ui/setting-row';
+import { Notice } from '../../ui/notice';
+import { api, errorMessage } from '../../lib/api';
+import { usePageData } from '../../hooks/use-page-data';
+import { savePreferences } from '../../lib/preferences';
+import type { AccountPreferences } from '../../../shared/account';
 
 type KeepOut = { available: boolean; paths: string[] };
 const path = '/api/local-files/keep-out';

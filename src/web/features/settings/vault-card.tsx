@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { VaultActivity } from '../../shared/contracts';
-import { api, errorMessage } from '../lib/api';
+import type { VaultActivity } from '../../../shared/contracts';
+import { api, errorMessage } from '../../lib/api';
 import { VaultActivityPages } from './vault-activity';
-import { Notice } from '../ui/notice';
-import './vault-details.css';
+import { Notice } from '../../ui/notice';
+import '../../components/vault-details.css';
 
 export function VaultCardPayments({ cardId }: { cardId: string }) {
   const [activity, setActivity] = useState<VaultActivity | null>(null);
