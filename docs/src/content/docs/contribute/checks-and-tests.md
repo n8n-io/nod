@@ -63,12 +63,15 @@ The checker counts these patterns:
 | `defer`          | `requestAnimationFrame`, `requestIdleCallback` and `queueMicrotask` calls under `src/web`, outside `src/web/lib/clay`                                                         | Focus with `autoFocus` or a ref callback, measure in a hook in `src/web/hooks`, and animate with CSS.                                     |
 | `api-direct`     | `api()` calls under `src/web`, outside `src/web/lib` and `src/web/hooks`                                                                                                      | Read with `usePageData(path, schema)` and write with `apiWrite(path, schema, options)`. Keep the schema and its type in `src/shared`.     |
 | `function-lines` | Functions longer than 200 lines, outside tests and `src/web/lib/clay`. Each long one is listed by name and can't grow                                                         | Move a step into a named function and call it. Move part of a component into its own component or into a hook in `src/web/hooks`.         |
+| `file-lines`     | Code files, stylesheets and Astro components longer than 1,000 lines, outside tests and `src/web/lib/clay`. Each long one is listed and can't grow                            | Move a group of functions, components or style rules that belong together into a new file and import it.                                  |
 | `rule-table`     | Rules in `AGENTS.md` without a row in [Find the check behind each rule](#find-the-check-behind-each-rule), and rows that name a rule, a guardrail rule or a file that is gone | Add the row, or correct the one that is stale.                                                                                            |
 | `css-var`        | `var(--name)` in a stylesheet or an Astro component when nothing in the repository sets `--name` and no fallback is given                                                     | Use a custom property that exists, declare the new one in `src/web/theme.css` or `docs/src/styles/theme.css`, or give a fallback.         |
 
 The baseline is also the list of timers that stay, such as the zero-delay fallback for `requestIdleCallback` in `src/web/workspace.tsx`. A new one needs the comment from a person described below.
 
 `function-lines` counts a function from its first line to its last, blank lines included. The baseline names each long function by the path to it, such as `src/server/integrations.ts#createIntegrations.execute`. A line added there counts in `execute` and in `createIntegrations`. When a long function must grow, move code out of it in the same change. Deleting blank lines to make room is not a fix.
+
+`file-lines` counts lines as `wc -l` does, blank lines included, and exempts tests because a test goes into the existing file for its area. When a long file must grow, move code out of it in the same change.
 
 Oxlint itself rejects unused variables, imports and parameters, and every other empty block. Start a name with `_` only for a parameter you must accept and don't use.
 

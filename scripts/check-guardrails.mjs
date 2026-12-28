@@ -181,6 +181,7 @@ function countInstantTimers({ path, text }) {
 }
 
 const functionLimit = 200;
+const fileLimit = 1000;
 const kind = ts.SyntaxKind;
 const functionKinds = new Set([
   kind.FunctionDeclaration,
@@ -466,6 +467,16 @@ export const rules = [
         findFunctions(file).filter((item) => item.lines > functionLimit),
         'lines',
       ),
+    summary: sizes,
+  },
+  {
+    id: 'file-lines',
+    fix: `Keep a file to ${fileLimit.toLocaleString('en-US')} lines, counted as wc -l counts them, and do not add lines to one that is already longer. Split it instead: move a group of functions, types or components that belong together into a new file beside this one, named for what it holds, and import it here. In a stylesheet, move the rules for one component or page into their own file and import it where that component or page loads. When a file at its limit must grow, move code out of it in the same change. Deleting blank lines or joining statements to make room is not a fix.`,
+    files: (path) => sized(path) || styled(path),
+    measure({ text }) {
+      const lines = count(text, /\n/g);
+      return lines > fileLimit ? lines : 0;
+    },
     summary: sizes,
   },
   {
