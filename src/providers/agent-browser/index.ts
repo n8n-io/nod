@@ -269,10 +269,10 @@ export function redactBrowserUrl(value: string, secrets: Iterable<string>): stri
 
 function nativeBinary() {
   if (process.platform === 'win32') return 'agent-browser-win32-x64.exe';
+  if (process.platform !== 'linux') return `agent-browser-${process.platform}-${process.arch}`;
   const report = process.report?.getReport() as
     { header?: { glibcVersionRuntime?: string } } | undefined;
-  const musl = process.platform === 'linux' && !report?.header?.glibcVersionRuntime;
-  return `agent-browser-${process.platform}-${musl ? 'musl-' : ''}${process.arch}`;
+  return `agent-browser-linux-${report?.header?.glibcVersionRuntime ? '' : 'musl-'}${process.arch}`;
 }
 
 export function createAgentBrowserComputer(options: {
