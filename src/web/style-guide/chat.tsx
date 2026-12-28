@@ -8,6 +8,7 @@ import { VoiceRecorder } from '../components/composer/voice-recorder';
 import { MessageBubble } from '../components/message';
 import { TaskChip } from '../components/task-stack';
 import { ChatBots, type Bot } from '../lib/bots';
+import { Button } from '../ui/button';
 import { Cell, Grid, Section } from './parts';
 import { heldUpload, refusedUpload, sampleFile, samplePicture, sampleSound } from './sample-server';
 
@@ -278,6 +279,7 @@ function RecorderExample({ phase }: { phase: 'requesting' | 'recording' | 'finis
 }
 
 export function ComposerPage() {
+  const [requesting, setRequesting] = useState(false);
   return (
     <>
       <Section title="Text">
@@ -319,7 +321,15 @@ export function ComposerPage() {
       <Section title="VoiceRecorder">
         <Grid columns={2}>
           <Cell label="Waiting for the microphone" wide>
-            <RecorderExample phase="requesting" />
+            {requesting ? (
+              <RecorderExample phase="requesting" />
+            ) : (
+              <div>
+                <Button variant="secondary" onClick={() => setRequesting(true)}>
+                  Show
+                </Button>
+              </div>
+            )}
           </Cell>
           <Cell label="Recording" wide>
             <RecorderExample phase="recording" />
