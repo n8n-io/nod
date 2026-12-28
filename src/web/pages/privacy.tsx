@@ -6,8 +6,11 @@ import { Button } from '../ui/button';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import './privacy.css';
+import { useTranslation } from 'react-i18next';
 
 export function Privacy() {
+  const { t } = useTranslation('common');
+
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -46,23 +49,23 @@ export function Privacy() {
   return (
     <main className="privacy-page">
       <header className="privacy-header">
-        <a className="privacy-brand" href="/" aria-label="Nod home">
+        <a className="privacy-brand" href="/" aria-label={t('common:nodHome')}>
           <BrandMark />
           <span>Nod</span>
         </a>
         <a className="privacy-back" href="/">
-          Back to Nod
+          {t('common:privacy.back')}
         </a>
       </header>
       <article className="privacy-document">
-        <h1>Privacy</h1>
+        <h1>{t('common:privacy.title')}</h1>
         {loading ? (
-          <Loading label="Loading privacy notice…" />
+          <Loading label={t('common:privacy.loading')} />
         ) : failed ? (
           <div className="privacy-unavailable">
-            <Notice>The privacy notice could not be loaded.</Notice>
+            <Notice>{t('common:privacy.loadFailed')}</Notice>
             <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
-              Try again
+              {t('common:tryAgain')}
             </Button>
           </div>
         ) : content ? (
@@ -97,7 +100,7 @@ export function Privacy() {
             </Markdown>
           </div>
         ) : (
-          <p className="privacy-empty">A privacy notice has not been published here yet.</p>
+          <p className="privacy-empty">{t('common:privacy.empty')}</p>
         )}
       </article>
     </main>

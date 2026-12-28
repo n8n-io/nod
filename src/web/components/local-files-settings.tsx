@@ -7,11 +7,14 @@ import { api, errorMessage } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
 import { savePreferences } from '../lib/preferences';
 import type { AccountPreferences } from '../../shared/account';
+import { useTranslation } from 'react-i18next';
 
 type KeepOut = { available: boolean; paths: string[] };
 const path = '/api/local-files/keep-out';
 
 export function LocalFilesSettings() {
+  const { t } = useTranslation('common');
+
   const { data, update } = usePageData<KeepOut>(path);
   const { data: preferences, error: loadError } =
     usePageData<AccountPreferences>('/api/preferences');
@@ -50,21 +53,21 @@ export function LocalFilesSettings() {
   return (
     <section className="account-region">
       <SettingRow
-        label="Local file access"
-        description="Let Nod work with files in your home folder and external drives in work you start. You can also turn this on or off in chat."
+        label={t('settings:localFiles.access')}
+        description={t('settings:localFiles.accessHint')}
       >
         <Switch
           checked={preferences?.localFilesEnabled ?? false}
           disabled={!preferences}
           readOnly={busy}
-          aria-label="Local file access"
+          aria-label={t('settings:localFiles.access')}
           onCheckedChange={(enabled) => void setEnabled(enabled)}
         />
       </SettingRow>
       {!!data.paths.length && (
         <KeepOutList
-          title="Kept out of local files"
-          hint="Nod never opens or changes anything in these folders. Tell Nod to add one; only you can remove it here."
+          title={t('settings:localFiles.keptOut')}
+          hint={t('settings:localFiles.keptOutHint')}
           items={data.paths}
           removeLabel={(folder) => `Let Nod into ${folder} again`}
           disabled={busy}

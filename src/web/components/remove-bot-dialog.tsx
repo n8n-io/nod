@@ -5,6 +5,7 @@ import { toast } from './bot-toast';
 import { Button } from '../ui/button';
 import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { Notice } from '../ui/notice';
+import { useTranslation } from 'react-i18next';
 
 async function removeBot(id: string) {
   await api(`/api/bots/${id}`, { method: 'DELETE' });
@@ -12,6 +13,8 @@ async function removeBot(id: string) {
 }
 
 export function RemoveBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
+  const { t } = useTranslation('common');
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function remove() {
@@ -30,13 +33,11 @@ export function RemoveBotDialog({ bot, onClose }: { bot: Bot; onClose(): void })
     <Dialog open onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogContent>
         <DialogTitle>Remove {bot.name}?</DialogTitle>
-        <DialogDescription>
-          Stops its chat and work, and deletes its schedules. Its files and the notes it saved stay.
-        </DialogDescription>
+        <DialogDescription>{t('settings:botPanel.removeBody')}</DialogDescription>
         {error && <Notice kind="error">{error}</Notice>}
         <DialogActions>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            {t('common:cancel')}
           </Button>
           <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
             {busy ? 'Removing…' : 'Remove'}

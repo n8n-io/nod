@@ -33,6 +33,8 @@ import { navigate } from '../lib/navigation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import './artifacts.css';
 import '../components/artifact-preview.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 type ThumbnailKind = ComponentProps<typeof DataThumbnail>['kind'];
 
@@ -54,8 +56,8 @@ function EmptyState({ children }: { children: string }) {
 }
 
 const sortLabels: Record<ArtifactSort, string> = {
-  newest: 'Newest first',
-  oldest: 'Oldest first',
+  newest: i18n.t('settings:artifacts.sortNewest'),
+  oldest: i18n.t('settings:artifacts.sortOldest'),
   title: 'Title, A to Z',
 };
 
@@ -147,18 +149,23 @@ function ArtifactCards({
               <ActionMenu
                 label={`Options for ${entry.title}`}
                 trigger={
-                  <Button variant="ghost" square title="Options" className="artifacts-card-menu">
+                  <Button
+                    variant="ghost"
+                    square
+                    title={i18n.t('settings:artifacts.options')}
+                    className="artifacts-card-menu"
+                  >
                     <DotsThreeIcon aria-hidden="true" />
                   </Button>
                 }
               >
                 <ActionMenuItem destructive onClick={() => onDelete(entry)}>
                   <TrashIcon size="nav" aria-hidden="true" />
-                  Delete
+                  {i18n.t('settings:artifacts.delete')}
                 </ActionMenuItem>
               </ActionMenu>
             </div>
-            {failed === entry.id && <Notice>This artifact could not be opened. Try again.</Notice>}
+            {failed === entry.id && <Notice>{i18n.t('settings:artifacts.openFailed')}</Notice>}
           </li>
         );
       })}
@@ -173,6 +180,8 @@ export function Artifacts({
   bots?: Bot[];
   onAttach?(artifact: Artifact, botId?: string): void;
 }) {
+  const { t } = useTranslation('common');
+
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -308,7 +317,7 @@ export function Artifacts({
       files={files}
       className="artifacts-workspace"
       fullView
-      besideLabel="Show artifacts"
+      besideLabel={t('settings:artifacts.showArtifacts')}
       onArtifactSaved={handleArtifactSaved}
     >
       <div className="artifacts-scroll">
@@ -317,8 +326,8 @@ export function Artifacts({
             className="page-header-search"
             type="search"
             value={query}
-            placeholder="Search"
-            aria-label="Search by title"
+            placeholder={t('settings:artifacts.search')}
+            aria-label={t('settings:artifacts.searchByTitle')}
             onChange={(event) => setQuery(event.target.value)}
             onClear={() => setQuery('')}
           />
@@ -327,13 +336,13 @@ export function Artifacts({
           <div className="artifacts-toolbar">
             <FilterChips
               className="artifacts-types"
-              label="Show one type"
+              label={t('settings:artifacts.showOneType')}
               value={type}
               options={typeOptions}
               onValueChange={setType}
             />
             <ActionMenu
-              label="Sort"
+              label={t('settings:artifacts.sort')}
               trigger={
                 <Button variant="ghost" square title={`Sort: ${sortLabels[sort]}`}>
                   <FilterIcon />
@@ -357,7 +366,7 @@ export function Artifacts({
             <span className="artifacts-toolbar-divider" aria-hidden="true" />
             <ToggleGroup
               className="artifacts-views"
-              aria-label="View"
+              aria-label={t('settings:artifacts.view')}
               value={[list ? 'list' : 'grid']}
               onValueChange={([value]) => {
                 if (!value) return;
@@ -365,10 +374,20 @@ export function Artifacts({
                 writeUiPreference('nod.artifacts-view', value);
               }}
             >
-              <Toggle value="grid" className="artifacts-view" aria-label="Grid" title="Grid">
+              <Toggle
+                value="grid"
+                className="artifacts-view"
+                aria-label={t('settings:artifacts.grid')}
+                title={t('settings:artifacts.grid')}
+              >
                 <GridFourIcon />
               </Toggle>
-              <Toggle value="list" className="artifacts-view" aria-label="List" title="List">
+              <Toggle
+                value="list"
+                className="artifacts-view"
+                aria-label={t('settings:artifacts.list')}
+                title={t('settings:artifacts.list')}
+              >
                 <ListBulletsIcon />
               </Toggle>
             </ToggleGroup>
@@ -376,14 +395,14 @@ export function Artifacts({
           <div data-analytics-private>
             {error ? (
               <>
-                <Notice>Your artifacts could not be loaded.</Notice>
+                <Notice>{t('settings:artifacts.loadFailed')}</Notice>
                 <Button variant="secondary" onClick={() => void refresh()}>
-                  Try again
+                  {t('settings:artifacts.retry')}
                 </Button>
               </>
             ) : !data ? (
               <div role="status">
-                <Loading label="Loading artifacts" />
+                <Loading label={t('settings:artifacts.loading')} />
               </div>
             ) : !shown.length && search ? (
               <EmptyState>{`Nothing matches “${search}”.`}</EmptyState>
@@ -404,14 +423,14 @@ export function Artifacts({
                     setDeleting(entry);
                   }}
                 />
-                {olderFailed && <Notice>Older artifacts could not be loaded.</Notice>}
+                {olderFailed && <Notice>{t('settings:artifacts.olderLoadFailed')}</Notice>}
                 {next && (
                   <Button
                     variant="secondary"
                     disabled={loadingOlder}
                     onClick={() => void loadOlder()}
                   >
-                    Show older artifacts
+                    {t('settings:artifacts.showOlder')}
                   </Button>
                 )}
               </>
@@ -427,17 +446,14 @@ export function Artifacts({
       >
         <DialogContent>
           <DialogTitle>Delete {deleting?.title}?</DialogTitle>
-          <p className="field-hint">
-            Every version is deleted and the artifact is removed from the chat it was made in. This
-            cannot be undone.
-          </p>
+          <p className="field-hint">{t('settings:artifacts.deleteBody')}</p>
           {deleteError && <Notice>{deleteError}</Notice>}
           <DialogActions>
             <Button variant="ghost" disabled={busy} onClick={() => setDeleting(null)}>
-              Cancel
+              {t('settings:artifacts.cancel')}
             </Button>
             <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-              Delete
+              {t('settings:artifacts.delete')}
             </Button>
           </DialogActions>
         </DialogContent>

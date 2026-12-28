@@ -7,20 +7,23 @@ import { navigate } from '../lib/navigation';
 import { safeMessageLink } from '../lib/message-links';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import './prepared.css';
+import { useTranslation } from 'react-i18next';
 
 export function PreparedWork({ id }: { id: string }) {
+  const { t } = useTranslation('common');
+
   const { data, error, refresh } = usePageData<ProactiveIssue>(`/api/prepared/${id}`);
   const format = useDateFormat();
   return (
     <div className="content-page secondary-page prepared-work" data-analytics-private>
       <Button variant="ghost" onClick={() => navigate('/')}>
-        Back to chat
+        {t('common:app.backToChat')}
       </Button>
       {error ? (
         <>
           <Notice>Could not load this prepared work. {error}</Notice>
           <Button variant="secondary" onClick={() => void refresh()}>
-            Try again
+            {t('common:tryAgain')}
           </Button>
         </>
       ) : !data ? (
@@ -37,16 +40,16 @@ export function PreparedWork({ id }: { id: string }) {
           {(data.state === 'resolved' || data.state === 'dismissed') && (
             <Notice kind="info">
               {data.state === 'resolved'
-                ? 'This matter is resolved.'
-                : 'You dismissed this matter.'}
+                ? t('common:prepared.resolved')
+                : t('common:prepared.dismissed')}
             </Notice>
           )}
-          <section aria-label="Prepared result">
+          <section aria-label={t('common:prepared.resultAria')}>
             <div className="prepared-work-draft">{data.draft}</div>
           </section>
           {data.unknowns.length > 0 && (
             <section className="prepared-work-notes">
-              <h2>Needs checking</h2>
+              <h2>{t('common:prepared.needsChecking')}</h2>
               <ul>
                 {data.unknowns.map((unknown, index) => (
                   <li key={index}>{unknown}</li>
@@ -55,7 +58,7 @@ export function PreparedWork({ id }: { id: string }) {
             </section>
           )}
           <section className="prepared-work-sources">
-            <h2>Sources</h2>
+            <h2>{t('common:prepared.sources')}</h2>
             <ul>
               {data.sources.map((source) => {
                 const link = source.url

@@ -10,6 +10,8 @@ import { ServiceLogo } from './service-logo';
 import { Button } from '../ui/button';
 import { Notice } from '../ui/notice';
 import type { Ref } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 export function ConnectApps({
   visual,
@@ -18,6 +20,8 @@ export function ConnectApps({
   visual: Extract<Presentation, { type: 'apps' }>;
   analyticsRef?: Ref<HTMLElement>;
 }) {
+  const { t } = useTranslation('common');
+
   const apps = usePageData<Connection[]>('/api/apps');
   const catalog = usePageData<Connection[]>('/api/apps/catalog');
   const entry = (slug: string) =>
@@ -61,7 +65,7 @@ export function ConnectApps({
               error={mine ? signInIssue(signIn) || signIn.error : ''}
               actions={
                 linked(slug) ? (
-                  <span className="connect-row-done">Connected</span>
+                  <span className="connect-row-done">{i18n.t('settings:apps.connected')}</span>
                 ) : mine && signIn.pending ? (
                   <SignInActions signIn={signIn} onRestart={() => start(slug)} />
                 ) : (
@@ -71,7 +75,7 @@ export function ConnectApps({
                     disabled={Boolean(signIn.pending)}
                     onClick={() => start(slug)}
                   >
-                    {mine && signIn.error ? 'Try again' : 'Connect'}
+                    {mine && signIn.error ? i18n.t('common:tryAgain') : 'Connect'}
                   </Button>
                 )
               }
@@ -90,7 +94,7 @@ export function ConnectApps({
               void catalog.refresh();
             }}
           >
-            Try again
+            {t('common:tryAgain')}
           </Button>
         </Notice>
       )}
@@ -98,7 +102,7 @@ export function ConnectApps({
         <Notice kind="info">
           Open Apps to see the available connections.{' '}
           <Button variant="ghost" onClick={() => navigate('/apps')}>
-            Open Apps
+            {t('common:presentation.openApps')}
           </Button>
         </Notice>
       )}

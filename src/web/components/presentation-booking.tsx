@@ -12,6 +12,7 @@ import {
 import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import './presentation-booking.css';
+import { useTranslation } from 'react-i18next';
 
 const priceLabel = /price|fare|cost|total|cena|preis|prix|precio|prezzo/i;
 
@@ -38,6 +39,8 @@ function VenuePhotos({
   name: string;
   action?: ReactNode;
 }) {
+  const { t } = useTranslation('common');
+
   const drawer = useArtifactDrawer();
   const [active, setActive] = useState(0);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
@@ -48,7 +51,7 @@ function VenuePhotos({
         {failed.has(photo.artifactId) ? (
           <div className="booking-photo-unavailable" role="status">
             <span>{photo.alt}</span>
-            <small>This photo is unavailable.</small>
+            <small>{t('common:booking.photoUnavailable')}</small>
           </div>
         ) : (
           <button
@@ -109,6 +112,8 @@ function VenuePhotos({
 }
 
 function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
+  const { t } = useTranslation('common');
+
   const [open, setOpen] = useState(false);
   const hasPhotos = Boolean(venue.photos?.length);
   const first = venue.facts.findIndex((fact) => priceLabel.test(fact.label));
@@ -118,8 +123,8 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
   const more = rest.length > 0 || Boolean(venue.notes?.length) || Boolean(venue.rating);
   const host = venue.url ? hostOf(venue.url) : null;
   const labels = {
-    option: 'Not booked',
-    pending: 'Pending confirmation',
+    option: t('common:booking.notBooked'),
+    pending: t('common:booking.pendingConfirmation'),
     confirmed: 'Confirmed',
     cancelled: 'Cancelled',
   };
@@ -176,7 +181,7 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
             {venue.rating && <Rating rating={venue.rating} />}
             {venue.notes && venue.notes.length > 0 && (
               <div className="booking-notes">
-                <ul aria-label="Booking notes">
+                <ul aria-label={t('common:booking.notesAria')}>
                   {venue.notes.map((note, index) => (
                     <li key={index}>{note}</li>
                   ))}
@@ -199,14 +204,14 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
                   {venue.status === 'option'
                     ? host
                       ? `Check on ${host}`
-                      : 'Check on the site'
-                    : 'View booking'}
+                      : t('common:booking.checkSite')
+                    : t('common:travel.viewBooking')}
                   <ArrowUpRightIcon aria-hidden="true" />
                 </a>
               )}
               {more && (
                 <Collapsible.Trigger className="booking-more">
-                  {open ? 'Hide details' : 'See details'}
+                  {open ? t('common:presentation.hideDetails') : t('common:booking.seeDetails')}
                   <CaretDownIcon size="sm" aria-hidden="true" />
                 </Collapsible.Trigger>
               )}

@@ -86,6 +86,11 @@ import { stayUnseen } from './unseen.mjs';
 import { createStartupFeedbackClient } from './feedback-client.mjs';
 import { createSystemAwake } from './system-awake.mjs';
 import { readState, setAside, writeState } from '../runtime/files.mjs';
+import './texts.mjs';
+
+function nativeText(key, params) {
+  return globalThis.nodDesktopText?.(key, params) ?? key;
+}
 
 const certificatesFailure = trustSystemCertificates();
 
@@ -389,11 +394,11 @@ let status = {
   unlockingKeys: false,
   phase: 'idle',
   stage: 'computer',
-  message: 'Set up Nod on your computer.',
+  message: nativeText('desktop:native.initialSetup'),
   runtime: {
     phase: 'idle',
     stage: 'computer',
-    message: 'Your computer will prepare in the background.',
+    message: nativeText('desktop:native.backgroundSetup'),
   },
 };
 const { environmentSecrets } = await import(
@@ -888,10 +893,9 @@ function remindWslOnce() {
     );
     const { response } = await dialog.showMessageBox(window, {
       type: 'question',
-      message: 'Finish setting up Nod’s browser and workspace',
-      detail:
-        'They need Windows Subsystem for Linux (WSL), which isn’t working on this PC yet. Windows asks for administrator approval, and you restart your PC afterwards. Chat keeps working until then.',
-      buttons: ['Install WSL', 'Not now'],
+      message: nativeText('desktop:native.wslReminderTitle'),
+      detail: nativeText('desktop:native.wslReminderDetail'),
+      buttons: [nativeText('desktop:native.installWsl'), nativeText('desktop:native.notNow')],
       defaultId: 0,
       cancelId: 1,
       noLink: true,
@@ -1010,9 +1014,11 @@ const readinessNotice = createReadinessNotice({
     if (!Notification.isSupported() || isQuietTime(saved.preferences)) return true;
     const notification = new Notification({
       silent: !preferences.notificationSound,
-      title: 'Nod is ready',
+      title: nativeText('desktop:native.ready'),
       icon: notificationIcon,
-      body: onboardingCompleted ? 'You can chat with Nod now.' : 'Come back to finish setup.',
+      body: onboardingCompleted
+        ? nativeText('desktop:native.chatNow')
+        : nativeText('desktop:native.finishSetup'),
     });
     displayedNotifications.add(notification);
     notification.on('show', () => {
@@ -1346,7 +1352,7 @@ function showNotificationConfirmation() {
     silent: !preferences.notificationSound,
     title: 'Nod',
     icon: notificationIcon,
-    body: 'Notifications are on.',
+    body: nativeText('desktop:native.notificationsOn'),
   });
   displayedNotifications.add(notification);
   notification.on('show', () => {
@@ -1482,11 +1488,13 @@ function saveEngineDownload(event, item, sender, frame) {
     onError: async (recoveryPath) => {
       const { response } = await dialog.showMessageBox({
         type: 'warning',
-        message: 'Nod could not save the file to Downloads.',
+        message: nativeText('desktop:native.fileSaveFailed'),
         detail: recoveryPath
           ? 'The downloaded file is available in a temporary folder.'
           : 'Try downloading the file again.',
-        buttons: recoveryPath ? ['Show file', 'Close'] : ['OK'],
+        buttons: recoveryPath
+          ? [nativeText('desktop:native.showFile'), nativeText('desktop:native.close')]
+          : [nativeText('desktop:native.ok')],
         cancelId: recoveryPath ? 1 : 0,
         noLink: true,
       });
@@ -1781,14 +1789,14 @@ function showSettings(section = 'general', loading = false, { focus = true } = {
     void dialog
       .showMessageBox({
         type: 'error',
-        message: `Nod could not open setup. ${reason}`,
+        message: nativeText('desktop:native.setupOpenFailedDetail', { reason }),
         detail: [
           engineFailure && bounded(engineFailure),
-          'Your progress is saved. If Nod is already set up, chat opens when it is ready.',
+          `${nativeText('desktop:startup.progressSaved')} If Nod is already set up, chat opens when it is ready.`,
         ]
           .filter(Boolean)
           .join('\n\n'),
-        buttons: ['Try again', 'Close'],
+        buttons: [nativeText('desktop:native.tryAgain'), nativeText('desktop:native.close')],
         defaultId: 0,
         cancelId: 1,
         noLink: true,
@@ -2607,7 +2615,7 @@ async function startRemote(connection, automatic = false) {
     ...(!automatic && {
       phase: 'starting',
       stage: 'connect',
-      message: 'Connecting to your server.',
+      message: nativeText('desktop:native.connectingServer'),
     }),
   });
   const connected = await checkRemoteConnection(connection);
@@ -2641,10 +2649,10 @@ async function startRemote(connection, automatic = false) {
   });
   update({
     phase: 'ready',
-    message: 'Connected to your server.',
+    message: nativeText('desktop:native.connectedServer'),
     needsServerConnection: false,
     engineReady: true,
-    runtime: { phase: 'ready', message: 'Your server is ready.' },
+    runtime: { phase: 'ready', message: nativeText('desktop:native.serverReady') },
   });
   synchronizeNotifications();
   const backgroundResume = resumedFromUpdate;
@@ -2679,7 +2687,7 @@ async function startRemote(connection, automatic = false) {
 }
 
 async function saveConnection(input) {
-  if (quitting) throw new Error('Nod is closing.');
+  if (quitting) throw new Error(nativeText('desktop:native.closing'));
   if (input !== null) {
     if (!input || typeof input !== 'object' || Array.isArray(input))
       throw new Error('Enter your server address and authentication token.');
@@ -2768,12 +2776,12 @@ function workNames(running) {
     ...new Set(
       running.map((turn) =>
         turn?.task
-          ? 'a task'
+          ? nativeText('desktop:native.workTask')
           : turn?.visible
-            ? 'a reply in your chat'
+            ? nativeText('desktop:native.workReply')
             : turn?.source === 'schedule'
-              ? 'a scheduled task'
-              : 'a background check',
+              ? nativeText('desktop:native.workScheduled')
+              : nativeText('desktop:native.workBackground'),
       ),
     ),
   ];
@@ -2782,8 +2790,7 @@ function workNames(running) {
 async function stoppedWork() {
   if (!engine || !engineReady || remoteConnection) return '';
   const current = await checkWaiting();
-  if (!current)
-    return 'Nod could not check its work. Turning off now may stop work in progress, and scheduled tasks won’t run until you open Nod again.';
+  if (!current) return nativeText('desktop:native.checkWorkFailed');
   const work = workNames(current.running);
   const next =
     current.next && current.next.at.getTime() - Date.now() < 86_400_000
@@ -2810,9 +2817,9 @@ async function turnOff() {
   if (stopping) {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
-      message: 'Turn off Nod?',
+      message: nativeText('desktop:native.turnOff'),
       detail: stopping,
-      buttons: ['Turn Off', 'Cancel'],
+      buttons: [nativeText('desktop:native.turnOffNow'), nativeText('desktop:native.cancel')],
       defaultId: 0,
       cancelId: 1,
       noLink: true,
@@ -2853,7 +2860,7 @@ async function showKeptOnNotice() {
     return;
   await settings.saveKeptOnNotice();
   const notification = new Notification({
-    title: 'Nod is still on',
+    title: nativeText('desktop:native.stillOn'),
     icon: notificationIcon,
     body: `Open it or turn it off from the ${process.platform === 'darwin' ? 'menu bar' : 'tray'}.`,
     silent: !preferences.notificationSound,
@@ -2987,7 +2994,7 @@ async function transferWelcome() {
     void explainWslFailure();
     update({
       phase: engineReady ? 'ready' : 'preparing',
-      message: engineReady ? 'Nod is running on your computer.' : status.runtime.message,
+      message: engineReady ? nativeText('desktop:native.runningComputer') : status.runtime.message,
       error: undefined,
     });
     if (pendingFeedback || setupFailed || foregroundWindow()) showEngine();
@@ -3007,7 +3014,7 @@ async function transferWelcome() {
 
 async function saveRendererSettings(event, value) {
   if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
-  if (quitting) throw new Error('Nod is closing.');
+  if (quitting) throw new Error(nativeText('desktop:native.closing'));
   const allowed = ['theme', 'notifications', 'notificationSound', 'launchAtLogin', 'keepAwake'];
   if (isEngine(event) && value?.onboardingCompleted === true && Object.keys(value).length === 1) {
     if (!remoteConnection) await reconcileLocalSetup(true);
@@ -3065,7 +3072,8 @@ async function saveRendererSettings(event, value) {
   applyPreferences(saved);
   if (confirmNotifications) showNotificationConfirmation();
   for (const window of engineWindows) deliverAppLink(window);
-  if (!['preparing', 'starting', 'error'].includes(status.phase)) update({ message: 'Ready.' });
+  if (!['preparing', 'starting', 'error'].includes(status.phase))
+    update({ message: nativeText('desktop:native.readyStatus') });
   return readDesktopSettings();
 }
 
@@ -3097,9 +3105,9 @@ async function reconcileLocalSetup(required = false) {
 
 async function finishEnginePreparation() {
   await appPreferences.sync();
-  if (quitting || !engine) throw new Error(engineFailure || 'Nod is closing.');
+  if (quitting || !engine) throw new Error(engineFailure || nativeText('desktop:native.closing'));
   await reconcileLocalSetup();
-  if (quitting || !engine) throw new Error(engineFailure || 'Nod is closing.');
+  if (quitting || !engine) throw new Error(engineFailure || nativeText('desktop:native.closing'));
   engineReady = true;
   sendComputerState();
   captureWslFailure();
@@ -3109,7 +3117,7 @@ async function finishEnginePreparation() {
   update({
     phase: 'ready',
     stage: 'ready',
-    message: 'Nod is running on your computer.',
+    message: nativeText('desktop:native.runningComputer'),
     progress: undefined,
     secondsLeft: undefined,
     engineReady: true,
@@ -3258,9 +3266,12 @@ async function openUpdateDownload() {
       await updateEvent('download-page-failed', { message: detail, error });
       const { response } = await dialog.showMessageBox({
         type: 'info',
-        message: 'Nod could not open the download page.',
+        message: nativeText('desktop:native.downloadPageFailed'),
         detail: `${detail}\n\nhttps://nod.n8n.io/docs/get-started/install-desktop/`,
-        buttons: ['Try again', quitting ? 'Quit Nod' : 'Not now'],
+        buttons: [
+          nativeText('desktop:native.tryAgain'),
+          quitting ? nativeText('desktop:native.quitNod') : nativeText('desktop:native.notNow'),
+        ],
         defaultId: 1,
         cancelId: 1,
         noLink: true,
@@ -3304,26 +3315,33 @@ function waitForMacInstaller() {
 
 function updateMenuLabel() {
   return macInstallerBusy
-    ? 'Waiting for update installer…'
+    ? nativeText('desktop:native.menu.waitingForInstaller')
     : updatePhase === 'downloading' && updateProgress !== undefined
       ? `Downloading update… ${updateProgress}%`
       : {
-          checking: 'Checking for updates…',
-          preparing: 'Preparing update…',
-          downloading: 'Downloading update…',
-        }[updatePhase] || (updateFailure ? 'Update Failed. Try Again…' : 'Check for Updates…');
+          checking: nativeText('desktop:native.menu.checkingForUpdates'),
+          preparing: nativeText('desktop:native.menu.preparingUpdate'),
+          downloading: nativeText('desktop:native.menu.downloadingUpdate'),
+        }[updatePhase] ||
+        (updateFailure
+          ? nativeText('desktop:native.menu.updateFailedTryAgain')
+          : nativeText('desktop:native.menu.checkForUpdates'));
 }
 
 function restartMenuLabel() {
-  return updates?.ready ? `Restart to update to ${updates.ready.version}…` : 'Restart to update…';
+  return updates?.ready
+    ? `Restart to update to ${updates.ready.version}…`
+    : nativeText('desktop:native.menu.restartToUpdate');
 }
 
 function trayStatus() {
-  if (remoteConnection) return 'Connected to your server';
-  if (status.phase === 'error') return 'Nod needs attention';
-  if (status.phase === 'updating') return 'Nod is updating';
-  if (status.phase !== 'ready' || !engineReady) return 'Nod is starting';
-  return engineWorking ? 'Nod is working' : 'Nod is on';
+  if (remoteConnection) return nativeText('desktop:native.menu.connectedServer');
+  if (status.phase === 'error') return nativeText('desktop:native.menu.needsAttention');
+  if (status.phase === 'updating') return nativeText('desktop:native.menu.updating');
+  if (status.phase !== 'ready' || !engineReady) return nativeText('desktop:native.menu.starting');
+  return engineWorking
+    ? nativeText('desktop:native.menu.working')
+    : nativeText('desktop:native.menu.on');
 }
 
 function refreshTray() {
@@ -3339,10 +3357,10 @@ function refreshTray() {
         ]
       : []),
     { type: 'separator' },
-    { label: 'Open Nod', click: showEngine },
-    { label: 'Settings…', click: () => showSettings() },
+    { label: nativeText('desktop:native.menu.openNod'), click: showEngine },
+    { label: nativeText('desktop:native.menu.settings'), click: () => showSettings() },
     {
-      label: 'Report bug…',
+      label: nativeText('desktop:native.menu.reportBug'),
       click: process.platform === 'win32' ? showStartupFeedback : showFeedback,
     },
     {
@@ -3357,10 +3375,10 @@ function refreshTray() {
       click: () => void checkForUpdates(true, true),
     },
     ...(process.platform === 'win32'
-      ? [{ label: 'Replay onboarding…', click: replayOnboarding }]
+      ? [{ label: nativeText('desktop:native.menu.replayOnboarding'), click: replayOnboarding }]
       : []),
     { type: 'separator' },
-    { label: 'Turn Off Nod', click: () => void turnOff() },
+    { label: nativeText('desktop:native.menu.turnOffNod'), click: () => void turnOff() },
   ];
   const key = JSON.stringify(items.map(({ label, enabled, visible }) => [label, enabled, visible]));
   if (key === trayKey) return;
@@ -3461,7 +3479,10 @@ async function checkForUpdates(
         if (quitting) return;
         if (!candidate) {
           if (updatePrompts)
-            await dialog.showMessageBox({ message: 'Nod is up to date.', buttons: ['OK'] });
+            await dialog.showMessageBox({
+              message: nativeText('desktop:native.upToDate'),
+              buttons: [nativeText('desktop:native.ok')],
+            });
           return;
         }
         if (candidate.command) {
@@ -3476,7 +3497,7 @@ async function checkForUpdates(
           if (!updatePrompts) return;
           const { response } = await dialog.showMessageBox({
             message: `Nod ${candidate.version} is ready.`,
-            buttons: ['Restart', 'Later'],
+            buttons: [nativeText('desktop:native.restart'), nativeText('desktop:native.later')],
             defaultId: 1,
             cancelId: 1,
             noLink: true,
@@ -3511,7 +3532,13 @@ async function checkForUpdates(
           type: 'info',
           message: restarting ? 'Couldn’t restart Nod' : 'Couldn’t update Nod',
           detail: `${message}\n\nYou can keep using Nod.`,
-          buttons: [restarting ? 'Retry restart' : 'Try again', 'Download Nod', 'Not now'],
+          buttons: [
+            restarting
+              ? nativeText('desktop:native.retryRestart')
+              : nativeText('desktop:native.tryAgain'),
+            nativeText('desktop:native.downloadNod'),
+            nativeText('desktop:native.notNow'),
+          ],
           defaultId: 2,
           cancelId: 2,
           noLink: true,
@@ -3533,7 +3560,7 @@ async function announcePackageUpdate(candidate) {
     const { response } = await dialog.showMessageBox({
       message: `Nod ${candidate.version} is available.`,
       detail: `Update Nod from a terminal:\n\n${candidate.command}`,
-      buttons: ['Copy command', 'OK'],
+      buttons: [nativeText('desktop:native.copyCommand'), nativeText('desktop:native.ok')],
       defaultId: 1,
       cancelId: 1,
       noLink: true,
@@ -3559,7 +3586,7 @@ async function notifyUpdate(candidate) {
     icon: notificationIcon,
     body: candidate.command
       ? `Run ${candidate.command} in a terminal.`
-      : 'Restart Nod to use the new version.',
+      : nativeText('desktop:native.restartForUpdate'),
   });
   displayedNotifications.add(notification);
   notification.on('show', () => {
@@ -3604,7 +3631,7 @@ async function restartForUpdate() {
   if (quitting) return;
   void updateEvent('restart-requested', { version: updates?.ready?.version });
   if (!(await confirmRestart())) return updateEvent('restart-deferred');
-  update({ phase: 'updating', message: 'Updating…' });
+  update({ phase: 'updating', message: nativeText('desktop:native.updating') });
   const window = [engineWindow, setupWindow].find((item) => item && !item.isDestroyed());
   if (engineWindow && !engineWindow.isDestroyed()) engineWindow.show();
   else await showSettings('general', true);
@@ -3715,11 +3742,13 @@ async function confirmRestart() {
   const work = Array.isArray(running) ? workNames(running) : [];
   const { response } = await dialog.showMessageBox({
     type: 'warning',
-    message: work.length ? 'Nod is still working.' : 'Nod could not check its current work.',
+    message: work.length
+      ? nativeText('desktop:native.stillWorking')
+      : nativeText('desktop:native.checkCurrentWorkFailed'),
     detail: work.length
       ? `Restarting now stops ${new Intl.ListFormat('en').format(work)}. You can ask Nod to continue afterwards.`
-      : 'Restarting now may stop a task in progress.',
-    buttons: ['Restart now', 'Later'],
+      : nativeText('desktop:native.restartMayStop'),
+    buttons: [nativeText('desktop:native.restartNow'), nativeText('desktop:native.later')],
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -3895,11 +3924,17 @@ async function removeAllData() {
   let copied = false;
   while (true) {
     const buttons = analyticsId
-      ? ['Remove all data', 'Cancel', copied ? 'Analytics ID copied' : 'Copy Analytics ID']
-      : ['Remove all data', 'Cancel'];
+      ? [
+          nativeText('desktop:native.removeAllData'),
+          nativeText('desktop:native.cancel'),
+          copied
+            ? nativeText('desktop:native.analyticsCopied')
+            : nativeText('desktop:native.copyAnalytics'),
+        ]
+      : [nativeText('desktop:native.removeAllData'), nativeText('desktop:native.cancel')];
     const { response } = await dialog.showMessageBox({
       type: 'warning',
-      message: 'Remove all data and start over?',
+      message: nativeText('desktop:native.removeAllConfirm'),
       detail:
         'This permanently deletes your conversations, unsent drafts, files, memory, saved logins, cards, model and app connections, and settings from this computer. You cannot undo this.\n\nIt also erases your Analytics ID. If you want n8n to delete your usage data or conversation traces, copy your Analytics ID before continuing.\n\nNod stays installed and restarts automatically. You will need to complete setup again.',
       buttons,
@@ -3947,11 +3982,15 @@ async function finishQuit(complete, failure, update = false) {
       }).catch(() => {});
       const { response } = await dialog.showMessageBox({
         type: 'warning',
-        message: installing ? 'Nod could not install the update.' : failure,
+        message: installing ? nativeText('desktop:native.installFailed') : failure,
         detail: `${detail}\n\n${installing ? 'Nod has stopped. Try the installation again or download Nod.' : 'Try again to finish quitting.'}`,
         buttons: installing
-          ? ['Retry installation', 'Download Nod', 'Quit without updating']
-          : ['Try again', 'Quit anyway'],
+          ? [
+              nativeText('desktop:native.retryInstallation'),
+              nativeText('desktop:native.downloadNod'),
+              nativeText('desktop:native.quitWithoutUpdating'),
+            ]
+          : [nativeText('desktop:native.tryAgain'), nativeText('desktop:native.quitAnyway')],
         defaultId: installing ? 2 : 0,
         cancelId: installing ? 2 : 0,
         noLink: true,
@@ -3986,7 +4025,7 @@ async function showReplacedDatabase({ replaced, told }) {
 
 async function validateStart() {
   await settings.get();
-  if (quitting) throw new Error('Nod is closing.');
+  if (quitting) throw new Error(nativeText('desktop:native.closing'));
 }
 
 async function startEngine({ database, signal }) {
@@ -4001,12 +4040,12 @@ async function startEngine({ database, signal }) {
       });
     await stopEngine();
   }
-  if (quitting) throw new Error('Nod is closing.');
+  if (quitting) throw new Error(nativeText('desktop:native.closing'));
   const startup = setupWindow;
   if (startup && pendingRenderers.has(startup)) await setupWindowLoaded;
-  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  if (quitting || signal.aborted) throw new Error(nativeText('desktop:native.closing'));
   const port = await availablePort(resumePort).catch(() => availablePort());
-  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  if (quitting || signal.aborted) throw new Error(nativeText('desktop:native.closing'));
   engineBound = false;
   authToken = randomBytes(32).toString('base64url');
   knownSecrets.add(authToken);
@@ -4014,13 +4053,13 @@ async function startEngine({ database, signal }) {
   update({
     phase: 'starting',
     stage: 'storage',
-    message: 'Unlocking your saved API keys…',
+    message: nativeText('desktop:native.unlockingKeys'),
     unlockingKeys: true,
   });
   await new Promise((accept) => setTimeout(accept, 50));
-  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  if (quitting || signal.aborted) throw new Error(nativeText('desktop:native.closing'));
   const providerEnvironment = await vaultEnvironment(database, signal);
-  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  if (quitting || signal.aborted) throw new Error(nativeText('desktop:native.closing'));
   const owner = await profileOwner(database);
   if (providerEnvironment.NOD_VAULT_KEY) knownSecrets.add(providerEnvironment.NOD_VAULT_KEY);
   knownSecrets.add(database.url);
@@ -4068,10 +4107,10 @@ async function startEngine({ database, signal }) {
     ...(tracesToken ? { NOD_TRACES_TOKEN: tracesToken } : {}),
     PI_CODING_AGENT_DIR: join(profileRoot, 'pi'),
   };
-  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  if (quitting || signal.aborted) throw new Error(nativeText('desktop:native.closing'));
   update({
     phase: 'starting',
-    message: 'Starting Nod.',
+    message: nativeText('desktop:native.startingNod'),
     unlockingKeys: false,
   });
   let step;
@@ -4188,7 +4227,7 @@ async function startEngine({ database, signal }) {
   while (idle < engineStallMs && engine === child && !signal.aborted) {
     if (!slow && Date.now() - started > 20_000) {
       slow = true;
-      update({ message: 'Starting Nod. This can take a few minutes.' });
+      update({ message: nativeText('desktop:native.startingNodSlow') });
     }
     try {
       const response = await engineRequest('/api/health');
@@ -4247,7 +4286,7 @@ function engineStopped(failure, { shown = false, wasReady = false, exitCode } = 
       : {
           phase: 'starting',
           message: wasReady
-            ? 'Nod stopped unexpectedly. Restarting…'
+            ? nativeText('desktop:native.stoppedUnexpectedly')
             : 'Nod’s background service did not start. Trying again…',
         }),
   });
@@ -4289,7 +4328,7 @@ async function prepare(options = {}) {
       update({
         phase: 'starting',
         unlockingKeys: true,
-        message: 'Unlocking your saved server token…',
+        message: nativeText('desktop:native.unlockingServerToken'),
       });
     const connection = await settings.connection();
     if (quitting) return status;
@@ -4344,10 +4383,10 @@ function replayOnboarding() {
 
 async function chooseComputerDirectory(parent = setupWindow) {
   if (process.platform !== 'win32' || lifecycle.busy || quitting || !status.runtime.needsStorage)
-    throw new Error('This setup action is unavailable.');
+    throw new Error(nativeText('desktop:native.setupUnavailable'));
   const chosen = await dialog.showOpenDialog(parent, {
-    title: 'Choose a folder for Nod’s private computer',
-    buttonLabel: 'Use this folder',
+    title: nativeText('desktop:native.chooseComputerFolder'),
+    buttonLabel: nativeText('desktop:native.useFolder'),
     properties: ['openDirectory', 'createDirectory'],
   });
   if (chosen.canceled || !chosen.filePaths[0] || quitting) return status;
@@ -4358,7 +4397,7 @@ async function chooseComputerDirectory(parent = setupWindow) {
       index ? directory.toLowerCase().startsWith(path) : directory.toLowerCase() === path,
     )
   )
-    throw new Error('Choose a folder outside Nod’s own data.');
+    throw new Error(nativeText('desktop:native.folderOutside'));
   await settings.save({ computerDirectory: directory });
   await lifecycle.interrupt();
   await preparing;
@@ -4389,9 +4428,9 @@ async function freshStart() {
 
 async function resetComputer(parent = setupWindow) {
   if (quitting || !status.runtime.needsComputerReset)
-    throw new Error('This setup action is unavailable.');
+    throw new Error(nativeText('desktop:native.setupUnavailable'));
   if (lifecycle.computerBusy || resetOffer)
-    throw new Error('Wait for Nod to finish its current setup step.');
+    throw new Error(nativeText('desktop:native.waitSetup'));
   const { signal } = (resetOffer = new AbortController());
   const keep = status.runtime.dataInComputer;
   try {
@@ -4400,10 +4439,13 @@ async function resetComputer(parent = setupWindow) {
       ...(keep
         ? await freshStart()
         : {
-            message: 'Reset your private computer?',
+            message: nativeText('desktop:native.resetComputerConfirm'),
             detail:
               'Nod deletes its private computer and sets up a new one. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod’s browser, including the sites you signed in to. You cannot undo this.\n\nYour conversations, memory, settings and connected apps stay.',
-            buttons: ['Reset private computer', 'Cancel'],
+            buttons: [
+              nativeText('desktop:native.resetComputer'),
+              nativeText('desktop:native.cancel'),
+            ],
           }),
       defaultId: 1,
       cancelId: 1,
@@ -4433,7 +4475,7 @@ async function resetComputer(parent = setupWindow) {
       ...status.runtime,
       phase: 'preparing',
       stage: 'computer',
-      message: 'Setting up Nod on this computer…',
+      message: nativeText('desktop:native.settingUpComputer'),
       progress: undefined,
       secondsLeft: undefined,
       needsRuntimeArchive: false,
@@ -4450,15 +4492,15 @@ async function resetComputer(parent = setupWindow) {
 }
 
 async function importRuntime(parent = setupWindow) {
-  if (lifecycle.busy || quitting) throw new Error('Wait for Nod to finish its current setup step.');
+  if (lifecycle.busy || quitting) throw new Error(nativeText('desktop:native.waitSetup'));
   const chosen = await dialog.showOpenDialog(parent, {
-    title: 'Choose the Nod Runtime pack',
-    buttonLabel: 'Install runtime',
+    title: nativeText('desktop:native.chooseRuntimePack'),
+    buttonLabel: nativeText('desktop:native.installRuntime'),
     properties: ['openFile'],
     filters: [{ name: 'Nod Runtime pack', extensions: ['gz', 'tgz'] }],
   });
   if (chosen.canceled || !chosen.filePaths[0] || quitting) return status;
-  if (lifecycle.busy) throw new Error('Wait for Nod to finish its current setup step.');
+  if (lifecycle.busy) throw new Error(nativeText('desktop:native.waitSetup'));
   try {
     await lifecycle.install(async ({ signal, onStatus }) => {
       const { installRuntimeArchive } = await import(
@@ -4549,9 +4591,9 @@ else {
         !app.isInApplicationsFolder()
       ) {
         const { response } = await dialog.showMessageBox({
-          message: 'Move Nod to your Applications folder?',
-          detail: 'Nod can update itself only from Applications.',
-          buttons: ['Move to Applications', 'Not Now'],
+          message: nativeText('desktop:native.moveApplications'),
+          detail: nativeText('desktop:native.applicationsDetail'),
+          buttons: [nativeText('desktop:native.moveToApplications'), 'Not Now'],
           defaultId: 0,
           cancelId: 1,
           noLink: true,
@@ -4782,22 +4824,29 @@ else {
             label: 'Nod',
             submenu: [
               { role: 'about' },
-              { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => showSettings() },
-              { label: 'Report bug…', click: showFeedback },
+              {
+                label: nativeText('desktop:native.menu.settings'),
+                accelerator: 'CmdOrCtrl+,',
+                click: () => showSettings(),
+              },
+              { label: nativeText('desktop:native.menu.reportBug'), click: showFeedback },
               {
                 id: 'desktop-update',
-                label: 'Check for Updates…',
+                label: nativeText('desktop:native.menu.checkForUpdates'),
                 click: () => void checkForUpdates(),
               },
               {
                 id: 'desktop-restart',
-                label: 'Restart to update…',
+                label: nativeText('desktop:native.menu.restartToUpdate'),
                 click: () => void checkForUpdates(true, true),
               },
-              { label: 'Replay onboarding…', click: replayOnboarding },
+              {
+                label: nativeText('desktop:native.menu.replayOnboarding'),
+                click: replayOnboarding,
+              },
               {
                 id: 'copy-desktop-analytics-id',
-                label: 'Copy Desktop Analytics ID',
+                label: nativeText('desktop:native.menu.copyDesktopAnalyticsId'),
                 click: () => {
                   void analyticsConfiguration()
                     .then((analytics) => {
@@ -4808,7 +4857,7 @@ else {
               },
               {
                 id: 'remove-local-data',
-                label: 'Remove all data…',
+                label: nativeText('desktop:native.menu.removeAllData'),
                 click: () => void removeAllData(),
               },
               { type: 'separator' },
@@ -4816,13 +4865,17 @@ else {
               { role: 'hideOthers' },
               { role: 'unhide' },
               { type: 'separator' },
-              { label: 'Turn Off Nod', click: () => void turnOff() },
-              { label: 'Close Nod', accelerator: 'CmdOrCtrl+Q', click: closeApp },
+              { label: nativeText('desktop:native.menu.turnOffNod'), click: () => void turnOff() },
+              {
+                label: nativeText('desktop:native.menu.closeNod'),
+                accelerator: 'CmdOrCtrl+Q',
+                click: closeApp,
+              },
             ],
           },
           { role: 'editMenu' },
           {
-            label: 'View',
+            label: nativeText('desktop:native.menu.view'),
             submenu: [
               { role: 'reload' },
               ...(!app.isPackaged ? [{ role: 'forceReload' }, { role: 'toggleDevTools' }] : []),
@@ -4935,7 +4988,7 @@ else {
       });
       ipcMain.handle('nod:onboarding:continue', (event) => {
         allowSetup(event);
-        if (!onboardingSetupOpen) throw new Error('This setup action is unavailable.');
+        if (!onboardingSetupOpen) throw new Error(nativeText('desktop:native.setupUnavailable'));
         setupWindow.destroy();
         replayingProductOnboarding = onboardingCompleted;
         showEngine();
@@ -5044,7 +5097,7 @@ else {
       });
       ipcMain.handle('nod:preferences:theme', async (event, theme) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
-        if (quitting) throw new Error('Nod is closing.');
+        if (quitting) throw new Error(nativeText('desktop:native.closing'));
         applyPreferences(await settings.save({ theme }));
         return publicPreferences();
       });
@@ -5120,14 +5173,13 @@ else {
       ipcMain.handle('nod:runtime:install-wsl', async (event) => {
         allowLocalRuntime(event);
         if (process.platform !== 'win32' || lifecycle.busy || quitting || !status.runtime.needsWsl)
-          throw new Error('This setup action is unavailable.');
+          throw new Error(nativeText('desktop:native.setupUnavailable'));
         const parent = BrowserWindow.fromWebContents(event.sender) ?? setupWindow;
         const { response } = await dialog.showMessageBox(parent, {
           type: 'question',
-          message: 'Install Windows Subsystem for Linux?',
-          detail:
-            'Windows will ask for administrator approval. Restart your PC after installation, then open Nod again.',
-          buttons: ['Install WSL', 'Cancel'],
+          message: nativeText('desktop:native.installWslConfirm'),
+          detail: nativeText('desktop:native.installWslDetail'),
+          buttons: [nativeText('desktop:native.installWsl'), nativeText('desktop:native.cancel')],
           defaultId: 0,
           cancelId: 1,
           noLink: true,
@@ -5155,7 +5207,7 @@ else {
       });
       ipcMain.handle('nod:chat-read:set', async (event, ownerId, threadId, cursor) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
-        if (quitting) throw new Error('Nod is closing.');
+        if (quitting) throw new Error(nativeText('desktop:native.closing'));
         if (remoteConnection && ownerId !== remoteConnection.owner)
           throw new Error('This chat does not belong to your server.');
         await chatReadCursors.set(remoteConnection?.cursorOwner || ownerId, threadId, cursor);

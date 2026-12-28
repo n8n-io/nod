@@ -24,6 +24,7 @@ import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
 import './app-account-manager.css';
+import { useTranslation } from 'react-i18next';
 
 function accountLabel(account: Connection) {
   const identity = connectionIdentity(account);
@@ -63,6 +64,8 @@ export function AppAccountManager({
   onRestoreFocus(): void;
   onKeyboard?(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const ownTitle = useRef<HTMLHeadingElement>(null);
   const title = titleRef ?? ownTitle;
   const accountTrigger = useRef<HTMLButtonElement | null>(null);
@@ -260,7 +263,7 @@ export function AppAccountManager({
           </div>
           {editingName && (
             <form className="app-rename-form" onSubmit={(event) => void saveName(event)}>
-              <Field label="App name">
+              <Field label={t('settings:apps.appName')}>
                 <Input
                   ref={renameInput}
                   autoFocus
@@ -285,7 +288,7 @@ export function AppAccountManager({
                   disabled={savingName}
                   onClick={finishRenaming}
                 >
-                  Cancel
+                  {t('common:cancel')}
                 </Button>
                 <Button
                   type="submit"
@@ -306,7 +309,7 @@ export function AppAccountManager({
                   onClick={() => setNameDraft(group.service.name)}
                 >
                   <PencilSimpleIcon aria-hidden="true" />
-                  Rename
+                  {t('settings:apps.rename')}
                 </Button>
               )}
               {showAddAccount && (
@@ -350,7 +353,7 @@ export function AppAccountManager({
           </DialogTitle>
           <DialogDescription data-analytics-private>
             {selected && accountLabel(selected)}
-            <span>Nod will lose access to this account. You can connect it again later.</span>
+            <span>{t('settings:apps.disconnectBody')}</span>
           </DialogDescription>
           {disconnectError && (
             <div data-analytics-private>
@@ -364,7 +367,7 @@ export function AppAccountManager({
               disabled={disconnecting}
               onClick={() => setSelected(undefined)}
             >
-              Keep account
+              {t('settings:apps.keepAccount')}
             </Button>
             <Button
               variant="destructive"

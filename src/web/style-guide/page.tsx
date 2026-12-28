@@ -38,6 +38,8 @@ import { Button } from '../ui/button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { BrandMark } from '../components/brand';
 import { groups, pages } from './pages';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 const pseudoStates = {
   hover: 'pseudo-hover',
@@ -119,11 +121,13 @@ function useHash() {
 }
 
 const themes = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: i18n.t('settings:appearance.light') },
+  { value: 'dark', label: i18n.t('settings:appearance.dark') },
 ];
 
 export function StyleGuide() {
+  const { t } = useTranslation('common');
+
   usePseudoStates();
   const hash = useHash();
   const { id, title, ownHeader, Page } = pages.find((page) => page.id === hash) ?? pages[0];
@@ -143,7 +147,7 @@ export function StyleGuide() {
           <strong>Nod style guide</strong>
         </div>
         <SegmentedControl
-          aria-label="Theme"
+          aria-label={t('settings:appearance.theme')}
           className="gallery-theme"
           value={theme}
           options={themes}

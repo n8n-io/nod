@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import i18n from '../lib/i18n';
 import type {
   ModelConnection,
   ModelProvider,
@@ -111,7 +112,7 @@ export function useModels() {
         message:
           cause instanceof ApiError
             ? errorMessage(cause)
-            : 'The change couldn’t be saved. Check your connection and try again.',
+            : i18n.t('settings:models.changeNotSaved'),
         path,
       });
       if (path === '/api/models/keys' && cause instanceof ApiError && cause.workspaces)
@@ -210,7 +211,7 @@ export function useModelSignIn(
           return;
         }
         if (result.status === 'failed') {
-          models.setError(result.error ?? 'Sign-in failed. Start a new connection.');
+          models.setError(result.error ?? i18n.t('settings:models.signInFailed'));
           void models.refresh();
           finish();
           return;
@@ -220,7 +221,7 @@ export function useModelSignIn(
         models.setError(errorMessage(cause));
       }
       if (Date.now() >= expires) {
-        models.setError('Sign-in expired. Start a new connection.');
+        models.setError(i18n.t('settings:models.signInExpired'));
         void api(`/api/models/oauth/${signIn!.attempt}`, { method: 'DELETE' }).catch(() => {});
         finish();
       } else timer = setTimeout(() => void check(), 2000);

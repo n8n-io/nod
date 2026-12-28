@@ -15,6 +15,7 @@ import { CheckIcon, WarningCircleIcon } from '../ui/icons';
 import { ModelFailureFix, modelFailureBlocksRetry, NoticeDetails } from './model-failure';
 import { Button, ButtonLink } from '../ui/button';
 import './schedule-run.css';
+import { useTranslation } from 'react-i18next';
 
 function runs(count: number) {
   return `${count >= 100 ? '100 or more' : count} ${count === 1 ? 'run' : 'runs'}`;
@@ -56,6 +57,8 @@ function noticeKind(run: ScheduleRunPresentation): ScheduleNoticeKind {
 }
 
 function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: () => void }) {
+  const { t } = useTranslation('common');
+
   const [state, setState] = useState<'idle' | 'busy'>('idle');
   const [error, setError] = useState('');
   const pending = useRef<{ requestId: string; expectedRevision: number } | null>(null);
@@ -95,7 +98,7 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
         disabled={state === 'busy'}
         onClick={() => void start()}
       >
-        {state === 'busy' ? 'Starting…' : 'Run now'}
+        {state === 'busy' ? 'Starting…' : t('settings:schedules.runNow')}
       </Button>
       {error && (
         <p className="schedule-start-error" role="alert">
@@ -107,6 +110,8 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
 }
 
 export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
+  const { t } = useTranslation('common');
+
   const format = useDateFormat();
   const zoned = browserDateFormat(format, run.timeZone);
   const [restarted, setRestarted] = useState(false);
@@ -135,8 +140,8 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
     : modelFailure
       ? modelFailure.sentence
       : run.link === 'models'
-        ? 'The model request failed.'
-        : firstSentence(run.reason ?? '') || 'Something went wrong while it ran.';
+        ? t('settings:schedules.noticeModelFailed')
+        : firstSentence(run.reason ?? '') || t('settings:schedules.noticeUnknown');
   const alternative = modelFailure ? modelFailureAlternative(run.reason ?? '') : undefined;
   const stated = run.reason?.trim().replace(/(?<![.!?])$/, '.');
   const needsInstruction = run.code === 'owner_instruction_unavailable';
@@ -194,7 +199,7 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
           {modelFailure && <ModelFailureFix failure={modelFailure} onFollow={followed('models')} />}
           {run.link === 'usage' && (
             <ButtonLink href="/usage" onClick={followed('usage')}>
-              Raise the limit
+              {t('settings:schedules.raiseLimit')}
             </ButtonLink>
           )}
           {!blocked && !run.acted && <RunNow run={run} onStarted={() => setRestarted(true)} />}
@@ -206,7 +211,7 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
               rel="noreferrer"
               onClick={followed('server')}
             >
-              Keep schedules running while this computer sleeps
+              {t('settings:schedules.sleepDocLink')}
             </a>
           )}
           {run.link === 'models' && !blocked && (

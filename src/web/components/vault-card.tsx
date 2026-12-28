@@ -4,8 +4,11 @@ import { api, errorMessage } from '../lib/api';
 import { VaultActivityPages } from './vault-activity';
 import { Notice } from '../ui/notice';
 import './vault-details.css';
+import { useTranslation } from 'react-i18next';
 
 export function VaultCardPayments({ cardId }: { cardId: string }) {
+  const { t } = useTranslation('common');
+
   const [activity, setActivity] = useState<VaultActivity | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -24,7 +27,7 @@ export function VaultCardPayments({ cardId }: { cardId: string }) {
     <>
       {error && <Notice>{error}</Notice>}
       {activity?.entries.length ? (
-        <section className="vault-site-activity" aria-label="Payments">
+        <section className="vault-site-activity" aria-label={t('vault:payments')}>
           <div className="statement">
             <VaultActivityPages activity={activity} item={cardId} />
           </div>

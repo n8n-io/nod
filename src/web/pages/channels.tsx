@@ -38,22 +38,24 @@ import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import './channels.css';
 import '../components/app-account-manager.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 const providers = [
   {
     id: 'telegram' as const,
     name: 'Telegram',
-    description: 'Message Nod in a private chat with your bot.',
+    description: i18n.t('settings:channels.telegramDescription'),
   },
   {
     id: 'whatsapp' as const,
     name: 'WhatsApp',
-    description: 'Chat with Nod in WhatsApp.',
+    description: i18n.t('settings:channels.whatsappDescription'),
   },
 ];
 const channelStatus = {
-  'needs-setup': 'Needs setup',
-  'connection-failed': 'Connection failed',
+  'needs-setup': i18n.t('settings:channels.statusNeedsSetup'),
+  'connection-failed': i18n.t('settings:channels.statusConnectionFailed'),
   connecting: 'Connecting',
 };
 const whatsappSteps = [
@@ -78,17 +80,19 @@ function ExternalLinkText({ href, children }: { href: string; children: React.Re
 }
 
 function TelegramChat({ url }: { url: string }) {
+  const { t } = useTranslation('common');
+
   const id = useId();
   return (
     <Collapsible.Root className="channel-chat" render={<section aria-labelledby={`${id}-title`} />}>
-      <h3 id={`${id}-title`}>Chat from Telegram</h3>
+      <h3 id={`${id}-title`}>{t('settings:channels.chatFromTelegram')}</h3>
       <div className="channel-chat-actions">
         <ButtonLink href={url} target="_blank" rel="noopener noreferrer">
-          Open on this computer
+          {t('settings:channels.openOnComputer')}
           <ArrowSquareOutIcon aria-hidden="true" />
         </ButtonLink>
         <Collapsible.Trigger render={<Button variant="secondary" />}>
-          Scan on phone
+          {t('settings:channels.scanOnPhone')}
         </Collapsible.Trigger>
       </div>
       <Collapsible.Panel className="channel-chat-phone">
@@ -99,10 +103,10 @@ function TelegramChat({ url }: { url: string }) {
             marginSize={4}
             level="M"
             role="img"
-            title="Open your Telegram bot on your phone"
+            title={t('settings:channels.qrOpenBot')}
           />
         </div>
-        <p>Scan with your phone camera to open this bot in Telegram.</p>
+        <p>{t('settings:channels.scanHint')}</p>
       </Collapsible.Panel>
     </Collapsible.Root>
   );
@@ -121,6 +125,8 @@ function ChannelSetupStep({
   policy: boolean;
   onPolicy(value: boolean): void;
 }) {
+  const { t } = useTranslation('common');
+
   const field = (name: string) => ({
     value: fields[name] ?? '',
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => onField(name, event.target.value),
@@ -128,25 +134,19 @@ function ChannelSetupStep({
   if (step === 0)
     return (
       <>
-        <p>
-          Use a business bot number with Meta’s WhatsApp Cloud API. This does not connect your
-          personal WhatsApp inbox.
-        </p>
+        <p>{t('settings:channels.cloudIntro')}</p>
         <ul className="channel-requirements">
-          <li>A Meta app with WhatsApp enabled</li>
-          <li>A business sender number and its credentials</li>
-          <li>A public HTTPS callback for messages</li>
+          <li>{t('settings:channels.requirementApp')}</li>
+          <li>{t('settings:channels.requirementNumber')}</li>
+          <li>{t('settings:channels.requirementCallback')}</li>
         </ul>
-        <p>
-          Replies are available for 24 hours after your message. Delayed proactive messages are not
-          supported.
-        </p>
+        <p>{t('settings:channels.repliesWindow')}</p>
         <label className="channel-policy">
           <Checkbox checked={policy} required onCheckedChange={onPolicy} />
           <span>
             I have checked that my use is allowed under the{' '}
             <ExternalLinkText href="https://www.whatsapp.com/legal/business-solution-terms">
-              current WhatsApp terms
+              {t('settings:channels.policyTerms')}
             </ExternalLinkText>
             .
           </span>
@@ -157,8 +157,8 @@ function ChannelSetupStep({
     return (
       <>
         <Field
-          label="Business phone number ID"
-          hint="Find the sender ID in Meta’s WhatsApp API setup. This is not the phone number itself."
+          label={t('settings:channels.phoneNumberIdLabel')}
+          hint={t('settings:channels.phoneNumberIdHint')}
         >
           <Input
             inputMode="numeric"
@@ -168,10 +168,7 @@ function ChannelSetupStep({
             {...field('phoneNumberId')}
           />
         </Field>
-        <Field
-          label="Your WhatsApp number"
-          hint="International digits without +. Only messages from this number are accepted."
-        >
+        <Field label={t('settings:channels.numberLabel')} hint={t('settings:channels.numberHint')}>
           <Input
             inputMode="tel"
             pattern="[0-9]{7,15}"
@@ -185,24 +182,21 @@ function ChannelSetupStep({
   if (step === 2)
     return (
       <>
-        <p>Copy these from your Meta app. They stay outside chat and are encrypted when saved.</p>
-        <Field label="Business access token">
+        <p>{t('settings:channels.copyMeta')}</p>
+        <Field label={t('settings:channels.accessTokenLabel')}>
           <Input type="password" autoComplete="off" required autoFocus {...field('accessToken')} />
         </Field>
-        <Field label="Meta app secret">
+        <Field label={t('settings:channels.appSecretLabel')}>
           <Input type="password" autoComplete="off" required {...field('appSecret')} />
         </Field>
       </>
     );
   return (
     <>
-      <p>
-        Use these same callback settings in Meta, then subscribe the app to messages. Expose only
-        this route; keep the rest of Nod private.
-      </p>
+      <p>{t('settings:channels.callbackIntro')}</p>
       <Field
-        label="Public HTTPS callback"
-        hint="You can leave this blank and finish delivery setup later."
+        label={t('settings:channels.callbackLabel')}
+        hint={t('settings:channels.callbackHint')}
       >
         <Input
           type="url"
@@ -212,10 +206,7 @@ function ChannelSetupStep({
           {...field('webhookUrl')}
         />
       </Field>
-      <Field
-        label="Webhook verification token"
-        hint="Choose 16–256 letters, digits, underscores or hyphens. Use the same token in Meta; it will not be shown again."
-      >
+      <Field label={t('settings:channels.tokenLabel')} hint={t('settings:channels.tokenHint')}>
         <Input
           type="password"
           autoComplete="off"
@@ -255,6 +246,8 @@ function ChannelCard({
   error?: string;
   lastMessageAt?: string | null;
 }) {
+  const { t } = useTranslation('common');
+
   const needsDelivery = Boolean(
     setup?.enabled &&
     (setup.webhookStatus === 'registration_pending' ||
@@ -286,7 +279,7 @@ function ChannelCard({
       disabled={busy}
       onClick={onReconnect}
     >
-      Reconnect
+      {t('settings:channels.reconnect')}
     </Button>
   ) : null;
   return (
@@ -298,12 +291,12 @@ function ChannelCard({
       description={provider.description}
       detail={
         [
-          setup?.managed ? 'Managed by your server.' : '',
+          setup?.managed ? t('settings:channels.managedByServer') : '',
           error ||
             (connected && !needsDelivery && !needsPairing && lastMessageAt !== undefined
               ? lastMessageAt
                 ? `Last message from you: ${formatDateTime(lastMessageAt)}.`
-                : 'No message from you yet.'
+                : t('settings:channels.noMessage')
               : ''),
         ]
           .filter(Boolean)
@@ -324,30 +317,32 @@ function ChannelCard({
             {reconnect}
             {provider.id === 'telegram' && (needsDelivery || needsPairing) ? (
               <Button variant="secondary" disabled={busy} onClick={onPair}>
-                {needsDelivery ? 'Retry connection' : 'Finish setup'}
+                {needsDelivery
+                  ? t('settings:channels.retryConnection')
+                  : t('settings:channels.finishSetup')}
                 <ArrowRightIcon />
               </Button>
             ) : needsDelivery ? (
               <Dialog>
                 <DialogTrigger render={<Button variant="secondary" disabled={busy} />}>
-                  Finish setup
+                  {t('settings:channels.finishSetup')}
                   <ArrowRightIcon />
                 </DialogTrigger>
                 <DialogContent>
                   <DialogTitle>Finish {provider.name} setup</DialogTitle>
                   <DialogDescription>
                     {setup?.webhookStatus === 'registration_pending'
-                      ? 'Restart Nod to retry the saved setup.'
-                      : 'Finish the callback in Meta and subscribe to messages.'}
+                      ? t('settings:channels.restartNotice')
+                      : t('settings:channels.finishCallback')}
                   </DialogDescription>
                   {setup?.webhookUrl && (
                     <div className="channel-delivery-address">
-                      <span>Callback URL</span>
+                      <span>{t('settings:channels.callbackUrl')}</span>
                       <code>{setup.webhookUrl}</code>
                     </div>
                   )}
                   {setup?.webhookStatus !== 'registration_pending' && (
-                    <p>Use the verification token you saved when connecting this channel.</p>
+                    <p>{t('settings:channels.useSavedToken')}</p>
                   )}
                 </DialogContent>
               </Dialog>
@@ -372,7 +367,7 @@ function ChannelCard({
             disabled={busy}
             onClick={onConnect}
           >
-            Connect
+            {t('settings:channels.connect')}
           </Button>
         )
       }
@@ -381,6 +376,8 @@ function ChannelCard({
 }
 
 export function Channels() {
+  const { t } = useTranslation('common');
+
   const [editing, setEditing] = useState<ChannelProvider | null>(null);
   const {
     data,
@@ -574,25 +571,20 @@ export function Channels() {
     <div className="channels-route">
       <PageHeader path="/channels" large />
       <div className="content-page secondary-page channels-page" ref={page}>
-        <p className="channel-runtime-note">
-          Nod must be running to receive messages. If Nod runs on this computer, keep the computer
-          awake.
-        </p>
+        <p className="channel-runtime-note">{t('settings:channels.runtimeNote')}</p>
         {(error || loadError) && !editing && <Notice>{error || loadError}</Notice>}
         {loadError && !editing && (
           <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>
-            {loading ? 'Retrying…' : 'Retry loading'}
+            {loading ? 'Retrying…' : t('settings:channels.retryLoading')}
           </Button>
         )}
         {data?.error && !data.channels.some((channel) => channel.error === data.error) && (
           <Notice>{data.error}</Notice>
         )}
-        {settings && !settings.ready && (
-          <Notice>The secure key store needs local setup before you can save a channel.</Notice>
-        )}
+        {settings && !settings.ready && <Notice>{t('settings:channels.keyStoreNotice')}</Notice>}
         {!data || !settings ? (
           loading ? (
-            <Loading label="Checking channels…" />
+            <Loading label={t('settings:channels.checking')} />
           ) : null
         ) : (
           cards(channels)
@@ -625,9 +617,7 @@ export function Channels() {
             <DialogTitle>
               Disconnect {removing === 'whatsapp' ? 'WhatsApp' : 'Telegram'}?
             </DialogTitle>
-            <DialogDescription>
-              Nod will stop receiving messages here. You can connect again later.
-            </DialogDescription>
+            <DialogDescription>{t('settings:channels.disconnectBody')}</DialogDescription>
             {removeError && <Notice>{removeError}</Notice>}
             <DialogActions>
               <Button
@@ -636,7 +626,7 @@ export function Channels() {
                 disabled={busy}
                 onClick={() => setRemoving(null)}
               >
-                Keep connected
+                {t('settings:channels.keepConnected')}
               </Button>
               <Button variant="destructive" disabled={busy} onClick={() => void disconnect()}>
                 {busy ? 'Disconnecting…' : 'Disconnect'}
@@ -691,12 +681,12 @@ export function Channels() {
                     <span className="compact-account-name">
                       {selected?.setup?.accountName ||
                         selected?.setup?.accountHandle ||
-                        'Your account'}
+                        t('settings:channels.yourAccount')}
                     </span>
                     {selected?.setup?.accountName && selected.setup.accountHandle && (
                       <span className="compact-account-email">{selected.setup.accountHandle}</span>
                     )}
-                    <span className="app-account-status">Connected</span>
+                    <span className="app-account-status">{t('settings:apps.connected')}</span>
                   </div>
                   <div className="app-account-actions">
                     <Button
@@ -715,9 +705,11 @@ export function Channels() {
                 </div>
                 {editing === 'telegram' && (
                   <div className="channel-authorized-account" data-analytics-private>
-                    <span className="channel-identity-label">Allowed account</span>
+                    <span className="channel-identity-label">
+                      {t('settings:channels.allowedAccount')}
+                    </span>
                     <span className="compact-account-name">
-                      {telegramSetup?.pairedUser || 'Your Telegram account'}
+                      {telegramSetup?.pairedUser || t('settings:channels.telegramAccountFallback')}
                     </span>
                     {telegramSetup?.pairedUsername && (
                       <span className="compact-account-email">
@@ -729,9 +721,10 @@ export function Channels() {
                 {editing === 'telegram' &&
                   !telegramSetup?.managed &&
                   (telegramStatus.waiting && pairingUrl ? (
-                    <TelegramLink url={pairingUrl} title="Scan to link another Telegram account">
-                      Open the bot from the account you want to use and press <strong>Start</strong>
-                      . It replaces the current account. The code works for 15 minutes.
+                    <TelegramLink url={pairingUrl} title={t('settings:channels.qrLinkAnother')}>
+                      {t('settings:channels.linkAnotherLead')}{' '}
+                      <strong>{t('settings:channels.start')}</strong>. It replaces the current
+                      account. The code works for 15 minutes.
                     </TelegramLink>
                   ) : (
                     <Button
@@ -739,7 +732,7 @@ export function Channels() {
                       disabled={busy}
                       onClick={() => void pairingLink('telegram')}
                     >
-                      Link another account
+                      {t('settings:channels.linkAnother')}
                     </Button>
                   ))}
                 {editing === 'telegram' && telegramUrl ? (
@@ -755,7 +748,7 @@ export function Channels() {
                         setPolicy(false);
                       }}
                     >
-                      Update connection
+                      {t('settings:channels.updateConnection')}
                     </Button>
                   </DialogActions>
                 ) : null}
@@ -764,10 +757,10 @@ export function Channels() {
               <>
                 <DialogTitle className="channel-wizard-title">
                   <img src="/logos/telegram.svg" alt="" width={24} height={24} />
-                  {telegramStatus.paired ? 'Telegram' : 'Connect Telegram'}
+                  {telegramStatus.paired ? 'Telegram' : t('settings:channels.connectTelegram')}
                 </DialogTitle>
                 <DialogDescription>
-                  Nod replies only in your private chat with the bot, not in groups.
+                  {t('settings:channels.telegramWizardDescription')}
                 </DialogDescription>
                 <TelegramSetup
                   setup={telegramSetup}
@@ -787,7 +780,7 @@ export function Channels() {
                       disabled={busy || resuming}
                       onClick={() => confirmDisconnect('telegram')}
                     >
-                      Disconnect
+                      {t('settings:channels.disconnect')}
                     </Button>
                   )}
                   {loadError && (
@@ -796,7 +789,7 @@ export function Channels() {
                       disabled={loading || busy || resuming}
                       onClick={() => void load()}
                     >
-                      {loading ? 'Retrying…' : 'Retry loading'}
+                      {loading ? 'Retrying…' : t('settings:channels.retryLoading')}
                     </Button>
                   )}
                 </DialogActions>
@@ -845,8 +838,8 @@ export function Channels() {
                 <DialogTitle>{whatsappSteps[step]}</DialogTitle>
                 <DialogDescription>
                   {step === 0
-                    ? 'Connect in a few small steps. Nod checks your credentials before saving.'
-                    : 'Credentials stay in this secure form, outside the conversation.'}
+                    ? t('settings:channels.cloudFirstDescription')
+                    : t('settings:channels.cloudLaterDescription')}
                 </DialogDescription>
                 {error && <Notice>{error}</Notice>}
                 <form onSubmit={(event) => void submit(event)}>
@@ -875,7 +868,7 @@ export function Channels() {
                       {busy
                         ? 'Verifying…'
                         : step === whatsappSteps.length - 1
-                          ? 'Verify and save'
+                          ? t('settings:channels.verifyAndSave')
                           : 'Continue'}
                       {!busy && step < whatsappSteps.length - 1 && <ArrowRightIcon />}
                     </Button>

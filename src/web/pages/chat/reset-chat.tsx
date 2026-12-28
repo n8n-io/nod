@@ -12,8 +12,11 @@ import {
 import { Notice } from '../../ui/notice';
 import { Tooltip } from '../../ui/tooltip';
 import { errorMessage } from '../../lib/api';
+import { useTranslation } from 'react-i18next';
 
 export function ResetChat({ onReset }: { onReset(): Promise<unknown> }) {
+  const { t } = useTranslation('common');
+
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -31,31 +34,33 @@ export function ResetChat({ onReset }: { onReset(): Promise<unknown> }) {
   }
   return (
     <AlertDialog open={open} onOpenChange={(value) => !busy && setOpen(value)}>
-      <Tooltip content="Reset chat">
+      <Tooltip content={t('common:chat.resetTooltip')}>
         <AlertDialogTrigger
           render={
-            <Button variant="ghost" square aria-label="Reset chat" onClick={() => setError('')} />
+            <Button
+              variant="ghost"
+              square
+              aria-label={t('common:chat.resetTooltip')}
+              onClick={() => setError('')}
+            />
           }
         >
           <ArrowCounterClockwiseIcon size="nav" />
         </AlertDialogTrigger>
       </Tooltip>
       <DialogContent>
-        <DialogTitle>Reset chat?</DialogTitle>
+        <DialogTitle>{t('common:chat.resetTitle')}</DialogTitle>
         <DialogDescription>
-          Starts an empty chat and forgets every memory note and learned skill.
-          <span>
-            Running work stops. Past tasks, files, connected accounts, schedules and settings stay.
-            Dev mode only.
-          </span>
+          {t('common:chat.resetBody')}
+          <span>{t('common:chat.resetBody2')}</span>
         </DialogDescription>
         {error && <Notice kind="error">{error}</Notice>}
         <DialogActions>
           <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
-            Cancel
+            {t('common:cancel')}
           </Button>
           <Button variant="destructive" disabled={busy} onClick={() => void reset()}>
-            {busy ? 'Resetting…' : 'Reset chat'}
+            {busy ? 'Resetting…' : t('common:chat.resetTooltip')}
           </Button>
         </DialogActions>
       </DialogContent>

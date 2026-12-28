@@ -8,9 +8,11 @@ import { Notice } from '../ui/notice';
 import { becauseText } from '../../shared/trust';
 import { vaultActivityTitle, vaultReasons as reasons } from '../../shared/vault-activity';
 import './vault-details.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 function pill(entry: VaultActivityEntry): [string, string] {
-  if (entry.action === 'asked') return ['Not used', 'is-held'];
+  if (entry.action === 'asked') return [i18n.t('common:vaultActivity.notUsed'), 'is-held'];
   if (entry.action === 'held') return [`Held: ${reasons[entry.reason].toLowerCase()}`, 'is-held'];
   if (['always', 'allowed', 'code_typed', 'said_yes'].includes(entry.reason))
     return [reasons[entry.reason], 'is-approved'];
@@ -95,6 +97,8 @@ export function VaultActivityPages({
   item?: string;
   opener?(entry: VaultActivityEntry): (() => void) | undefined;
 }) {
+  const { t } = useTranslation('common');
+
   const [more, setMore] = useState<VaultActivityEntry[]>([]);
   const [next, setNext] = useState(activity.next);
   const [loading, setLoading] = useState(false);
@@ -137,7 +141,7 @@ export function VaultActivityPages({
       {error && <Notice>{error}</Notice>}
       {next && (
         <Button variant="ghost" disabled={loading} onClick={() => void load()}>
-          Show earlier
+          {t('common:vaultActivity.showEarlier')}
         </Button>
       )}
     </>

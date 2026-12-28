@@ -6,6 +6,7 @@ import { LiveLine } from '../../components/live-line';
 import type { Bot } from '../../lib/bots';
 import { Tooltip } from '../../ui/tooltip';
 import './working.css';
+import { useTranslation } from 'react-i18next';
 
 const asksYou = (task: Task) => task.status === 'needs_you' || task.status === 'failed';
 const askWords = (task: Task) =>
@@ -98,16 +99,18 @@ export function Working({
   writing?: boolean;
   quiet?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   const found = items.find((item) => !item.background && !item.taskId);
   const chat = found?.doing === 'queued' ? undefined : found;
   const thinking = !writing && (Boolean(found) || sending);
   const receipt = items.some((item) => !item.background && !item.taskId && item.received)
-    ? 'Got your message. I’ll read it after this step.'
+    ? t('common:liveLine.gotMessage')
     : null;
   const lead = tasks[0];
   if (!thinking && !label && !receipt && !writing && lead)
     return (
-      <div className="thinking">
+      <div className={t('common:trace.thinking')}>
         <WorkingAvatar chat={bot} tasks={tasks.slice(1)} />
         <div className="working-details">
           <div className="working-text">
@@ -118,7 +121,7 @@ export function Working({
     );
   if (!thinking && !label && !receipt && !found) return null;
   return (
-    <div className="thinking" hidden={!thinking && !label && !receipt}>
+    <div className={t('common:trace.thinking')} hidden={!thinking && !label && !receipt}>
       <WorkingAvatar chat={bot} tasks={tasks} />
       <div className="working-details">
         <div className="working-text">

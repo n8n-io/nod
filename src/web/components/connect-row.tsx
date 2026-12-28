@@ -4,6 +4,8 @@ import { desktopLinksAvailable } from '../lib/desktop';
 import { clsx as cn } from 'clsx';
 import { Button, ButtonLink } from '../ui/button';
 import './connect-row.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 type SignIn = ReturnType<typeof useAppSignIn>;
 
@@ -47,22 +49,24 @@ export function ConnectRow({
 }
 
 export function signInIssue(signIn: SignIn) {
-  return signIn.pending && signIn.pollFailing ? 'Can’t check sign-in right now.' : '';
+  return signIn.pending && signIn.pollFailing ? i18n.t('settings:apps.signInIssue') : '';
 }
 
 export function SignInActions({ signIn, onRestart }: { signIn: SignIn; onRestart(): void }) {
+  const { t } = useTranslation('common');
+
   const recovery = signIn.stale || signIn.pollFailing;
   return (
     <div className="connect-row-actions" data-recovery={recovery ? true : undefined}>
       <span className="sr-only" role="status">
-        {signIn.pending === 'opening' ? 'Opening sign-in…' : 'Waiting for sign-in…'}
+        {signIn.pending === 'opening' ? t('settings:apps.openingSignIn') : 'Waiting for sign-in…'}
       </span>
       <Button variant="ghost" onClick={signIn.cancel}>
-        Cancel
+        {t('common:cancel')}
       </Button>
       {recovery ? (
         <Button variant="secondary" onClick={onRestart}>
-          Start again
+          {t('settings:apps.startAgain')}
         </Button>
       ) : signIn.pending === 'waiting' &&
         signIn.signInUrl &&
@@ -91,11 +95,11 @@ export function SignInActions({ signIn, onRestart }: { signIn: SignIn; onRestart
             signIn.openSignIn();
           }}
         >
-          Open sign-in
+          {t('settings:models.openSignIn')}
         </ButtonLink>
       ) : (
         <Button variant="secondary" disabled>
-          Connecting…
+          {t('settings:apps.connecting')}
         </Button>
       )}
     </div>

@@ -7,6 +7,7 @@ import { Button, buttonVariants } from '../ui/button';
 import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { Notice } from '../ui/notice';
 import './vault-details.css';
+import { useTranslation } from 'react-i18next';
 
 function logins(count: number) {
   return count === 1 ? '1 login' : `${formatNumber(count)} logins`;
@@ -21,6 +22,8 @@ export function VaultImportDialog({
   onOpenChange(open: boolean): void;
   onImported(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const [file, setFile] = useState<{
     name: string;
     logins: ImportedLogin[];
@@ -83,7 +86,7 @@ export function VaultImportDialog({
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="vault-dialog">
-        <DialogTitle>Import passwords</DialogTitle>
+        <DialogTitle>{t('vault:importPasswords')}</DialogTitle>
         {result ? (
           <>
             <DialogDescription>
@@ -109,16 +112,14 @@ export function VaultImportDialog({
             >
               <DialogActions>
                 <Button type="submit" autoFocus>
-                  Done
+                  {t('vault:importDone')}
                 </Button>
               </DialogActions>
             </form>
           </>
         ) : (
           <>
-            <DialogDescription>
-              Export a CSV from Chrome, 1Password or another password manager and choose it here.
-            </DialogDescription>
+            <DialogDescription>{t('vault:importHint')}</DialogDescription>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -128,7 +129,7 @@ export function VaultImportDialog({
               <label
                 className={buttonVariants({ variant: 'secondary', className: 'vault-import-file' })}
               >
-                {file ? file.name : 'Choose file'}
+                {file ? file.name : t('vault:chooseFile')}
                 <input
                   type="file"
                   accept=".csv,text/csv"
@@ -138,7 +139,7 @@ export function VaultImportDialog({
               {file && (
                 <p>
                   {[
-                    file.logins.length ? logins(file.logins.length) : 'No logins in this file',
+                    file.logins.length ? logins(file.logins.length) : t('vault:noFileLogins'),
                     file.unreadable ? `${formatNumber(file.unreadable)} can’t be read` : '',
                     file.unusableKeys
                       ? `${formatNumber(file.unusableKeys)} authenticator ${file.unusableKeys === 1 ? 'key' : 'keys'} Nod can’t use`
@@ -151,7 +152,7 @@ export function VaultImportDialog({
               {error && <Notice>{error}</Notice>}
               <DialogActions>
                 <Button type="submit" disabled={!file?.logins.length || busy}>
-                  Import
+                  {t('vault:import')}
                 </Button>
               </DialogActions>
             </form>

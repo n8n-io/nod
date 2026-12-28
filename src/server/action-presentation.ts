@@ -2,6 +2,7 @@ import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { shorten } from '../shared/text.ts';
+import { ownerText } from './texts.ts';
 
 const apps: Record<string, string> = {
   GMAIL: 'Gmail',
@@ -16,6 +17,12 @@ const apps: Record<string, string> = {
   CHROME: 'Your Chrome',
 };
 
+const appName = (code: string) => {
+  if (code === 'COMPUTER') return ownerText()('common:server.approvals.appComputerUse');
+  if (code === 'CHROME') return ownerText()('common:server.approvals.appYourChrome');
+  return apps[code] ?? `${code[0]}${code.slice(1).toLowerCase()}`;
+};
+
 export function actionTitle(action: string) {
   if (action === 'NOD_read_source') return { app: '', label: 'Read source observations' };
   if (action === 'CONNECTED_HTTP') return { app: '', label: 'Call a connected API' };
@@ -23,12 +30,12 @@ export function actionTitle(action: string) {
   if (action === 'CONNECTED_CLI') return { app: '', label: 'Run a connected command line tool' };
   if (action.startsWith('LOCAL_FILES_'))
     return {
-      app: 'Local files',
+      app: ownerText()('common:server.approvals.appLocalFiles'),
       label: action.slice('LOCAL_FILES_'.length).replaceAll('_', ' ').toLowerCase(),
     };
   const [app, ...words] = action.split('_');
   return {
-    app: apps[app!] ?? `${app![0]}${app!.slice(1).toLowerCase()}`,
+    app: appName(app!),
     label: words.join(' ').toLowerCase(),
   };
 }

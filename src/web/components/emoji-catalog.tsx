@@ -11,6 +11,7 @@ import {
   ForkKnifeIcon,
 } from '../ui/icons';
 import { currentTheme, subscribeTheme } from '../lib/theme';
+import { useTranslation } from 'react-i18next';
 
 const EmojiPicker = (Picker as typeof Picker & { default?: typeof Picker }).default ?? Picker;
 const categoryIcons = {
@@ -32,6 +33,8 @@ export default function EmojiCatalog({
   autoFocus?: boolean;
   skinTones?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   const theme = useSyncExternalStore(subscribeTheme, currentTheme, () => 'light');
   return (
     <EmojiPicker
@@ -42,13 +45,13 @@ export default function EmojiCatalog({
       categoryIcons={categoryIcons}
       autoFocusSearch={autoFocus}
       skinTonesDisabled={!skinTones}
-      searchPlaceholder="Search emoji"
+      searchPlaceholder={t('common:emoji.search')}
       previewConfig={{ showPreview: false }}
       categories={[
-        { category: Categories.SMILEYS_PEOPLE, name: 'Smileys and people' },
-        { category: Categories.ANIMALS_NATURE, name: 'Animals and nature' },
-        { category: Categories.FOOD_DRINK, name: 'Food and drink' },
-        { category: Categories.TRAVEL_PLACES, name: 'Travel and places' },
+        { category: Categories.SMILEYS_PEOPLE, name: t('common:emoji.categories.smileysPeople') },
+        { category: Categories.ANIMALS_NATURE, name: t('common:emoji.categories.animalsNature') },
+        { category: Categories.FOOD_DRINK, name: t('common:emoji.categories.foodDrink') },
+        { category: Categories.TRAVEL_PLACES, name: t('common:emoji.categories.travelPlaces') },
         { category: Categories.ACTIVITIES, name: 'Activities' },
         { category: Categories.OBJECTS, name: 'Objects' },
         { category: Categories.SYMBOLS, name: 'Symbols' },

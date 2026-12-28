@@ -12,6 +12,8 @@ import { CalendarDotsIcon, CheckIcon, CaretRightIcon, ListChecksIcon } from '../
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import './bot-work.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 export type WorkView =
   | { kind: 'tasks' }
@@ -122,9 +124,13 @@ function scheduleTiming(schedule: Schedule, dateFormat: ReturnType<typeof useDat
     schedule.kind === 'once'
       ? schedule.runAt
         ? scheduleDate(schedule.runAt, schedule.timeZone, dateFormat)
-        : 'One time'
+        : i18n.t('settings:schedules.oneTime')
       : scheduleLabel(schedule.cron ?? '', dateFormat);
-  return [!schedule.enabled && 'Paused', schedule.needsInstruction && 'Review instruction', timing]
+  return [
+    !schedule.enabled && 'Paused',
+    schedule.needsInstruction && i18n.t('settings:schedules.reviewInstruction'),
+    timing,
+  ]
     .filter(Boolean)
     .join(' · ');
 }
@@ -173,6 +179,8 @@ export function PanelWork({
   onOpen(view: WorkView): void;
   onAsk(text: string): void;
 }) {
+  const { t } = useTranslation('common');
+
   const dateFormat = useDateFormat();
   const schedules = usePageData<Schedule[]>(schedulesPath);
   const work = sortWork(tasks, botId);
@@ -181,16 +189,16 @@ export function PanelWork({
   const more = work.open.length - shown;
   return (
     <>
-      <section className="work-section" aria-label="Tasks">
+      <section className="work-section" aria-label={t('settings:tasks.heading')}>
         <div className="work-section-head">
-          <h3>Tasks</h3>
+          <h3>{t('settings:tasks.heading')}</h3>
           {(work.open.length > 0 || work.done.length > 0) && (
             <button
               type="button"
               className="work-section-link"
               onClick={() => onOpen({ kind: 'tasks' })}
             >
-              See all
+              {t('settings:tasks.seeAll')}
             </button>
           )}
         </div>
@@ -218,7 +226,11 @@ export function PanelWork({
         ) : (
           <EmptyCard
             icon={<ListChecksIcon />}
-            title={work.done.length ? 'Nothing running' : 'No tasks yet'}
+            title={
+              work.done.length
+                ? t('settings:tasks.nothingRunning')
+                : t('settings:tasks.emptyPanelTitle')
+            }
             text={`Bigger jobs like research or a booking run here while you chat. ${name} asks when it needs you.`}
           />
         )}
@@ -229,15 +241,15 @@ export function PanelWork({
           </button>
         )}
       </section>
-      <section className="work-section" aria-label="Scheduled">
+      <section className="work-section" aria-label={t('nav:scheduled')}>
         <div className="work-section-head">
-          <h3>Scheduled</h3>
+          <h3>{t('nav:scheduled')}</h3>
           <button
             type="button"
             className="work-section-link"
             onClick={() => onOpen({ kind: 'schedules' })}
           >
-            Manage
+            {t('settings:schedules.manage')}
           </button>
         </div>
         {schedules.error && !schedules.data ? (
@@ -268,7 +280,7 @@ export function PanelWork({
         ) : (
           <EmptyCard
             icon={<CalendarDotsIcon />}
-            title="Create your first schedule"
+            title={t('settings:tasks.emptyTitle')}
             text={`${name} can do something for you every day or week.`}
             onClick={() => onAsk(newPlanPrompt)}
           />

@@ -14,6 +14,8 @@ import { analyticsForCurrentSession } from '../lib/analytics';
 import { attachmentKind, textPreviewBytes } from '../lib/attachment-kind';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { exportFile, exportFormats, tabSeparated } from '../lib/convert';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 export const AttachTargets = createContext<{
   bots: Bot[];
@@ -47,6 +49,8 @@ export function FileActions({
   item: ImagePreview;
   location?: 'message' | 'drawer';
 }) {
+  const { t } = useTranslation('common');
+
   const attachTargets = useContext(AttachTargets);
   const artifact = artifactFromPreview(item);
   const kind = attachmentKind(item.mimeType ?? '', item.name) ?? 'file';
@@ -103,7 +107,7 @@ export function FileActions({
     return () => target.removeEventListener('contextmenu', open);
   }, [item.id, item.url, item.downloadUrl, image]);
   useEffect(() => {
-    if (!notice || notice === 'Saved to Downloads') return;
+    if (!notice || notice === i18n.t('common:fileActions.savedToDownloads')) return;
     const timer = setTimeout(() => setNotice(''), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
@@ -123,9 +127,9 @@ export function FileActions({
       : undefined;
   const original =
     kind === 'html'
-      ? 'HTML file'
+      ? t('common:fileActions.htmlFile')
       : kind === 'markdown'
-        ? 'Markdown file'
+        ? t('common:fileActions.markdownFile')
         : kind === 'spreadsheet'
           ? `${/\.ods$/i.test(item.name) || artifact.mimeType.includes('opendocument') ? 'OpenDocument' : 'Excel'} file`
           : `${tabSeparated(item.name, artifact.mimeType) ? 'TSV' : 'CSV'} file`;
@@ -170,7 +174,7 @@ export function FileActions({
       } else if (action === 'copy') {
         await copyImage(artifact.url);
         capture('artifact_action', { kind, location, action: 'copy' });
-        if (activeId.current === id) setNotice('Image copied');
+        if (activeId.current === id) setNotice(i18n.t('common:fileActions.imageCopied'));
       } else {
         await desktopFileAction(artifact.id, action as 'save' | 'open' | 'show' | 'prepare');
         if (action === 'save') capture('artifact_action', { kind, location, action: 'download' });
@@ -180,7 +184,8 @@ export function FileActions({
             location,
             action: action === 'open' ? 'open' : 'reveal',
           });
-        if (activeId.current === id) setNotice(action === 'save' ? 'Saved to Downloads' : '');
+        if (activeId.current === id)
+          setNotice(action === 'save' ? i18n.t('common:fileActions.savedToDownloads') : '');
       }
     } catch (cause) {
       if (activeId.current === id) setNotice(errorMessage(cause));
@@ -212,7 +217,7 @@ export function FileActions({
           <ActionMenu
             label={`Use ${item.name} in message`}
             trigger={
-              <Button variant="ghost" square title="Add to message">
+              <Button variant="ghost" square title={t('common:fileActions.addToMessage')}>
                 <PlusIcon />
               </Button>
             }
@@ -229,7 +234,7 @@ export function FileActions({
             variant="ghost"
             square
             aria-label={`Use ${item.name} in message`}
-            title="Add to message"
+            title={t('common:fileActions.addToMessage')}
             onClick={() => attach()}
           >
             <PlusIcon />
@@ -241,7 +246,7 @@ export function FileActions({
             square
             disabled={busy}
             aria-label={`Copy image ${item.name}`}
-            title="Copy image"
+            title={t('common:fileActions.copyImage')}
             onClick={() => void run('copy')}
           >
             <CopyIcon />
@@ -251,7 +256,12 @@ export function FileActions({
           <ActionMenu
             label={`Download ${item.name}`}
             trigger={
-              <Button variant="ghost" square title="Download" disabled={busy}>
+              <Button
+                variant="ghost"
+                square
+                title={t('common:attachment.download')}
+                disabled={busy}
+              >
                 <DownloadSimpleIcon />
               </Button>
             }
@@ -282,7 +292,7 @@ export function FileActions({
             square
             disabled={busy}
             aria-label={`Save ${item.name}`}
-            title="Save to Downloads"
+            title={t('common:fileActions.saveToDownloads')}
             onClick={(event) =>
               void run('save', event.detail === 0 ? event.currentTarget : undefined)
             }
@@ -293,7 +303,7 @@ export function FileActions({
           <ButtonLink
             variant="ghost"
             square
-            title="Download file"
+            title={t('common:fileActions.downloadFile')}
             href={artifact.url}
             download={item.name}
             aria-label={`Download ${item.name}`}
@@ -307,7 +317,7 @@ export function FileActions({
             square
             disabled={busy}
             aria-label={`File actions for ${item.name}`}
-            title="More file actions"
+            title={t('common:fileActions.more')}
             onClick={() => void menu()}
           >
             <ListBulletsIcon />
@@ -351,13 +361,13 @@ export function FileActions({
             }}
           >
             {notice}
-            {notice === 'Saved to Downloads' && (
+            {notice === t('common:fileActions.savedToDownloads') && (
               <>
                 <Button type="button" variant="ghost" onClick={() => void run('open')}>
-                  Open
+                  {t('common:fileActions.open')}
                 </Button>
                 <Button type="button" variant="ghost" onClick={() => void run('show')}>
-                  Show in folder
+                  {t('common:fileActions.showInFolder')}
                 </Button>
               </>
             )}

@@ -10,6 +10,7 @@ import { StickerPlayer } from './media-players';
 import { AttachmentVideo } from './attachment-video';
 import { Button } from '../ui/button';
 import './attachment-images.css';
+import { useTranslation } from 'react-i18next';
 
 export interface ImagePreview {
   id: string;
@@ -77,6 +78,8 @@ function StickerVideo({ item }: { item: ImagePreview }) {
 }
 
 export function ImageGallery({ images }: { images: ImagePreview[] }) {
+  const { t } = useTranslation('common');
+
   images = images.filter(
     (image) =>
       ownedArtifactUrl(image.url) && attachmentKind(image.mimeType ?? 'image/png', image.name),
@@ -117,7 +120,7 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                   variant="ghost"
                   square
                   aria-label={`Open ${image.name} in gallery`}
-                  title="Open in gallery"
+                  title={t('common:attachmentImages.gallery')}
                   onClick={(event) =>
                     drawer.open(image.id, {
                       element: event.currentTarget,

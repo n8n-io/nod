@@ -17,6 +17,7 @@ import { Button } from '../../ui/button';
 import { ActionMenuItem, ActionMenuPopup, ActionMenuRadioItem } from '../../ui/action-menu';
 import '../audio-player.css';
 import './voice-recorder.css';
+import { useTranslation } from 'react-i18next';
 
 export function MicrophonePicker({
   recorder,
@@ -33,6 +34,8 @@ export function MicrophonePicker({
   setupOpen: boolean;
   onSetupOpenChange(open: boolean): void;
 }) {
+  const { t } = useTranslation('common');
+
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
   const selected = recorder.microphones.find((device) => device.deviceId === recorder.microphoneId);
@@ -67,20 +70,20 @@ export function MicrophonePicker({
           {children}
         </ContextMenu.Trigger>
         <ActionMenuPopup
-          label="Microphone"
+          label={t('common:voiceRecorder.microphone')}
           className="microphone-picker"
           anchor={anchor}
           side="top"
           data-analytics-private
         >
-          <p className="microphone-picker-heading">Microphone</p>
+          <p className="microphone-picker-heading">{t('common:voiceRecorder.microphone')}</p>
           {recorder.microphoneAccess ? (
             <Menu.RadioGroup
               value={selected?.deviceId ?? ''}
               onValueChange={recorder.selectMicrophone}
             >
-              <ActionMenuRadioItem value="" aria-label="System default">
-                <span className="microphone-label">System default</span>
+              <ActionMenuRadioItem value="" aria-label={t('common:voiceRecorder.systemDefault')}>
+                <span className="microphone-label">{t('common:voiceRecorder.systemDefault')}</span>
               </ActionMenuRadioItem>
               {recorder.microphones.map((device, index) => {
                 const label = device.label || `Microphone ${index + 1}`;
@@ -97,7 +100,7 @@ export function MicrophonePicker({
             </Menu.RadioGroup>
           ) : (
             <ActionMenuItem
-              aria-label="Allow microphone access"
+              aria-label={t('common:voiceRecorder.allowAccess')}
               closeOnClick={false}
               disabled={recorder.discovering}
               onClick={() => void recorder.discoverMicrophones()}
@@ -107,7 +110,9 @@ export function MicrophonePicker({
               ) : (
                 <MicrophoneIcon size="sm" />
               )}
-              {recorder.discovering ? 'Waiting for permission…' : 'Allow microphone access'}
+              {recorder.discovering
+                ? t('common:voiceRecorder.waitingPermission')
+                : t('common:voiceRecorder.allowAccess')}
             </ActionMenuItem>
           )}
           {recorder.microphoneFailure && <p role="alert">{recorder.microphoneFailure}</p>}
@@ -125,7 +130,7 @@ export function MicrophonePicker({
             <Popover.Popup
               className="microphone-setup"
               data-analytics-private
-              aria-label="Audio messages"
+              aria-label={t('common:voiceRecorder.audioMessages')}
             >
               {setup}
             </Popover.Popup>
@@ -175,6 +180,8 @@ function RecordingPreview({
   recording: NonNullable<ReturnType<typeof useVoiceRecorder>['recording']>;
   levels: number[];
 }) {
+  const { t } = useTranslation('common');
+
   const audio = useRef<HTMLAudioElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -199,7 +206,11 @@ function RecordingPreview({
     setWaiting(false);
   }
   return (
-    <div className="recording-preview" role="group" aria-label="Preview recording">
+    <div
+      className="recording-preview"
+      role="group"
+      aria-label={t('common:voiceRecorder.previewGroup')}
+    >
       <audio
         ref={audio}
         src={recording.url}
@@ -231,7 +242,11 @@ function RecordingPreview({
         ref={playButton}
         type="button"
         className="audio-player-play"
-        aria-label={playing ? 'Pause recording' : 'Play recording'}
+        aria-label={
+          playing
+            ? t('common:voiceRecorder.pauseRecording')
+            : t('common:voiceRecorder.playRecording')
+        }
         onClick={() => {
           const element = audio.current;
           if (!element) return;
@@ -280,7 +295,7 @@ function RecordingPreview({
           <RecordingWaveform levels={levels} progress={progress} />
         </RecordingSeek>
       </Suspense>
-      {failed && <p role="alert">Preview unavailable. You can still send this recording.</p>}
+      {failed && <p role="alert">{t('common:voiceRecorder.previewFailed')}</p>}
     </div>
   );
 }
@@ -300,6 +315,8 @@ export function VoiceRecorder({
   onCancel?(): void;
   onDiscard(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const discardButton = useRef<HTMLButtonElement>(null);
   const sampledAt = useRef(-1);
   const [levels, setLevels] = useState<number[]>([]);
@@ -318,19 +335,27 @@ export function VoiceRecorder({
   }, [phase, elapsed, level]);
   if (phase === 'idle') return null;
   return (
-    <section className="voice-recorder" aria-label="Audio message" data-analytics-private>
+    <section
+      className="voice-recorder"
+      aria-label={t('common:voiceRecorder.audioMessageGroup')}
+      data-analytics-private
+    >
       <div className="voice-recorder-bar">
         {preview ? (
           <RecordingPreview key={recording.url} recording={recording} levels={levels} />
         ) : phase === 'recording' ? (
           <div className="voice-recorder-input">
             <span className="voice-recorder-dot" aria-hidden="true" />
-            <span className="voice-recorder-time" role="timer" aria-label="Recording duration">
+            <span
+              className="voice-recorder-time"
+              role="timer"
+              aria-label={t('common:voiceRecorder.recordingDuration')}
+            >
               {recordingTime(elapsed)}
             </span>
             <Meter.Root
               className="voice-recorder-level"
-              aria-label="Microphone input level"
+              aria-label={t('common:voiceRecorder.inputLevel')}
               value={Math.round(level * 100)}
             >
               <RecordingWaveform levels={[...Array<number>(64).fill(0), ...levels].slice(-64)} />
@@ -341,12 +366,12 @@ export function VoiceRecorder({
             <CircleNotchIcon className="spin" />
             <span>
               {phase === 'requesting'
-                ? 'Waiting for microphone…'
+                ? t('common:voiceRecorder.waitingMic')
                 : preparing
                   ? `Preparing audio messages${progress === undefined ? '…' : ` · ${progress}%`}`
                   : sending
                     ? 'Sending…'
-                    : 'Preparing audio…'}
+                    : t('common:voiceRecorder.preparingAudio')}
             </span>
           </div>
         )}
@@ -358,17 +383,17 @@ export function VoiceRecorder({
             square
             aria-label={
               preparing
-                ? 'Cancel sending'
+                ? t('common:voiceRecorder.cancelSending')
                 : phase === 'requesting'
-                  ? 'Cancel recording'
-                  : 'Discard recording'
+                  ? t('common:voiceRecorder.cancelRecording')
+                  : t('common:voiceRecorder.discardRecording')
             }
             title={
               preparing
-                ? 'Cancel sending'
+                ? t('common:voiceRecorder.cancelSending')
                 : phase === 'requesting'
-                  ? 'Cancel recording'
-                  : 'Discard recording'
+                  ? t('common:voiceRecorder.cancelRecording')
+                  : t('common:voiceRecorder.discardRecording')
             }
             onClick={preparing ? onCancel : onDiscard}
             disabled={sending && !preparing}
@@ -383,11 +408,13 @@ export function VoiceRecorder({
 }
 
 export function VoiceSetup({ error, onRetry }: { error: string; onRetry(): void }) {
+  const { t } = useTranslation('common');
+
   return (
     <div className="voice-setup">
       <p role="alert">{error}</p>
       <Button type="button" onClick={onRetry}>
-        Try again
+        {t('common:tryAgain')}
       </Button>
     </div>
   );

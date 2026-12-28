@@ -43,10 +43,12 @@ import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analyti
 import { AttachmentVideo } from './attachment-video';
 import { usePresentations } from '../hooks/use-presentations';
 import './artifact-drawer.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 const viewModes = [
-  { value: 'preview', label: 'Preview', icon: <EyeIcon /> },
-  { value: 'code', label: 'Code', icon: <CodeIcon /> },
+  { value: 'preview', label: i18n.t('common:artifactDrawer.preview'), icon: <EyeIcon /> },
+  { value: 'code', label: i18n.t('common:artifactDrawer.code'), icon: <CodeIcon /> },
 ] as const;
 
 const minimumWidth = 360;
@@ -109,6 +111,8 @@ const ArtifactView = memo(function ArtifactView({
   stage: string;
   onSaved?(artifact: Artifact): void;
 }) {
+  const { t } = useTranslation('common');
+
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
   const kind = attachmentKind(item.mimeType ?? '', item.name);
@@ -135,7 +139,8 @@ const ArtifactView = memo(function ArtifactView({
         <SharedMessageCard item={item} />
       </div>
     );
-  if (!kind) return <PreviewUnavailable item={item} message="No preview for this file type" />;
+  if (!kind)
+    return <PreviewUnavailable item={item} message={t('common:preview.noPreviewForType')} />;
   if (kind === 'sticker')
     return (
       <div className="artifact-stage is-sticker">
@@ -214,7 +219,7 @@ export default function ArtifactDrawer({
   onSaved,
   visible = true,
   fullView = false,
-  besideLabel = 'Show chat',
+  besideLabel = i18n.t('common:artifactDrawer.showChat'),
 }: {
   visible?: boolean;
   fullView?: boolean;
@@ -225,6 +230,8 @@ export default function ArtifactDrawer({
   onClose(): void;
   onSaved?(previousId: string, artifact: Artifact): void;
 }) {
+  const { t } = useTranslation('common');
+
   const root = useRef<HTMLElement>(null);
   const mounted = useRef(false);
   const [pageWidth, setPageWidth] = useState(0);
@@ -458,7 +465,7 @@ export default function ArtifactDrawer({
           className="artifact-drawer-resize"
           role="separator"
           aria-orientation="vertical"
-          aria-label="Resize preview"
+          aria-label={t('common:artifactDrawer.resizePreview')}
           aria-valuemin={minimumWidth}
           aria-valuemax={Math.max(minimumWidth, pageWidth - reserve)}
           aria-valuenow={docked}
@@ -500,7 +507,7 @@ export default function ArtifactDrawer({
                     filter="files"
                     plain
                     className="artifact-drawer-picker"
-                    aria-label="Choose a file"
+                    aria-label={t('common:artifactDrawer.chooseFile')}
                     title={current.name}
                     options={items.map((item) => ({ value: item.id, label: item.name }))}
                     value={current.id}
@@ -517,7 +524,7 @@ export default function ArtifactDrawer({
           <div className="artifact-drawer-actions">
             {modes && (
               <SegmentedControl
-                aria-label="View"
+                aria-label={t('common:artifactDrawer.viewAria')}
                 iconOnly
                 value={mode}
                 options={viewModes}
@@ -529,8 +536,8 @@ export default function ArtifactDrawer({
                 <Button
                   variant="ghost"
                   square
-                  aria-label="Previous file"
-                  title="Previous file"
+                  aria-label={t('common:artifactDrawer.previous')}
+                  title={t('common:artifactDrawer.previous')}
                   shortcut="←"
                   disabled={index <= 0}
                   onClick={() => move(index - 1)}
@@ -543,8 +550,8 @@ export default function ArtifactDrawer({
                 <Button
                   variant="ghost"
                   square
-                  aria-label="Next file"
-                  title="Next file"
+                  aria-label={t('common:artifactDrawer.next')}
+                  title={t('common:artifactDrawer.next')}
                   shortcut="→"
                   disabled={index >= items.length - 1}
                   onClick={() => move(index + 1)}
@@ -557,8 +564,8 @@ export default function ArtifactDrawer({
               <Button
                 variant="ghost"
                 square
-                aria-label={copied ? 'Copied' : 'Copy contents'}
-                title={copied ? 'Copied' : 'Copy contents'}
+                aria-label={copied ? 'Copied' : t('common:artifactDrawer.copyContents')}
+                title={copied ? 'Copied' : t('common:artifactDrawer.copyContents')}
                 onClick={() => void copy()}
               >
                 {copied ? <CheckIcon /> : <CopyIcon />}
@@ -570,9 +577,9 @@ export default function ArtifactDrawer({
                 variant="ghost"
                 square
                 className="artifact-drawer-expand"
-                aria-label={expanded ? besideLabel : 'Full width'}
+                aria-label={expanded ? besideLabel : t('common:artifactDrawer.fullWidth')}
                 aria-pressed={expanded}
-                title={expanded ? besideLabel : 'Full width'}
+                title={expanded ? besideLabel : t('common:artifactDrawer.fullWidth')}
                 onClick={() => setExpanded((value) => !value)}
               >
                 {expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}
@@ -581,8 +588,8 @@ export default function ArtifactDrawer({
             <Button
               variant="ghost"
               square
-              aria-label="Close preview"
-              title="Close"
+              aria-label={t('common:artifactDrawer.closePreview')}
+              title={t('common:close')}
               shortcut="Esc"
               onClick={close}
             >

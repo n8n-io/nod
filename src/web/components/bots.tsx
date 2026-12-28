@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ContextMenu } from '@base-ui/react/context-menu';
+import { useTranslation } from 'react-i18next';
 import type { Activity, Schedule, Task } from '../../shared/contracts';
 import { botEmojis, pickBotName, type BotOpenSource } from '../../shared/bot-profile';
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
@@ -46,6 +47,7 @@ import { schedulesPath } from '../lib/schedule-reconciliation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import './bots.css';
+import i18n from '../lib/i18n';
 const DesktopUpdateButton = lazy(() =>
   import('./desktop-update-button').then((module) => ({ default: module.DesktopUpdateButton })),
 );
@@ -67,7 +69,7 @@ function plain(event: MouseEvent) {
 function botLine(bot: Bot) {
   if (bot.status === 'needs_you' && bot.question) return `Needs you: ${bot.question}`;
   const last = bot.lastMessage;
-  if (!last) return bot.job || 'No messages yet';
+  if (!last) return bot.job || i18n.t('nav:noMessages');
   return last.from === 'owner' ? `You: ${last.text}` : last.text;
 }
 
@@ -193,6 +195,7 @@ export function BotNav({
   onSettings(trigger: HTMLElement): void;
   rail?: boolean;
 }) {
+  const { t } = useTranslation();
   const known = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Bot>();
@@ -248,15 +251,20 @@ export function BotNav({
     requestAnimationFrame(focus);
   };
   return (
-    <nav className="bot-nav" aria-label="Chats">
+    <nav className="bot-nav" aria-label={t('nav:chats')}>
       <div className="bot-top">
-        <Button variant="ghost" square aria-label="New nod" onClick={() => newBot('sidebar')}>
+        <Button
+          variant="ghost"
+          square
+          aria-label={t('nav:newNod')}
+          onClick={() => newBot('sidebar')}
+        >
           <PlusIcon aria-hidden="true" />
         </Button>
       </div>
       <Tooltip
         content={rail ? 'Nod' : undefined}
-        detail={nodLine || 'Ask me anything'}
+        detail={nodLine || t('nav:askMeAnything')}
         side="right"
       >
         <a
@@ -279,12 +287,12 @@ export function BotNav({
                   history={false}
                 />
               ) : (
-                nodLine || 'Ask me anything'
+                nodLine || t('nav:askMeAnything')
               )}
             </span>
           </span>
-          {nodWorking && <span className="sr-only">Working</span>}
-          {nodUnread && <span className="sr-only">Unread</span>}
+          {nodWorking && <span className="sr-only">{t('nav:working')}</span>}
+          {nodUnread && <span className="sr-only">{t('nav:unread')}</span>}
           {nodUnread && <span className="bot-dot" aria-hidden="true" style={dotColor('')} />}
         </a>
       </Tooltip>
@@ -336,11 +344,15 @@ export function BotNav({
                               )}
                             </span>
                           </span>
-                          {bot.status === 'working' && <span className="sr-only">Working</span>}
-                          {bot.status === 'needs_you' && <span className="sr-only">Needs you</span>}
+                          {bot.status === 'working' && (
+                            <span className="sr-only">{i18n.t('nav:working')}</span>
+                          )}
+                          {bot.status === 'needs_you' && (
+                            <span className="sr-only">{i18n.t('nav:needsYou')}</span>
+                          )}
                           {isUnread && (
                             <span className="bot-dot" style={dotColor(bot.avatar)}>
-                              <span className="sr-only">Unread</span>
+                              <span className="sr-only">{i18n.t('nav:unread')}</span>
                             </span>
                           )}
                         </ContextMenu.Trigger>
@@ -373,7 +385,7 @@ export function BotNav({
             onClick={link(item.path)}
           >
             <item.icon size="nav" aria-hidden="true" />
-            <span>{item.label}</span>
+            <span>{t(`nav:${item.labelKey}`)}</span>
           </a>
         ))}
         <button
@@ -382,7 +394,7 @@ export function BotNav({
           onClick={(event) => onSettings(event.currentTarget)}
         >
           <GearIcon size="nav" aria-hidden="true" />
-          <span>Settings</span>
+          <span>{t('common:settings')}</span>
         </button>
         {desktopSettingsAvailable() && (
           <Suspense fallback={null}>
@@ -409,8 +421,10 @@ export function ChatTop({
   bot?: Bot;
   toolsRef?(element: HTMLDivElement | null): void;
 }) {
+  const { t } = useTranslation('common');
+
   const panel = useContext(PanelContext);
-  const summary = bot ? bot.job || 'No job yet' : 'Your main assistant';
+  const summary = bot ? bot.job || t('nav:noJobYet') : t('nav:mainAssistant');
   return (
     <header className="chat-top">
       <h1 className="chat-pill-wrap">
@@ -439,7 +453,7 @@ export function ChatTop({
               {panel.needs > 0 ? (
                 <>
                   <span className="chat-pill-dot" aria-hidden="true" />
-                  {panel.needs === 1 ? 'Needs you' : `${panel.needs} need you`}
+                  {panel.needs === 1 ? t('nav:needsYou') : `${panel.needs} need you`}
                 </>
               ) : (
                 <>
@@ -457,6 +471,8 @@ export function ChatTop({
 }
 
 function PendingDialog({ onClose }: { onClose(): void }) {
+  const { t } = useTranslation('common');
+
   return (
     <Dialog
       open
@@ -465,7 +481,7 @@ function PendingDialog({ onClose }: { onClose(): void }) {
       }}
     >
       <DialogContent aria-describedby={undefined}>
-        <DialogTitle className="sr-only">Loading…</DialogTitle>
+        <DialogTitle className="sr-only">{t('common:loading')}</DialogTitle>
         <Loading />
       </DialogContent>
     </Dialog>
@@ -688,6 +704,8 @@ function BotPanel({
   onClose(): void;
   onClosed(): void;
 }) {
+  const { t } = useTranslation('common');
+
   useEffect(() => {
     if (dialogOpen) return;
     const key = (event: globalThis.KeyboardEvent) => {
@@ -698,7 +716,7 @@ function BotPanel({
     return () => document.removeEventListener('keydown', key);
   }, [onClose, dialogOpen]);
   const close = (
-    <Button variant="ghost" square aria-label="Close settings" onClick={onClose}>
+    <Button variant="ghost" square aria-label={t('nav:closeSettings')} onClick={onClose}>
       <XIcon aria-hidden="true" />
     </Button>
   );

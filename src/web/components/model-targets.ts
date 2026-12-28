@@ -1,3 +1,4 @@
+import i18n from '../lib/i18n';
 import type { Schedule, Task } from '../../shared/contracts';
 import type { Bot } from '../../shared/bots';
 import {
@@ -15,19 +16,11 @@ import { schedulesPath } from '../lib/schedule-reconciliation';
 import type { ModelTarget } from './models';
 
 export const workUsagePath = '/api/usage/work';
-export const kindNames: Record<WorkKind, string> = {
-  chat: 'chat',
-  schedule: 'schedules',
-  background: 'Nod’s own work',
-};
-
 export function modelOf(data: ModelsResponse, choice: ModelSelection | null | undefined) {
   return data.connections
     .find((item) => item.id === choice?.connectionId)
     ?.models.find((item) => item.id === choice?.modelId);
 }
-
-export const unavailableLabel = 'an unavailable model';
 
 export function kept(data: ModelsResponse, choice: ModelSelection | null | undefined) {
   return choice && data.connections.some((item) => item.id === choice.connectionId) ? choice : null;
@@ -71,12 +64,18 @@ export function laneTarget(
 ): ModelTarget {
   const value = data.routes?.[lane] ?? null;
   return {
-    title: 'Model for schedules and tasks',
+    title: i18n.t('settings:models.schedulesAndTasksTitle'),
     value: value === 'light' ? value : kept(data, value),
     defaults: [
-      { value: null, label: 'Same as chat', model: data.selection },
+      { value: null, label: i18n.t('settings:models.sameAsChat'), model: data.selection },
       ...(data.light
-        ? [{ value: 'light' as const, label: 'Light, picked by Nod', model: data.light }]
+        ? [
+            {
+              value: 'light' as const,
+              label: i18n.t('settings:models.lightPicked'),
+              model: data.light,
+            },
+          ]
         : []),
     ],
     usage,
@@ -86,10 +85,18 @@ export function laneTarget(
 
 export function backupTarget(data: ModelsResponse, index: number): ModelTarget {
   const list = data.backups ?? [];
+  const titles = [
+    i18n.t('settings:models.backup'),
+    i18n.t('settings:models.secondBackup'),
+    i18n.t('settings:models.thirdBackup'),
+  ];
   return {
-    title: ['Backup', 'Second backup', 'Third backup'][index] ?? 'Backup',
+    title: titles[index] ?? titles[0],
     value: list[index] ?? null,
-    defaults: index < list.length ? [{ value: null, label: 'None', model: null }] : [],
+    defaults:
+      index < list.length
+        ? [{ value: null, label: i18n.t('settings:botPanel.none'), model: null }]
+        : [],
     save: (choice) => {
       const next = [...list];
       if (choice && choice !== 'light') next[index] = choice;
@@ -105,12 +112,12 @@ export function scheduleTarget(
   usage: WorkUsage | undefined,
 ): ModelTarget {
   return {
-    title: `Model for ${schedule.title}`,
+    title: i18n.t('settings:models.modelFor', { title: schedule.title }),
     value: kept(data, schedule.model),
     defaults: [
       {
         value: null,
-        label: 'Same as schedules',
+        label: i18n.t('settings:models.sameAsSchedules'),
         model: routeModel(data, 'schedule')?.selection ?? null,
       },
     ],
@@ -134,12 +141,20 @@ export function taskTarget(
   usage: WorkUsage | undefined,
 ): ModelTarget {
   return {
-    title: `Model for ${task.title}`,
+    title: i18n.t('settings:models.modelFor', { title: task.title }),
     value: kept(data, task.model),
     defaults: [
       {
         value: null,
-        label: task.scheduleModel ? 'Same as its schedule' : `Same as ${kindNames[task.work]}`,
+        label: task.scheduleModel
+          ? i18n.t('settings:models.sameAsItsSchedule')
+          : i18n.t(
+              task.work === 'chat'
+                ? 'settings:models.sameAsChat'
+                : task.work === 'schedule'
+                  ? 'settings:models.sameAsSchedules'
+                  : 'settings:models.sameAsBackground',
+            ),
         model: routeModel(data, task.work, { schedule: task.scheduleModel })?.selection ?? null,
       },
     ],
@@ -156,11 +171,11 @@ export function taskTarget(
 
 export function botTarget(data: ModelsResponse, bot: Bot): ModelTarget {
   return {
-    title: `Model for ${bot.name}`,
+    title: i18n.t('settings:models.modelFor', { title: bot.name }),
     value: kept(data, bot.model),
     defaults: [],
     save: async (model) => {
-      if (!model || model === 'light') return 'Choose a model.';
+      if (!model || model === 'light') return i18n.t('settings:models.chooseRequired');
       try {
         await api<Bot>(`/api/bots/${encodeURIComponent(bot.id)}`, {
           method: 'PATCH',

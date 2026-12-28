@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Extension } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { Plugin } from '@tiptap/pm/state';
@@ -24,6 +25,7 @@ interface FeedbackEditorProps {
 
 export const FeedbackEditor = forwardRef<FeedbackEditorHandle, FeedbackEditorProps>(
   function FeedbackEditor({ value, onChange, placeholder, disabled, onSubmit, onUpload }, ref) {
+    const { t } = useTranslation('common');
     const [limitReached, setLimitReached] = useState(false);
     const lastValue = useRef(value);
     const actions = useRef({ onChange, onSubmit, onUpload, placeholder, disabled });
@@ -69,7 +71,7 @@ export const FeedbackEditor = forwardRef<FeedbackEditorHandle, FeedbackEditorPro
       editorProps: {
         attributes: {
           role: 'textbox',
-          'aria-label': 'Your feedback',
+          'aria-label': t('feedback.editorAria'),
           'aria-multiline': 'true',
           'aria-required': 'true',
           class: 'composer-editor feedback-editor message-text',
@@ -122,8 +124,7 @@ export const FeedbackEditor = forwardRef<FeedbackEditorHandle, FeedbackEditorPro
         <EditorFormatting editor={editor} active={!disabled} />
         {limitReached && (
           <p className="feedback-length-error" role="alert">
-            Feedback can contain up to 12,000 characters, including formatting. Shorten it before
-            adding more.
+            {t('feedback.tooLong', { limit: feedbackLimits.text })}
           </p>
         )}
       </>

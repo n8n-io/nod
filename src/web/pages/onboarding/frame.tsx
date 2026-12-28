@@ -2,15 +2,17 @@ import type { ReactNode, Ref } from 'react';
 import { BugIcon } from '../../ui/icons';
 import { onboardingSteps, type OnboardingStep } from '../../../shared/onboarding';
 import { Button } from '../../ui/button';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../lib/i18n';
 
 const stepNames: Record<OnboardingStep, string> = {
-  welcome: 'Welcome to Nod',
+  welcome: i18n.t('common:onboardingFrame.steps.welcome'),
   about: 'About you',
-  email: 'Connect your email',
-  brain: 'Connect an AI provider',
+  email: i18n.t('common:onboardingFrame.steps.email'),
+  brain: i18n.t('common:onboardingFrame.steps.brain'),
   notifications: 'Notifications',
-  privacy: 'Help improve Nod',
-  join: 'Stay up to date',
+  privacy: i18n.t('common:onboardingFrame.steps.privacy'),
+  join: i18n.t('common:onboardingFrame.steps.join'),
 };
 
 export function OnboardingFrame({
@@ -28,6 +30,8 @@ export function OnboardingFrame({
   footer?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useTranslation('common');
+
   const welcome = step === 'welcome';
   const progressSteps = steps.filter((item) => item !== 'welcome');
   const index = progressSteps.findIndex((item) => item === step);
@@ -58,10 +62,10 @@ export function OnboardingFrame({
                 variant="ghost"
                 className="ob-feedback"
                 onClick={onFeedback}
-                aria-label="Report bug"
+                aria-label={t('common:feedback.reportBug')}
               >
                 <BugIcon aria-hidden="true" />
-                <span className="ob-header-label">Report bug</span>
+                <span className="ob-header-label">{t('common:feedback.reportBug')}</span>
               </Button>
             )}
           </div>

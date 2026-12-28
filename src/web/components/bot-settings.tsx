@@ -22,13 +22,21 @@ import { PanelWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import './bot-settings.css';
 import './emoji-picker.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 const EmojiCatalog = lazy(() => import('./emoji-catalog'));
 const BotModel = lazy(() => import('./model-choices').then((m) => ({ default: m.BotModel })));
 function NodModelName() {
   const models = useModels();
   const data = models.data;
-  return <>{data ? (modelOf(data, data.selection)?.name ?? 'Model unavailable') : '…'}</>;
+  return (
+    <>
+      {data
+        ? (modelOf(data, data.selection)?.name ?? i18n.t('settings:botPanel.modelUnavailable'))
+        : '…'}
+    </>
+  );
 }
 
 async function changeBot(id: string, body: object) {
@@ -42,6 +50,8 @@ async function changeBot(id: string, body: object) {
 }
 
 export function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
+  const { t } = useTranslation('common');
+
   const available = useClayAvailable();
   const [open, setOpen] = useState(true);
   const [name, setName] = useState(bot.name);
@@ -102,7 +112,9 @@ export function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
       }}
     >
       <DialogContent className="new-bot-dialog" aria-describedby={undefined}>
-        <DialogTitle>Edit {bot.name}</DialogTitle>
+        <DialogTitle>
+          {t('common:edit')} {bot.name}
+        </DialogTitle>
         <form
           autoComplete="off"
           onSubmit={(event) => {
@@ -113,8 +125,8 @@ export function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
           <div className="new-bot-identity">
             <AvatarField name={name.trim() || bot.name} avatar={avatar} onPick={setAvatar} />
             <Input
-              aria-label="Name"
-              placeholder="Name"
+              aria-label={t('settings:botPanel.name')}
+              placeholder={t('settings:botPanel.name')}
               value={name}
               maxLength={botNameLimit}
               disabled={busy}
@@ -127,7 +139,7 @@ export function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
           {error && <Notice kind="error">{error}</Notice>}
           <DialogActions>
             <Button type="submit" disabled={busy || !name.trim()}>
-              {busy ? 'Saving…' : 'Save'}
+              {busy ? t('common:saving') : t('common:save')}
             </Button>
           </DialogActions>
         </form>
@@ -149,7 +161,7 @@ async function uploadAvatar(dataUrl: string) {
 function resizedImage(file: File) {
   return new Promise<string>((resolve, reject) => {
     if (!/^image\/(png|jpeg|webp)$/.test(file.type))
-      return reject(new Error('Choose a PNG, JPG or WebP image.'));
+      return reject(new Error(i18n.t('settings:botPanel.imageChooseFormat')));
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
@@ -176,15 +188,15 @@ function resizedImage(file: File) {
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('This image could not be read.'));
+      reject(new Error(i18n.t('settings:botPanel.imageUnreadable')));
     };
     image.src = url;
   });
 }
 
 const avatarTabs = [
-  { value: 'emoji', label: 'Emoji' },
-  { value: 'upload', label: 'Upload' },
+  { value: 'emoji', label: i18n.t('settings:botPanel.emoji') },
+  { value: 'upload', label: i18n.t('settings:botPanel.upload') },
 ] as const;
 
 function AvatarMenu({
@@ -196,6 +208,8 @@ function AvatarMenu({
   onCustomize?(): void;
   onClose(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const file = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<'emoji' | 'upload'>('emoji');
   const [busy, setBusy] = useState(false);
@@ -215,7 +229,7 @@ function AvatarMenu({
     <>
       {onCustomize && available && (
         <Button type="button" variant="secondary" onClick={onCustomize}>
-          Customize 3D avatar…
+          {t('settings:botPanel.customize3d')}
         </Button>
       )}
       <Tabs value={tab} onValueChange={setTab}>
@@ -241,17 +255,21 @@ function AvatarMenu({
               onChange={(event) => {
                 const image = event.target.files?.[0];
                 event.target.value = '';
-                if (image) save(resizedImage(image).then(uploadAvatar), 'Avatar updated');
+                if (image)
+                  save(
+                    resizedImage(image).then(uploadAvatar),
+                    i18n.t('settings:botPanel.avatarUpdated'),
+                  );
               }}
             />
             <Button variant="secondary" disabled={busy} onClick={() => file.current?.click()}>
-              Choose image…
+              {t('settings:botPanel.chooseImage')}
             </Button>
-            <span className="avatar-hint">PNG or JPG, square works best.</span>
+            <span className="avatar-hint">{t('settings:botPanel.chooseImageHint')}</span>
           </div>
         </TabsPanel>
       </Tabs>
-      <Popover.Close className="sr-only">Close</Popover.Close>
+      <Popover.Close className="sr-only">{t('common:close')}</Popover.Close>
     </>
   );
 }
@@ -271,6 +289,8 @@ function AvatarField({
   size?: 'lg' | 'hero';
   onPick(next: string): Promise<unknown> | void;
 }) {
+  const { t } = useTranslation('common');
+
   const available = useClayAvailable();
   const [menuOpen, setMenuOpen] = useState(false);
   const [clayOpen, setClayOpen] = useState(false);
@@ -297,7 +317,7 @@ function AvatarField({
         <Popover.Trigger
           className="avatar-button"
           aria-expanded={menuOpen || clayOpen}
-          aria-label="Change avatar"
+          aria-label={t('settings:botPanel.changeAvatar')}
           onContextMenu={(event) => {
             if (!available) return;
             event.preventDefault();
@@ -319,7 +339,7 @@ function AvatarField({
           <Popover.Positioner align="start" sideOffset={6} collisionPadding={8}>
             <Popover.Popup
               className="avatar-menu"
-              aria-label="Change avatar"
+              aria-label={t('settings:botPanel.changeAvatar')}
               finalFocus={() => !customizing.current}
             >
               <AvatarMenu
@@ -343,6 +363,8 @@ export function CreateBotDialog({
   initial: { name: string; avatar: string; clayAvatar: string; source: BotOpenSource };
   onCreated(bot: Bot): void;
 }) {
+  const { t } = useTranslation('common');
+
   const available = useClayAvailable();
   const [open, setOpen] = useState(true);
   const [name, setName] = useState(initial.name);
@@ -398,7 +420,7 @@ export function CreateBotDialog({
         aria-describedby={undefined}
         finalFocus={() => !createdBot.current}
       >
-        <DialogTitle>Style your Nod</DialogTitle>
+        <DialogTitle>{t('settings:botPanel.styleYourNod')}</DialogTitle>
         <form
           autoComplete="off"
           onSubmit={(event) => {
@@ -410,8 +432,8 @@ export function CreateBotDialog({
             <AvatarField name={name.trim() || 'A'} avatar={avatar} onPick={setAvatar} />
             <Input
               ref={nameInput}
-              aria-label="Name"
-              placeholder="Name"
+              aria-label={t('settings:botPanel.name')}
+              placeholder={t('settings:botPanel.name')}
               value={name}
               onFocus={(event) => event.currentTarget.select()}
               maxLength={botNameLimit}
@@ -425,7 +447,7 @@ export function CreateBotDialog({
           {error && <Notice kind="error">{error}</Notice>}
           <DialogActions>
             <Button type="submit" disabled={busy || !name.trim()}>
-              {busy ? 'Creating…' : 'Create'}
+              {busy ? t('settings:botPanel.creating') : t('settings:botPanel.create')}
             </Button>
           </DialogActions>
         </form>
@@ -435,6 +457,8 @@ export function CreateBotDialog({
 }
 
 function NameField({ bot }: { bot: Bot }) {
+  const { t } = useTranslation('common');
+
   const [value, setValue] = useState(bot.name);
   const editing = useRef(false);
   useEffect(() => {
@@ -455,7 +479,7 @@ function NameField({ bot }: { bot: Bot }) {
       className="panel-name"
       value={value}
       maxLength={botNameLimit}
-      aria-label="Name"
+      aria-label={t('settings:botPanel.name')}
       onFocus={() => (editing.current = true)}
       onChange={(event) => setValue(event.target.value)}
       onBlur={commit}
@@ -472,6 +496,8 @@ function NameField({ bot }: { bot: Bot }) {
 }
 
 function InstructionsRow({ bot }: { bot: Bot }) {
+  const { t } = useTranslation('common');
+
   const [editing, setEditing] = useState(false);
   const text = bot.instructions.trim();
   const words = text ? text.split(/\s+/u).length : 0;
@@ -487,10 +513,10 @@ function InstructionsRow({ bot }: { bot: Bot }) {
       <button
         type="button"
         className="panel-row-head"
-        aria-label="Edit instructions"
+        aria-label={t('settings:botPanel.editInstructions')}
         onClick={() => setEditing(true)}
       >
-        <span>Instructions</span>
+        <span>{t('settings:botPanel.instructions')}</span>
         <span className="panel-row-value">{summary}</span>
         <CaretRightIcon size="sm" aria-hidden="true" className="panel-row-icon" />
       </button>
@@ -500,6 +526,8 @@ function InstructionsRow({ bot }: { bot: Bot }) {
 }
 
 function InstructionsDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
+  const { t } = useTranslation('common');
+
   const [value, setValue] = useState(bot.instructions);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -519,7 +547,7 @@ function InstructionsDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
   return (
     <Dialog open onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogContent className="instructions-dialog">
-        <DialogTitle>Instructions</DialogTitle>
+        <DialogTitle>{t('settings:botPanel.instructions')}</DialogTitle>
         <DialogDescription>
           Tell {bot.name} what to always or never do. Instructions shape its answers but never
           approve an action.
@@ -534,7 +562,7 @@ function InstructionsDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
             value={value}
             rows={10}
             autoFocus
-            aria-label="Instructions"
+            aria-label={t('settings:botPanel.instructions')}
             placeholder="For example, keep answers short and always reply in English"
             maxLength={botInstructionsLimit}
             disabled={busy}
@@ -551,10 +579,10 @@ function InstructionsDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
           {error && <Notice kind="error">{error}</Notice>}
           <DialogActions>
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-              Cancel
+              {t('common:cancel')}
             </Button>
             <Button type="submit" disabled={busy || !changed}>
-              {busy ? 'Saving…' : 'Save'}
+              {busy ? t('common:saving') : t('common:save')}
             </Button>
           </DialogActions>
         </form>
@@ -588,6 +616,8 @@ export function BotPanelContent({
   onOpen(view: WorkView): void;
   onAsk(text: string): void;
 }) {
+  const { t } = useTranslation('common');
+
   const [tab, setTab] = useState<'work' | 'settings'>('work');
   return (
     <>
@@ -613,7 +643,7 @@ export function BotPanelContent({
             ) : (
               <>
                 <h2>Nod</h2>
-                <p>Your main assistant</p>
+                <p>{t('nav:mainAssistant')}</p>
               </>
             )}
           </div>
@@ -624,8 +654,8 @@ export function BotPanelContent({
           label={bot ? `${bot.name} panel` : 'Nod panel'}
           className="panel-tabs"
           items={[
-            { value: 'work', label: 'Tasks' },
-            { value: 'settings', label: 'Settings' },
+            { value: 'work', label: t('settings:tasks.heading') },
+            { value: 'settings', label: t('common:settings') },
           ]}
         />
         <TabsPanel value={tab} className="panel-body">
@@ -642,7 +672,7 @@ export function BotPanelContent({
               <div className="panel-rows">
                 <div className="panel-row">
                   <div className="panel-row-head panel-row-still">
-                    <span>Model</span>
+                    <span>{t('settings:botPanel.model')}</span>
                     <Suspense fallback={null}>
                       <BotModel bot={bot} />
                     </Suspense>
@@ -659,7 +689,7 @@ export function BotPanelContent({
               <div className="panel-rows">
                 <div className="panel-row">
                   <div className="panel-row-head panel-row-still">
-                    <span>Model</span>
+                    <span>{t('settings:botPanel.model')}</span>
                     <span className="panel-row-value">
                       <NodModelName />
                     </span>
@@ -667,14 +697,16 @@ export function BotPanelContent({
                 </div>
                 <div className="panel-row">
                   <div className="panel-row-head panel-row-still">
-                    <span>Apps</span>
-                    <span className="panel-row-value">All connected apps</span>
+                    <span>{t('settings:botPanel.apps')}</span>
+                    <span className="panel-row-value">
+                      {t('settings:botPanel.allConnectedApps')}
+                    </span>
                   </div>
                 </div>
                 <div className="panel-row">
                   <div className="panel-row-head panel-row-still">
-                    <span>Memory</span>
-                    <span className="panel-row-value">Yours</span>
+                    <span>{t('settings:botPanel.memory')}</span>
+                    <span className="panel-row-value">{t('settings:botPanel.memoryYours')}</span>
                   </div>
                 </div>
               </div>

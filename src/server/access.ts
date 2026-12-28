@@ -1,9 +1,20 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmod, link, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { canonicalLanguage, type LanguageCode } from '../shared/locales/index.ts';
+import { ownerText } from './texts.ts';
+
+export type SaveAccessLanguage = (
+  language: LanguageCode,
+  initializeOnly: boolean,
+) => Promise<unknown>;
 
 const token = /^[A-Za-z0-9_-]{43}$/;
+
+function localizedAccessReply(reply: FastifyReply, key: string, status: number) {
+  return reply.code(status).send({ error: ownerText()(key), messageKey: key });
+}
 
 async function localKey(dataRoot: string, name: 'access-key' | 'trace-key') {
   const path = join(dataRoot, name);
@@ -32,7 +43,13 @@ export const accessCookie = (port: number) => `nod-access-${port}`;
 export function registerLocalAccess(
   app: FastifyInstance,
   port: number,
-  access: { key: string; desktop?: boolean; origin?: string; bearer?: boolean },
+  access: {
+    key: string;
+    desktop?: boolean;
+    origin?: string;
+    bearer?: boolean;
+    saveLanguage?: SaveAccessLanguage;
+  },
 ) {
   const desktop = access.desktop === true;
   const origin = access.origin ? new URL(access.origin) : undefined;
@@ -100,7 +117,7 @@ export function registerLocalAccess(
       .header('Content-Security-Policy', "frame-ancestors 'none'");
     const path = request.url.split('?')[0];
     if (!hosts.has(request.headers.host || ''))
-      return reply.code(403).send({ error: 'This host is not permitted.' });
+      return localizedAccessReply(reply, 'common:server.errors.hostNotPermitted', 403);
     if (
       !desktop &&
       request.method === 'POST' &&
@@ -113,7 +130,7 @@ export function registerLocalAccess(
       try {
         requested = new URL(request.headers.origin);
       } catch {
-        return reply.code(403).send({ error: 'Invalid origin.' });
+        return localizedAccessReply(reply, 'common:server.errors.invalidOrigin', 403);
       }
       if (
         (origin && !loopbackOrigin
@@ -123,7 +140,7 @@ export function registerLocalAccess(
             !hosts.has(requested.host)) ||
         (desktop && request.headers.origin !== `http://127.0.0.1:${port}`)
       )
-        return reply.code(403).send({ error: 'This origin is not permitted.' });
+        return localizedAccessReply(reply, 'common:server.errors.originNotPermitted', 403);
     }
     const pageNavigation =
       request.method === 'GET' &&
@@ -171,7 +188,7 @@ export function registerLocalAccess(
         request.headers['sec-fetch-dest'] === 'document'
       )
     )
-      return reply.code(403).send({ error: 'Cross-site requests are not permitted.' });
+      return localizedAccessReply(reply, 'common:server.errors.crossSiteNotPermitted', 403);
     if (
       !desktop &&
       pageNavigation &&
@@ -184,8 +201,25 @@ export function registerLocalAccess(
   });
   if (!desktop)
     app.post('/api/access', { bodyLimit: 4096 }, async (request, reply) => {
-      if (!matches((request.body as { key?: unknown } | undefined)?.key))
-        return reply.code(401).send({ error: 'This link is no longer valid.' });
+      const body = request.body as
+        { key?: unknown; language?: unknown; languageChanged?: unknown } | undefined;
+      if (!matches(body?.key))
+        return localizedAccessReply(reply, 'common:server.errors.linkInvalid', 401);
+      if (body?.language !== undefined) {
+        const language = canonicalLanguage(body.language);
+        if (
+          !language ||
+          (body.languageChanged !== undefined && typeof body.languageChanged !== 'boolean')
+        )
+          return localizedAccessReply(reply, 'common:server.validation.checkSuppliedValues', 400);
+        if (!access.saveLanguage)
+          return localizedAccessReply(
+            reply,
+            'common:server.errors.languagePreferencesUnavailable',
+            503,
+          );
+        await access.saveLanguage(language, body.languageChanged !== true);
+      }
       return reply
         .header(
           'Set-Cookie',

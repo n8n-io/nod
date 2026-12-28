@@ -3,6 +3,8 @@ import type { Presentation } from '../../shared/presentation';
 import { CardPickContext } from '../components/card-pick-context';
 import { MessagePresentation } from '../components/message-presentation';
 import { Cell, Grid, Section } from './parts';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 type Visual<T extends Presentation['type']> = Extract<Presentation, { type: T }>;
 
@@ -178,7 +180,7 @@ const facts: Visual<'facts'> = {
     { label: 'Door code', value: '0000', copy: true },
     { label: 'Deposit', value: '€20', strong: true },
   ],
-  action: { label: 'View booking', url: 'https://example.com/booking' },
+  action: { label: i18n.t('common:travel.viewBooking'), url: 'https://example.com/booking' },
 };
 
 const stats: Visual<'facts'> = {
@@ -186,7 +188,7 @@ const stats: Visual<'facts'> = {
   type: 'facts',
   title: 'Spending in November',
   stats: [
-    { label: 'Total', value: '€1,240', sub: '€80 less than October' },
+    { label: i18n.t('common:chart.total'), value: '€1,240', sub: '€80 less than October' },
     { label: 'Groceries', value: '€410' },
     { label: 'Travel', value: '€95' },
   ],
@@ -275,6 +277,8 @@ function Pickable({
 }
 
 export function ItemsPage() {
+  const { t } = useTranslation('common');
+
   return (
     <>
       <Section title="With choices">
@@ -290,7 +294,7 @@ export function ItemsPage() {
           </Cell>
         </Grid>
       </Section>
-      <Section title="List">
+      <Section title={t('settings:artifacts.list')}>
         <Grid columns={2}>
           <Cell label="Details (click a row to open)" wide>
             <MessagePresentation value={plans} />

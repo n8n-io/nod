@@ -7,6 +7,8 @@ import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
 import './feedback-diagnostics.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 type ReportRecord = Record<string, unknown>;
 
@@ -44,20 +46,23 @@ function Status({ value }: { value: unknown }) {
   const status = typeof value === 'string' || typeof value === 'number' ? String(value) : 'unknown';
   return (
     <span className="feedback-diagnostics-status" data-status={status}>
-      {status === 'succeeded' ? 'Completed' : label(status, 'Unknown')}
+      {status === 'succeeded'
+        ? i18n.t('common:feedback.completed')
+        : label(status, i18n.t('common:feedback.unknown'))}
     </span>
   );
 }
 
 function ReportValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
-  if (value === null || value === undefined) return <span>Not recorded</span>;
-  if (typeof value === 'boolean') return <span>{value ? 'Yes' : 'No'}</span>;
+  const { t } = useTranslation('common');
+
+  if (value === null || value === undefined) return <span>{t('common:feedback.notRecorded')}</span>;
+  if (typeof value === 'boolean')
+    return <span>{value ? t('common:feedback.yes') : t('common:feedback.no')}</span>;
   if (typeof value !== 'object')
     return <span className="feedback-diagnostics-value">{String(value)}</span>;
   if (depth >= 6)
-    return (
-      <span className="feedback-diagnostics-empty">See the full report for nested details.</span>
-    );
+    return <span className="feedback-diagnostics-empty">{t('common:feedback.nestedDetails')}</span>;
   if (Array.isArray(value))
     return value.length ? (
       <ul className="feedback-diagnostics-values">
@@ -68,14 +73,14 @@ function ReportValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
         ))}
       </ul>
     ) : (
-      <span>None</span>
+      <span>{t('common:feedback.none')}</span>
     );
   const fields = Object.entries(value);
   return fields.length ? (
     <dl className="feedback-diagnostics-fields">
       {fields.map(([name, item]) => (
         <div key={name}>
-          <dt>{label(name, 'Detail')}</dt>
+          <dt>{label(name, t('common:feedback.detail'))}</dt>
           <dd>
             <ReportValue value={item} depth={depth + 1} />
           </dd>
@@ -83,7 +88,7 @@ function ReportValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
       ))}
     </dl>
   ) : (
-    <span>No details</span>
+    <span>{t('common:feedback.noDetails')}</span>
   );
 }
 
@@ -150,6 +155,7 @@ function ReportEntry({
   status?: unknown;
   entry: unknown;
 }) {
+  const { t } = useTranslation('common');
   const details = reportDetails(entry);
   const Container = details.length ? 'details' : 'div';
   const Heading = details.length ? 'summary' : 'div';
@@ -169,12 +175,12 @@ function ReportEntry({
             <section key={name}>
               <h4>
                 {name === 'output' || name === 'result'
-                  ? 'Result'
+                  ? t('common:feedback.result')
                   : name === 'prompt'
-                    ? 'Request'
+                    ? t('common:feedback.request')
                     : name === 'durationMs'
-                      ? 'Duration'
-                      : label(name, 'Details')}
+                      ? t('common:feedback.duration')
+                      : label(name, t('common:feedback.details'))}
               </h4>
               <ReportValue
                 value={
@@ -191,7 +197,7 @@ function ReportEntry({
   );
 }
 
-const reportTabs = ['Chat', 'Activity', 'Connections'] as const;
+const reportTabs = ['tabChat', 'activity', 'tabConnections'] as const;
 
 export function FeedbackDiagnostics({
   included,
@@ -214,8 +220,10 @@ export function FeedbackDiagnostics({
   onReview(): void;
   onRefresh(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const previewId = useId();
-  const [tab, setTab] = useState<(typeof reportTabs)[number]>('Chat');
+  const [tab, setTab] = useState<(typeof reportTabs)[number]>('tabChat');
   const data = useMemo(() => (report ? feedbackReportData(report.content) : null), [report]);
   const messages = rows(data?.messages);
   const turns = rows(data?.turns).reverse();
@@ -253,11 +261,15 @@ export function FeedbackDiagnostics({
   }
 
   return (
-    <section className="feedback-diagnostics" aria-label="Diagnostic report" data-analytics-private>
+    <section
+      className="feedback-diagnostics"
+      aria-label={t('common:feedback.reportAria')}
+      data-analytics-private
+    >
       <div className="feedback-diagnostics-heading">
         <label>
           <Checkbox checked={included} disabled={frozen} onCheckedChange={onToggleIncluded} />
-          <span>Include diagnostic report</span>
+          <span>{t('common:feedback.include')}</span>
         </label>
         {included && (
           <Button
@@ -269,20 +281,24 @@ export function FeedbackDiagnostics({
             aria-expanded={!!(preview && data)}
             aria-controls={preview && data ? previewId : undefined}
           >
-            {loading ? 'Preparing…' : preview ? 'Hide' : 'Review'}
+            {loading
+              ? t('common:feedback.preparing')
+              : preview
+                ? t('common:hide')
+                : t('common:feedback.review')}
             <CaretDownIcon size="sm" aria-hidden="true" />
           </Button>
         )}
       </div>
-      <p className="feedback-diagnostics-disclosure">Data is anonymized before sending.</p>
+      <p className="feedback-diagnostics-disclosure">{t('common:feedback.disclosure')}</p>
       {included && error && (
         <div className="feedback-diagnostics-error" role="alert">
           <span>{error}</span>
           <Button type="button" variant="ghost" disabled={loading || frozen} onClick={onRefresh}>
-            Try again
+            {t('common:tryAgain')}
           </Button>
           <Button type="button" variant="ghost" disabled={frozen} onClick={onToggleIncluded}>
-            Continue without report
+            {t('common:feedback.continueWithout')}
           </Button>
         </div>
       )}
@@ -293,18 +309,18 @@ export function FeedbackDiagnostics({
               <TabsList
                 className="feedback-diagnostics-tabs"
                 variant="underline"
-                label="Report sections"
-                items={reportTabs.map((value) => ({ value, label: value }))}
+                label={t('common:feedback.sectionsAria')}
+                items={reportTabs.map((value) => ({ value, label: t(`common:feedback.${value}`) }))}
               />
               {(unavailable || coverage?.redaction === 'unavailable') && (
                 <p className="feedback-diagnostics-snapshot">
                   {coverage?.redaction === 'unavailable'
-                    ? 'Message content and logs were omitted because redaction was unavailable.'
-                    : 'Some diagnostics are unavailable.'}
+                    ? t('common:feedback.redactionOmitted')
+                    : t('common:feedback.diagnosticsUnavailable')}
                 </p>
               )}
               <TabsPanel key={tab} value={tab} className="feedback-diagnostics-content">
-                {tab === 'Chat' && (
+                {tab === 'tabChat' && (
                   <div className="feedback-diagnostics-messages">
                     {messages.map((message, index) => (
                       <div
@@ -320,22 +336,24 @@ export function FeedbackDiagnostics({
                               : label(message.role, 'Message')}
                         </strong>
                         <p>
-                          {typeof message.text === 'string' ? message.text : '[content omitted]'}
+                          {typeof message.text === 'string'
+                            ? message.text
+                            : t('common:feedback.contentOmitted')}
                         </p>
                       </div>
                     ))}
                     {!messages.length && (
                       <p className="feedback-diagnostics-empty">
-                        No message content in this report.
+                        {t('common:feedback.noMessages')}
                       </p>
                     )}
                   </div>
                 )}
-                {tab === 'Activity' && (
+                {tab === 'activity' && (
                   <div className="feedback-diagnostics-groups">
                     {!!turns.length && (
                       <section>
-                        <h3>Requests</h3>
+                        <h3>{t('common:feedback.requests')}</h3>
                         {turns.map((turn, index) => (
                           <ReportEntry
                             key={index}
@@ -349,7 +367,7 @@ export function FeedbackDiagnostics({
                     )}
                     {!!logs.length && (
                       <section>
-                        <h3>Tools and logs</h3>
+                        <h3>{t('common:feedback.toolsAndLogs')}</h3>
                         {logs.map((entry, index) => {
                           const details = record(entry.data) ?? entry;
                           return (
@@ -357,7 +375,10 @@ export function FeedbackDiagnostics({
                               key={index}
                               title={label(
                                 details.tool,
-                                label(details.event, label(entry.event, 'App error')),
+                                label(
+                                  details.event,
+                                  label(entry.event, i18n.t('common:feedback.appError')),
+                                ),
                               )}
                               description={details.message ?? record(details.error)?.message}
                               status={
@@ -376,12 +397,15 @@ export function FeedbackDiagnostics({
                     )}
                     {!!execution.length && (
                       <section>
-                        <h3>Agent activity</h3>
+                        <h3>{t('common:feedback.agentActivity')}</h3>
                         {execution.map((entry, index) => (
                           <ReportEntry
                             key={index}
                             title={label(entry.tool, 'Agent')}
-                            description={label(entry.type ?? entry.event, 'Activity')}
+                            description={label(
+                              entry.type ?? entry.event,
+                              t('common:feedback.activity'),
+                            )}
                             entry={entry}
                           />
                         ))}
@@ -389,7 +413,7 @@ export function FeedbackDiagnostics({
                     )}
                     {!!activity.length && (
                       <section>
-                        <h3>App activity</h3>
+                        <h3>{t('common:feedback.appActivity')}</h3>
                         {activity.map((entry, index) => {
                           const properties = entry.properties;
                           const context = label(
@@ -398,7 +422,12 @@ export function FeedbackDiagnostics({
                           );
                           const title =
                             entry.event === 'screen'
-                              ? `Opened ${label(String(properties.screen ?? '').slice(1), 'Chat')}`
+                              ? t('common:feedback.openedScreen', {
+                                  screen: label(
+                                    String(properties.screen ?? '').slice(1),
+                                    t('common:feedback.tabChat'),
+                                  ),
+                                })
                               : entry.event === 'request_failed'
                                 ? `${context} request failed`
                                 : entry.event === 'ui_error'
@@ -419,12 +448,12 @@ export function FeedbackDiagnostics({
                     )}
                     {!turns.length && !logs.length && !execution.length && !activity.length && (
                       <p className="feedback-diagnostics-empty">
-                        No recent activity in this report.
+                        {t('common:feedback.noActivity')}
                       </p>
                     )}
                   </div>
                 )}
-                {tab === 'Connections' && (
+                {tab === 'tabConnections' && (
                   <div className="feedback-diagnostics-connections">
                     {connections.map((connection, index) => (
                       <ReportEntry
@@ -439,7 +468,9 @@ export function FeedbackDiagnostics({
                       />
                     ))}
                     {!connections.length && (
-                      <p className="feedback-diagnostics-empty">No connections in this report.</p>
+                      <p className="feedback-diagnostics-empty">
+                        {t('common:feedback.noConnections')}
+                      </p>
                     )}
                   </div>
                 )}
@@ -448,26 +479,28 @@ export function FeedbackDiagnostics({
                 <details className="feedback-diagnostics-full">
                   <summary>
                     <CodeIcon />
-                    <span>Full report</span>
+                    <span>{t('common:feedback.fullReport')}</span>
                     <CaretDownIcon size="sm" />
                   </summary>
-                  <pre aria-label="Full diagnostic report">{JSON.stringify(data, null, 2)}</pre>
+                  <pre aria-label={t('common:feedback.fullReportAria')}>
+                    {JSON.stringify(data, null, 2)}
+                  </pre>
                 </details>
                 <Button
                   type="button"
                   variant="ghost"
                   className="feedback-diagnostics-download"
-                  aria-label="Download report"
-                  title="Download report"
+                  aria-label={t('common:feedback.downloadReport')}
+                  title={t('common:feedback.downloadReport')}
                   onClick={download}
                 >
-                  <DownloadSimpleIcon /> <span>Download</span>
+                  <DownloadSimpleIcon /> <span>{t('common:attachment.download')}</span>
                 </Button>
               </div>
             </Tabs>
           ) : (
             <p className="feedback-diagnostics-snapshot" role="alert">
-              This report cannot be shared safely. Refresh it or continue without a report.
+              {t('common:feedback.unsafeReport')}
             </p>
           )}
         </div>

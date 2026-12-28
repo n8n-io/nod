@@ -1,13 +1,14 @@
 import { ChatCircleIcon, WarningCircleIcon } from '../ui/icons';
 import type { TurnStatus } from '../../shared/contracts';
+import i18n from '../lib/i18n';
 
 export const statusLabels: Record<TurnStatus, string> = {
-  queued: 'Queued',
-  running: 'Working',
-  waiting: 'Needs your input',
-  succeeded: 'Done',
-  failed: 'Could not finish',
-  cancelled: 'Stopped',
+  queued: i18n.t('common:turnStatus.queued'),
+  running: i18n.t('common:turnStatus.running'),
+  waiting: i18n.t('common:turnStatus.waiting'),
+  succeeded: i18n.t('common:turnStatus.succeeded'),
+  failed: i18n.t('common:turnStatus.failed'),
+  cancelled: i18n.t('common:turnStatus.cancelled'),
 };
 
 export function StatusIcon({ status }: { status: TurnStatus | 'check' }) {

@@ -1,4 +1,5 @@
 import type { ChannelProvider, ChannelSetupSummary, Connection } from '../../shared/contracts';
+import i18n from './i18n';
 import { integrationMetadata } from '../../shared/integrations';
 
 export function connectionGroups(connections: Connection[], catalog: Connection[] = []) {
@@ -70,8 +71,11 @@ export function connectionGroups(connections: Connection[], catalog: Connection[
 
 export function connectionIssue(connection: Connection) {
   if (connection.slug === 'notion_mcp')
-    return connection.disconnectPending ? 'Removal needs retry' : 'Connect Notion again';
-  if (connection.status !== 'connected' || connection.reconnectRequired) return 'Sign-in required';
+    return connection.disconnectPending
+      ? i18n.t('settings:apps.removalRetry')
+      : i18n.t('settings:apps.notionAgain');
+  if (connection.status !== 'connected' || connection.reconnectRequired)
+    return i18n.t('settings:apps.titleSignInRequired');
   return null;
 }
 
@@ -80,11 +84,11 @@ export function connectionIdentity(connection: Connection) {
     ?.trim()
     .replace(/^(?:\[?redacted\]?|<redacted>|\*{3,})$/i, '');
   const email = connection.accountEmail?.trim();
+  const fallbackName = connection.canRename
+    ? connection.name
+    : connection.name.replace(/\s+MCP$/i, '');
   return {
-    primary:
-      name ||
-      email ||
-      `${connection.canRename ? connection.name : connection.name.replace(/\s+MCP$/i, '')} account`,
+    primary: name || email || i18n.t('settings:apps.accountFallback', { name: fallbackName }),
     secondary:
       name && email && name.toLocaleLowerCase() !== email.toLocaleLowerCase() ? email : null,
   };

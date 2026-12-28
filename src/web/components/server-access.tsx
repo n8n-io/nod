@@ -6,8 +6,12 @@ import { Button } from '../ui/button';
 import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
+import { useTranslation } from 'react-i18next';
+import '../lib/i18n';
 
 export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> }) {
+  const { t } = useTranslation('common');
+
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -31,16 +35,10 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
       >
         <header className="server-access-header">
           <BrandMark />
-          <h1 id="server-access-title">Connect to Nod</h1>
-          <p>
-            This server runs your assistant. Every browser and app you connect to it shares the same
-            chats, files and connected apps.
-          </p>
+          <h1 id="server-access-title">{t('settings:apps.connectToNod')}</h1>
+          <p>{t('settings:apps.serverIntro')}</p>
         </header>
-        <Field
-          label="Authentication token"
-          hint="On a self-hosted server, find NOD_AUTH_TOKEN in its .env file. For a local source install, use the access link printed when Nod starts."
-        >
+        <Field label={t('settings:apps.tokenLabel')} hint={t('settings:apps.tokenHint')}>
           <Input
             type="password"
             autoComplete="current-password"
@@ -53,17 +51,17 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
         </Field>
         {error && <Notice>{error}</Notice>}
         <Button type="submit" size="lg" disabled={busy || !key.trim()}>
-          {busy ? 'Connecting…' : 'Connect'}
+          {busy ? t('settings:apps.connecting') : t('settings:apps.connect')}
         </Button>
         <p className="server-access-note">
-          Keep this token private. It gives full access to your assistant.{' '}
+          <span>{t('settings:apps.tokenPrivate')}</span>{' '}
           <a
             className="text-link"
             href="https://nod.n8n.io/docs/deploy/self-host/"
             target="_blank"
             rel="noreferrer"
           >
-            Read the self-host guide
+            {t('settings:apps.selfHostGuide')}
           </a>
         </p>
       </form>

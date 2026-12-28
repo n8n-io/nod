@@ -9,6 +9,7 @@ import { Notice } from '../ui/notice';
 import { api, errorMessage, post } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
 import './computer-use-settings.css';
+import { useTranslation } from 'react-i18next';
 
 type Permission = 'granted' | 'denied' | 'not_required' | 'unknown';
 type Status = {
@@ -59,6 +60,7 @@ function useStatus() {
 }
 
 export function ComputerUseSettings({ hidden, titleId }: { hidden: boolean; titleId: string }) {
+  const { t } = useTranslation('common');
   const [view, setView] = useState(currentView);
   const container = useRef<HTMLDivElement>(null);
   const shown = useRef(view);
@@ -105,7 +107,7 @@ export function ComputerUseSettings({ hidden, titleId }: { hidden: boolean; titl
   return (
     <div ref={container}>
       <h2 className="settings-page-title computer-use-title" id={titleId} tabIndex={-1}>
-        Computer use
+        {t('settings:sections.computer')}
       </h2>
       <p className="computer-use-intro">
         Nod uses your apps and Chrome only for work you start. It asks before sending, changing,
@@ -138,6 +140,8 @@ export function ComputerUseSettings({ hidden, titleId }: { hidden: boolean; titl
 }
 
 function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) {
+  const { t } = useTranslation('common');
+
   const id = useId();
   const { data, loadError, refresh, busy, error, setError, save } = computer;
   if (!data)
@@ -145,7 +149,7 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
       <section className="account-region">
         <Notice>{loadError}</Notice>
         <Button variant="secondary" onClick={() => void refresh()}>
-          Try again
+          {t('settings:dialog.tryAgain')}
         </Button>
       </section>
     ) : null;
@@ -167,12 +171,13 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
     <SettingRow
       label={
         <>
-          Screen Recording <span className="computer-use-optional">· Optional</span>
+          {t('settings:computerUse.screen')}{' '}
+          <span className="computer-use-optional">· Optional</span>
         </>
       }
       description="Lets Nod see one app window when its controls aren’t enough. Reopen Nod after turning it on."
     >
-      {allow('screen', 'Screen Recording')}
+      {allow('screen', t('settings:computerUse.screen'))}
     </SettingRow>
   );
   const needsAccessibility = mac && data.permissions.accessibility !== 'granted';
@@ -204,8 +209,8 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
           {data.platform === 'linux' && !data.permissions.ready && (
             <Notice kind="info">
               {data.permissions.sandboxed
-                ? 'Computer use doesn’t work in the Flatpak app yet: its sandbox can’t reach other apps.'
-                : 'Nod can’t reach the accessibility service on this computer. On Linux, install at-spi2-core, turn on assistive technologies in your desktop’s accessibility settings, then sign out and back in.'}
+                ? t('settings:computerUse.flatpak')
+                : t('settings:computerUse.linuxAccessibility')}
             </Notice>
           )}
           {needsAccessibility && (
@@ -217,10 +222,11 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
               <SettingRow
                 label={
                   <>
-                    Accessibility <span className="computer-use-optional">· Required</span>
+                    {t('settings:computerUse.accessibility')}{' '}
+                    <span className="computer-use-optional">· Required</span>
                   </>
                 }
-                description="Lets Nod read app windows and press their controls."
+                description={t('settings:computerUse.accessibilityHint')}
               >
                 {allow('accessibility', 'Accessibility')}
               </SettingRow>

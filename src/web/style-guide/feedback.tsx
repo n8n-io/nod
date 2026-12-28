@@ -14,6 +14,7 @@ import { ArrowUpIcon } from '../ui/core-icons';
 import { taskLabels } from '../../shared/task-status';
 import { type Activity, type TaskStatus, type TurnStatus } from '../../shared/contracts';
 import { Cell, Grid, Section } from './parts';
+import { useTranslation } from 'react-i18next';
 
 const turnStatuses: TurnStatus[] = [
   'queued',
@@ -26,6 +27,8 @@ const turnStatuses: TurnStatus[] = [
 const taskStatuses = Object.keys(taskLabels) as TaskStatus[];
 
 function SetupProgressPreview() {
+  const { t } = useTranslation('common');
+
   const [state, setState] = useState<'idle' | 'progress' | 'error' | 'actions'>('idle');
   const [shown, setShown] = useState(false);
   if (!shown)
@@ -43,7 +46,7 @@ function SetupProgressPreview() {
         onValueChange={([next]) => next && setState(next as typeof state)}
       >
         <Toggle value="idle">Indeterminate</Toggle>
-        <Toggle value="progress">Download progress</Toggle>
+        <Toggle value="progress">{t('common:setupProgress.downloadAria')}</Toggle>
         <Toggle value="error">Error with details</Toggle>
         <Toggle value="actions">With actions</Toggle>
       </ToggleGroup>
@@ -158,10 +161,15 @@ const recentActivity = [
 ];
 
 export function LiveLinePage() {
+  const { t } = useTranslation('common');
+
   const [examples] = useState(() => [
     { label: 'Idle words', item: activity({ doing: 'model' }) },
     { label: 'Queued', item: activity({ doing: 'queued' }) },
-    { label: 'Step', item: activity({ step: 'Checking your calendar' }) },
+    {
+      label: t('common:server.activity.csvStep'),
+      item: activity({ step: 'Checking your calendar' }),
+    },
     {
       label: 'Step with site',
       item: activity({ step: 'Comparing train times', site: 'example.com' }),
@@ -200,6 +208,8 @@ export function LiveLinePage() {
 }
 
 export function StatusPage() {
+  const { t } = useTranslation('common');
+
   return (
     <>
       <Section title="TaskMark">
@@ -238,7 +248,7 @@ export function StatusPage() {
           <Cell label="Off">
             <ChoiceBadge index={0} />
           </Cell>
-          <Cell label="On">
+          <Cell label={t('settings:dataSharing.on')}>
             <ChoiceBadge index={1} on />
           </Cell>
           <Cell label="Custom content on">
@@ -253,6 +263,8 @@ export function StatusPage() {
 }
 
 export function DesktopToastPage() {
+  const { t } = useTranslation('common');
+
   return (
     <Section>
       <Grid columns={2}>
@@ -260,7 +272,7 @@ export function DesktopToastPage() {
           <div style={{ width: 236 }}>
             <button type="button" className="bot-foot-update">
               <ArrowUpIcon aria-hidden="true" />
-              <span>Restart to update</span>
+              <span>{t('common:desktopUpdate.restartToUpdate')}</span>
             </button>
           </div>
         </Cell>
@@ -273,7 +285,8 @@ export function DesktopToastPage() {
               <li>Schedules with incomplete instructions now pause.</li>
             </ul>
             <p className="desktop-update-card-foot">
-              Click to restart now · <a href="#desktop-toast">Release notes</a>
+              {t('common:desktopUpdate.clickRestart')}{' '}
+              <a href="#desktop-toast">{t('common:desktopUpdate.releaseNotes')}</a>
             </p>
           </div>
         </Cell>
@@ -283,13 +296,13 @@ export function DesktopToastPage() {
               <ArrowUpIcon size="sm" />
             </span>
             <div className="desktop-update-toast-content">
-              <strong>Nod could not download the update</strong>
+              <strong>{t('common:desktopUpdate.failDownloading')}</strong>
               <p role="alert">The download server returned 503 Service Unavailable.</p>
               <p>You can keep using Nod.</p>
               <div className="desktop-update-toast-actions">
                 <Button type="button">Try again</Button>
                 <ButtonLink variant="secondary" href="#desktop-toast">
-                  Download Nod
+                  {t('desktop:native.downloadNod')}
                 </ButtonLink>
                 <Button type="button" variant="ghost">
                   Dismiss
@@ -299,9 +312,13 @@ export function DesktopToastPage() {
           </aside>
         </Cell>
         <Cell label="Status notice (without icon)">
-          <aside className="desktop-update-toast" role="status" aria-label="Your Chrome activity">
+          <aside
+            className="desktop-update-toast"
+            role="status"
+            aria-label={t('settings:chromeBrowser.activityAria')}
+          >
             <div className="desktop-update-toast-content">
-              <strong>Using your Chrome</strong>
+              <strong>{t('settings:chromeBrowser.activityTitle')}</strong>
               <p>docs.n8n.io · Default</p>
               <div className="desktop-update-toast-actions">
                 <Button type="button" variant="secondary">

@@ -7,6 +7,8 @@ import { WarningCircleIcon, ArrowDownIcon, CheckIcon, XIcon } from '../ui/common
 import { ServiceLogo } from './service-logo';
 import { Button } from '../ui/button';
 import './action-card.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 export function ActionCard({
   label,
@@ -53,6 +55,8 @@ export function ApprovalFields({
   body?: string;
   bodyCut?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   return (
     <>
       <dl className="action-card-fields">
@@ -64,20 +68,18 @@ export function ApprovalFields({
         ))}
       </dl>
       {body && <div className="action-card-content">{body}</div>}
-      {bodyCut && (
-        <p className="action-card-cut">Only the start is shown. The rest is included too.</p>
-      )}
+      {bodyCut && <p className="action-card-cut">{t('common:actionCard.bodyCut')}</p>}
     </>
   );
 }
 
 const askTexts: Record<AskReason, string> = {
-  unrequested: 'Your messages and rules don’t cover this',
-  rule: 'One of your rules asks first',
-  background: 'Your notification rule doesn’t cover this',
-  schedule: 'The schedule doesn’t cover this',
-  check_failed: 'The action check failed',
-  answer_rejected: 'The action check gave no usable answer',
+  unrequested: i18n.t('common:actionCard.approvalUnrequested'),
+  rule: i18n.t('common:actionCard.approvalRule'),
+  background: i18n.t('common:actionCard.approvalBackground'),
+  schedule: i18n.t('common:actionCard.approvalSchedule'),
+  check_failed: i18n.t('common:actionCard.approvalCheckFailed'),
+  answer_rejected: i18n.t('common:actionCard.approvalAnswerRejected'),
 };
 
 function ApprovalReason({
@@ -134,9 +136,9 @@ function useApproval(approval: MessageApproval, disabled: boolean, onAnswer?: An
       )
         message.focus({ preventScroll: true });
       if (!mounted.current) return;
-      if (sent === 'unavailable') setError('This can no longer be answered here.');
+      if (sent === 'unavailable') setError(i18n.t('common:actionCard.unavailableAnswer'));
       else if (sent) setAnswered(approved ? 'working' : 'declined');
-      else setError('Your answer could not be sent. Try again.');
+      else setError(i18n.t('common:actionCard.answerSendFailed'));
     } catch (cause) {
       if (mounted.current) setError(errorMessage(cause));
     } finally {
@@ -160,37 +162,42 @@ function ApprovalStatus({
   sends?: boolean;
   notRun?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   return (
     <span className="action-card-status" data-state={state} role="status">
       {state === 'done' && <CheckIcon aria-hidden="true" />}
       {state === 'declined' && <XIcon aria-hidden="true" />}
       {state === 'working'
         ? sends
-          ? 'Sending…'
-          : 'Working…'
+          ? t('common:actionCard.sending')
+          : t('common:actionCard.working')
         : state === 'done'
           ? sends
-            ? 'Sent'
-            : 'Done'
+            ? t('common:actionCard.sent')
+            : t('common:actionCard.done')
           : state === 'declined'
-            ? 'Cancelled'
+            ? t('common:actionCard.cancelled')
             : notRun
-              ? 'Not run'
-              : 'Expired'}
+              ? t('common:actionCard.notRun')
+              : t('common:actionCard.expired')}
     </span>
   );
 }
 
 function UncertainNote({ app }: { app: string }) {
+  const { t } = useTranslation('common');
+
   return (
     <div className="action-card-note" role="status">
       <p className="action-card-note-title">
         <WarningCircleIcon aria-hidden="true" />
-        May have run
+        {t('common:actionCard.mayHaveRun')}
       </p>
       <p>
-        {app || 'The app'} didn’t confirm it, and Nod won’t retry it. Check {app || 'the app'}{' '}
-        before trying again.
+        {app
+          ? t('common:actionCard.uncertainBody', { app })
+          : t('common:actionCard.uncertainBodyNoApp')}
       </p>
     </div>
   );
@@ -206,7 +213,10 @@ interface ApprovalProps {
 }
 
 function declineLabel(approval: MessageApproval) {
-  return approval.decline ?? (/^cancel\b/i.test(approval.title) ? 'No' : 'Cancel');
+  return (
+    approval.decline ??
+    (/^cancel\b/i.test(approval.title) ? i18n.t('common:actionCard.no') : i18n.t('common:cancel'))
+  );
 }
 
 export function ApprovalChoiceCard({
@@ -217,6 +227,8 @@ export function ApprovalChoiceCard({
   taskStopped = false,
   children,
 }: ApprovalProps) {
+  const { t } = useTranslation('common');
+
   const id = useId();
   const { state, locked, error, answer } = useApproval(approval, disabled, onAnswer);
   const [stopping, setStopping] = useState(false);
@@ -224,7 +236,7 @@ export function ApprovalChoiceCard({
   const [stopError, setStopError] = useState('');
   const task = Boolean(onStopTask);
   const rows = task
-    ? [approval.title, 'Skip this step', 'Stop the task']
+    ? [approval.title, t('common:actionCard.skipStep'), t('common:actionCard.stopTask')]
     : [approval.title, declineLabel(approval)];
   const ended =
     task &&
@@ -277,16 +289,20 @@ export function ApprovalChoiceCard({
           ))}
         </div>
       ) : (
-        <div className="choice-card-list" role="group" aria-label="Your answer">
+        <div
+          className="choice-card-list"
+          role="group"
+          aria-label={t('common:actionCard.yourAnswer')}
+        >
           <div className="choice-card-row choice-card-chosen">
             {(ended || state !== 'expired') && <ChoiceBadge index={chosen} on />}
             <ChoiceCopy
               label={
                 ended
-                  ? 'Task stopped'
+                  ? t('common:actionCard.taskStopped')
                   : state === 'expired'
                     ? approval.failure
-                      ? 'Not run'
+                      ? t('common:actionCard.notRun')
                       : 'Expired'
                     : rows[chosen]!
               }
@@ -381,8 +397,13 @@ export function ApprovalCard({ approval, disabled = false, onAnswer, children }:
 }
 
 export function CodeRequestCard() {
+  const { t } = useTranslation('common');
+
   return (
-    <ActionCard label="Waiting for a security code" title="Card security code">
+    <ActionCard
+      label={t('common:actionCard.waitingCode')}
+      title={t('common:actionCard.cardCodeTitle')}
+    >
       <div className="code-card-slots" aria-hidden="true">
         {Array.from({ length: 3 }, (_, index) => (
           <span key={index} />
@@ -390,7 +411,7 @@ export function CodeRequestCard() {
       </div>
       <p className="code-card-hint">
         <ArrowDownIcon aria-hidden="true" />
-        Send the 3- or 4-digit code from your card by itself in the message box.
+        {t('common:actionCard.cardCodeHint')}
       </p>
     </ActionCard>
   );

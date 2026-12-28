@@ -20,6 +20,7 @@ import {
   stateClass,
   type Repeat,
 } from './parts';
+import { useTranslation } from 'react-i18next';
 
 const pickerOptions = [
   { value: 'europe/helsinki', label: 'Helsinki', keywords: 'finland' },
@@ -29,13 +30,15 @@ const pickerOptions = [
 ];
 
 export function InputPage() {
+  const { t } = useTranslation('common');
+
   const [text, setText] = useState('Weekly review');
   const [search, setSearch] = useState('invoice');
   return (
     <>
       <Section title="States">
         <StateRow
-          label="Input"
+          label={t('settings:models.priceInput')}
           render={(state) => (
             <Input
               aria-label={`Input ${state}`}
@@ -78,14 +81,18 @@ export function InputPage() {
           <Cell label="Invalid">
             <Input aria-label="Invalid input" aria-invalid="true" defaultValue="not-an-email" />
           </Cell>
-          <Cell label="Ghost">
+          <Cell label={t('settings:botPanel.characters.ghost')}>
             <Input aria-label="Ghost input" variant="ghost" placeholder="Search models" />
           </Cell>
           <Cell label="Read only">
             <Input aria-label="Read only input" readOnly defaultValue="owner@example.com" />
           </Cell>
           <Cell label="Password (reveal toggle)">
-            <Input aria-label="Password" type="password" defaultValue="synthetic-secret" />
+            <Input
+              aria-label={t('vault:password')}
+              type="password"
+              defaultValue="synthetic-secret"
+            />
           </Cell>
           <Cell label="Password disabled">
             <Input
@@ -106,11 +113,11 @@ export function InputPage() {
           </Cell>
           <Cell label="Label and hint" wide>
             <Field label="Email" hint="Nod only uses it to send you summaries.">
-              <Input type="email" placeholder="you@example.com" />
+              <Input type="email" placeholder={t('common:onboarding.join.emailPlaceholder')} />
             </Field>
           </Cell>
           <Cell label="Textarea" wide>
-            <Field label="Instructions">
+            <Field label={t('settings:botPanel.instructions')}>
               <Textarea rows={3} defaultValue="Summarise new invoices every Friday." />
             </Field>
           </Cell>
@@ -121,6 +128,8 @@ export function InputPage() {
 }
 
 export function SearchFieldPage() {
+  const { t } = useTranslation('common');
+
   const [search, setSearch] = useState('invoice');
   return (
     <Section>
@@ -143,7 +152,7 @@ export function SearchFieldPage() {
             onClear={() => setSearch('')}
           />
         </Cell>
-        <Cell label="Disabled" wide>
+        <Cell label={t('settings:memory.stageDisabled')} wide>
           <SearchField
             aria-label="Search disabled"
             placeholder="Search chats"
@@ -157,6 +166,8 @@ export function SearchFieldPage() {
 }
 
 export function SelectPage() {
+  const { t } = useTranslation('common');
+
   const [zone, setZone] = useState('Europe/Helsinki');
   const [repeat, setRepeat] = useState<Repeat | ''>('weekly');
   const [city, setCity] = useState('europe/helsinki');
@@ -167,7 +178,7 @@ export function SelectPage() {
         <Grid>
           <Cell label="With value">
             <Select
-              aria-label="Repeat"
+              aria-label={t('settings:schedules.repeat')}
               options={selectOptions}
               value={repeat}
               onValueChange={setRepeat}
@@ -182,7 +193,7 @@ export function SelectPage() {
               onValueChange={() => {}}
             />
           </Cell>
-          <Cell label="Disabled">
+          <Cell label={t('settings:memory.stageDisabled')}>
             <Select
               aria-label="Repeat disabled"
               options={selectOptions}
@@ -221,7 +232,7 @@ export function SelectPage() {
             />
           </Cell>
           <Cell label="Inside Field" wide>
-            <Field label="Repeat">
+            <Field label={t('settings:schedules.repeat')}>
               <Select options={selectOptions} value={repeat} onValueChange={setRepeat} />
             </Field>
           </Cell>
@@ -259,7 +270,7 @@ export function SelectPage() {
               icon={<MagnifyingGlassIcon size="sm" />}
             />
           </Cell>
-          <Cell label="Disabled" wide>
+          <Cell label={t('settings:memory.stageDisabled')} wide>
             <Select
               options={pickerOptions}
               filter="cities"
@@ -276,7 +287,7 @@ export function SelectPage() {
           <Cell label="With value" wide>
             <TimeZonePicker value={zone} onValueChange={setZone} />
           </Cell>
-          <Cell label="Disabled" wide>
+          <Cell label={t('settings:memory.stageDisabled')} wide>
             <TimeZonePicker value="UTC" onValueChange={() => {}} disabled />
           </Cell>
         </Grid>
@@ -301,21 +312,23 @@ export function SelectPage() {
 }
 
 export function TimePickerPage() {
+  const { t } = useTranslation('common');
+
   const [time, setTime] = useState('09:30');
   return (
     <Section>
       <Grid>
-        <Cell label="24-hour" wide>
+        <Cell label={t('settings:dateTime.clock24')} wide>
           <TimePicker
-            label="Time"
+            label={t('settings:schedules.timeField')}
             format={{ locale: 'en-GB', hourCycle: 'h23', timeZone: 'UTC' }}
             value={time}
             onChange={setTime}
           />
         </Cell>
-        <Cell label="12-hour" wide>
+        <Cell label={t('settings:dateTime.clock12')} wide>
           <TimePicker
-            label="Time"
+            label={t('settings:schedules.timeField')}
             format={{ locale: 'en-US', hourCycle: 'h12', timeZone: 'UTC' }}
             value={time}
             onChange={setTime}
@@ -323,16 +336,16 @@ export function TimePickerPage() {
         </Cell>
         <Cell label="Invalid" wide>
           <TimePicker
-            label="Time"
+            label={t('settings:schedules.timeField')}
             format={{ locale: 'en-GB', hourCycle: 'h23', timeZone: 'UTC' }}
             value="07:15"
             invalid
             onChange={() => {}}
           />
         </Cell>
-        <Cell label="Disabled" wide>
+        <Cell label={t('settings:memory.stageDisabled')} wide>
           <TimePicker
-            label="Time"
+            label={t('settings:schedules.timeField')}
             format={{ locale: 'en-GB', hourCycle: 'h23', timeZone: 'UTC' }}
             value="18:00"
             disabled
@@ -345,6 +358,8 @@ export function TimePickerPage() {
 }
 
 export function CheckboxPage() {
+  const { t } = useTranslation('common');
+
   const [checked, setChecked] = useState(true);
   return (
     <Section>
@@ -359,7 +374,7 @@ export function CheckboxPage() {
         )}
       />
       <StateRow
-        label="Checked"
+        label={t('settings:schedules.checked')}
         render={(state) => (
           <Checkbox
             aria-label={`Checked ${state}`}
@@ -424,17 +439,23 @@ export function SwitchPage() {
 }
 
 export function InlineNamePage() {
+  const { t } = useTranslation('common');
+
   const [name, setName] = useState('Research helper');
   return (
     <Section>
       <Grid>
         <Cell label="Saves (click to edit)" wide>
-          <InlineName value={name} label="name" save={async (next) => setName(next)} />
+          <InlineName
+            value={name}
+            label={t('vault:fieldName')}
+            save={async (next) => setName(next)}
+          />
         </Cell>
         <Cell label="Save fails (shows error)" wide>
           <InlineName
             value="Inbox helper"
-            label="name"
+            label={t('vault:fieldName')}
             save={() =>
               Promise.reject(new Error('The server refused the name: 409 already taken.'))
             }

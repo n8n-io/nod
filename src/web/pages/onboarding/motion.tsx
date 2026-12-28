@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { BrandMark } from '../../components/brand';
 import { ClayAvatar } from '../../components/clay-avatar';
 import { prefersReducedMotion } from '../../ui/motion';
@@ -66,12 +67,13 @@ export function Bubble({ className, ...props }: HTMLAttributes<HTMLDivElement>) 
 }
 
 function Typing({ on = true }: { on?: boolean }) {
+  const { t } = useTranslation('common');
   return (
     <div
       className="ob-bubble ob-typing"
       data-on={on}
       role={on ? 'status' : undefined}
-      aria-label={on ? 'Nod is typing' : undefined}
+      aria-label={on ? t('onboarding.typing') : undefined}
       aria-hidden={!on}
     >
       <span />
@@ -147,11 +149,11 @@ export function Messages({
 export function Footer({
   show = true,
   onBack,
-  backLabel = 'Back',
+  backLabel,
   onSkip,
-  skipLabel = 'Skip for now',
+  skipLabel,
   onNext,
-  nextLabel = 'Continue',
+  nextLabel,
   nextDisabled = false,
   busy = false,
 }: {
@@ -165,6 +167,10 @@ export function Footer({
   nextDisabled?: boolean;
   busy?: boolean;
 }) {
+  const { t } = useTranslation('common');
+  backLabel ??= t('back');
+  skipLabel ??= t('onboarding.skip');
+  nextLabel ??= t('onboarding.continue');
   return (
     <div className="ob-footer">
       {onBack && (

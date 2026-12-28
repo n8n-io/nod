@@ -9,13 +9,18 @@ import { Notice } from '../ui/notice';
 import { DialogActions } from '../ui/dialog';
 import './whatsapp-setup.css';
 import './models.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 export type WhatsAppSetupStep = 'start' | 'link' | 'linked' | 'hello' | 'done' | 'reconnect';
 
-const linking = { title: 'Connect WhatsApp', description: 'Step 1 of 2 · Link your WhatsApp' };
+const linking = {
+  title: i18n.t('common:whatsapp.connectTitle'),
+  description: i18n.t('common:whatsapp.stepOne'),
+};
 const linked = {
-  title: 'WhatsApp is linked',
-  description: 'Keep Nod running to receive messages.',
+  title: i18n.t('common:whatsapp.linkedTitle'),
+  description: i18n.t('common:whatsapp.keepRunning'),
 };
 export const whatsappSetupHeading: Record<
   WhatsAppSetupStep,
@@ -24,9 +29,12 @@ export const whatsappSetupHeading: Record<
   start: linking,
   link: linking,
   linked: linking,
-  hello: { title: 'WhatsApp is linked', description: 'Step 2 of 2 · Say hi to Nod' },
+  hello: {
+    title: i18n.t('common:whatsapp.linkedTitle'),
+    description: i18n.t('common:whatsapp.stepTwo'),
+  },
   done: linked,
-  reconnect: { title: 'WhatsApp', description: 'Keep Nod running to receive messages.' },
+  reconnect: { title: 'WhatsApp', description: i18n.t('common:whatsapp.keepRunning') },
 };
 
 function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) {
@@ -85,6 +93,8 @@ export function WhatsAppSetup({
   onStep?(step: WhatsAppSetupStep): void;
   lastMessageAt?: string | null;
 }) {
+  const { t } = useTranslation('common');
+
   const [policy, setPolicy] = useState(false);
   const [phoneUrl, setPhoneUrl] = useState<string | null>(null);
   const [link, setLink] = useState<ChannelLinkStatus>();
@@ -236,7 +246,8 @@ export function WhatsAppSetup({
     }
   }
 
-  const accountName = link?.accountName || setup?.accountName || 'your WhatsApp account';
+  const accountName =
+    link?.accountName || setup?.accountName || t('common:whatsapp.defaultAccountName');
   const accountHandle = link?.accountHandle || setup?.accountHandle;
   const linkedNumber = accountHandle?.replace(/^\+/, '');
   const chatUrl =
@@ -252,10 +263,10 @@ export function WhatsAppSetup({
   const problem = canRestart
     ? (link?.error ??
       (state === 'expired'
-        ? 'The QR setup expired. Start again to get a new code.'
+        ? t('common:whatsapp.expiredQr')
         : state === 'logged_out'
-          ? 'WhatsApp signed out this device. Link the account again.'
-          : 'WhatsApp could not connect. Check your connection, then try again.'))
+          ? t('common:whatsapp.loggedOut')
+          : t('common:whatsapp.couldNotConnect')))
     : '';
   const startAgain = canRestart && (
     <Button
@@ -263,7 +274,7 @@ export function WhatsAppSetup({
       onClick={() => void restart()}
       disabled={busy || restarting || !link?.pairingId}
     >
-      {restarting ? 'Preparing connection…' : 'Start again'}
+      {restarting ? t('common:whatsapp.preparing') : t('common:whatsapp.startAgain')}
     </Button>
   );
   const footer = (
@@ -271,7 +282,7 @@ export function WhatsAppSetup({
       <span>
         {step === 'done' && (
           <>
-            Nod’s number
+            {t('common:whatsapp.nodNumberFooter')}
             <br />
             <strong>{accountHandle}</strong> · {accountName}
           </>
@@ -279,11 +290,11 @@ export function WhatsAppSetup({
       </span>
       {onDisconnect && (
         <Button type="button" variant="ghost" disabled={busy || restarting} onClick={onDisconnect}>
-          Disconnect
+          {t('common:whatsapp.disconnect')}
         </Button>
       )}
       <Button type="button" onClick={onDone}>
-        Done
+        {t('common:whatsapp.done')}
       </Button>
     </div>
   );
@@ -299,12 +310,12 @@ export function WhatsAppSetup({
           }}
         >
           <p>
-            <strong>How it works.</strong> Nod links to your WhatsApp the way WhatsApp Web does. You
-            then chat with Nod in <strong>Message yourself</strong>, the chat with your own number.
+            <strong>{t('common:whatsapp.howTitle')}</strong> {t('common:whatsapp.howLead')}{' '}
+            <strong>{t('common:whatsapp.messageYourself')}</strong>
+            {t('common:whatsapp.howTail')}
           </p>
           <p>
-            <strong>Good to know.</strong> Your phone won’t notify you when Nod replies there. If
-            you want notifications, link a second number instead.
+            <strong>{t('common:whatsapp.goodTitle')}</strong> {t('common:whatsapp.goodText')}
           </p>
           <label className="channel-policy whatsapp-consent">
             <Checkbox checked={policy} required disabled={busy} onCheckedChange={setPolicy} />
@@ -316,19 +327,19 @@ export function WhatsAppSetup({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                WhatsApp terms
+                {t('common:whatsapp.terms')}
               </a>
               .
             </span>
           </label>
           <DialogActions>
             <Button type="submit" disabled={busy || !ready || !policy}>
-              {busy ? 'Preparing connection…' : 'Show QR code'}
+              {busy ? t('common:whatsapp.preparing') : t('common:whatsapp.showQr')}
             </Button>
           </DialogActions>
           {onCloud && (
             <Button type="button" variant="ghost" disabled={busy} onClick={onCloud}>
-              Use Meta Cloud API instead
+              {t('common:whatsapp.useCloud')}
             </Button>
           )}
         </form>
@@ -339,19 +350,20 @@ export function WhatsAppSetup({
               <span className="whatsapp-step-marker">
                 {step === 'linked' ? <CheckIcon size="sm" aria-hidden="true" /> : 1}
               </span>
-              <span>Open WhatsApp on your phone.</span>
+              <span>{t('common:whatsapp.stepPhone')}</span>
             </li>
             <li>
               <span className="whatsapp-step-marker">
                 {step === 'linked' ? <CheckIcon size="sm" aria-hidden="true" /> : 2}
               </span>
               <div>
-                Go to <strong>Linked devices</strong>.
+                {t('common:whatsapp.stepDevicesLead')}{' '}
+                <strong>{t('common:whatsapp.linkedDevices')}</strong>.
                 <dl className="whatsapp-paths">
                   <dt>iPhone</dt>
-                  <dd>Settings → Linked Devices</dd>
+                  <dd>{t('common:whatsapp.pathIphone')}</dd>
                   <dt>Android</dt>
-                  <dd>Three-dot menu → Linked devices</dd>
+                  <dd>{t('common:whatsapp.pathAndroid')}</dd>
                 </dl>
               </div>
             </li>
@@ -360,7 +372,9 @@ export function WhatsAppSetup({
                 {step === 'linked' ? <CheckIcon size="sm" aria-hidden="true" /> : 3}
               </span>
               <span>
-                Tap <strong>Link a device</strong> and scan this code.
+                {t('common:whatsapp.stepScanLead')}{' '}
+                <strong>{t('common:whatsapp.linkADevice')}</strong>{' '}
+                {t('common:whatsapp.stepScanTail')}
               </span>
             </li>
           </ol>
@@ -377,7 +391,7 @@ export function WhatsAppSetup({
                   size={128}
                   marginSize={0}
                   level="M"
-                  title="Link WhatsApp to Nod"
+                  title={t('common:whatsapp.qrLinkTitle')}
                 />
               ) : (
                 <CircleNotchIcon className="whatsapp-spinner" size="lg" aria-hidden="true" />
@@ -393,27 +407,25 @@ export function WhatsAppSetup({
               </p>
             ) : rescan ? (
               <p className="whatsapp-pill" role="status" data-attention>
-                WhatsApp asked to scan again. Scan this new code.
+                {t('common:whatsapp.scanAgain')}
               </p>
             ) : (
               <Waiting spinner={Boolean(qr && state === 'awaiting_scan')}>
                 {qr && state === 'awaiting_scan'
-                  ? 'Waiting for you to scan…'
+                  ? t('common:whatsapp.waitingScan')
                   : sawCode.current
-                    ? 'Linking your WhatsApp…'
-                    : 'Connecting to WhatsApp…'}
+                    ? t('common:whatsapp.linkingProgress')
+                    : t('common:whatsapp.connecting')}
               </Waiting>
             )}
           </section>
           {step === 'linked' ? (
-            <p className="whatsapp-setup-hint">Moving on to step 2…</p>
+            <p className="whatsapp-setup-hint">{t('common:whatsapp.movingOn')}</p>
           ) : startAgain ? (
             <DialogActions>{startAgain}</DialogActions>
           ) : (
             link?.pairingId && (
-              <p className="whatsapp-setup-hint">
-                Closing this window before you scan cancels setup.
-              </p>
+              <p className="whatsapp-setup-hint">{t('common:whatsapp.closingCancels')}</p>
             )
           )}
         </>
@@ -422,7 +434,7 @@ export function WhatsAppSetup({
           {step === 'hello' && (
             <div className="whatsapp-number">
               <span>
-                <strong>Nod’s number:</strong> {accountHandle} · {accountName}
+                <strong>{t('common:whatsapp.nodNumber')}</strong> {accountHandle} · {accountName}
               </span>
               {onPhone && !pairing && (
                 <span>
@@ -433,7 +445,7 @@ export function WhatsAppSetup({
                     disabled={busy}
                     onClick={() => void pairPhone()}
                   >
-                    Pair your phone
+                    {t('common:whatsapp.pairPhone')}
                   </button>
                 </span>
               )}
@@ -443,11 +455,11 @@ export function WhatsAppSetup({
             <h3>
               {step === 'hello'
                 ? pairing
-                  ? 'Pair your phone'
-                  : 'Now say hi to Nod'
+                  ? t('common:whatsapp.pairPhone')
+                  : t('common:whatsapp.helloTitle')
                 : paired
-                  ? 'Your phone is paired'
-                  : 'Nod got your message'}
+                  ? t('common:whatsapp.phonePaired')
+                  : t('common:whatsapp.gotMessage')}
             </h3>
             <Viewfinder done={step === 'done'}>
               {(pairing ? phoneUrl : chatUrl) ? (
@@ -457,7 +469,9 @@ export function WhatsAppSetup({
                   size={128}
                   marginSize={0}
                   level="H"
-                  title={pairing ? 'Pair your phone with Nod' : 'Open your Nod chat in WhatsApp'}
+                  title={
+                    pairing ? t('common:whatsapp.qrPairTitle') : t('common:whatsapp.qrChatTitle')
+                  }
                   imageSettings={{ src: '/favicon.png', height: 32, width: 32, excavate: true }}
                 />
               ) : (
@@ -467,36 +481,40 @@ export function WhatsAppSetup({
             {step === 'done' ? (
               paired ? (
                 <p>
-                  Nod replies from <strong>{accountHandle}</strong>, so you get notifications like
-                  any other chat.
+                  {t('common:whatsapp.repliesFromLead')} <strong>{accountHandle}</strong>
+                  {t('common:whatsapp.repliesFromTail')}
                 </p>
               ) : (
                 <p>
-                  You’re all set. Keep chatting with Nod in <strong>Message yourself</strong>.
+                  {t('common:whatsapp.allSetLead')}{' '}
+                  <strong>{t('common:whatsapp.messageYourself')}</strong>.
                 </p>
               )
             ) : (
               <>
                 <ol className="whatsapp-hello-steps">
                   <li>
-                    <span>1</span>Scan with camera
+                    <span>1</span>
+                    {t('common:whatsapp.scanCamera')}
                   </li>
                   <li>
                     <span>2</span>
-                    {pairing ? 'Send the code' : 'Open WhatsApp'}
+                    {pairing ? t('common:whatsapp.sendCode') : t('common:whatsapp.openWhatsapp')}
                   </li>
                   <li>
                     <span>3</span>
-                    {pairing ? 'Chat with Nod' : 'Send “hi”'}
+                    {pairing ? t('common:whatsapp.chatWithNod') : t('common:whatsapp.sendHi')}
                   </li>
                 </ol>
                 {pairingExpired ? (
                   <p className="whatsapp-pill" role="status">
-                    The code expired
+                    {t('common:whatsapp.codeExpired')}
                   </p>
                 ) : (
                   <Waiting spinner={Boolean(pairing ? phoneUrl : chatUrl)}>
-                    {pairing ? 'Waiting for your phone…' : 'Waiting for your message…'}
+                    {pairing
+                      ? t('common:whatsapp.waitingPhone')
+                      : t('common:whatsapp.waitingMessage')}
                   </Waiting>
                 )}
               </>
@@ -504,7 +522,7 @@ export function WhatsAppSetup({
           </section>
           {step === 'hello' && pairing ? (
             <p className="whatsapp-setup-hint">
-              Scan with the phone you’ll chat from. The code works for 15 minutes.
+              {t('common:whatsapp.pairHint')}
               <br />
               {pairingExpired && (
                 <>
@@ -514,13 +532,13 @@ export function WhatsAppSetup({
                     disabled={busy}
                     onClick={() => void pairPhone()}
                   >
-                    Get a new code
+                    {t('common:whatsapp.newCode')}
                   </button>
                   {' · '}
                 </>
               )}
               <button type="button" className="text-link" onClick={() => setPairing(false)}>
-                Using your own number? Go back
+                {t('common:whatsapp.ownNumberBack')}
               </button>
             </p>
           ) : (
@@ -532,15 +550,16 @@ export function WhatsAppSetup({
                 target="_blank"
                 rel="noreferrer"
               >
-                Open WhatsApp on your computer
+                {t('common:whatsapp.openOnComputer')}
               </a>
             ) : (
               <p className="whatsapp-setup-hint">
-                You can also say hi in <strong>Message yourself</strong>
+                {t('common:whatsapp.alsoSayHiLead')}{' '}
+                <strong>{t('common:whatsapp.messageYourself')}</strong>
                 <br />
                 on your phone or{' '}
                 <a href={chatUrl} target="_blank" rel="noreferrer">
-                  open WhatsApp on your computer
+                  {t('common:whatsapp.alsoSayHiLink')}
                 </a>
                 .
               </p>
@@ -556,13 +575,10 @@ export function WhatsAppSetup({
                     size={152}
                     marginSize={4}
                     level="M"
-                    title="Open WhatsApp on your other phone"
+                    title={t('common:whatsapp.openOnOtherPhone')}
                   />
                 </div>
-                <p>
-                  Scan with your other phone and send the message that opens. The code works for 15
-                  minutes.
-                </p>
+                <p>{t('common:whatsapp.otherPhoneHint')}</p>
               </div>
             ) : (
               <>
@@ -574,7 +590,7 @@ export function WhatsAppSetup({
                     disabled={busy}
                     onClick={async () => setPhoneUrl(await onPhone())}
                   >
-                    Write from another phone
+                    {t('common:whatsapp.writeFromAnother')}
                   </Button>
                 )}
               </>
@@ -592,8 +608,8 @@ export function WhatsAppSetup({
           ) : (
             <Waiting>
               {state === 'disconnected'
-                ? (link?.error ?? 'WhatsApp is disconnected. Nod is trying to connect again.')
-                : 'Connecting to WhatsApp…'}
+                ? (link?.error ?? t('common:whatsapp.disconnected'))
+                : t('common:whatsapp.connecting')}
             </Waiting>
           )}
           <DialogActions>
@@ -604,7 +620,7 @@ export function WhatsAppSetup({
                 disabled={busy || restarting}
                 onClick={onDisconnect}
               >
-                Disconnect
+                {t('common:whatsapp.disconnect')}
               </Button>
             )}
             {startAgain}

@@ -2,6 +2,7 @@ import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { clsx as cn } from 'clsx';
 import type { ComponentProps } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from './button';
 import { XIcon } from './core-icons';
 import './dialog.css';
@@ -25,6 +26,7 @@ export function DialogContent({
   closeButton?: boolean;
   bare?: boolean;
 }) {
+  const { t } = useTranslation('common');
   return (
     <DialogPrimitive.Portal className="dialog-portal">
       <DialogPrimitive.Backdrop className="dialog-overlay" forceRender />
@@ -35,7 +37,14 @@ export function DialogContent({
         {children}
         {closeButton && (
           <DialogPrimitive.Close
-            render={<Button variant="ghost" square className="dialog-close" aria-label="Close" />}
+            render={
+              <Button
+                variant="ghost"
+                square
+                className="dialog-close"
+                aria-label={t('common:close')}
+              />
+            }
           >
             <XIcon />
           </DialogPrimitive.Close>

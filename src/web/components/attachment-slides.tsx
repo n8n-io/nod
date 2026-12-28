@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import i18n from '../lib/i18n';
 
 type Box = {
   x: number;
@@ -553,7 +554,7 @@ async function readDeck(buffer: ArrayBuffer): Promise<Deck> {
     return parts.get(path);
   };
   const presentation = part('ppt/presentation.xml');
-  if (!presentation) throw new Error('Not a presentation.');
+  if (!presentation) throw new Error(i18n.t('common:attachmentSlides.notPresentation'));
   const size = child(presentation.doc.documentElement, 'sldSz');
   const width = numeric(size, 'cx') ?? 12_192_000;
   const height = numeric(size, 'cy') ?? 6_858_000;

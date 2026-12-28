@@ -10,14 +10,18 @@ import { ChoiceAnswer } from '../components/choice';
 import { IntegrationCard } from '../components/integration-card';
 import { ConnectRow } from '../components/connect-row';
 import { Cell, Grid, Section, selectOptions, type Repeat } from './parts';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 const emailFields = [
-  { label: 'To', value: 'alex@example.com' },
+  { label: i18n.t('common:presentation.draftTo'), value: 'alex@example.com' },
   { label: 'Subject', value: 'Friday plans' },
 ];
 const emailBody = 'Hi Alex,\n\nDoes lunch at noon on Friday still work for you?';
 
 export function ActionCardPage() {
+  const { t } = useTranslation('common');
+
   return (
     <Section>
       <Grid columns={2}>
@@ -29,7 +33,7 @@ export function ActionCardPage() {
             footer={
               <div className="action-card-actions">
                 <Button variant="ghost">Don’t send</Button>
-                <Button>Send</Button>
+                <Button>{t('common:send')}</Button>
               </div>
             }
           >
@@ -73,6 +77,8 @@ const multipleChoice = { multiple: true, options: answerOptions };
 const answerQuestion = { id: 'example', text: 'When should I book the train?' };
 
 export function AnswerChoicesPage() {
+  const { t } = useTranslation('common');
+
   return (
     <>
       <Section title="AnswerChoices">
@@ -96,7 +102,7 @@ export function AnswerChoicesPage() {
               onAnswer={async () => true}
             />
           </Cell>
-          <Cell label="Disabled" wide>
+          <Cell label={t('settings:memory.stageDisabled')} wide>
             <AnswerChoices
               choices={singleChoice}
               question={answerQuestion}
@@ -143,10 +149,12 @@ export function AnswerChoicesPage() {
 }
 
 export function IntegrationCardPage() {
+  const { t } = useTranslation('common');
+
   return (
     <Section>
       <Grid columns={2}>
-        <Cell label="Not connected" wide>
+        <Cell label={t('settings:chromeBrowser.notConnected')} wide>
           <IntegrationCard
             id="card-calendar"
             name="Google Calendar"
@@ -222,6 +230,8 @@ export function ConnectRowPage() {
 }
 
 export function SettingRowPage() {
+  const { t } = useTranslation('common');
+
   const [repeat, setRepeat] = useState<Repeat | ''>('weekly');
   const [switchOn, setSwitchOn] = useState(true);
   return (
@@ -234,7 +244,7 @@ export function SettingRowPage() {
         <SettingRow label="Sounds" description="Play a sound when Nod finishes work.">
           <Switch aria-label="Sounds" checked={switchOn} onCheckedChange={setSwitchOn} />
         </SettingRow>
-        <SettingRow label="Repeat" description="How often the plan runs.">
+        <SettingRow label={t('settings:schedules.repeat')} description="How often the plan runs.">
           <Select
             aria-label="Repeat setting"
             options={selectOptions}
@@ -243,7 +253,7 @@ export function SettingRowPage() {
           />
         </SettingRow>
         <SettingRow
-          label="Quiet hours"
+          label={t('settings:quietHours.label')}
           description="Couldn’t save: 500 database unavailable."
           descriptionRole="alert"
         >

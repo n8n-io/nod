@@ -9,6 +9,7 @@ import { Notice } from '../ui/notice';
 import Select, { type SelectOption } from '../ui/select';
 import { api, errorMessage, post } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
+import { useTranslation } from 'react-i18next';
 
 export type ChromeBrowserStatus = {
   available: boolean;
@@ -76,6 +77,8 @@ export function ChromeBrowserSettings({
   chrome: ReturnType<typeof useChromeBrowser>;
   websitesPath: string;
 }) {
+  const { t } = useTranslation('common');
+
   const id = useId();
   const { data, loadError, refresh, busy, error, setError, save, change } = chrome;
   const [connecting, setConnecting] = useState<'' | 'waiting' | 'install'>('');
@@ -96,7 +99,7 @@ export function ChromeBrowserSettings({
       <section className="account-region">
         <Notice>{loadError}</Notice>
         <Button variant="secondary" onClick={() => void refresh()}>
-          Try again
+          {t('settings:dialog.tryAgain')}
         </Button>
       </section>
     ) : null;
@@ -129,7 +132,7 @@ export function ChromeBrowserSettings({
 
   return (
     <section className="account-region" aria-labelledby={id}>
-      <h3 id={id}>Chrome</h3>
+      <h3 id={id}>{t('settings:chromeBrowser.defaultProfile')}</h3>
       <SettingRow
         label="Use your Chrome"
         description="Nod works on websites you’re already signed in to, in its own tab group. It never reads password fields."
@@ -153,7 +156,7 @@ export function ChromeBrowserSettings({
                   void save(() => post<ChromeBrowserStatus>(`${chromeBrowserPath}/stop`, {}))
                 }
               >
-                Stop
+                {t('settings:chromeBrowser.stop')}
               </Button>
             </div>
           )}
@@ -166,7 +169,7 @@ export function ChromeBrowserSettings({
                   void save(() => post<ChromeBrowserStatus>(`${chromeBrowserPath}/disconnect`, {}))
                 }
               >
-                Disconnect
+                {t('settings:chromeBrowser.disconnect')}
               </Button>
             ) : (
               <Button
@@ -178,7 +181,7 @@ export function ChromeBrowserSettings({
                   ? 'Open folder again'
                   : connecting
                     ? 'Connecting...'
-                    : 'Connect Chrome'}
+                    : t('settings:chromeBrowser.connectChrome')}
               </Button>
             )}
           </SettingRow>
@@ -198,7 +201,7 @@ export function ChromeBrowserSettings({
               )}
               <p>
                 Added it before? Open the Nod extension in Chrome and select{' '}
-                <strong>Reconnect</strong>.
+                <strong>{t('common:failure.reconnect')}</strong>.
               </p>
             </div>
           )}
@@ -217,6 +220,8 @@ export function ChromeBrowserSettings({
 }
 
 export function ChromeWebsites({ chrome }: { chrome: ReturnType<typeof useChromeBrowser> }) {
+  const { t } = useTranslation('common');
+
   const { data, loadError, busy, error, setError, save, change } = chrome;
   const [host, setHost] = useState('');
 
@@ -262,7 +267,7 @@ export function ChromeWebsites({ chrome }: { chrome: ReturnType<typeof useChrome
               onChange={(event) => setHost(event.target.value)}
             />
             <Button type="submit" variant="secondary" disabled={busy || !host.trim()}>
-              Add
+              {t('vault:add')}
             </Button>
           </form>
           {data.allowedHosts.map((allowed) => (

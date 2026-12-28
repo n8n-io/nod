@@ -31,6 +31,8 @@ import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal } from '../motion';
 import { readStored, writeStored } from '../storage';
 import './about.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../lib/i18n';
 
 type Question = 'scope' | 'roles' | 'whoFor' | 'size' | 'jobs';
 type State = {
@@ -42,11 +44,11 @@ type State = {
 };
 
 const prompts: Record<Question, string> = {
-  scope: 'Where would you like my help?',
-  roles: 'What do you do?',
-  whoFor: 'Who is it for?',
-  size: 'How big is your company?',
-  jobs: 'What would you like to take off your plate?',
+  scope: i18n.t('common:onboarding.about.promptScope'),
+  roles: i18n.t('common:onboarding.about.promptRoles'),
+  whoFor: i18n.t('common:onboarding.about.promptWhoFor'),
+  size: i18n.t('common:onboarding.about.promptSize'),
+  jobs: i18n.t('common:onboarding.about.promptJobs'),
 };
 
 const fresh: State = {
@@ -172,11 +174,13 @@ function Other({
   onEnter(): void;
   onAction(): void;
 }) {
+  const { t } = useTranslation('common');
+
   if (!open)
     return (
       <button type="button" className="ob-chip" onClick={onOpen}>
         <PencilSimpleIcon aria-hidden="true" />
-        Something else
+        {t('common:onboarding.about.somethingElse')}
       </button>
     );
   return (
@@ -184,8 +188,8 @@ function Other({
       <PencilSimpleIcon aria-hidden="true" />
       <input
         type="text"
-        aria-label="Something else"
-        placeholder="Something else"
+        aria-label={t('common:onboarding.about.somethingElse')}
+        placeholder={t('common:onboarding.about.somethingElse')}
         value={value}
         maxLength={profileTextChars}
         autoFocus
@@ -202,7 +206,7 @@ function Other({
       <button
         type="button"
         className="ob-chip-action"
-        aria-label="Clear something else"
+        aria-label={t('common:onboarding.about.clearOther')}
         onClick={onAction}
       >
         <XIcon aria-hidden="true" />
@@ -212,12 +216,14 @@ function Other({
 }
 
 function Reply({ text, onEdit, disabled }: { text: string; onEdit(): void; disabled?: boolean }) {
+  const { t } = useTranslation('common');
+
   return (
     <div className="ob-reply">
       <button
         type="button"
         className="ob-reply-edit"
-        aria-label="Edit answer"
+        aria-label={t('common:onboarding.about.editAnswer')}
         onClick={onEdit}
         disabled={disabled}
       >
@@ -231,6 +237,8 @@ function Reply({ text, onEdit, disabled }: { text: string; onEdit(): void; disab
 }
 
 export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps) {
+  const { t } = useTranslation('common');
+
   const [restored] = useState(restore);
   const [state, setState] = useState<State>(() => restored ?? fresh);
   const [typing, setTyping] = useState(false);
@@ -478,7 +486,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
           ...(first
             ? [
                 <Bubble>
-                  <strong>Tell me a bit about yourself so I can help from day one.</strong>
+                  <strong>{t('common:onboarding.about.intro')}</strong>
                   {usageShared &&
                     ' I also share your answers with the Nod team to improve Nod. You can turn that off in Settings.'}
                 </Bubble>,
@@ -543,9 +551,13 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
               : undefined
             : () => skip(current)
         }
-        skipLabel={current === 'done' ? 'Retry sharing' : 'Not now'}
+        skipLabel={
+          current === 'done'
+            ? t('common:onboarding.about.retrySharing')
+            : t('common:phoneOffer.notNow')
+        }
         onNext={ready}
-        nextLabel={canContinue ? 'Continue without retrying' : 'Continue'}
+        nextLabel={canContinue ? t('common:onboarding.about.continueWithoutRetry') : 'Continue'}
         busy={saving}
       />
     </section>

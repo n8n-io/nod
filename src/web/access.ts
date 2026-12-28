@@ -2,6 +2,7 @@ import { accessReady } from './bootstrap';
 import { connectToServer, sessionStore } from './lib/session';
 import { desktopSettingsAvailable } from './lib/desktop';
 import './access.css';
+import { webText } from './lib/web-text';
 
 const root = document.getElementById('root')!;
 const template = (id: string) =>
@@ -17,11 +18,35 @@ function showAccess() {
   const form = page.querySelector('form')!;
   const input = form.querySelector('input')!;
   const submit = form.querySelector<HTMLButtonElement>('[type=submit]')!;
-  const connect = submit.textContent;
+  let connect = submit.textContent;
+  let connecting = false;
+  let accessI18n: typeof import('./lib/i18n') | undefined;
+  const ready = import('./lib/i18n')
+    .then(async (module) => {
+      await module.i18nReady;
+      accessI18n = module;
+      return module;
+    })
+    .catch(() => undefined);
   const toggle = form.querySelector<HTMLButtonElement>('.password-input-toggle')!;
   const show = toggle.getAttribute('aria-label')!;
   const revealIcon = toggle.firstElementChild!;
   const hideIcon = template('#hide-token');
+  const translate = () => {
+    if (!accessI18n) return;
+    const text = (key: string) => accessI18n!.default.t(`settings:${key}`);
+    form.querySelector('h1')!.textContent = text('apps.connectToNod');
+    form.querySelector('.server-access-header p')!.textContent = text('apps.serverIntro');
+    const field = input.closest('.field')!;
+    field.querySelector('.field-label')!.textContent = text('apps.tokenLabel');
+    field.querySelector('.field-hint')!.textContent = text('apps.tokenHint');
+    const note = form.querySelector('.server-access-note')!;
+    const privateNote = note.querySelector('span');
+    if (privateNote) privateNote.textContent = text('apps.tokenPrivate');
+    note.querySelector('a')!.textContent = text('apps.selfHostGuide');
+    connect = text('apps.connect');
+    submit.textContent = connecting ? text('apps.connecting') : connect;
+  };
   const tip = document.createElement('span');
   tip.className = 'tooltip-surface tooltip';
   tip.id = 'reveal-hint';
@@ -100,10 +125,13 @@ function showAccess() {
     event.preventDefault();
     if (input.disabled || !input.value.trim()) return;
     hide();
+    connecting = true;
     input.disabled = true;
     setDisabled(toggle, true);
     setDisabled(submit, true);
-    submit.textContent = 'Connecting…';
+    submit.textContent = accessI18n
+      ? accessI18n.default.t('settings:apps.connecting')
+      : 'Connecting…';
     form.querySelector('[role="alert"]')?.remove();
     const error = await connectToServer(input.value, sessionStore.refresh);
     if (signal.aborted) return;
@@ -111,12 +139,17 @@ function showAccess() {
       submit.before(template('#access-error'));
       form.querySelector('[role="alert"]')!.textContent = error;
     }
+    connecting = false;
     input.disabled = false;
     setDisabled(toggle, false);
     update();
-    submit.textContent = connect;
+    submit.textContent = accessI18n ? accessI18n.default.t('settings:apps.connect') : connect;
   };
   root.replaceChildren(page);
+  void ready.then((module) => {
+    if (signal.aborted || !module) return;
+    translate();
+  });
   update();
   return () => {
     listeners.abort();
@@ -145,12 +178,15 @@ void accessReady.then(() => {
     const status = document.createElement('p');
     status.className = 'access-loading';
     status.setAttribute('role', 'status');
-    status.textContent = 'Opening Nod…';
+    status.textContent = webText('common:openingNod', 'Opening Nod…');
     root.replaceChildren(status);
     void import('./main').catch(() => {
       const retry = document.createElement('button');
       retry.className = 'access-loading button button-primary';
-      retry.textContent = 'Nod could not load. Reload Nod.';
+      retry.textContent = webText(
+        'common:opening.accessLoadFailed',
+        'Nod could not load. Reload Nod.',
+      );
       retry.onclick = () => location.reload();
       root.replaceChildren(retry);
     });

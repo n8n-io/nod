@@ -111,6 +111,7 @@ import {
 } from './communication.ts';
 import { resemblesTaskAcknowledgement } from '../shared/task-ack.ts';
 import { createCardInteractions } from './card-interactions.ts';
+import { ownerText } from './texts.ts';
 
 const queue = 'thread-drain';
 const cardInteractions = createCardInteractions(pool, ownerId);
@@ -680,7 +681,7 @@ export async function insertBugReportDraft(
   );
   return insertAssistantMessage(client, turn, text, [], streamId, undefined, {
     version: 1,
-    title: 'Bug report for the Nod team',
+    title: ownerText()('common:server.thread.bugReportTitle'),
     sources: [],
     type: 'bug-report',
     draftId,
@@ -1852,13 +1853,13 @@ function interruption(paused: boolean, desktop: boolean | undefined) {
     : { reason: 'It stopped partway because Nod was paused for more than a minute' };
 }
 
-const inactivityLimitCause = {
-  reason: 'It made no progress for 30 minutes and was stopped',
-};
+const inactivityLimitCause = () => ({
+  reason: ownerText()('common:server.thread.inactivity'),
+});
 
-const runtimeLimitCause = {
-  reason: 'It reached the 4-hour limit for one run and was stopped',
-};
+const runtimeLimitCause = () => ({
+  reason: ownerText()('common:server.thread.runtimeLimit'),
+});
 
 const offlineCause =
   /\(transport cause: (ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN)\)\s*\[request phase: [^\]]*\]$/;
@@ -2098,11 +2099,7 @@ async function failTurn(
   if (error === interrupted && turn.handed_off) return true;
   const work = turn.owner_started && !turn.task_id ? undefined : (turn.work ?? undefined);
   const acted = Boolean(turn.outside_action && work && !turn.task_id);
-  const advice = [
-    next,
-    acted &&
-      'It may already have done something outside Nod, so check that before you run it again.',
-  ]
+  const advice = [next, acted && ownerText()('common:server.thread.failedOutside')]
     .filter(Boolean)
     .join(' ');
   const presented = modelFailure
@@ -2189,7 +2186,7 @@ async function failTurn(
 function failAtLimit(turnId: string, monthlyUsd?: number) {
   const reason = monthlyUsd === undefined ? spendingLimitReached : spendingLimitText(monthlyUsd);
   return failTurn(turnId, undefined, reason, {
-    next: 'Raise or remove it in [Usage](/usage), or tell me here.',
+    next: ownerText()('common:server.thread.limitNext'),
     cause: { reason, link: 'usage' },
   });
 }
@@ -2836,11 +2833,11 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     timeoutKind === 'ceiling'
       ? {
           message: 'This turn reached its 4-hour runtime limit and was stopped.',
-          cause: runtimeLimitCause,
+          cause: runtimeLimitCause(),
         }
       : {
           message: 'This turn made no progress for 30 minutes and was stopped.',
-          cause: inactivityLimitCause,
+          cause: inactivityLimitCause(),
         };
   scheduleInactivityCheck();
   const wallClockTimer = setTimeout(() => {

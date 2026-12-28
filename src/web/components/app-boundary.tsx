@@ -6,6 +6,7 @@ import { captureAnalytics } from '../lib/analytics';
 import { recordFeedbackError } from '../lib/feedback-errors';
 import { Button } from '../ui/button';
 import { FeedbackDialog } from './feedback-dialog';
+import i18n from '../lib/i18n';
 
 class AppBoundary extends Component<
   { children: ReactNode; ownerId: string | null },
@@ -26,9 +27,11 @@ class AppBoundary extends Component<
     if (this.state.failed)
       return (
         <main className="empty-state">
-          <h1>Let’s try that again.</h1>
-          <p>The workspace could not be displayed.</p>
-          <Button onClick={() => window.location.reload()}>Reload Nod</Button>
+          <h1>{i18n.t('common:boundary.title')}</h1>
+          <p>{i18n.t('common:boundary.body')}</p>
+          <Button onClick={() => window.location.reload()}>
+            {i18n.t('common:boundary.reload')}
+          </Button>
           {this.props.ownerId && (
             <>
               <Button
@@ -36,7 +39,7 @@ class AppBoundary extends Component<
                 variant="secondary"
                 onClick={() => this.setState({ feedbackOpen: true })}
               >
-                Report bug
+                {i18n.t('common:feedback.reportBug')}
               </Button>
               <Suspense fallback={null}>
                 <FeedbackDialog

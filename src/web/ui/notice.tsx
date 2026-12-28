@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { clsx as cn } from 'clsx';
 import { Button } from './button';
 import { XIcon } from './core-icons';
@@ -12,6 +13,7 @@ export function Notice({
   kind?: 'error' | 'info' | 'success';
   onDismiss?(): void;
 }) {
+  const { t } = useTranslation('common');
   return (
     <div
       className={cn('notice', `notice-${kind}`, onDismiss && 'notice-dismissible')}
@@ -24,7 +26,7 @@ export function Notice({
           variant="ghost"
           square
           className="notice-dismiss"
-          aria-label="Dismiss notification"
+          aria-label={t('common:dismissNotification')}
           onClick={onDismiss}
         >
           <XIcon aria-hidden="true" />

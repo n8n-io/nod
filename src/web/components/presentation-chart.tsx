@@ -12,6 +12,8 @@ import { shorten } from '../../shared/text.ts';
 import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import './presentation-chart.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 type ChartVisual = Extract<Presentation, { type: 'chart' }>;
 type Series = ChartVisual['series'][number];
@@ -80,7 +82,7 @@ function Reading({
                 <i style={{ background: colours[visual.series.indexOf(item)] }} />
                 {item.label}
               </dt>
-              <dd>{point ? exact(point.value) : 'Not supplied'}</dd>
+              <dd>{point ? exact(point.value) : i18n.t('common:chart.notSupplied')}</dd>
             </div>
           );
         })}
@@ -97,6 +99,8 @@ function measure(visual: ChartVisual) {
 }
 
 function CartesianChart({ visual }: { visual: ChartVisual }) {
+  const { t } = useTranslation('common');
+
   const canvas = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(560);
   const [gutter, setGutter] = useState(54);
@@ -156,7 +160,7 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
           <ToggleGroup
             multiple
             className="chart-legend"
-            aria-label="Chart series"
+            aria-label={t('common:chart.seriesAria')}
             value={visible.map((series) => series.id)}
             onValueChange={(shown) =>
               setHidden(
@@ -180,7 +184,7 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
             ))}
           </ToggleGroup>
         ) : (
-          <div className="chart-legend" aria-label="Chart series">
+          <div className="chart-legend" aria-label={t('common:chart.seriesAria')}>
             {visual.series.map((series, index) => (
               <span className="chart-series" key={series.id}>
                 <i style={{ background: colours[index] }} />
@@ -332,7 +336,10 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
             </svg>
           </>
         ) : (
-          <div className="chart-bars" aria-label={visual.xLabel || 'Chart categories'}>
+          <div
+            className="chart-bars"
+            aria-label={visual.xLabel || t('common:chart.categoriesAria')}
+          >
             {labels.map((label, index) => (
               <button
                 type="button"
@@ -453,7 +460,11 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
                 <th scope="row">{label}</th>
                 {visual.series.map((series) => {
                   const point = series.points.find((point) => point.label === label);
-                  return <td key={series.id}>{point ? exact(point.value) : 'Not supplied'}</td>;
+                  return (
+                    <td key={series.id}>
+                      {point ? exact(point.value) : i18n.t('common:chart.notSupplied')}
+                    </td>
+                  );
                 })}
               </tr>
             ))}
@@ -474,6 +485,8 @@ function slicePath(start: number, end: number, inner: number) {
 }
 
 function RadialChart({ visual }: { visual: ChartVisual }) {
+  const { t } = useTranslation('common');
+
   const points = visual.series[0]!.points;
   const percentages = visual.unit?.trim() === '%';
   const [selected, setSelected] = useState<number | null>(null);
@@ -544,7 +557,7 @@ function RadialChart({ visual }: { visual: ChartVisual }) {
             </div>
           )}
         </div>
-        <div className="chart-slices" aria-label="Chart categories">
+        <div className="chart-slices" aria-label={t('common:chart.categoriesAria')}>
           {points.map((point, index) => (
             <button
               type="button"

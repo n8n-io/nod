@@ -1,9 +1,19 @@
 import { managedAddress, managedAddressError } from '../shared/managed-callback.ts';
 import { pool } from './db.ts';
-import { authToken, dataRoot, desktopMode, host, port, publicOrigin, webRoot } from './config.ts';
+import {
+  authToken,
+  dataRoot,
+  desktopMode,
+  host,
+  ownerId,
+  port,
+  publicOrigin,
+  webRoot,
+} from './config.ts';
 import { accessKey } from './access.ts';
 import { createApplication, createDefaultAdapters } from './composition.ts';
 import { createComputerReadiness } from './computer-readiness.ts';
+import { ownerText, setOwnerLanguage } from './texts.ts';
 
 let stopping = false;
 let closeApplication: (() => Promise<void>) | undefined;
@@ -65,7 +75,12 @@ const { app } = await createApplication(createDefaultAdapters(process.env, compu
   modelRefresh: true,
 });
 closeApplication = () => app.close();
-if (process.env.NODE_ENV !== 'production') {
+const savedLanguage = await pool.query<{ language: string | null }>(
+  'SELECT language FROM preferences WHERE owner_id=$1',
+  [ownerId],
+);
+setOwnerLanguage(savedLanguage.rows[0]?.language);
+if (!desktopMode && process.env.NODE_ENV !== 'production') {
   const { createServer } = await import('vite');
   const vite = await createServer({
     server: {
@@ -103,7 +118,10 @@ if (process.env.NODE_ENV !== 'production') {
   });
   app.setNotFoundHandler((request, reply) =>
     request.url.startsWith('/api/')
-      ? reply.code(404).send({ error: 'Route not found.' })
+      ? reply.code(404).send({
+          error: ownerText()('common:server.errors.routeNotFound'),
+          messageKey: 'common:server.errors.routeNotFound',
+        })
       : reply.sendFile('index.html'),
   );
 }

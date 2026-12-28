@@ -1,6 +1,12 @@
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, shell } from 'electron';
 import { createArtifactFiles, openArtifactFile } from './artifact-files.mjs';
 
+function artifactText(key, fallback, params) {
+  const translate = globalThis.nodDesktopText;
+  const translated = translate?.(key, params);
+  return translated && translated !== key ? translated : fallback;
+}
+
 export function registerArtifactFileHandlers({ isEngine, origin, headers, window, icon }) {
   const attached = new WeakSet();
   function attach(contents) {
@@ -32,7 +38,7 @@ export function registerArtifactFileHandlers({ isEngine, origin, headers, window
         ? [
             ...(suggestions.length || entries.length ? [{ type: 'separator' }] : []),
             {
-              label: 'Copy link address',
+              label: artifactText('common:fileActions.copyLinkAddress', 'Copy link address'),
               click: () => {
                 if (isEngine({ sender: contents, senderFrame: params.frame }))
                   clipboard.writeText(linkURL);
@@ -96,11 +102,22 @@ export function registerArtifactFileHandlers({ isEngine, origin, headers, window
     return new Promise((resolve) => {
       let chosen = null;
       const entries = [
-        { label: 'Use in message', value: 'reuse' },
-        ...(image ? [{ label: 'Copy image', value: 'copy' }] : []),
-        { label: 'Save to Downloads', value: 'save' },
-        { label: 'Open', value: 'open' },
-        { label: 'Show in folder', value: 'show' },
+        {
+          label: artifactText('common:fileActions.addToMessage', 'Add to message'),
+          value: 'reuse',
+        },
+        ...(image
+          ? [{ label: artifactText('common:fileActions.copyImage', 'Copy image'), value: 'copy' }]
+          : []),
+        {
+          label: artifactText('common:fileActions.saveToDownloads', 'Save to Downloads'),
+          value: 'save',
+        },
+        { label: artifactText('common:fileActions.open', 'Open'), value: 'open' },
+        {
+          label: artifactText('common:fileActions.showInFolder', 'Show in folder'),
+          value: 'show',
+        },
       ];
       Menu.buildFromTemplate(
         entries.map(({ label, value }) => ({

@@ -1,13 +1,14 @@
 import { reactionEmoji } from '../../../shared/emoji';
+import i18n from '../../lib/i18n';
 
 const names: Record<string, string> = {
-  '👍': 'thumbs up',
-  '👎': 'thumbs down',
-  '❤️': 'red heart',
-  '😂': 'face with tears of joy',
-  '🎉': 'party popper',
-  '😮': 'face with open mouth',
-  '🙏': 'folded hands',
+  '👍': i18n.t('common:reactions.thumbsUp'),
+  '👎': i18n.t('common:reactions.thumbsDown'),
+  '❤️': i18n.t('common:reactions.redHeart'),
+  '😂': i18n.t('common:reactions.faceTearsJoy'),
+  '🎉': i18n.t('common:reactions.partyPopper'),
+  '😮': i18n.t('common:reactions.faceOpenMouth'),
+  '🙏': i18n.t('common:reactions.foldedHands'),
 };
 
 export function reactionName(value: string) {

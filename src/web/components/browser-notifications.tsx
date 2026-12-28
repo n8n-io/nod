@@ -14,6 +14,7 @@ import { Button } from '../ui/button';
 import { Notice } from '../ui/notice';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import './account-region.css';
+import { useTranslation } from 'react-i18next';
 
 export function useNotificationChoice(ownerId: string) {
   const [, refresh] = useState(0);
@@ -110,40 +111,45 @@ export function useNotificationChoice(ownerId: string) {
 }
 
 export function BrowserNotificationSettings({ ownerId }: { ownerId: string }) {
+  const { t } = useTranslation('common');
+
   const choice = useNotificationChoice(ownerId);
   if (desktopSettingsAvailable()) return null;
   return (
-    <section className="account-region" aria-label="Notifications">
+    <section className="account-region" aria-label={t('settings:sections.notifications')}>
       <SettingRow
-        label="Notifications"
+        label={t('settings:sections.notifications')}
         description={
           !choice.available
-            ? 'Notifications need a supported browser and a secure connection.'
+            ? t('settings:browserNotifications.unavailable')
             : choice.permission === 'denied'
-              ? 'Blocked by your browser. Allow notifications for this site in your browser settings.'
+              ? t('settings:browserNotifications.blocked')
               : choice.permission === 'default'
-                ? 'Allow notifications for new replies.'
+                ? t('settings:browserNotifications.askDefault')
                 : choice.enabled
-                  ? 'New replies appear while you’re away. Keep this tab open.'
-                  : 'Get notified about new replies. Keep this tab open.'
+                  ? t('settings:browserNotifications.enabled')
+                  : t('settings:browserNotifications.disabled')
         }
       >
         <Switch
           checked={choice.enabled}
           disabled={!choice.available || choice.permission === 'denied'}
           readOnly={choice.busy}
-          aria-label="Notifications"
+          aria-label={t('settings:sections.notifications')}
           onCheckedChange={(enabled) => void choice.change(enabled)}
         />
       </SettingRow>
       {choice.enabled && (
-        <SettingRow label="Test notification" description="Check that notifications reach you.">
+        <SettingRow
+          label={t('settings:browserNotifications.test')}
+          description={t('settings:browserNotifications.testHint')}
+        >
           <Button
             variant="secondary"
             disabled={choice.busy}
             onClick={() => void choice.change(true)}
           >
-            Send test notification
+            {t('settings:browserNotifications.sendTest')}
           </Button>
         </SettingRow>
       )}

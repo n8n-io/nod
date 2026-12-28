@@ -3,6 +3,7 @@ import type { ModelFailureSummary } from '../../shared/model-quota';
 import { WarningCircleIcon, ArrowSquareOutIcon } from '../ui/common-icons';
 import { Button, ButtonLink } from '../ui/button';
 import './model-failure.css';
+import { useTranslation } from 'react-i18next';
 
 export function modelFailureBlocksRetry(failure: ModelFailureSummary | undefined) {
   return ['credits_depleted', 'sign_in', 'zero_quota'].includes(failure?.kind ?? '');
@@ -15,6 +16,8 @@ export function ModelFailureFix({
   failure: ModelFailureSummary;
   onFollow?: () => void;
 }) {
+  const { t } = useTranslation('common');
+
   if (failure.kind === 'credits_depleted')
     return (
       <ButtonLink
@@ -30,7 +33,7 @@ export function ModelFailureFix({
     failure.kind === 'sign_in'
       ? 'Reconnect'
       : failure.kind === 'zero_quota'
-        ? 'Choose another model'
+        ? t('common:failure.chooseModel')
         : undefined;
   if (!label) return null;
   return (
@@ -41,9 +44,11 @@ export function ModelFailureFix({
 }
 
 export function NoticeDetails({ children }: { children: string }) {
+  const { t } = useTranslation('common');
+
   return (
     <details className="model-failure-details" data-analytics-private>
-      <summary>Details</summary>
+      <summary>{t('common:failure.details')}</summary>
       <pre>{children}</pre>
     </details>
   );
@@ -68,6 +73,8 @@ export function ModelFailureCard({
   useAlternative?: ModelRecovery['alternative'];
   retryDisabled?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   const blocked = modelFailureBlocksRetry(failure);
   return (
     <section className="chat-notice model-failure-card" aria-label={failure.sentence}>
@@ -93,7 +100,7 @@ export function ModelFailureCard({
         )}
         {onRetry && !blocked && (
           <Button type="button" variant="secondary" disabled={retryDisabled} onClick={onRetry}>
-            Try again
+            {t('common:tryAgain')}
           </Button>
         )}
         {!blocked && (
@@ -118,6 +125,8 @@ export function ModelFailureInline({
   code?: string;
   showDetails?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   return (
     <div className="model-failure-inline">
       <p className="model-failure-inline-lead">
@@ -128,7 +137,7 @@ export function ModelFailureInline({
       </p>
       {showDetails && (
         <details className="model-failure-details" data-analytics-private>
-          <summary>Provider details</summary>
+          <summary>{t('common:failure.providerDetails')}</summary>
           <pre>{failure.details}</pre>
         </details>
       )}

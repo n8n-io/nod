@@ -2305,6 +2305,7 @@ async function initializeApplication(
     observe: (run) => analytics.withSystemWork(ownerId, 'onboarding', run),
     curator: onboardingCurator,
     timeZone: async () => (await getPreferences()).timeZone,
+    language: async () => (await getPreferences()).language,
     quiet: async () => isQuietTime(await getPreferences()),
     paused: async () => Boolean(await ledger.reachedLimit()),
     analytics: captureAnalytics,
@@ -3582,6 +3583,10 @@ async function initializeApplication(
   });
   const app = await createApp({
     accountSession,
+    saveLanguage: (language, initializeOnly) =>
+      triage.updatePreferences({ language }, initializeOnly ? 'system' : 'owner', {
+        initializeLanguage: initializeOnly,
+      }),
     failureLog: diagnostics.failure,
     rateLimit: options.rateLimit,
     analytics: captureAnalytics,

@@ -11,6 +11,8 @@ import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import { BrandMark } from '../components/brand';
 import './payment.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 type PrivateFormProps = {
   id: string;
@@ -25,11 +27,18 @@ function PrivateFormFrame({
   embedded?: boolean;
   children: React.ReactNode;
 }) {
+  const { t } = useTranslation('common');
+
   const Element = embedded ? 'div' : 'main';
   return (
     <Element className={embedded ? 'credential-embedded' : 'credential-page'}>
       {!embedded && (
-        <a href="/" onClick={returnToChat} className="credential-brand" aria-label="Nod home">
+        <a
+          href="/"
+          onClick={returnToChat}
+          className="credential-brand"
+          aria-label={t('common:nodHome')}
+        >
           <BrandMark />
           <span>Nod</span>
         </a>
@@ -40,6 +49,8 @@ function PrivateFormFrame({
 }
 
 function BackToChat({ onClose }: { onClose?(): void }) {
+  const { t } = useTranslation('common');
+
   return (
     <ButtonLink
       variant="secondary"
@@ -51,7 +62,7 @@ function BackToChat({ onClose }: { onClose?(): void }) {
         } else returnToChat(event);
       }}
     >
-      Back to chat
+      {t('common:app.backToChat')}
     </ButtonLink>
   );
 }
@@ -63,6 +74,8 @@ export function Payment(props: PrivateFormProps) {
 type PaymentStatus = 'pending' | 'entering' | 'submitted' | 'uncertain' | 'expired';
 
 function PaymentForm({ id, embedded, onClose }: PrivateFormProps) {
+  const { t } = useTranslation('common');
+
   const card = useRef<HTMLDivElement>(null);
   const [request, setRequest] = useState<PaymentRequest>();
   const [status, setStatus] = useState<PaymentStatus>();
@@ -98,7 +111,7 @@ function PaymentForm({ id, embedded, onClose }: PrivateFormProps) {
         }
       } catch {
         if (!controller.signal.aborted && version === updates.current)
-          setError('This payment request is unavailable. Ask Nod to check the checkout.');
+          setError(i18n.t('common:payment.unavailable'));
       }
     };
     void refresh();
@@ -142,7 +155,7 @@ function PaymentForm({ id, embedded, onClose }: PrivateFormProps) {
     } catch {
       if (!controller.signal.aborted) {
         setStatus('uncertain');
-        setError('The result is not confirmed. Ask Nod to check the order before another attempt.');
+        setError(i18n.t('common:payment.unconfirmed'));
         try {
           const result = await api<{ status: PaymentStatus; notEntered?: boolean }>(
             `${path}/status`,
@@ -175,37 +188,32 @@ function PaymentForm({ id, embedded, onClose }: PrivateFormProps) {
       >
         <h1>
           {notEntered
-            ? 'Stopped before entry'
+            ? t('common:payment.stoppedBeforeEntry')
             : status === 'submitted'
-              ? 'Card submitted'
+              ? t('common:payment.cardSubmitted')
               : status === 'uncertain'
-                ? 'The result is unknown.'
+                ? t('common:payment.resultUnknown')
                 : status === 'expired'
-                  ? 'This payment request has expired.'
-                  : 'Approve payment'}
+                  ? t('common:payment.expiredTitle')
+                  : t('common:payment.approve')}
         </h1>
         {saving || status === 'entering' ? (
-          <Loading label="Submitting your card…" />
+          <Loading label={t('common:payment.submittingCard')} />
         ) : status === 'submitted' ? (
-          <p>Nod will check the result and continue your task in the same conversation.</p>
+          <p>{t('common:payment.continueNote')}</p>
         ) : notEntered ? (
-          <p>
-            No values were entered in this step. Return to chat if you want to start a new payment.
-          </p>
+          <p>{t('common:payment.noValues')}</p>
         ) : status === 'uncertain' ? (
-          <p>
-            The card may have reached the website. Ask Nod to check the order before another
-            attempt.
-          </p>
+          <p>{t('common:payment.mayHaveReached')}</p>
         ) : status === 'expired' ? (
-          <p>Return to chat to check the checkout and request a new approval.</p>
+          <p>{t('common:payment.returnToCheck')}</p>
         ) : request && status === 'pending' ? (
           <form className="form-stack" autoComplete="off" onSubmit={(event) => void submit(event)}>
             <p>
               {request.amount} at {originLabel(request.origin)} with {request.card}
             </p>
             <p>Card details go to {request.destinations.map(originLabel).join(' and ')}.</p>
-            <Field label="Security code">
+            <Field label={t('common:payment.securityCode')}>
               <Input
                 name="code"
                 type="password"
@@ -224,7 +232,7 @@ function PaymentForm({ id, embedded, onClose }: PrivateFormProps) {
             </Button>
           </form>
         ) : (
-          !error && <Loading label="Opening secure payment…" />
+          !error && <Loading label={t('common:payment.openingSecure')} />
         )}
         {error && <Notice>{error}</Notice>}
         <BackToChat onClose={onClose} />

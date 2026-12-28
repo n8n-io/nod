@@ -33,6 +33,7 @@ import { About } from './steps/about';
 import { Join } from './steps/join';
 import { Notifications } from './steps/notifications';
 import { OnboardingFrame } from './frame';
+import { useTranslation } from 'react-i18next';
 
 export type StepProps = {
   ownerId: string;
@@ -86,6 +87,8 @@ export function Onboarding({
   traces?: boolean;
   onTraces?(enabled: boolean): Promise<void>;
 }) {
+  const { t } = useTranslation('common');
+
   useBrowserTimeZone();
   const desktop = desktopRuntimeAvailable();
   const privacy = usageShared || (traces !== undefined && Boolean(onTraces));
@@ -318,13 +321,14 @@ export function Onboarding({
     retry();
   }
 
-  if (finishing && !completionFailed) return <SetupProgress title="Getting ready…" />;
+  if (finishing && !completionFailed)
+    return <SetupProgress title={t('common:onboarding.gettingReady')} />;
 
   if (finishing) {
     return (
       <SetupProgress
-        title="Setup needs another try."
-        description="Your progress is saved."
+        title={t('common:onboarding.setupRetryTitle')}
+        description={t('common:onboarding.setupSaved')}
         error={error}
       >
         {missing ? (
@@ -338,11 +342,13 @@ export function Onboarding({
               setPosition({ step: missing, arrived: 'back' });
             }}
           >
-            {missing === 'brain' ? 'Connect an AI provider' : 'Connect Gmail'}
+            {missing === 'brain'
+              ? t('common:onboardingFrame.steps.brain')
+              : t('common:onboarding.joinGmail')}
           </Button>
         ) : (
           <Button variant="secondary" onClick={retry}>
-            Try again
+            {t('common:tryAgain')}
           </Button>
         )}
       </SetupProgress>
@@ -363,7 +369,7 @@ export function Onboarding({
           onNext={next}
           onBack={() => void go(-1)}
           onSkip={skipped}
-          nextLabel={!desktop && step === 'join' ? 'Start chatting' : undefined}
+          nextLabel={!desktop && step === 'join' ? t('common:onboarding.startChatting') : undefined}
           usageShared={usageShared}
           updatesEmail={updatesEmail}
           traces={

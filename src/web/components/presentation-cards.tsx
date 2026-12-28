@@ -23,6 +23,8 @@ import { ButtonLink } from '../ui/button';
 import './presentation-places.css';
 import './presentation-cards.css';
 import './action-card.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 const hostLabel = (link: string) => new URL(link).hostname.replace(/^www\./, '');
 
@@ -33,7 +35,7 @@ export function pickLinks(visual: Presentation) {
 }
 
 export function CardPickSend({
-  placeholder = 'Type your own answer',
+  placeholder = i18n.t('common:presentation.typeOwnAnswer'),
   action,
   links,
   children,
@@ -43,6 +45,8 @@ export function CardPickSend({
   links?: (string | undefined)[];
   children?: ReactNode;
 }) {
+  const { t } = useTranslation('common');
+
   const pick = useContext(CardPickContext);
   const link = pick?.chosen.length === 1 ? links?.[pick.chosen[0]!] : undefined;
   const extra =
@@ -107,7 +111,7 @@ export function CardPickSend({
               aria-disabled={pick.disabled || undefined}
               onClick={skip}
             >
-              Dismiss
+              {t('common:presentation.dismiss')}
             </button>
             <button
               type="button"
@@ -142,6 +146,8 @@ export function CardHead({
 }: {
   visual: Visual<'items' | 'schedule' | 'facts' | 'compare'>;
 }) {
+  const { t } = useTranslation('common');
+
   const pick = useContext(CardPickContext);
   const choosable = visual.type === 'items' || visual.type === 'compare';
   return (
@@ -150,7 +156,9 @@ export function CardHead({
         <strong>{visual.title}</strong>
         {choosable && pick?.multiple && !pick.sent && (
           <p className="card-pick-hint" aria-live="polite">
-            {pick.chosen.length ? `${pick.chosen.length} selected` : 'Pick one or more'}
+            {pick.chosen.length
+              ? `${pick.chosen.length} selected`
+              : t('common:presentation.pickOneOrMore')}
           </p>
         )}
       </div>
@@ -468,7 +476,11 @@ function List({ visual }: { visual: Visual<'items'> }) {
               type="button"
               className="card-toggle"
               aria-expanded={open === index}
-              aria-label={open === index ? 'Hide details' : 'Show details'}
+              aria-label={
+                open === index
+                  ? i18n.t('common:presentation.hideDetails')
+                  : i18n.t('common:presentation.showDetails')
+              }
               onClick={() => setOpen(open === index ? null : index)}
             >
               <CaretDownIcon size="sm" aria-hidden="true" />
@@ -603,6 +615,8 @@ function Pins({
   selected: number;
   onSelect: (index: number) => void;
 }) {
+  const { t } = useTranslation('common');
+
   const [broken, setBroken] = useState(false);
   if (map && !broken) {
     const rows = Math.ceil(map.tiles.length / map.columns);
@@ -689,7 +703,7 @@ function Pins({
           </div>
         ))}
       </div>
-      <span className="places-map-label">Relative locations</span>
+      <span className="places-map-label">{t('common:presentation.relativeLocations')}</span>
     </div>
   );
 }
@@ -790,6 +804,8 @@ function useCopyState() {
 }
 
 function CopyValueButton({ value, label }: { value: string; label: string }) {
+  const { t } = useTranslation('common');
+
   const { state, copy } = useCopyState();
   const statusText =
     state === 'copied'
@@ -804,7 +820,11 @@ function CopyValueButton({ value, label }: { value: string; label: string }) {
       data-copy-state={state === 'idle' ? undefined : state}
       aria-label={statusText}
       title={
-        state === 'copied' ? 'Copied' : state === 'failed' ? 'Could not copy' : `Copy ${label}`
+        state === 'copied'
+          ? 'Copied'
+          : state === 'failed'
+            ? t('common:presentation.couldNotCopy')
+            : `Copy ${label}`
       }
       onClick={() => copy(value)}
     >
@@ -863,6 +883,8 @@ function Stats({ items }: { items: NonNullable<Visual<'facts'>['stats']> }) {
 }
 
 function FactReference({ reference }: { reference: NonNullable<Visual<'facts'>['reference']> }) {
+  const { t } = useTranslation('common');
+
   const { state, copy } = useCopyState();
   const ariaLabel =
     state === 'copied'
@@ -886,17 +908,17 @@ function FactReference({ reference }: { reference: NonNullable<Visual<'facts'>['
         {state === 'copied' ? (
           <>
             <CheckIcon size="sm" aria-hidden="true" />
-            Copied
+            {t('common:message.copied')}
           </>
         ) : state === 'failed' ? (
           <>
             <CopyIcon size="sm" aria-hidden="true" />
-            Could not copy
+            {t('common:presentation.couldNotCopy')}
           </>
         ) : (
           <>
             <CopyIcon size="sm" aria-hidden="true" />
-            Copy
+            {t('common:copy')}
           </>
         )}
       </button>
@@ -1000,7 +1022,9 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
                         </span>
                         {column.sub && <span className="card-sub">{column.sub}</span>}
                       </span>
-                      {winner === index && <span className="card-pick">Pick</span>}
+                      {winner === index && (
+                        <span className="card-pick">{i18n.t('common:presentation.pick')}</span>
+                      )}
                       {pick && (
                         <span
                           className="card-radio"
@@ -1045,7 +1069,11 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
                       >
                         <span className="card-cell">
                           {row.best === index && (
-                            <CheckIcon size="xs" className="card-best" aria-label="Better" />
+                            <CheckIcon
+                              size="xs"
+                              className="card-best"
+                              aria-label={i18n.t('common:presentation.better')}
+                            />
                           )}
                           {value}
                         </span>
@@ -1067,9 +1095,15 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
   );
 }
 
-const draftStatus = { draft: 'Draft · not sent', sent: 'Sent', scheduled: 'Scheduled' } as const;
+const draftStatus = {
+  draft: i18n.t('common:presentation.draftNotSent'),
+  sent: 'Sent',
+  scheduled: 'Scheduled',
+} as const;
 
 export function Draft({ visual }: { visual: Visual<'draft'> }) {
+  const { t } = useTranslation('common');
+
   const people = [
     ['From', visual.from ? [visual.from] : undefined],
     ['To', visual.to],
@@ -1098,7 +1132,7 @@ export function Draft({ visual }: { visual: Visual<'draft'> }) {
         </div>
       )}
       <CardPickSend
-        placeholder="Ask for a change"
+        placeholder={t('common:presentation.askForChange')}
         action={{
           label: draftSendLabel,
           icon: <PaperPlaneTiltIcon size="sm" aria-hidden="true" />,

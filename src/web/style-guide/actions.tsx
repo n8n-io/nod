@@ -10,11 +10,14 @@ import {
 import { Menu } from '@base-ui/react/menu';
 import { ActionMenu, ActionMenuItem, ActionMenuRadioItem } from '../ui/action-menu';
 import { Cell, Grid, Section, StateRow, controlSizes, stateClass } from './parts';
+import { useTranslation } from 'react-i18next';
 
 const buttonVariants = ['brand', 'primary', 'secondary', 'ghost', 'destructive'] as const;
 const iconSizes = { sm: 'sm', md: 'nav', lg: 'md' } as const;
 
 export function ButtonPage() {
+  const { t } = useTranslation('common');
+
   return (
     <>
       <Section title="Variants × sizes">
@@ -31,7 +34,7 @@ export function ButtonPage() {
               {controlSizes.map((size) => (
                 <div key={size} className="gallery-stage" data-size={size}>
                   <Button variant={variant}>Save</Button>
-                  <Button variant={variant} square aria-label="Copy">
+                  <Button variant={variant} square aria-label={t('common:copy')}>
                     <CopyIcon size={iconSizes[size]} />
                   </Button>
                 </div>
@@ -94,6 +97,8 @@ export function ButtonPage() {
 }
 
 export function TextLinkPage() {
+  const { t } = useTranslation('common');
+
   return (
     <Section>
       <Grid>
@@ -109,12 +114,12 @@ export function TextLinkPage() {
         </Cell>
         <Cell label="Button as link">
           <button type="button" className="text-link">
-            Show all
+            {t('common:usage.showAll')}
           </button>
         </Cell>
         <Cell label="Disabled button">
           <button type="button" className="text-link" disabled>
-            Show all
+            {t('common:usage.showAll')}
           </button>
         </Cell>
       </Grid>
@@ -123,6 +128,8 @@ export function TextLinkPage() {
 }
 
 export function ActionMenuPage() {
+  const { t } = useTranslation('common');
+
   const [menuChoice, setMenuChoice] = useState('newest');
   return (
     <Section>
@@ -136,15 +143,15 @@ export function ActionMenuPage() {
               </Button>
             }
           >
-            <ActionMenuItem>Rename</ActionMenuItem>
-            <ActionMenuItem>Duplicate</ActionMenuItem>
+            <ActionMenuItem>{t('settings:apps.rename')}</ActionMenuItem>
+            <ActionMenuItem>{t('settings:memory.reasonDuplicate')}</ActionMenuItem>
             <ActionMenuItem disabled>Share (unavailable)</ActionMenuItem>
             <ActionMenuItem destructive>Delete</ActionMenuItem>
           </ActionMenu>
         </Cell>
         <Cell label="Checked items">
           <ActionMenu
-            label="Sort"
+            label={t('settings:artifacts.sort')}
             align="start"
             trigger={<Button variant="secondary">Sort: {menuChoice}</Button>}
           >

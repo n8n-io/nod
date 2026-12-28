@@ -15,8 +15,11 @@ import {
 import { Notice } from '../ui/notice';
 import { Tooltip } from '../ui/tooltip';
 import { Cell, Grid, Section } from './parts';
+import { useTranslation } from 'react-i18next';
 
 export function DialogPage() {
+  const { t } = useTranslation('common');
+
   return (
     <Section>
       <Grid>
@@ -46,7 +49,7 @@ export function DialogPage() {
               <DialogDescription>It stops running and can’t be restored.</DialogDescription>
               <DialogActions>
                 <Button variant="ghost">Cancel</Button>
-                <Button variant="destructive">Delete</Button>
+                <Button variant="destructive">{t('vault:delete')}</Button>
               </DialogActions>
             </DialogContent>
           </AlertDialog>
@@ -55,7 +58,7 @@ export function DialogPage() {
           <Dialog>
             <DialogTrigger render={<Button variant="secondary" />}>Open with error</DialogTrigger>
             <DialogContent>
-              <DialogTitle>Connect Gmail</DialogTitle>
+              <DialogTitle>{t('common:onboarding.joinGmail')}</DialogTitle>
               <Notice kind="error">Google refused the sign-in: access_denied.</Notice>
               <DialogActions>
                 <Button>Try again</Button>

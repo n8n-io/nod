@@ -5,15 +5,19 @@ import { Button } from '../ui/button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Tooltip } from '../ui/tooltip';
 import './presentation-places.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 type PlacesVisual = Extract<Presentation, { type: 'map' }>;
 
 const placeViews = [
-  { value: 'overview', label: 'Overview' },
-  { value: 'map', label: 'Map' },
+  { value: 'overview', label: i18n.t('common:places.overview') },
+  { value: 'map', label: i18n.t('common:places.map') },
 ] as const;
 
 export function Places({ visual }: { visual: PlacesVisual }) {
+  const { t } = useTranslation('common');
+
   const [selected, setSelected] = useState(visual.places[0]!.id);
   const [map, setMap] = useState(false);
   const plot = useRef<HTMLDivElement>(null);
@@ -140,7 +144,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
         <SegmentedControl
           className="places-view"
           size="sm"
-          aria-label="Location view"
+          aria-label={t('common:places.viewAria')}
           value={map ? 'map' : 'overview'}
           options={placeViews}
           onValueChange={(value) => setMap(value === 'map')}
@@ -162,7 +166,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
               <div
                 ref={plot}
                 className="places-plot"
-                aria-label="Relative location overview"
+                aria-label={t('common:places.relativeAria')}
                 data-place-options
               >
                 {groups.map((group) => {
@@ -196,11 +200,11 @@ export function Places({ visual }: { visual: PlacesVisual }) {
                   );
                 })}
               </div>
-              <span className="places-map-label">Relative locations</span>
+              <span className="places-map-label">{t('common:presentation.relativeLocations')}</span>
             </>
           )}
         </div>
-        <ol className="places-list" aria-label="Places" data-place-options>
+        <ol className="places-list" aria-label={t('common:places.listAria')} data-place-options>
           {visual.places.map((item, index) => (
             <li key={item.id}>
               <button
@@ -233,7 +237,8 @@ export function Places({ visual }: { visual: PlacesVisual }) {
               rel="noopener noreferrer"
               referrerPolicy="no-referrer"
             >
-              Source<span className="sr-only"> for {place.name}</span>
+              {t('common:places.source')}
+              <span className="sr-only"> for {place.name}</span>
               <ArrowSquareOutIcon size="sm" aria-hidden="true" />
             </a>
           )}
@@ -243,7 +248,8 @@ export function Places({ visual }: { visual: PlacesVisual }) {
             rel="noopener noreferrer"
             referrerPolicy="no-referrer"
           >
-            Open in Maps<span className="sr-only"> for {place.name}</span>
+            {t('common:places.openInMaps')}
+            <span className="sr-only"> for {place.name}</span>
             <ArrowSquareOutIcon size="sm" aria-hidden="true" />
           </a>
         </div>
