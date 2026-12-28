@@ -843,6 +843,8 @@ export function createPiAgent(options: {
           result.content,
           Math.floor(preview / toolCallCount),
           signal,
+          'outputs',
+          name === 'bash',
         );
         return {
           ...result,
