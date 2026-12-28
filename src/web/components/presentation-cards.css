@@ -8,6 +8,12 @@
 .card-head + .card-band {
   padding-top: 8px;
 }
+.card-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .card-head strong {
   min-width: 0;
   font-weight: 600;
@@ -124,7 +130,7 @@
 .card-pick-hint {
   margin: 0;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-body);
+  font-size: var(--font-size-caption);
   line-height: 18px;
 }
 .card-pick-send .choice-card-done {
@@ -152,6 +158,9 @@
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 5px;
+}
+.card-title-line > .card-chips {
+  margin-top: 0;
 }
 .card-badge,
 .card-pick {
@@ -469,6 +478,9 @@ a.card-row {
 .card-row-status {
   color: var(--color-text);
 }
+.card-row .card-title {
+  font-weight: 400;
+}
 .card-value {
   display: flex;
   flex: 0 0 auto;
@@ -476,7 +488,6 @@ a.card-row {
   align-items: flex-end;
   max-width: 40%;
   font-size: var(--font-size-heading);
-  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
   text-align: right;
@@ -484,7 +495,6 @@ a.card-row {
 .card-value small {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
-  font-weight: 400;
 }
 .card-chevron {
   flex: 0 0 auto;
@@ -519,18 +529,15 @@ a.card-row {
 }
 .card-times {
   font-size: var(--font-size-heading);
-  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .card-times sup {
   margin-left: 1px;
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
-  font-weight: 500;
 }
 .card-dash {
   color: var(--color-text-tertiary);
-  font-weight: 400;
 }
 .card-radio {
   display: grid;
@@ -558,21 +565,18 @@ a.card-row {
   margin-top: 4px;
 }
 .card-items[data-gutter='choice'] {
-  margin: 0 -16px;
+  margin: 0 -8px;
 }
 .card-items[data-gutter='choice'] > li {
-  padding: 0 16px;
+  padding: 0 8px;
+  border-radius: calc(var(--chat-radius) - 8px);
   background: transparent;
-  transition: background-color 120ms ease;
 }
 .card-items[data-gutter='choice'] > li[data-chosen] {
   background: color-mix(in srgb, var(--brand) 6%, transparent);
 }
 .card-items[data-gutter='choice'] > li + li {
   border-top: 0;
-}
-.card-items[data-gutter='choice'] > li + li > .card-row-pick {
-  border-top: 1px solid var(--border);
 }
 .card-items[data-gutter='choice'] .card-row {
   padding-inline: 0;

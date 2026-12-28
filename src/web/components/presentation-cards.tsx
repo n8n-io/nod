@@ -101,11 +101,6 @@ export function CardPickSend({
       )}
       <div className="card-pick-footer">
         {extra}
-        {open && pick.multiple && (
-          <p className="card-pick-hint" aria-live="polite">
-            {selectedCount ? `${selectedCount} selected` : 'Pick one or more'}
-          </p>
-        )}
         {open && (
           <div className="card-pick-actions">
             <button
@@ -149,9 +144,18 @@ export function CardHead({
 }: {
   visual: Visual<'items' | 'schedule' | 'facts' | 'compare'>;
 }) {
+  const pick = useContext(CardPickContext);
+  const choosable = visual.type === 'items' || visual.type === 'compare';
   return (
     <header className="card-head">
-      <strong>{visual.title}</strong>
+      <div className="card-heading">
+        <strong>{visual.title}</strong>
+        {choosable && pick?.multiple && !pick.sent && (
+          <p className="card-pick-hint" aria-live="polite">
+            {pick.chosen.length ? `${pick.chosen.length} selected` : 'Pick one or more'}
+          </p>
+        )}
+      </div>
       {visual.type === 'facts' && visual.status && (
         <em className="card-status" data-tone={visual.status.tone}>
           {visual.status.label}
@@ -428,6 +432,7 @@ function List({ visual }: { visual: Visual<'items'> }) {
                     <span className="card-title-line">
                       <span className="card-title">{item.title}</span>
                       {item.badge && <span className="card-badge">{item.badge}</span>}
+                      {item.tags && <Chips tags={item.tags} />}
                     </span>
                     {(item.status || item.sub) && (
                       <span className="card-sub">
@@ -438,7 +443,6 @@ function List({ visual }: { visual: Visual<'items'> }) {
                         {item.sub}
                       </span>
                     )}
-                    {item.tags && <Chips tags={item.tags} />}
                   </>
                 )}
                 {item.warning && (
