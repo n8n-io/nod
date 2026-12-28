@@ -70,8 +70,8 @@ export function initDesktopTexts(root) {
   return ready;
 }
 
-export function setDesktopTextLanguage(language) {
-  const code = canonicalLanguage(language) ?? 'en';
+export function setDesktopTextLanguage(language, systemLanguage) {
+  const code = canonicalLanguage(language) ?? canonicalLanguage(systemLanguage) ?? 'en';
   if (code === currentLanguage) return Promise.resolve();
   loadLanguage(code);
   currentLanguage = code;

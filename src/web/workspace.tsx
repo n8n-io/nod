@@ -29,7 +29,7 @@ import { parseClayAvatar } from '../shared/clay-avatar';
 import { readUiPreference, writeUiPreference } from './lib/ui-preferences';
 import type { AccountPreferences, SessionResponse } from '../shared/account';
 import type { AccountControls } from './components/account-menu';
-import { resolveBrowserRegion, setDateFormat } from './lib/date-format';
+import { resolveBrowserRegion, setDateFormat, syncDateFormat } from './lib/date-format';
 import { useBrowserTimeZone } from './hooks/use-browser-time-zone';
 import { subscribeDesktopFocusMessage } from './lib/desktop';
 import { useTranslation } from 'react-i18next';
@@ -51,7 +51,7 @@ function useSavedDateFormat() {
     let cancel = () => {};
     const update = () => {
       cancel();
-      setDateFormat(data);
+      void syncDateFormat(data);
       const lookup = resolveBrowserRegion();
       const resolve = () => {
         if (lookup.next().done) setDateFormat(data);

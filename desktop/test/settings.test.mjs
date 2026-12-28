@@ -48,6 +48,7 @@ import { createAppPreferencesStore } from '../main/app-preferences.mjs';
 import { createChatReadCursorStore } from '../main/chat-read-cursors.mjs';
 import { createComputerHelper } from '../main/computer-helper.mjs';
 import { createReadinessNotice, createUnreadBadge, isQuietTime } from '../main/notifications.mjs';
+import { desktopText } from '../main/texts.mjs';
 import { saveArtifactDownload } from '../main/downloads.mjs';
 import { createArtifactFiles, openArtifactFile } from '../main/artifact-files.mjs';
 import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
@@ -1110,6 +1111,9 @@ async function runningDesktop(
     nativeAnalyticsResponse = () => Response.json({ status: 'Ok' }),
     startupFeedbackAction = async () => null,
     trustCertificates = () => {},
+    initDesktopTexts: initializeDesktopTexts = async () => {},
+    setDesktopTextLanguage: setDesktopLanguage = async () => {},
+    systemLocale = 'en-US',
     version = '0.0.0-test',
     argv = [],
     onBattery = () => false,
@@ -1216,6 +1220,9 @@ async function runningDesktop(
     appWindowPath,
     Buffer,
     trustSystemCertificates: trustCertificates,
+    nodDesktopText: desktopText,
+    initDesktopTexts: initializeDesktopTexts,
+    setDesktopTextLanguage: setDesktopLanguage,
     createStartupFeedbackClient,
     environmentSecrets,
     createLiteralMasker,
@@ -1245,6 +1252,7 @@ async function runningDesktop(
       setPath: (name, path) => paths.set(name, path),
       getPath: (name) => paths.get(name) || dirname(storage.path),
       getVersion: () => version,
+      getLocale: () => systemLocale,
       requestSingleInstanceLock: () => singleInstance,
       whenReady: () => new Promise(() => {}),
       getLoginItemSettings: () => {
@@ -1393,7 +1401,10 @@ async function runningDesktop(
     createDesktopAnalytics,
     observeMainRenderer,
     createAppPreferencesStore: () => ({
-      sync: async () => {},
+      sync: async () => ({
+        preferences: typeof webPreferences === 'function' ? await webPreferences() : webPreferences,
+        pending: false,
+      }),
       get: async () => ({
         preferences: typeof webPreferences === 'function' ? await webPreferences() : webPreferences,
       }),
@@ -13340,6 +13351,56 @@ test('legacy account completion migrates to device progress without changing key
   assert.equal(Object.hasOwn(migrated, 'onboardingCompleted'), false);
   assert.deepEqual(migrated.secrets, value.secrets);
   assert.deepEqual(await f.reopen().environment(), environment);
+});
+
+test('desktop startup initializes native texts and publishes the synchronized language', async (t) => {
+  const initialized = [];
+  const languages = [];
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    initialState: 'fresh',
+    allowStart: true,
+    webPreferences: { language: 'he', quietHoursEnabled: false },
+    systemLocale: 'en-US',
+    initDesktopTexts: async (root) => {
+      initialized.push(root);
+    },
+    setDesktopTextLanguage: async (language, systemLanguage) => {
+      languages.push([language, systemLanguage]);
+    },
+  });
+  try {
+    await f.launch();
+    await f.prepare();
+    assert.equal(initialized.length, 1);
+    f.showEngine();
+    const window =
+      f.windows.find(
+        (candidate) => candidate.url && new URL(candidate.url).origin === 'http://127.0.0.1:4310',
+      ) ?? f.windows.at(-1);
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+    const preferences = await f.handlers.get('nod:preferences:get')(event);
+    assert.equal(preferences.language, 'he');
+    const published = window.sent.filter(([channel]) => channel === 'nod:preferences').at(-1)?.[1];
+    assert.equal(published.language, 'he');
+    assert.deepEqual(languages.at(-1), ['he', 'en-US']);
+  } finally {
+    await f.close();
+  }
+});
+
+test('native texts initialize and resolve automatic language from the system locale', async () => {
+  const { initDesktopTexts, setDesktopTextLanguage, desktopLanguage, desktopText } =
+    await import('../main/texts.mjs');
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  await initDesktopTexts(root);
+  await setDesktopTextLanguage('automatic', 'he-IL');
+  assert.equal(desktopLanguage(), 'he');
+  const catalog = JSON.parse(
+    readFileSync(new URL('../../src/shared/locales/he/desktop.json', import.meta.url), 'utf8'),
+  );
+  assert.equal(desktopText('desktop:native.ready'), catalog.native.ready);
+  await setDesktopTextLanguage(null, 'en-US');
+  assert.equal(desktopLanguage(), 'en');
 });
 
 async function fakeDesktop(t, answers, options = {}) {

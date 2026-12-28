@@ -51,6 +51,7 @@ const loadedLanguages = new Set<LanguageCode>([fallbackLanguage]);
 const languageLoads = new Map<LanguageCode, Promise<void>>();
 let languageRequest = 0;
 let pendingLanguage: LanguageCode | null = null;
+let pendingRequest: Promise<void> | null = null;
 
 export function currentLanguage(): LanguageCode {
   return selectedLanguage;
@@ -102,27 +103,38 @@ function loadLanguage(code: LanguageCode): Promise<void> {
 
 function requestLanguage(target: LanguageCode): Promise<void> {
   if (!initialized) return i18nReady.then(() => requestLanguage(target));
-  const request = ++languageRequest;
+  if (pendingLanguage === target) return pendingRequest ?? Promise.resolve();
   const needsChange = pendingLanguage !== null || instance.resolvedLanguage !== target;
+  if (!needsChange && selectedLanguage === target && loadedLanguages.has(target))
+    return Promise.resolve();
+  const request = ++languageRequest;
   pendingLanguage = target;
   selectedLanguage = target;
   applyDocumentLanguage();
-  for (const listener of uiLanguageListeners) listener(target);
+  let operation: Promise<void>;
   if (!needsChange && loadedLanguages.has(target)) {
     pendingLanguage = null;
-    return Promise.resolve();
+    pendingRequest = null;
+    operation = Promise.resolve();
+  } else {
+    operation = (async () => {
+      await loadLanguage(target);
+      if (request === languageRequest) await instance.changeLanguage(target);
+    })()
+      .catch(() => {
+        if (request === languageRequest && target !== fallbackLanguage)
+          return requestLanguage(fallbackLanguage);
+      })
+      .finally(() => {
+        if (request === languageRequest) {
+          pendingLanguage = null;
+          pendingRequest = null;
+        }
+      });
+    pendingRequest = operation;
   }
-  return (async () => {
-    await loadLanguage(target);
-    if (request === languageRequest) await instance.changeLanguage(target);
-  })()
-    .catch(() => {
-      if (request === languageRequest && target !== fallbackLanguage)
-        return requestLanguage(fallbackLanguage);
-    })
-    .finally(() => {
-      if (request === languageRequest) pendingLanguage = null;
-    });
+  for (const listener of uiLanguageListeners) listener(target);
+  return operation;
 }
 
 export const i18nReady = (async () => {

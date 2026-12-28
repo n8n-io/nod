@@ -6,7 +6,7 @@ import {
   localeRegion,
   regionTimeZones,
 } from '../../shared/date-locale';
-import i18n, { currentLanguage, syncUiLanguage } from './i18n';
+import { currentLanguage, onUiLanguageChange, syncUiLanguage } from './i18n';
 
 export interface DateFormat {
   locale: string;
@@ -116,9 +116,12 @@ export function* resolveBrowserRegion() {
   for (const listener of listeners) listener();
 }
 
-export function dateFormatFrom(preferences: DatePreferences): DateFormat {
+export function dateFormatFrom(
+  preferences: DatePreferences,
+  language = preferences.language,
+): DateFormat {
   return {
-    locale: savedFormattingLocale(preferences.locale, preferences.language),
+    locale: savedFormattingLocale(preferences.locale, language),
     hourCycle: preferences.hourCycle ?? 'auto',
     timeZone: validTimeZone(preferences.timeZone) ?? current.timeZone,
   };
@@ -135,10 +138,9 @@ let savedPreferences: DatePreferences = {
   timeZone: null,
 };
 
-export function setDateFormat(preferences: DatePreferences) {
+export function setDateFormat(preferences: DatePreferences, language = preferences.language) {
   savedPreferences = preferences;
-  void syncUiLanguage(preferences.language);
-  const next = dateFormatFrom(preferences);
+  const next = dateFormatFrom(preferences, language);
   if (
     next.locale === current.locale &&
     next.hourCycle === current.hourCycle &&
@@ -149,7 +151,12 @@ export function setDateFormat(preferences: DatePreferences) {
   for (const listener of listeners) listener();
 }
 
-i18n.on('languageChanged', () => setDateFormat(savedPreferences));
+export function syncDateFormat(preferences: DatePreferences) {
+  setDateFormat(preferences);
+  return syncUiLanguage(preferences.language) ?? Promise.resolve();
+}
+
+onUiLanguageChange((code) => setDateFormat(savedPreferences, code));
 
 function subscribe(listener: () => void) {
   listeners.add(listener);

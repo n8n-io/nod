@@ -38,7 +38,7 @@ import {
   formatTime,
   regionLocale,
   regions,
-  setDateFormat,
+  syncDateFormat,
   useBrowserRegion,
 } from '../lib/date-format';
 
@@ -209,7 +209,7 @@ export function GeneralPreferences({
     };
   }, []);
   useEffect(() => {
-    if (data) setDateFormat(data);
+    if (data) void syncDateFormat(data);
   }, [data]);
   useSettingsDraft('general', { changes: [], busy, save: async () => !busy, discard: () => {} });
   async function save(change: Partial<AccountPreferences>) {

@@ -222,7 +222,15 @@ test('language selection loads catalogs, updates direction and falls back to Eng
   const dom = new JSDOM('<!doctype html><html><body></body></html>', {
     url: 'https://example.test/',
   });
-  const names = ['window', 'document', 'localStorage', 'navigator'] as const;
+  const names = [
+    'window',
+    'document',
+    'localStorage',
+    'navigator',
+    'location',
+    'matchMedia',
+    'fetch',
+  ] as const;
   const previous = new Map(
     names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]),
   );
@@ -239,6 +247,23 @@ test('language selection loads catalogs, updates direction and falls back to Eng
   Object.defineProperty(dom.window.navigator, 'language', {
     configurable: true,
     value: 'fr-FR',
+  });
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true,
+    writable: true,
+    value: dom.window.location,
+  });
+  Object.defineProperty(globalThis, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: () => ({ matches: false }),
+  });
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    writable: true,
+    value: async () => {
+      throw new Error('Synthetic startup catalog load failure');
+    },
   });
   t.after(() => {
     dom.window.close();
@@ -270,6 +295,60 @@ test('language selection loads catalogs, updates direction and falls back to Eng
   assert.equal(i18n.t('nav:chat', { lng: 'fr' }), 'Chat');
   i18n.addResourceBundle('fr', 'nav', frenchNav, true, true);
   await setUiLanguage('en');
+  const { dateFormatFrom, formatCalendarDate, setDateFormat, syncDateFormat } =
+    await import('../src/web/lib/date-format.ts');
+  const preferences = {
+    locale: 'en-GB',
+    language: 'he',
+    hourCycle: 'h23' as const,
+    timeZone: 'UTC',
+  };
+  let changes = 0;
+  const countChange = () => {
+    changes++;
+  };
+  i18n.on('languageChanged', countChange);
+  try {
+    const first = syncDateFormat(preferences);
+    const duplicate = syncDateFormat(preferences);
+    assert.equal(duplicate, first);
+    await first;
+    assert.equal(currentLanguage(), 'he');
+    assert.match(dateFormatFrom(preferences).locale, /^he/);
+    const hebrewDate = formatCalendarDate('2026-01-02');
+    const changeCount = changes;
+    await syncDateFormat(preferences);
+    assert.equal(changes, changeCount);
+    setDateFormat(preferences);
+    assert.equal(changes, changeCount);
+    await setUiLanguage('en');
+    assert.equal(changes, changeCount + 1);
+    assert.notEqual(formatCalendarDate('2026-01-02'), hebrewDate);
+    const automatic = { ...preferences, language: null };
+    await syncDateFormat(automatic);
+    assert.equal(currentLanguage(), 'fr');
+    const automaticChanges = changes;
+    await syncDateFormat(automatic);
+    assert.equal(changes, automaticChanges);
+  } finally {
+    i18n.off('languageChanged', countChange);
+    await setUiLanguage('en');
+  }
+  Object.defineProperty(dom.window.navigator, 'languages', {
+    configurable: true,
+    value: ['he-IL'],
+  });
+  Object.defineProperty(dom.window.navigator, 'language', {
+    configurable: true,
+    value: 'he-IL',
+  });
+  const { applyPreferences: applyStartupPreferences } = await import('../desktop/ui/startup.ts');
+  await applyStartupPreferences({ theme: 'system', language: null, resolvedTheme: 'light' });
+  assert.equal(dom.window.document.documentElement.lang, 'he');
+  assert.equal(dom.window.document.documentElement.dir, 'rtl');
+  await applyStartupPreferences({ theme: 'system', language: 'fr' });
+  assert.equal(dom.window.document.documentElement.lang, 'fr');
+  assert.equal(dom.window.document.documentElement.dir, 'ltr');
 });
 
 test('desktop preferences synchronize a canonical language through the save path', async (t) => {

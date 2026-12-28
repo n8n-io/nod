@@ -86,7 +86,7 @@ import { stayUnseen } from './unseen.mjs';
 import { createStartupFeedbackClient } from './feedback-client.mjs';
 import { createSystemAwake } from './system-awake.mjs';
 import { readState, setAside, writeState } from '../runtime/files.mjs';
-import './texts.mjs';
+import { initDesktopTexts, setDesktopTextLanguage } from './texts.mjs';
 
 function nativeText(key, params) {
   return globalThis.nodDesktopText?.(key, params) ?? key;
@@ -98,6 +98,7 @@ const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const engineRoot = app.isPackaged
   ? join(process.resourcesPath, 'engine')
   : resolve(desktopRoot, '..');
+await initDesktopTexts(engineRoot);
 const notificationIcon = join(engineRoot, app.isPackaged ? 'dist/web' : 'public', 'nod-logo.png');
 const appPages = JSON.parse(readFileSync(join(engineRoot, 'src/shared/app-pages.json'), 'utf8'));
 const posthogConfig = JSON.parse(
@@ -387,6 +388,7 @@ let preferences = {
   notificationSound: false,
   launchAtLogin: false,
   keepAwake: true,
+  language: null,
 };
 const displayedNotifications = new Set();
 let status = {
@@ -1152,14 +1154,19 @@ function publishPreferences() {
   }
 }
 
-function applyPreferences(saved) {
+async function applyPreferences(
+  saved,
+  language = Object.hasOwn(saved, 'language') ? saved.language : preferences.language,
+) {
   preferences = {
     theme: saved.theme,
     notifications: saved.notifications,
     notificationSound: saved.notificationSound,
     launchAtLogin: saved.launchAtLogin,
     keepAwake: saved.keepAwake,
+    language: language ?? null,
   };
+  await setDesktopTextLanguage(language, app.getLocale());
   nativeTheme.themeSource = saved.theme;
   publishPreferences();
   synchronizeNotifications();
@@ -3069,7 +3076,7 @@ async function saveRendererSettings(event, value) {
   if (value.welcome?.usageData === false) deferAppOpening();
   if (value.welcome?.continued === false) captureStartupPath('local');
   const confirmNotifications = value.notifications === true && !preferences.notifications;
-  applyPreferences(saved);
+  await applyPreferences(saved);
   if (confirmNotifications) showNotificationConfirmation();
   for (const window of engineWindows) deliverAppLink(window);
   if (!['preparing', 'starting', 'error'].includes(status.phase))
@@ -3104,10 +3111,11 @@ async function reconcileLocalSetup(required = false) {
 }
 
 async function finishEnginePreparation() {
-  await appPreferences.sync();
+  const synchronized = await appPreferences.sync();
   if (quitting || !engine) throw new Error(engineFailure || nativeText('desktop:native.closing'));
   await reconcileLocalSetup();
   if (quitting || !engine) throw new Error(engineFailure || nativeText('desktop:native.closing'));
+  await applyPreferences(await settings.get(), synchronized.preferences.language);
   engineReady = true;
   sendComputerState();
   captureWslFailure();
@@ -5098,7 +5106,7 @@ else {
       ipcMain.handle('nod:preferences:theme', async (event, theme) => {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
         if (quitting) throw new Error(nativeText('desktop:native.closing'));
-        applyPreferences(await settings.save({ theme }));
+        await applyPreferences(await settings.save({ theme }));
         return publicPreferences();
       });
       ipcMain.handle('nod:settings:save', saveRendererSettings);
@@ -5230,7 +5238,7 @@ else {
         welcomePassed = saved.onboardingPreferenceStep === 'complete';
         if (!saved.serverUrl && !welcomePassed && saved.welcome) localSetupObservation = {};
         update({ remote: Boolean(saved.serverUrl) });
-        applyPreferences(saved);
+        await applyPreferences(saved);
         guidedStartup = !saved.serverUrl && saved.onboardingPreferenceStep !== 'complete';
         openedInBackground =
           !openRequested &&
