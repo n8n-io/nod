@@ -256,6 +256,15 @@ The approval application cases share one app and run in order, so they can't run
 pnpm exec tsx --test tests/approvals-application-*.test.ts
 ```
 
+One approval case in [`tests/approvals.test.ts`](https://github.com/n8n-io/nod/blob/main/tests/approvals.test.ts) plays confirm, decline, stop, lease expiry, restart and the end of the call in orders drawn from a seed. In every order a confirmed action runs at most once, nothing runs before a confirmation, and the reply says what the record says. A failure prints the seed and the order. Each order takes about 0.7 seconds and the test around the case stops after 180 seconds, so play about 100 at a time. To replay one order or play more, with `TEST_DATABASE_URL` set:
+
+```sh title="Terminal"
+NOD_TEST_ORDER_SEED=20261251 NOD_TEST_ORDERS=1 pnpm exec tsx --test tests/approvals.test.ts
+NOD_TEST_ORDERS=100 pnpm exec tsx --test tests/approvals.test.ts
+```
+
+The case skips the orders its `knownGaps` list names, because they break a rule today. Remove an entry when its gap is fixed.
+
 Wait for a controlled frame to finish loading before checking an old control binding. A reload can still show the previous document while navigation is pending.
 
 ## End-to-end tests
