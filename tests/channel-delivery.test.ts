@@ -6002,6 +6002,130 @@ test(
   },
 );
 
+for (const provider of ['telegram', 'whatsapp'])
+  test(
+    `a bot's scheduled run reaches ${provider} after it starts a task or the owner approves in Nod`,
+    { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+    async (t) => {
+      const { pool, threadId, posts, receive, create, schedulesFor, run, notices } =
+        await scheduledRunFixture(t, provider);
+      await pool.query(
+        'CREATE TABLE approvals(id uuid PRIMARY KEY,owner_id text NOT NULL,confirmation_message_id uuid,status text)',
+      );
+      const penny = randomUUID();
+      await pool.query(
+        "INSERT INTO bots(id,owner_id,name) VALUES($1,'local-development','Penny')",
+        [penny],
+      );
+      const replies: Array<string | undefined> = [];
+      const channels = await create({
+        submit: async (_text, sourceId, client, channel, _messageId, _answer, replyTo) => {
+          replies.push(replyTo);
+          const turnId = randomUUID();
+          await client.query(
+            "INSERT INTO turns(id,owner_id,thread_id,source_id,channel,session_id,status) VALUES($1,'local-development',$2,$3,$4,$1,'succeeded')",
+            [turnId, threadId, sourceId, channel],
+          );
+          return turnId;
+        },
+      });
+      const say = async (turnId: string, text: string) => {
+        const id = randomUUID();
+        await pool.query(
+          `INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id,bot_id,created_at)
+           VALUES($1,'local-development','assistant',$2,$3,$4,$5,clock_timestamp()+interval '2 seconds')`,
+          [id, text, threadId, turnId, penny],
+        );
+        return id;
+      };
+      const card = async (messageId: string) =>
+        pool.query(
+          "INSERT INTO approvals(id,owner_id,confirmation_message_id,status) VALUES($1,'local-development',$2,'pending')",
+          [randomUUID(), messageId],
+        );
+      const approveInNod = async (sessionId: string) => {
+        await pool.query("UPDATE approvals SET status='confirmed'");
+        const turnId = randomUUID();
+        await pool.query(
+          "INSERT INTO turns(id,owner_id,thread_id,source,channel,session_id,status) VALUES($1,'local-development',$2,'resume','web',$3,'succeeded')",
+          [turnId, threadId, sessionId],
+        );
+        return turnId;
+      };
+      const texts = () => posts.map((post) => post.text);
+      const delivery = async (
+        schedules: Awaited<ReturnType<typeof schedulesFor>>,
+        scheduleId: string,
+      ) => (await schedules.history({ scheduleId })).runs[0]!.delivery?.result;
+      try {
+        receive('111', 'owner-wrote', 'private-chat-2577', 'Synthetic request');
+        await channels.drain();
+        const schedules = await schedulesFor(channels.ownerChannel, channels.paired);
+
+        const working = await run(
+          schedules,
+          'Synthetic task brief',
+          'Bills are due',
+          'waiting',
+          penny,
+        );
+        const taskId = randomUUID();
+        await pool.query(
+          "INSERT INTO tasks(id,owner_id,session_id,bot_id,report_main) VALUES($1,'local-development',$2,$3,false)",
+          [taskId, working.turnId, penny],
+        );
+        await pool.query(
+          "UPDATE turns SET task_id=$2,waiting_reason='question',started_at=now() WHERE id=$1",
+          [working.turnId, taskId],
+        );
+        const question = await say(working.turnId, 'Which card should I use?');
+        await channels.drain();
+        assert.deepEqual(texts(), ['Penny: Bills are due', 'Penny: Which card should I use?']);
+        assert.equal(await delivery(schedules, working.scheduleId), 'sent');
+        receive('111', 'owner-answered', 'private-chat-2577', 'The blue one');
+        await channels.drain();
+        assert.deepEqual(replies, [undefined, question]);
+
+        posts.length = 0;
+        const paying = await run(schedules, 'Synthetic payment brief', null, 'waiting', penny);
+        await card(await say(paying.turnId, 'Pay the bill of 40?'));
+        await channels.drain();
+        assert.deepEqual(texts(), []);
+        const resumed = await approveInNod(paying.turnId);
+        await say(resumed, 'Paid the first bill');
+        await card(await say(resumed, 'Pay the bill of 60?'));
+        await channels.drain();
+        assert.deepEqual(texts(), ['Penny: Paid the first bill']);
+        await say(await approveInNod(paying.turnId), 'Paid both bills');
+        await pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [paying.turnId]);
+        await channels.drain();
+        await channels.drain();
+        assert.deepEqual(texts(), ['Penny: Paid the first bill', 'Penny: Paid both bills']);
+        assert.equal(await delivery(schedules, paying.scheduleId), 'sent');
+        assert.equal(
+          (
+            await pool.query(
+              'SELECT 1 FROM channel_outbox o JOIN approvals a ON a.confirmation_message_id=o.message_id',
+            )
+          ).rowCount,
+          0,
+        );
+
+        const unpaired = await schedulesFor(
+          async () => 'web',
+          () => false,
+        );
+        const older = await run(unpaired, 'Synthetic older brief', null, 'succeeded', penny);
+        await say(await approveInNod(older.turnId), 'Older result');
+        await channels.drain();
+        assert.equal(posts.length, 2);
+        assert.deepEqual(await notices(), []);
+      } finally {
+        await channels.close();
+      }
+    },
+  );
+
 test(
   'an earlier blocked message in a multi-turn scheduled run does not trigger a notice or hide a later sent result',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
