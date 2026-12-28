@@ -27,7 +27,7 @@ TEST_DATABASE_URL=postgres://nod:nod@127.0.0.1:55432/nod pnpm exec tsx --import 
 
 Read the summary. The flow is proven only when it shows no failed and no skipped test. Stop the database with `docker stop nod-verify-db`.
 
-If the change fixes a bug, the tests must fail without the fix. Add a case to one of the flow's test files when none does.
+If the change fixes a bug, first look for an existing case in the flow's test files that covers the broken behaviour, and tighten that case until it fails without the fix. Add a case only when no existing one can be tightened and the bug is in an area the test policy in `AGENTS.md` keeps tests for: the core harness, sandbox isolation, safety, owner isolation or a real integration contract. For any other bug, such as wording, layout or styling, add no test and prove the fix with the steps below.
 
 ## 3. Check the interface
 
