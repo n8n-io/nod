@@ -51,18 +51,19 @@ pnpm run build
 
 The checker counts these patterns:
 
-| Rule             | Counts                                                                                                                | Do instead                                                                                                                                |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `lint-off`       | Oxlint rules, overrides and ignore patterns switched off                                                              | Keep the rule on and fix the code.                                                                                                        |
-| `lint-disable`   | Comments that switch off a lint rule or a type error                                                                  | Fix what the rule or the type checker reports.                                                                                            |
-| `empty-catch`    | `catch` blocks with nothing in them, also in scripts kept as strings                                                  | Catch only the failure you expect and put its outcome in the block. Let every other error propagate.                                      |
-| `comment`        | Code comments and JSDoc, outside `docs/src/scripts/nod-avatars` and `src/web/lib/clay`                                | Delete the comment and say it in the code, a test or the docs. A comment inside a `catch` block still counts as an empty block.           |
-| `effect`         | `useEffect` and `useLayoutEffect` calls and renamed imports under `src/web`, outside `src/web/hooks` and `src/web/ui` | Read server data with `usePageData`, use the hook in `src/web/hooks` that owns the state, or add a named hook there and call it.          |
-| `timer-instant`  | `setTimeout` and `setInterval` calls with no delay, 0 ms or 1 ms, outside tests                                       | Run the work where its cause is known: in the event handler, in the hook that owns the element, or after the promise that finishes first. |
-| `timer`          | `setTimeout` and `setInterval` calls under `src/web`, outside `src/web/lib/clay`                                      | Use `usePageData`, `subscribeAppEvents`, `useDeferredValue`, a CSS transition or a hook that already waits for the service.               |
-| `defer`          | `requestAnimationFrame`, `requestIdleCallback` and `queueMicrotask` calls under `src/web`, outside `src/web/lib/clay` | Focus with `autoFocus` or a ref callback, measure in a hook in `src/web/hooks`, and animate with CSS.                                     |
-| `api-direct`     | `api()` calls under `src/web`, outside `src/web/lib` and `src/web/hooks`                                              | Read with `usePageData(path, schema)` and write with `apiWrite(path, schema, options)`. Keep the schema and its type in `src/shared`.     |
-| `function-lines` | Functions longer than 200 lines, outside tests and `src/web/lib/clay`. Each long one is listed by name and can't grow | Move a step into a named function and call it. Move part of a component into its own component or into a hook in `src/web/hooks`.         |
+| Rule             | Counts                                                                                                                                                                        | Do instead                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint-off`       | Oxlint rules, overrides and ignore patterns switched off                                                                                                                      | Keep the rule on and fix the code.                                                                                                        |
+| `lint-disable`   | Comments that switch off a lint rule or a type error                                                                                                                          | Fix what the rule or the type checker reports.                                                                                            |
+| `empty-catch`    | `catch` blocks with nothing in them, also in scripts kept as strings                                                                                                          | Catch only the failure you expect and put its outcome in the block. Let every other error propagate.                                      |
+| `comment`        | Code comments and JSDoc, outside `docs/src/scripts/nod-avatars` and `src/web/lib/clay`                                                                                        | Delete the comment and say it in the code, a test or the docs. A comment inside a `catch` block still counts as an empty block.           |
+| `effect`         | `useEffect` and `useLayoutEffect` calls and renamed imports under `src/web`, outside `src/web/hooks` and `src/web/ui`                                                         | Read server data with `usePageData`, use the hook in `src/web/hooks` that owns the state, or add a named hook there and call it.          |
+| `timer-instant`  | `setTimeout` and `setInterval` calls with no delay, 0 ms or 1 ms, outside tests                                                                                               | Run the work where its cause is known: in the event handler, in the hook that owns the element, or after the promise that finishes first. |
+| `timer`          | `setTimeout` and `setInterval` calls under `src/web`, outside `src/web/lib/clay`                                                                                              | Use `usePageData`, `subscribeAppEvents`, `useDeferredValue`, a CSS transition or a hook that already waits for the service.               |
+| `defer`          | `requestAnimationFrame`, `requestIdleCallback` and `queueMicrotask` calls under `src/web`, outside `src/web/lib/clay`                                                         | Focus with `autoFocus` or a ref callback, measure in a hook in `src/web/hooks`, and animate with CSS.                                     |
+| `api-direct`     | `api()` calls under `src/web`, outside `src/web/lib` and `src/web/hooks`                                                                                                      | Read with `usePageData(path, schema)` and write with `apiWrite(path, schema, options)`. Keep the schema and its type in `src/shared`.     |
+| `function-lines` | Functions longer than 200 lines, outside tests and `src/web/lib/clay`. Each long one is listed by name and can't grow                                                         | Move a step into a named function and call it. Move part of a component into its own component or into a hook in `src/web/hooks`.         |
+| `rule-table`     | Rules in `AGENTS.md` without a row in [Find the check behind each rule](#find-the-check-behind-each-rule), and rows that name a rule, a guardrail rule or a file that is gone | Add the row, or correct the one that is stale.                                                                                            |
 
 The baseline is also the list of timers that stay, such as the zero-delay fallback for `requestIdleCallback` in `src/web/workspace.tsx`. A new one needs the comment from a person described below.
 
@@ -87,6 +88,66 @@ On a pull request, the Guardrails workflow counts your branch with the checker a
 The status lists each rule with the eight-character code to use. The code changes when the listed violations change, so a new violation needs a new comment. Agents never post this comment.
 
 `pnpm run lint` allows a new effect in `src/web/hooks` and `src/web/ui`. The workflow counts the effects in these two folders on the base branch and on your branch, and reports a higher count as `effect-home`. A person with write access reads the new effect and accepts it with the same comment.
+
+### Find the check behind each rule
+
+This table pairs each rule in `AGENTS.md` with the check that fails when a change breaks it. "Prose only" means nothing fails, so a reviewer has to catch it. A named check covers the case written next to it, not every way to break the rule.
+
+| Rule in `AGENTS.md`                                                  | Check that fails                                                                                                                                   |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Do not push, deploy or publish                                       | Prose only                                                                                                                                         |
+| Keep keys, credentials and private user content out of Git           | Gitleaks in `lefthook.yml` and `.github/workflows/ci.yml`, for a secret in a commit. Logs, prompts and fixtures are prose only.                    |
+| No code comments or JSDoc                                            | `comment`                                                                                                                                          |
+| Errors state what failed                                             | Prose only                                                                                                                                         |
+| Redact diagnostic reports and the logs behind them                   | `tests/thread.test.ts`: the feedback journal redacts before it stores a line                                                                       |
+| Never raise a count in `scripts/guardrails-baseline.json`            | `.github/workflows/guardrails.yml`: a higher count or a changed checker fails until a person with write access accepts it                          |
+| Prefer deleting to patching ceremony                                 | Prose only                                                                                                                                         |
+| Keep prototypes, internal research, plans                            | Prose only                                                                                                                                         |
+| Use synthetic data and disposable database schemas                   | Prose only                                                                                                                                         |
+| Analytics follow Change analytics                                    | Prose only                                                                                                                                         |
+| Documentation lives only in `docs/`                                  | Prose only                                                                                                                                         |
+| Before opening a pull request for a feature a user can see           | Prose only                                                                                                                                         |
+| Desktop releases follow Desktop releases                             | Prose only                                                                                                                                         |
+| `src/server/composition.ts` is the only place that selects providers | `scripts/check-architecture.mjs`: an import that crosses a layer, a vendor SDK outside the providers and an environment read outside composition   |
+| Every write from a turn goes through `withTurnLock`                  | Prose only                                                                                                                                         |
+| `model_usage` is the only cost ledger                                | Prose only                                                                                                                                         |
+| One trust check (`src/server/trust.ts`) decides every app action     | `tests/trust-jev.test.ts`: a verdict that cites no owner words gives no permission                                                                 |
+| A confirmation is bound to its exact action and arguments            | `tests/approvals.test.ts`: a confirmed action runs at most once in any order of answers, stop, lease expiry and restart                            |
+| App, browser, web and event content reaches Pi as untrusted data     | `tests/agent-guard.test.ts`: outside results reach Pi inside one untrusted block                                                                   |
+| No tool returns a saved password, code or card to Pi                 | Prose only                                                                                                                                         |
+| Leave the page to Pi and agent-browser                               | Prose only                                                                                                                                         |
+| Provider keys never enter the sandbox or the browser                 | `tests/sandbox.test.ts`: runtime subprocesses do not inherit provider keys. `tests/url-guards.test.ts`: a private or rebinding address is refused. |
+| Local files and computer use run only in the desktop app             | Prose only                                                                                                                                         |
+| Pi never writes memory notes                                         | Prose only                                                                                                                                         |
+| Every query and route is owner-scoped                                | `tests/approvals.test.ts`: a local request needs the owner key. Owner scoping of each query is prose only.                                         |
+| Artifact HTML renders only as `srcdoc` in a sandboxed iframe         | Prose only                                                                                                                                         |
+| Conversation traces leave only while the owner's switch is on        | `tests/accounts.test.ts`: traces stay off until the owner opts in and stop at once                                                                 |
+| Run only the checks needed for the files and behaviour changed       | Prose only                                                                                                                                         |
+| For application changes, start with focused tests                    | Prose only                                                                                                                                         |
+| Keep only tests that would catch a real regression in                | Prose only                                                                                                                                         |
+| No tautological tests, mocks that return what they were told         | Prose only                                                                                                                                         |
+
+Each row starts with the opening words of its rule. `pnpm run lint` fails as `rule-table` when a rule has no row, when a row has no rule, and when a row names a guardrail rule or a file that is gone. It can't tell when the rest of a rule is reworded, so read the row again when you change a rule.
+
+Name a check only after you have opened it and seen what it fails on. When you add a rule that nothing checks, write "Prose only".
+
+### Turn a repeated mistake into a check
+
+When the same kind of mistake has been fixed twice, add a check that fails on the third. The steps follow the `correct` skill in [pstack](https://github.com/cursor/plugins).
+
+1. Read what was corrected: recent commits whose title starts with `fix`, reverts, review comments on merged pull requests, and the rows above marked "Prose only".
+2. Group the mistakes into classes and list the commits for each. A class counts once it has happened twice.
+3. Fix the class at the highest level that works. Change the design first, so the mistake can't be written: one owner for each piece of state and one supported way to do a task. Then use types. Then add a lint rule or a guardrail rule whose message names the fix. Then test the behaviour. Write a rule in `AGENTS.md` last, and only for a judgment call, because nothing fails when someone skips it.
+4. Prove the check on the past mistake. Check out the parent of a commit that fixed it, outside the repository, and run the check there. It must fail there and pass on your branch.
+5. Add the row: a new rule in `AGENTS.md` gets a row in [Find the check behind each rule](#find-the-check-behind-each-rule), and a new guardrail rule gets a row in [Keep counts from rising](#keep-counts-from-rising).
+
+To run one guardrail rule on an older commit:
+
+```sh title="Terminal"
+git worktree add --detach /tmp/probe <fix-commit>^
+node --input-type=module -e "import { measure } from './scripts/check-guardrails.mjs'; console.log(measure('/tmp/probe')['<rule>'])"
+git worktree remove --force /tmp/probe
+```
 
 ### Check startup size
 

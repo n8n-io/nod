@@ -289,6 +289,75 @@ const exemption = new RegExp(
   'g',
 );
 
+const ruleTable = 'docs/src/content/docs/contribute/checks-and-tests.md';
+const plain = (text) =>
+  text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replaceAll('`', '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+function agentRules(text) {
+  const found = [];
+  let section = false;
+  let owned = false;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('## ')) {
+      section = true;
+      owned = false;
+    } else if (section && line.startsWith('- ')) {
+      if (!owned) found.push(plain(line.slice(2)));
+    } else if (section && /^[^\s#]/.test(line)) {
+      found.push(plain(line));
+      owned = line.trimEnd().endsWith(':');
+    }
+  }
+  return found;
+}
+
+function tableRows(text) {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => /^\|\s*Rule in `AGENTS\.md`\s*\|/.test(line));
+  const rows = [];
+  for (const line of start < 0 ? [] : lines.slice(start + 2)) {
+    if (!line.startsWith('|')) break;
+    const [rule = '', check = ''] = line
+      .split('|')
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+    rows.push({ rule: plain(rule), check });
+  }
+  return rows;
+}
+
+function countTableGaps({ text, tree }) {
+  const listed = agentRules(text);
+  const rows = tableRows(tree.read(ruleTable));
+  const ids = new Set(
+    [...tree.read('scripts/check-guardrails.mjs').matchAll(/\bid: '([\w-]+)'/g)].map(
+      ([, id]) => id,
+    ),
+  );
+  const covers = (row, rule) => row.rule !== '' && rule.startsWith(row.rule);
+  const gaps = listed.length && rows.length ? [] : ['no rules or no table found'];
+  for (const rule of listed) {
+    const found = rows.filter((row) => covers(row, rule)).length;
+    if (found !== 1) gaps.push(`${found} rows for the rule: ${rule.slice(0, 60)}`);
+  }
+  for (const row of rows) {
+    if (!listed.some((rule) => covers(row, rule))) gaps.push(`no rule for the row: ${row.rule}`);
+    const named = [...row.check.matchAll(/`([^`]+)`/g)].map(([, name]) => name);
+    if (!named.length && !/^prose only\b/i.test(row.check))
+      gaps.push(`no check named in the row: ${row.rule}`);
+    for (const name of named) {
+      const file = /[/.]/.test(name);
+      if (!(file ? tree.has(name) : ids.has(name)))
+        gaps.push(`no ${file ? 'file' : 'guardrail rule'} ${name} for the row: ${row.rule}`);
+    }
+  }
+  return Object.fromEntries(gaps.map((gap) => [gap, 1]));
+}
+
 export const rules = [
   {
     id: 'lint-off',
@@ -371,6 +440,12 @@ export const rules = [
       ),
     summary: sizes,
   },
+  {
+    id: 'rule-table',
+    fix: 'Every rule in AGENTS.md has one row in the table under "Find the check behind each rule" in docs/src/content/docs/contribute/checks-and-tests.md, and every row has one rule. Start the row with the opening words of the rule. In the second column put, in backticks, what fails when the rule is broken: a guardrail rule id from scripts/check-guardrails.mjs, or the path of a script, workflow or test file you have opened and read. When nothing fails, write "Prose only". Delete the row of a rule that is gone, and correct a row that names an id or a file that no longer exists.',
+    files: (path) => path === 'AGENTS.md',
+    measure: countTableGaps,
+  },
 ];
 
 export const reviewRules = [
@@ -404,12 +479,16 @@ function listFiles(root) {
 
 export function measure(root = repository, ruleList = rules) {
   const counts = Object.fromEntries(ruleList.map((rule) => [rule.id, {}]));
-  for (const path of listFiles(root)) {
+  const has = (path) => existsSync(resolve(root, path));
+  const read = (path) => (has(path) ? readFileSync(resolve(root, path), 'utf8') : '');
+  const paths = listFiles(root);
+  const tree = { paths, has, read };
+  for (const path of paths) {
     const active = ruleList.filter((rule) => rule.files(path));
     if (!active.length) continue;
     const text = readFileSync(resolve(root, path), 'utf8');
     for (const rule of active) {
-      const found = rule.measure({ path, text });
+      const found = rule.measure({ path, text, tree });
       const entries = typeof found === 'number' ? [['', found]] : Object.entries(found);
       for (const [name, value] of entries)
         if (value > 0) counts[rule.id][name ? `${path}#${name}` : path] = value;

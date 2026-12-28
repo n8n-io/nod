@@ -820,6 +820,7 @@
     ".oxlintrc.json#unicorn/switch-case-braces": 1,
     ".oxlintrc.json#unicorn/text-encoding-identifier-case": 1
   },
+  "rule-table": {},
   "timer": {
     "src/web/access.ts": 1,
     "src/web/components/account-settings.tsx": 1,
