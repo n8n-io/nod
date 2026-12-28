@@ -9,13 +9,13 @@ Merging the release pull request publishes the version as the latest, and instal
 
 ## What it covers today
 
-The app needs a model to get past "Connect an AI provider". `--scripted-model` starts a local stand-in on 127.0.0.1 that answers with fixed text and makes no tool calls. With it you cover:
+The app needs a model to get past "Connect an AI provider". `--scripted-model` starts a local stand-in on 127.0.0.1 that answers with fixed text and makes one tool call: a message with the word "remind" creates a schedule named "Scripted reminder" for every weekday at 09:00. With it you cover:
 
-- six flows through the interface: `onboarding`, `chat-reply`, `chat-stop`, `usage`, `memory` and `bots`;
+- seven flows through the interface: `onboarding`, `chat-reply`, `chat-stop`, `usage`, `memory`, `bots` and `schedules`;
 - `apps` and `channels` up to the step that needs a real account or a second device. Stop there and close the dialog;
-- `schedules`, `artifacts`, `vault` and `approvals` through `pnpm verify --all` only.
+- `artifacts`, `vault` and `approvals` through `pnpm verify --all` only.
 
-The last four can't be walked for two reasons. The scripted model makes no tool calls: one tool call needs four scripted answers (the tool search, the call, the trust check and the final text). And the unpackaged app has no Runtime pack, so Nod has no workspace or browser.
+The last three can't be walked for two reasons. The scripted model makes only that one tool call: each tool call needs four scripted answers (the tool search, the call, the trust check and the final text). And the unpackaged app has no Runtime pack, so Nod has no workspace or browser.
 
 Say this in every result. Don't extend the scripted model during a release. Never connect a live model, your own key, a connected account or a real recipient.
 
@@ -31,7 +31,7 @@ Run `pnpm verify --all`. It needs Docker and uses a disposable database. Under e
 
 Packaged builds block remote debugging, so you test the same commit unpackaged. Run `pnpm run desktop:dev --agent --scripted-model`. It prints a debugging port, a throwaway profile and the scripted model's address. Connect with `pnpm exec agent-browser connect <port>`. Use `snapshot` to read a screen and `screenshot <file>` to save it. Never point the app at a normal Nod profile.
 
-Go through onboarding. On the first step, press "Not now" on the "Private computer" panel if it covers the buttons. In "Connect an AI provider" select "More providers", then "Your own server", enter the printed address and select "Connect". A message with the word "slowly" gets a reply that takes about 20 seconds, which leaves time to press "Stop all work".
+Go through onboarding. On the first step, press "Not now" on the "Private computer" panel if it covers the buttons. In "Connect an AI provider" select "More providers", then "Your own server", enter the printed address and select "Connect". A message with the word "slowly" gets a reply that takes about 20 seconds, which leaves time to press "Stop all work". A message with the word "remind" creates the schedule: select "See schedule" under the reply to open it.
 
 Onboarding turns on the macOS login item for the unpackaged app. Turn it off in Settings, under General, before you stop.
 

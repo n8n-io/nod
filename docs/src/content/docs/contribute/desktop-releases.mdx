@@ -199,7 +199,7 @@ Merging publishes the version as the latest, and an installed app can't go back 
 5. Write the result: the version, the commit, each flow's outcome, and every finding with steps to reproduce and a screenshot. If nothing was found, the result says so and names the flows explored in the app.
 6. Attach the result to the release PR. A person, or an agent that a maintainer gave Linear access, files each finding in **Nod Intake** in Linear.
 
-Today the exploration reaches less of the app than these steps describe, and it never uses a live model. With the scripted model, the agent walks six flows in the app: onboarding, sending a message, stopping work, usage, memory and nods. Apps and channels stop at the step that needs a real account or a second device. Schedules, artifacts, the Vault sign-in and approvals can't be walked, because the scripted model makes no tool calls and the unpackaged app has no Runtime pack. Those four are covered by `pnpm verify --all` only, and the result must say so. Read such a result as proof from tests, not as an explored interface.
+Today the exploration reaches less of the app than these steps describe, and it never uses a live model. With the scripted model, the agent walks seven flows in the app: onboarding, sending a message, stopping work, usage, memory, nods and schedules. Apps and channels stop at the step that needs a real account or a second device. Artifacts, the Vault sign-in and approvals can't be walked, because the scripted model makes only one tool call, which creates a schedule, and the unpackaged app has no Runtime pack. Those three are covered by `pnpm verify --all` only, and the result must say so. Read such a result as proof from tests, not as an explored interface.
 
 ### Write release highlights
 
