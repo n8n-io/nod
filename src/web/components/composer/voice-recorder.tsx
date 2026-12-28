@@ -4,6 +4,7 @@ import { ContextMenu } from '@base-ui/react/context-menu';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { Meter } from '@base-ui/react/meter';
+import { useFocusWhen } from '../../hooks/use-focus-when';
 import type { useVoiceRecorder } from './use-voice-recorder';
 import {
   CircleNotchIcon,
@@ -301,21 +302,17 @@ export function VoiceRecorder({
   onDiscard(): void;
 }) {
   const discardButton = useRef<HTMLButtonElement>(null);
-  const sampledAt = useRef(-1);
-  const [levels, setLevels] = useState<number[]>([]);
+  const [sampled, setSampled] = useState<{ at: number; levels: number[] }>({ at: -1, levels: [] });
   const { phase, recording, elapsed, level } = recorder;
   const preview = phase === 'preview' && recording && !sending;
-  useEffect(() => {
-    if (phase === 'requesting') discardButton.current?.focus();
-  }, [phase]);
-  useEffect(() => {
-    if (phase !== 'recording' || elapsed === sampledAt.current) return;
-    const restart = elapsed < sampledAt.current;
-    sampledAt.current = elapsed;
-    setLevels((current) =>
-      elapsed === 0 ? [] : [...(restart ? [] : current), level].slice(-3000),
-    );
-  }, [phase, elapsed, level]);
+  useFocusWhen(discardButton, phase === 'requesting');
+  if (phase === 'recording' && elapsed !== sampled.at)
+    setSampled({
+      at: elapsed,
+      levels:
+        elapsed === 0 ? [] : [...(elapsed < sampled.at ? [] : sampled.levels), level].slice(-3000),
+    });
+  const { levels } = sampled;
   if (phase === 'idle') return null;
   return (
     <section className="voice-recorder" aria-label="Audio message" data-analytics-private>

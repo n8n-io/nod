@@ -44,7 +44,9 @@ import { readChatDraft, writeChatDraft } from './draft';
 import { artifactFromPreview, reuseFile } from '../attachment-files';
 import { ownedArtifactUrl } from '../../lib/attachment-url';
 import { useArtifactDrawer } from '../artifact-context';
+import { useFocusWhen } from '../../hooks/use-focus-when';
 import { usePageData } from '../../hooks/use-page-data';
+import { useDocumentEvent, useWindowEvent } from '../../hooks/use-window-event';
 import { useVoiceRecorder } from './use-voice-recorder';
 import { MicrophonePicker, VoiceRecorder, VoiceSetup } from './voice-recorder';
 import { MessageQuote } from '../message';
@@ -52,6 +54,12 @@ import '../message/markdown.css';
 import './editor.css';
 import './composer-layout.css';
 import './composer.css';
+
+declare global {
+  interface WindowEventMap {
+    'nod:attach-artifact': CustomEvent<ImagePreview>;
+  }
+}
 
 const MentionPicker = lazy(() =>
   import('./bot-mentions').then((module) => ({ default: module.MentionPicker })),
@@ -429,48 +437,37 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     }
     focus();
   }, [requestedAttachment, active, editor]);
-  useEffect(() => {
-    const receive = (event: Event) => {
-      if (!active && window.location.pathname !== '/artifacts') return;
-      const item = (event as CustomEvent<ImagePreview>).detail;
-      if (!item || !ownedArtifactUrl(item.url)) return;
-      const artifact = artifactFromPreview(item);
-      if (
-        attachmentValues.current.some(
-          (value) => value.id === artifact.id || value.artifact?.id === artifact.id,
-        )
+  useWindowEvent('nod:attach-artifact', (event) => {
+    if (!active && window.location.pathname !== '/artifacts') return;
+    const item = event.detail;
+    if (!item || !ownedArtifactUrl(item.url)) return;
+    const artifact = artifactFromPreview(item);
+    if (
+      attachmentValues.current.some(
+        (value) => value.id === artifact.id || value.artifact?.id === artifact.id,
       )
-        return;
-      updateAttachments([
-        ...attachmentValues.current,
-        { ...artifact, artifact, state: 'checking' },
-      ]);
-      void renewAttachments([artifact.id]);
-      focus();
-    };
-    window.addEventListener('nod:attach-artifact', receive);
-    return () => window.removeEventListener('nod:attach-artifact', receive);
-  }, [editor, active]);
+    )
+      return;
+    updateAttachments([...attachmentValues.current, { ...artifact, artifact, state: 'checking' }]);
+    void renewAttachments([artifact.id]);
+    focus();
+  });
+  useWindowEvent('focus', () => void renewAttachments());
+  useWindowEvent('pagehide', flushDraft);
+  useDocumentEvent('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void renewAttachments();
+    else flushDraft();
+  });
   useEffect(() => {
     mounted.current = true;
     const refresh = () => void renewAttachments();
-    const visible = () => {
-      if (document.visibilityState === 'visible') refresh();
-      else flushDraft();
-    };
     const interval = window.setInterval(refresh, 5 * 60 * 1000);
-    window.addEventListener('focus', refresh);
-    window.addEventListener('pagehide', flushDraft);
-    document.addEventListener('visibilitychange', visible);
     refresh();
     return () => {
       mounted.current = false;
       renewal.current?.abort();
       renewal.current = null;
       window.clearInterval(interval);
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('pagehide', flushDraft);
-      document.removeEventListener('visibilitychange', visible);
       flushDraft();
       for (const controller of uploads.current) controller.abort();
       uploads.current.clear();
@@ -486,9 +483,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     setPreparingAudio(false);
     setShowAudioSetup(false);
   }, [active]);
-  useEffect(() => {
-    if (active && recorder.phase === 'recording') sendButton.current?.focus();
-  }, [active, recorder.phase]);
+  useFocusWhen(sendButton, active && recorder.phase === 'recording');
   useEffect(() => {
     if (
       !active ||
@@ -842,9 +837,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     submit: () => void submit(),
     upload: (files, method) => void upload(files, method),
   };
-  useEffect(() => {
-    if (!active) return;
-    const drop = (event: DragEvent) => {
+  useWindowEvent(
+    'drop',
+    (event) => {
       if (
         event.defaultPrevented ||
         !(event.target instanceof Element) ||
@@ -856,22 +851,21 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         event.preventDefault();
         upload(Array.from(event.dataTransfer.files), 'drop');
       }
-    };
-    const over = (event: DragEvent) => {
+    },
+    active,
+  );
+  useWindowEvent(
+    'dragover',
+    (event) => {
       if (
         event.target instanceof Element &&
         event.target.closest('.chat-page') &&
         event.dataTransfer?.types.includes('Files')
       )
         event.preventDefault();
-    };
-    window.addEventListener('drop', drop);
-    window.addEventListener('dragover', over);
-    return () => {
-      window.removeEventListener('drop', drop);
-      window.removeEventListener('dragover', over);
-    };
-  }, [editor, active]);
+    },
+    active,
+  );
   const pendingUploads = attachments.filter((item) => item.state !== 'ready').length;
   const images = useMemo(
     () =>
@@ -924,29 +918,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     if (recorder.phase === 'recording') recorder.stop();
     else void startRecording(source);
   }
-  useEffect(() => {
-    const release = () => releaseRecording();
-    const pointer = () => {
-      if (recordingPress.current?.source === 'pointer') release();
-    };
-    const key = (event: KeyboardEvent) => {
-      if (
-        recordingPress.current?.source === 'keyboard' &&
-        (event.key === ' ' || event.key === 'Enter')
-      )
-        release();
-    };
-    window.addEventListener('pointerup', pointer);
-    window.addEventListener('pointercancel', pointer);
-    window.addEventListener('keyup', key);
-    window.addEventListener('blur', release);
-    return () => {
-      window.removeEventListener('pointerup', pointer);
-      window.removeEventListener('pointercancel', pointer);
-      window.removeEventListener('keyup', key);
-      window.removeEventListener('blur', release);
-    };
-  }, []);
+  function releasePointer() {
+    if (recordingPress.current?.source === 'pointer') releaseRecording();
+  }
+  useWindowEvent('pointerup', releasePointer);
+  useWindowEvent('pointercancel', releasePointer);
+  useWindowEvent('keyup', (event) => {
+    if (
+      recordingPress.current?.source === 'keyboard' &&
+      (event.key === ' ' || event.key === 'Enter')
+    )
+      releaseRecording();
+  });
+  useWindowEvent('blur', releaseRecording);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
