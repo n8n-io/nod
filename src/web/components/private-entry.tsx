@@ -3,6 +3,7 @@ import { CheckIcon, XIcon } from '../ui/common-icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { pageDataCache } from '../lib/page-data-cache';
 import { Button } from '../ui/button';
+import { useResizeObserver } from '../hooks/use-resize-observer';
 import './private-entry.css';
 
 const VaultItemForm = lazy(() =>
@@ -92,13 +93,7 @@ export function PrivateEntryWorkspace({
   useEffect(() => {
     if (!active) setEntry(null);
   }, [active]);
-  useEffect(() => {
-    const element = workspace.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([value]) => setNarrow(value.contentRect.width < 800));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  useResizeObserver(workspace, (entry) => setNarrow(entry.contentRect.width < 800));
   useEffect(() => {
     if (entry && panel.current && !panel.current.contains(document.activeElement))
       panel.current.focus();

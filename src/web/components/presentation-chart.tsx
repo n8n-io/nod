@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -9,6 +8,7 @@ import {
 } from 'react';
 import type { Presentation } from '../../shared/presentation';
 import { shorten } from '../../shared/text.ts';
+import { useResizeObserver } from '../hooks/use-resize-observer';
 import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import './presentation-chart.css';
@@ -141,14 +141,9 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
     );
     setGutter(Math.max(54, Math.ceil(Math.max(0, ...widths)) + 15));
   });
-  useEffect(() => {
-    if (!canvas.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry && entry.contentRect.width > 0) setWidth(entry.contentRect.width);
-    });
-    observer.observe(canvas.current);
-    return () => observer.disconnect();
-  }, []);
+  useResizeObserver(canvas, (entry) => {
+    if (entry.contentRect.width > 0) setWidth(entry.contentRect.width);
+  });
   return (
     <>
       <div className="chart-header">

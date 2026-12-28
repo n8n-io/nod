@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { mapLocationUrl, type Presentation } from '../../shared/presentation';
 import { ArrowSquareOutIcon } from '../ui/icons';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Tooltip } from '../ui/tooltip';
+import { useResizeObserver } from '../hooks/use-resize-observer';
 import './presentation-places.css';
 
 type PlacesVisual = Extract<Presentation, { type: 'map' }>;
@@ -18,16 +19,15 @@ export function Places({ visual }: { visual: PlacesVisual }) {
   const plot = useRef<HTMLDivElement>(null);
   const [plotSize, setPlotSize] = useState({ width: 256, height: 136 });
 
-  useEffect(() => {
-    if (!plot.current) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry && entry.contentRect.width && entry.contentRect.height) {
+  useResizeObserver(
+    plot,
+    (entry) => {
+      if (entry.contentRect.width && entry.contentRect.height) {
         setPlotSize({ width: entry.contentRect.width, height: entry.contentRect.height });
       }
-    });
-    observer.observe(plot.current);
-    return () => observer.disconnect();
-  }, [map]);
+    },
+    map,
+  );
 
   const place = visual.places.find((item) => item.id === selected)!;
   const latitudes = visual.places.map(
