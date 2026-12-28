@@ -150,6 +150,21 @@ The images build from the checked-out source. Pin a release or commit so you can
 
 Database migrations run when Nod starts. Don't point an older application version at an already upgraded database. To roll back, restore the pre-update backup into a fresh installation using its recorded revision.
 
+## If an update is bad
+
+You update a self-hosted server by hand, so read the release notes before each update. If they warn about a release, skip that tag, commit or bundle and wait for a later one. A change reverted on `main` doesn't alter a tag or bundle that already exists.
+
+If Nod misbehaves after you updated, the only way back is the backup you made before the update:
+
+1. Stop the stack.
+2. Don't start the older version on the current data. Migrations ran when the new version started, and older code may not read the upgraded database.
+3. [Restore the pre-update backup into a fresh installation](#restore-into-a-fresh-installation), using the revision or bundle saved with it.
+4. Open Nod, confirm its history and files, and check channel status.
+
+The restore returns your data to the moment of that backup. Everything since then is lost, and messages or actions already sent aren't undone.
+
+Without a pre-update backup, there's no way back. Keep the current version, [report the bug](/deploy/troubleshooting/#report-a-bug-with-a-diagnostic-report), and update again when a fixed release is out.
+
 ## Rotate access
 
 Generate a replacement token on the server:

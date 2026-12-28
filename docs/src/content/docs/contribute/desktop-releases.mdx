@@ -1,6 +1,6 @@
 ---
 title: Desktop releases
-description: Publish Nod desktop releases, recover failed builds, and help users install the app.
+description: Publish Nod desktop releases, recover failed builds, handle a bad release, and help users install the app.
 sidebar:
   order: 5
 ---
@@ -298,6 +298,141 @@ It tracks how often the files a release shipped change again, not how bad the re
 - **Shared files pull in unrelated fixes.** A lockfile, a large server file or a shared test file links a fix to a release that didn't cause the bug.
 - **Titles decide what a fix is.** A fix for a bug a user reported counts the same as a fix for last week's change, and a fix merged under another type isn't counted.
 
+## When a release is bad
+
+A published release can't be taken back from the apps that installed it. An app only moves to a newer version, so the way out is a fixed release with a higher version. The other steps only limit how many more people get the bad one.
+
+```mermaid
+flowchart TD
+  bad([A release is bad]):::accent --> spread{{Set it back<br/>to draft?}}
+  spread --> data{{Did it change<br/>stored data?}}
+  data -- no --> either[Revert or fix<br/>on main]
+  data -- yes --> forward[Fix forward only]
+  either --> fixed[Publish a fixed release]:::go
+  forward --> fixed
+  fixed --> tell[Tell owners and<br/>record it]
+```
+
+:::caution[These steps haven't been tried on a release]
+They describe what the release code does today. They haven't been run against a test release, and setting a published release back to draft by hand is the least certain part. After you use them, [record what happened](#record-what-happened) and correct this page.
+:::
+
+Some steps are decisions only a maintainer can make. This page names each one as a **decision point** and doesn't make it for you.
+
+### Check whether the release is bad
+
+Nothing watches a release after it's published. The publisher's delivery check is the only automatic one: if the new version can't be downloaded, the release goes back to draft and the job fails with `Nod <version> is a draft again`. Every other problem reaches you through a bug report or your own testing.
+
+Check these before you act:
+
+- **Which version and platforms.** Reproduce the problem on a disposable profile with synthetic content.
+- **Which change caused it.** `desktop/CHANGELOG.md` lists what the release shipped.
+- **Whether it changed stored data.** Look for a database migration, a renamed key storage entry or a new file format in the profile. This decides whether a revert is safe.
+- **Whether a newer release is already out.** If so, the bad one is no longer the latest and apps skip it.
+- **Which fixes have already followed it.** Run the [follow-up count](#count-the-fixes-that-follow-a-release) for that version:
+
+  ```sh title="Terminal"
+  node scripts/release-fixes.mjs --release=<version>
+  ```
+
+The count can't tell you that a release is bad. It needs seven days to settle, it follows changed files instead of harm, and a small release that broke something important scores low. Use it to find related fixes, not to decide.
+
+**Decision point: who makes the call.** No code and no rule on this page says who declares a release bad or who may set it back to draft. Agree on that person before you publish. The publishing job runs in the `release` GitHub environment.
+
+### Stop it reaching more apps
+
+The only way to stop a release spreading is to set its GitHub release back to draft. The publisher does that itself when its delivery check fails. After that, nothing does, so it's a manual step. This is the command the publisher runs:
+
+```sh title="Terminal"
+gh release edit nod-v<version> --repo n8n-io/nod --tag nod-v<version> --draft=true
+```
+
+There's no staged rollout and no way to pause updates for some apps.
+
+| A draft does                                                                                                          | A draft doesn't                                                                                            |
+| --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Stop offering the version to apps on an older one. They're offered the newest release still published.                | Change an app that already installed it. An app ignores any version that isn't newer than its own.         |
+| Make the install scripts and the installer links fetch the release before it. They ask GitHub for the latest release. | Change `main`, the docs site or the install scripts themselves. Those change only with a commit on `main`. |
+| Keep later builds from reusing its runtime. They reuse a runtime only from a published release.                       | Free the version number. The tag stays, so the fixed release needs a higher version.                       |
+
+:::caution[Untested on a published release]
+The updater refuses a draft and reads GitHub's latest release, so the table follows from the code. Nobody has set a published Nod release back to draft by hand and watched installed apps. It's also untested whether an app that already downloaded the update and shows **Restart to update** still installs it.
+:::
+
+**Decision point: whether to set the release to draft.** A draft sends new installs and older apps back to the release before it, with that release's bugs, and does nothing for apps that already updated. Weigh the harm to people who would install the bad version next against that, and against how soon a fixed release can be out. Also decide whether the release stays a draft after the fixed one is published.
+
+### Revert on main or fix forward
+
+A revert on `main` changes what's built next. It doesn't change a published release.
+
+| Where the bad change is                                    | Does a revert on `main` help?                                                        |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Merged, and the next release pull request isn't merged yet | Yes. The next release is built without it.                                           |
+| A docs page                                                | Yes. The docs site deploys again when a change under `docs/` lands on `main`.        |
+| The install scripts in `deployment/n8n`                    | Yes. The install page serves them from `main`.                                       |
+| A self-hosted server that hasn't updated                   | Yes. Its owner builds the commit or bundle they pick next.                           |
+| An app that already installed the release                  | Not by itself. The revert reaches it only inside a fixed release.                    |
+| A release that changed stored data one way                 | No. Don't revert it. Older code may not read what the release wrote, so fix forward. |
+
+A revert is a normal pull request with a `revert` title. It needs the same review and checks as any other change.
+
+When the release already changed stored data, it can't be undone on the owner's computer. The [desktop app](/deploy/desktop-app/) has no supported backup, restore or downgrade. The fixed release has to open the data as the bad release left it. Check these first:
+
+- **What it wrote.** List the migrations, key storage names and profile files the release changed.
+- **That the fix reads both shapes.** Some owners skipped the bad release and still have the old data.
+- **That the upgrade works.** Install the bad release on a disposable profile, then update it to a build of the fix. The native update checks cover key storage names (see [Signing limits](#signing-limits)), not every data change.
+
+**Decision point: revert or fix forward.** When stored data didn't change, either works. Choose by which is smaller and which you can verify sooner.
+
+**Decision point: what to do about data the bad release wrote.** The fixed release can repair it, leave it, or need a step from the owner. Nothing in Nod picks one.
+
+### Publish a fixed release
+
+This is the normal path, and the only one that reaches apps that already updated.
+
+<Steps>
+
+1. Merge the revert or the fix into `main` through a normal pull request. In its description, name the pull request that caused the problem as `#<number>`, so the [follow-up count](#count-the-fixes-that-follow-a-release) matches it.
+
+2. Follow [Release a version](#release-a-version). Leave **version** empty for the next patch. The bad version's tag exists, so its number can't be used again. In the highlights, say what was broken and what owners need to do. Leave `video: null` if a video would slow the fix down.
+
+3. Wait for CI on the merge commit and for **Build desktop release**, as for any release. There's no shortcut: the exact `main` commit must pass CI before a release is packaged, and published assets are never replaced.
+
+4. On a computer that has the bad version, choose **Check for Updates…** and confirm it offers the fixed version.
+
+</Steps>
+
+Apps find the fixed release at their next check: at startup, every six hours while open, after waking if a check is due, or at once with **Check for Updates…**. Linux bundle installs don't update themselves, so their users install the next bundle. See [How installed apps update](#how-installed-apps-update).
+
+**Decision point: whether to skip the version pull request.** **Build desktop release** with **automatic** on picks the next patch without one, and is meant for recovery only (see [Inspect or recover a build](#inspect-or-recover-a-build)). It still needs highlights and passing CI on the exact commit.
+
+### Tell owners
+
+Newer builds show a ready update with its version and a short summary of its highlights. So the fixed release's highlights are what owners read in the app. Put the message in these places:
+
+- **The fixed release's highlights.** They also lead the release notes on GitHub.
+- **The docs site**, when owners need steps to follow. It deploys from `main`.
+- **The release notes a self-hosted owner reads before updating.** A self-hosted server is updated by hand, so point its owner to [If an update is bad](/deploy/server-operations/#if-an-update-is-bad).
+
+Say which versions and platforms are affected, what breaks in plain words, what to do, and what can't be undone. Tell desktop owners not to delete the profile, VM or runtime cache to fix it. Don't copy keys, account names or private content from a bug report.
+
+**Decision point: where else to announce it, and who writes it.** This page names no channel beyond the highlights, the release notes and the docs site.
+
+### Record what happened
+
+Keep the record on the issue or pull request that tracked the problem, not in the repository. Write down:
+
+- The version, when it was published, how the problem was noticed and how long that took.
+- Whether you set the release to draft, and what installed apps and the install scripts did afterwards.
+- Whether you reverted or fixed forward, the pull requests, and when the fixed release was published.
+- Whether stored data changed and what owners had to do.
+- The follow-up count for the version once its seven days are over.
+- The check that would have caught it. Add that check.
+
+If a step on this page was wrong or missing, fix the page in the same change.
+
+**Decision point: where the record lives.** Pick one place and use it every time, so the next maintainer can find the last one.
+
 ## How installed apps update
 
 Drafts are never offered to the installer or the updater.
@@ -440,4 +575,5 @@ Use disposable profiles and synthetic content on a physical Apple silicon Mac.
 - [Pull requests](/contribute/pull-requests/)
 - [Checks and tests](/contribute/checks-and-tests/)
 - [Desktop app](/deploy/desktop-app/)
+- [Back up and update a server](/deploy/server-operations/)
 - [Install the desktop app](/get-started/install-desktop/)
