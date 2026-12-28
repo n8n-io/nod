@@ -34,6 +34,18 @@ import {
 } from './navigation';
 import { DialogPage, TooltipPage } from './overlays';
 import { IconsPage } from './icons';
+import { AttachmentsPage, ComposerPage, MessagePage, WorkPage } from './chat';
+import {
+  BrowserHandoffPage,
+  BugReportPage,
+  ConnectAppsPage,
+  ModelFailurePage,
+  PassPage,
+  PhoneOfferPage,
+  ScheduleRunPage,
+  SurveyPage,
+} from './chat-cards';
+import { ComparePage, DraftPage, FactsPage, ItemsPage, SchedulePage } from './presentations';
 
 interface GuidePage {
   id: string;
@@ -142,6 +154,38 @@ export const groups: { title: string; pages: GuidePage[] }[] = [
       },
       { id: 'connect-row', title: 'ConnectRow', Page: ConnectRowPage },
       { id: 'setting-row', title: 'SettingRow', Page: SettingRowPage },
+    ],
+  },
+  {
+    title: 'Chat',
+    pages: [
+      { id: 'message', title: 'MessageBubble', Page: MessagePage },
+      { id: 'composer', title: 'Composer', Page: ComposerPage },
+      { id: 'attachments', title: 'MessageAttachments', Page: AttachmentsPage },
+      { id: 'work', title: 'WorkRow and TaskChip', Page: WorkPage },
+    ],
+  },
+  {
+    title: 'Chat cards',
+    pages: [
+      { id: 'connect-apps', title: 'ConnectApps and SetupActions', Page: ConnectAppsPage },
+      { id: 'pass-card', title: 'PassCard', Page: PassPage },
+      { id: 'phone-offer', title: 'PhoneOfferCard', Page: PhoneOfferPage },
+      { id: 'browser-handoff', title: 'BrowserHandoff', Page: BrowserHandoffPage },
+      { id: 'model-failure', title: 'ModelFailureCard', Page: ModelFailurePage },
+      { id: 'schedule-run', title: 'ScheduleRunTrack', Page: ScheduleRunPage },
+      { id: 'bug-report', title: 'BugReportCard', Page: BugReportPage },
+      { id: 'survey', title: 'SurveyCard', Page: SurveyPage },
+    ],
+  },
+  {
+    title: 'Presentation cards',
+    pages: [
+      { id: 'items-card', title: 'Items', Page: ItemsPage },
+      { id: 'compare-card', title: 'Compare', Page: ComparePage },
+      { id: 'schedule-card', title: 'Schedule', Page: SchedulePage },
+      { id: 'facts-card', title: 'Facts', Page: FactsPage },
+      { id: 'draft-card', title: 'Draft', Page: DraftPage },
     ],
   },
 ];

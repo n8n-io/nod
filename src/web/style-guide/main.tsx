@@ -11,9 +11,11 @@ import '../ui/select.css';
 import '../ui/action-menu.css';
 import '../ui/tooltip.css';
 import { StyleGuide } from './page';
+import { startSampleServer } from './sample-server';
 import { TooltipProvider } from '../ui/tooltip';
 
 initializeFocusVisibility();
+startSampleServer();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <TooltipProvider>

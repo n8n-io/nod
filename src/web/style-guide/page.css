@@ -254,6 +254,20 @@
   min-width: 0;
 }
 
+.gallery-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gallery-cell[data-wide] .gallery-stage > .survey-card {
+  position: relative;
+  z-index: auto;
+  top: auto;
+  right: auto;
+  flex: 0 1 360px;
+}
+
 .gallery-stage-fields > :not(.button) {
   flex: 1;
   min-width: 0;
