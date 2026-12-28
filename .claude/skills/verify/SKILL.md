@@ -13,7 +13,7 @@ A feature's `current` paths are where its web code is today. `planned` is where 
 
 ## 2. Run the flow's tests
 
-Run `pnpm verify <flow>` with the flow's ID from the map. Name several flows to run them together. With no flow, `pnpm verify` picks every flow whose `code` or tests differ from `origin/main`, and `--base <ref>` compares with another branch.
+Run `pnpm verify <flow>` with the flow's ID from the map. Name several flows to run them together. With no flow, `pnpm verify` picks every flow whose `code` or tests differ from `origin/main`, and `--base <ref>` compares with another branch. `pnpm verify --all` runs every flow in the map.
 
 The command starts a disposable PostgreSQL container on a free port, runs the flow's `verify.tests` against it and removes the container, also when a test fails. It needs Docker and never touches the normal local database. Don't start a database by hand or set `TEST_DATABASE_URL` yourself.
 

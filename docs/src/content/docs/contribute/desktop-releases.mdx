@@ -154,9 +154,11 @@ Desktop binaries built from this code use public GitHub assets for installs and 
 
 3. Have the coding agent [try to make the release video](#make-the-release-video). Attach it and commit its metadata only if it meets the skill's quality standard. Otherwise, leave `video: null`, explain why in the PR, and continue with text notes. Review the copy, facts, available video, and upgrade instructions. Then mark the PR ready for review.
 
-4. Merge after review and CI. If `main` changes before you merge, run **Release desktop** again with the highlights. Update them if the new source changes what users can do. The workflow clears the old video metadata. Changes to the version, source, or highlights require a new video or `video: null`.
+4. Have the coding agent [explore the release](#explore-the-release) on the head commit of `release/desktop`. Attach its result to the PR, also when it found nothing. Read the result and decide whether a finding blocks the merge. No CI check requires this step.
 
-5. Wait for CI on the merge commit, then **Build desktop release**. The release workflow builds all four platform bundles and signs the Mac and Windows apps. It checks Mac updates, signature rejection and profile preservation on both Mac architectures. It also checks signing, runtime hashes, Windows workspace paths, installation, startup, updates and downloaded installer bytes. On Windows, every `.exe`, `.dll` and `.node` file in the installed app, `Uninstall.exe` and the installer itself must carry a valid, timestamped n8n GmbH signature. Files identical to ones Windows ships, such as `d3dcompiler_47.dll`, are signed too, but Windows reports its own catalog signature for them, so the check accepts that instead when Microsoft signed it. The workflow verifies uploaded hashes, publishes the release, then uses the app's own update code to check the Mac and Windows update platforms. Private builds also check delivery through the n8n service; public builds check direct GitHub downloads for every release asset. GitHub can take a few minutes to offer the new version on every platform, so the check waits up to five minutes. If delivery still fails, the release goes back to draft. When GitHub was only slow, re-run the failed job.
+5. Merge after review and CI. If `main` changes before you merge, run **Release desktop** again with the highlights. Update them if the new source changes what users can do. The workflow clears the old video metadata. Changes to the version, source, or highlights require a new video or `video: null`.
+
+6. Wait for CI on the merge commit, then **Build desktop release**. The release workflow builds all four platform bundles and signs the Mac and Windows apps. It checks Mac updates, signature rejection and profile preservation on both Mac architectures. It also checks signing, runtime hashes, Windows workspace paths, installation, startup, updates and downloaded installer bytes. On Windows, every `.exe`, `.dll` and `.node` file in the installed app, `Uninstall.exe` and the installer itself must carry a valid, timestamped n8n GmbH signature. Files identical to ones Windows ships, such as `d3dcompiler_47.dll`, are signed too, but Windows reports its own catalog signature for them, so the check accepts that instead when Microsoft signed it. The workflow verifies uploaded hashes, publishes the release, then uses the app's own update code to check the Mac and Windows update platforms. Private builds also check delivery through the n8n service; public builds check direct GitHub downloads for every release asset. GitHub can take a few minutes to offer the new version on every platform, so the check waits up to five minutes. If delivery still fails, the release goes back to draft. When GitHub was only slow, re-run the failed job.
 
 </Steps>
 
@@ -185,6 +187,19 @@ If the video fails quality checks, cannot be made, fails validation, or cannot b
 6. Push the manifest update to the authorized release PR. Check the video without signing in, read the generated notes, and mark the PR ready after review. If the version, source, or highlights change, regenerate the video before recording a new URL. If a new video cannot meet the standard, clear the saved video and continue with text notes.
 
 The optional `video` object saves its attachment `url` and a `releaseSha256` digest of the version, source commit, and highlights. Missing video metadata and `video: null` are accepted. Checks reject malformed video metadata and mismatched digests. Clear rejected video metadata to continue without it. The digest binds the recorded metadata; a reviewer must still check the video's claims, quality, and public access.
+
+### Explore the release
+
+Merging publishes the version as the latest, and an installed app can't go back a version. So a coding agent looks for bugs before the merge with `.claude/skills/explore-release/SKILL.md`. The exploration does not authorize a merge or publication. A person reads the result and decides.
+
+1. Check out the head commit of the draft `release/desktop` branch in a separate detached worktree.
+2. Run `pnpm verify --all`. It runs the tests of every flow in the [feature map](/contribute/feature-map/) and reports each flow on its own line.
+3. Start the same commit unpackaged with `pnpm run desktop:dev --agent`. Packaged builds block remote debugging, so an agent can't drive them.
+4. Walk each flow's interface steps from the feature map with made-up data. Take a screenshot after each step.
+5. Write the result: the version, the commit, each flow's outcome, and every finding with steps to reproduce and a screenshot. If nothing was found, the result says so and names the flows explored in the app.
+6. Attach the result to the release PR. A person, or an agent that a maintainer gave Linear access, files each finding in **Nod Intake** in Linear.
+
+Today the exploration reaches less of the app than these steps describe. Setup stops at **Connect an AI provider** without a model, and the exploration never uses a live model. The scripted model in `tests/e2e-harness.ts` answers `/api` only, so it can't serve the app's screens. The agent therefore explores the first two onboarding steps in the app. Every other flow is covered by `pnpm verify --all` only, and the result must say so. Read such a result as proof from tests, not as an explored interface.
 
 ### Write release highlights
 

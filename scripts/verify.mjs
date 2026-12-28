@@ -1,13 +1,15 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const root = resolve(import.meta.dirname, '..');
 const map = JSON.parse(readFileSync(resolve(root, 'scripts/feature-map.json'), 'utf8'));
 const image = 'postgres:17-alpine';
 const container = `nod-verify-${process.pid}`;
+const folder = join(tmpdir(), 'nod-verify');
+const caseLog = join(folder, `${process.pid}.jsonl`);
 let testRun;
 
 function git(...args) {
@@ -99,7 +101,16 @@ function runTests(tests, database) {
   return new Promise((done) => {
     const child = spawn(
       resolve(root, 'node_modules/.bin/tsx'),
-      ['--import', './scripts/css-imports.mjs', '--test', '--test-reporter=spec', ...tests],
+      [
+        '--import',
+        './scripts/css-imports.mjs',
+        '--test',
+        '--test-reporter=spec',
+        '--test-reporter-destination=stdout',
+        '--test-reporter=./scripts/verify-reporter.mjs',
+        `--test-reporter-destination=${caseLog}`,
+        ...tests,
+      ],
       {
         cwd: root,
         env: { ...process.env, TEST_DATABASE_URL: database, FORCE_COLOR: '0' },
@@ -126,13 +137,15 @@ function count(output, name) {
 const args = process.argv.slice(2);
 const baseAt = args.indexOf('--base');
 const base = baseAt === -1 ? 'origin/main' : args.splice(baseAt, 2)[1];
+const all = args.includes('--all');
+if (all) args.splice(args.indexOf('--all'), 1);
 const known = Object.keys(map.flows);
 const unknown = args.filter((id) => !map.flows[id]);
-if (unknown.length || base === undefined)
+if (unknown.length || base === undefined || (all && args.length))
   stop(
-    `Usage: pnpm verify [flow ...] [--base <ref>]. ${unknown.length ? `Unknown flow: ${unknown.join(', ')}. ` : ''}Flows in scripts/feature-map.json: ${known.join(', ')}.`,
+    `Usage: pnpm verify [flow ...] [--base <ref>], or pnpm verify --all for every flow. ${unknown.length ? `Unknown flow: ${unknown.join(', ')}. ` : ''}Flows in scripts/feature-map.json: ${known.join(', ')}.`,
   );
-const flows = args.length ? [...new Set(args)] : touchedFlows(base);
+const flows = all ? known : args.length ? [...new Set(args)] : touchedFlows(base);
 if (flows.length === 0) {
   console.log(
     `No flow's code or tests differ from ${base}. To verify one anyway, name it: ${known.join(', ')}.`,
@@ -152,6 +165,7 @@ for (const signal of ['SIGINT', 'SIGTERM'])
     process.exit(1);
   });
 
+mkdirSync(folder, { recursive: true });
 let run;
 try {
   const database = await startDatabase();
@@ -185,6 +199,30 @@ const result =
       ? 'not proven'
       : 'tests passed';
 
+const tree = realpathSync(root);
+const cases = (existsSync(caseLog) ? readFileSync(caseLog, 'utf8') : '')
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => JSON.parse(line))
+  .map((item) => ({ ...item, file: item.file ? relative(tree, item.file) : '' }));
+rmSync(caseLog, { force: true });
+
+function flowResult(id) {
+  const files = map.flows[id].verify.tests;
+  const mine = cases.filter((item) => files.includes(item.file));
+  const named = (kind) =>
+    mine.filter((item) => item.result === kind).map((item) => `${item.name} (${item.file})`);
+  const failed = named('failed');
+  if (failed.length) return `failed: ${failed.slice(0, 5).join('; ')}`;
+  const gaps = [
+    ...named('skipped').map((name) => `skipped ${name}`),
+    ...files
+      .filter((file) => !mine.some((item) => item.file === file))
+      .map((file) => `no case ran in ${file}`),
+  ];
+  return gaps.length ? `not proven: ${gaps.slice(0, 5).join('; ')}` : 'tests passed';
+}
+
 const report = [
   `## Verify: ${flows.join(', ')}`,
   '',
@@ -207,6 +245,8 @@ const report = [
       '',
       `### ${id}: ${flow.name}`,
       '',
+      `Tests: ${flowResult(id)}`,
+      '',
       `Open ${flow.verify.open}`,
       '',
       ...flow.verify.steps.map((step, index) => `${index + 1}. ${step}`),
@@ -217,9 +257,7 @@ const report = [
   '',
 ].join('\n');
 
-const folder = join(tmpdir(), 'nod-verify');
-mkdirSync(folder, { recursive: true });
-const file = join(folder, `${commit.slice(0, 12)}-${flows.join('+')}.md`);
+const file = join(folder, `${commit.slice(0, 12)}-${all ? 'all' : flows.join('+')}.md`);
 writeFileSync(file, report);
 console.log(`\n${report}\nSaved to ${file}`);
 process.exitCode = result === 'tests passed' ? 0 : 1;

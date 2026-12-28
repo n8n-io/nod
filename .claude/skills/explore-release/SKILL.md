@@ -1,0 +1,53 @@
+---
+name: explore-release
+description: Explore a Nod desktop release version for bugs before its pull request is merged, by running every flow's tests and then using the app the way an owner would. Use when asked to explore, try out or bug-hunt a release version or the `release/desktop` pull request.
+---
+
+Merging the release pull request publishes the version as the latest, and installed apps can't go back a version. This skill looks for bugs before that merge. It never merges, approves or publishes. A person stays on the merge and decides what the findings mean for it.
+
+`docs/src/content/docs/contribute/desktop-releases.mdx` says where this step sits in a release. `scripts/feature-map.json` lists the flows.
+
+## What it covers today
+
+The app can't get past "Connect an AI provider" without a model. The scripted model in `tests/e2e-harness.ts` answers `/api` only, so it can't serve the app's screens. One of two fixes would lift this: the harness also serves the interface, or a throwaway OpenAI-compatible stub answers "Your own server". Until one exists, you cover:
+
+- steps 1 and 2 of the `onboarding` flow through the interface;
+- every other flow through `pnpm verify --all` only.
+
+Say this in every result. Don't build either fix during a release. Never connect a live model, your own key, a connected account or a real recipient.
+
+## 1. Check out the version
+
+Read `version` in `desktop/release.json` on the draft `release/desktop` branch. Check out that branch's head commit in a separate detached worktree. Install the root and `desktop` dependencies from their lockfiles. Write down the version and the full commit.
+
+## 2. Run every flow's tests
+
+Run `pnpm verify --all`. It needs Docker and uses a disposable database. Under each flow, the `Tests` line says `tests passed`, `failed` or `not proven`, with the cases behind it. A skipped case proves nothing. Keep the whole result. Don't run other heavy work during the run, because a slow computer makes timing cases fail.
+
+## 3. Start the same version unpackaged
+
+Packaged builds block remote debugging, so you test the same commit unpackaged. Run `pnpm run desktop:dev --agent`. It prints a debugging port and uses a throwaway profile. Connect with `pnpm exec agent-browser connect <port>`. Use `snapshot` to read a screen and `screenshot <file>` to save it. Never point the app at a normal Nod profile.
+
+## 4. Walk each flow
+
+For every flow you can reach, open `verify.open`, perform `verify.steps` and compare what you see with `verify.expect`. Take a screenshot after each step. Use made-up data only. Save screenshots outside the repository.
+
+Also try what the steps don't say: go back, reload, resize the window, leave a field empty, repeat an action. Read the app's log and the page console for errors.
+
+## 5. Write the result
+
+Start with the version, the commit and the `pnpm verify --all` result. Then list every flow as one of:
+
+- explored in the app, with the steps you performed;
+- covered by its tests only, with the reason you could not reach it;
+- not covered, when its tests failed or were not proven.
+
+Write one finding per problem: the flow, numbered steps to reproduce from a fresh profile, what `verify.expect` says, what you saw, and the screenshot. If you found nothing, say so and name the flows you explored in the app, so nobody reads silence as a pass.
+
+## 6. Hand it over
+
+Give the result to the person preparing the release, who attaches it to the release pull request. Findings belong in "Nod Intake" in Linear. A person files them, or an agent that a maintainer gave Linear access for this. Don't file them yourself, and don't open fixes on the release branch.
+
+## 7. Stop what you started
+
+Stop `desktop:dev`, run `pnpm exec agent-browser close --all`, and check `docker ps` for a `nod-verify` container. Leave apps and containers you did not start alone.

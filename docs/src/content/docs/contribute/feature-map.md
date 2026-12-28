@@ -79,6 +79,7 @@ The command needs Docker. It starts a PostgreSQL container on a free port, runs 
 | `pnpm verify schedules approvals` | Several flows in one run                                         |
 | `pnpm verify`                     | Every flow whose `code` or tests differ from `origin/main`       |
 | `pnpm verify --base my-branch`    | Every flow whose `code` or tests differ from the branch you name |
+| `pnpm verify --all`               | Every flow in the map, as a release exploration does             |
 
 ### Read the result
 
@@ -89,6 +90,7 @@ The command prints a result and saves it in your system's temporary folder, outs
 | Commit      | The commit the tests ran on. It says so when the folder had uncommitted changes                  |
 | Result      | `tests passed`, `failed` or `not proven`                                                         |
 | Counts      | Cases run, passed, failed, cancelled and skipped, with the time the run took                     |
+| Tests       | One line under each flow: `tests passed`, `failed` or `not proven`, with the cases behind it     |
 | Not checked | What the command did not do. It does not open Nod, so the interface steps are always listed here |
 
 A skipped case proves nothing. The result is `not proven` when any case was skipped or none ran, it names the skipped cases, and the command fails. It is `tests passed` only when every case ran and passed.
