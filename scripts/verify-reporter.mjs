@@ -7,6 +7,6 @@ export default async function* verifyReporter(source) {
         : type === 'test:fail'
           ? 'failed'
           : 'passed';
-    yield `${JSON.stringify({ file: data.file, name: data.name, result })}\n`;
+    yield `${JSON.stringify({ name: data.name, result })}\n`;
   }
 }

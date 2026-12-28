@@ -71,7 +71,9 @@ flowchart LR
   clean --> result[Result with the commit,<br/>counts and steps]:::go
 ```
 
-The command needs Docker. It starts a PostgreSQL container on a free port, runs the files in `verify.tests` against it and removes the container, also when a test fails or you stop the run. It never uses your normal local database, and it ignores a `TEST_DATABASE_URL` you set. If a run is killed before it can clean up, the next run removes the container it left.
+The command needs Docker. It starts a PostgreSQL container on a free port, runs the files in `verify.tests` against it and removes the container, also when a test fails, the command hits an error or you stop the run. It never uses your normal local database, and it ignores a `TEST_DATABASE_URL` you set. If a run is killed before it can clean up, the next run removes the container it left.
+
+The command takes the flows in order and runs each test file once, also when several flows share it. It prints a flow's result as soon as that flow's files end, so a long run such as `--all` shows results while it works. A test file that prints nothing for 5 minutes is stopped, and every flow that uses it is `not proven`, with that reason. A stopped file can leave the browser processes it started; close them yourself.
 
 | Command                           | Verifies                                                         |
 | --------------------------------- | ---------------------------------------------------------------- |
@@ -85,13 +87,13 @@ The command needs Docker. It starts a PostgreSQL container on a free port, runs 
 
 The command prints a result and saves it in your system's temporary folder, outside the repository. Paste it into your pull request.
 
-| Line        | Meaning                                                                                          |
-| ----------- | ------------------------------------------------------------------------------------------------ |
-| Commit      | The commit the tests ran on. It says so when the folder had uncommitted changes                  |
-| Result      | `tests passed`, `failed` or `not proven`                                                         |
-| Counts      | Cases run, passed, failed, cancelled and skipped, with the time the run took                     |
-| Tests       | One line under each flow: `tests passed`, `failed` or `not proven`, with the cases behind it     |
-| Not checked | What the command did not do. It does not open Nod, so the interface steps are always listed here |
+| Line        | Meaning                                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Commit      | The commit the tests ran on. It says so when the folder had uncommitted changes                                                 |
+| Result      | `tests passed`, `failed` or `not proven`                                                                                        |
+| Counts      | Cases run, passed, failed, cancelled and skipped, with the time the run took                                                    |
+| Tests       | One line under each flow: `tests passed`, `failed` or `not proven`, with how many cases passed and what failed or is not proven |
+| Not checked | What the command did not do. It does not open Nod, so the interface steps are always listed here                                |
 
 A skipped case proves nothing. The result is `not proven` when any case was skipped or none ran, it names the skipped cases, and the command fails. It is `tests passed` only when every case ran and passed.
 

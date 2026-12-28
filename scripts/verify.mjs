@@ -1,7 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const root = resolve(import.meta.dirname, '..');
@@ -9,8 +9,9 @@ const map = JSON.parse(readFileSync(resolve(root, 'scripts/feature-map.json'), '
 const image = 'postgres:17-alpine';
 const container = `nod-verify-${process.pid}`;
 const folder = join(tmpdir(), 'nod-verify');
-const caseLog = join(folder, `${process.pid}.jsonl`);
-let testRun;
+const quietMinutes = 5;
+const running = new Set();
+const runs = new Map();
 
 function git(...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -91,13 +92,21 @@ async function startDatabase() {
     await wait(250);
   }
   const logs = spawnSync('docker', ['logs', '--tail=5', container], { encoding: 'utf8' });
-  removeDatabase();
   stop(
     `The disposable database did not accept connections within 30 seconds: ${logs.stderr.trim()}`,
   );
 }
 
-function runTests(tests, database) {
+function stopTests(child) {
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+}
+
+function runTests(file, database) {
+  const caseLog = join(folder, `${process.pid}-${file.replaceAll('/', '-')}.jsonl`);
   return new Promise((done) => {
     const child = spawn(
       resolve(root, 'node_modules/.bin/tsx'),
@@ -109,29 +118,88 @@ function runTests(tests, database) {
         '--test-reporter-destination=stdout',
         '--test-reporter=./scripts/verify-reporter.mjs',
         `--test-reporter-destination=${caseLog}`,
-        ...tests,
+        file,
       ],
       {
         cwd: root,
         env: { ...process.env, TEST_DATABASE_URL: database, FORCE_COLOR: '0' },
-        stdio: ['ignore', 'pipe', 'inherit'],
+        stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
       },
     );
-    testRun = child;
+    running.add(child);
     let output = '';
-    child.stdout.on('data', (chunk) => {
+    let quiet = false;
+    let timer;
+    const heard = (chunk = '') => {
       output += chunk;
-      process.stdout.write(chunk);
-    });
-    child.on('error', (error) => done({ output, code: 1, error: error.message }));
-    child.on('close', (code) => done({ output, code }));
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        quiet = true;
+        stopTests(child);
+      }, quietMinutes * 60_000);
+    };
+    heard();
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', heard);
+    const settle = (code, error) => {
+      clearTimeout(timer);
+      running.delete(child);
+      const cases = (existsSync(caseLog) ? readFileSync(caseLog, 'utf8') : '')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+      rmSync(caseLog, { force: true });
+      const failed = cases.some((item) => item.result === 'failed');
+      done({
+        file,
+        output,
+        cases,
+        failure: error
+          ? `did not start: ${error}`
+          : code !== 0 && !quiet && !failed
+            ? `exited with code ${code} and named no failed case`
+            : undefined,
+        gap: quiet
+          ? `printed nothing for ${quietMinutes} minutes and was stopped after ${cases.length} cases`
+          : code === 0 && cases.length === 0
+            ? 'ran no case'
+            : undefined,
+      });
+    };
+    child.on('error', (error) => settle(1, error.message));
+    child.on('close', (code) => settle(code));
   });
 }
 
 function count(output, name) {
   const match = output.match(new RegExp(`^ℹ ${name} (\\d+)$`, 'm'));
-  return match ? Number(match[1]) : null;
+  return match ? Number(match[1]) : 0;
+}
+
+function list(items) {
+  return `${items.slice(0, 5).join('; ')}${items.length > 5 ? `; and ${items.length - 5} more` : ''}`;
+}
+
+function flowResult(id) {
+  const mine = map.flows[id].verify.tests.map((file) => runs.get(file));
+  const cases = mine.flatMap((run) =>
+    run.cases.map((item) => ({ ...item, name: `${item.name} (${run.file})` })),
+  );
+  const named = (kind) => cases.filter((item) => item.result === kind).map((item) => item.name);
+  const failed = [
+    ...mine.filter((run) => run.failure).map((run) => `${run.file} ${run.failure}`),
+    ...named('failed'),
+  ];
+  const gaps = [
+    ...mine.filter((run) => run.gap).map((run) => `${run.file} ${run.gap}`),
+    ...named('skipped').map((name) => `skipped ${name}`),
+  ];
+  const result = failed.length ? 'failed' : gaps.length ? 'not proven' : 'tests passed';
+  return [
+    `${result}: ${named('passed').length} of ${cases.length} cases passed`,
+    ...(failed.length ? [`Failed: ${list(failed)}`] : []),
+    ...(gaps.length ? [`Not proven: ${list(gaps)}`] : []),
+  ].join('. ');
 }
 
 const args = process.argv.slice(2);
@@ -158,70 +226,38 @@ const commit = git('rev-parse', 'HEAD');
 const dirty = git('status', '--porcelain') !== '';
 const startedAt = Date.now();
 
-for (const signal of ['SIGINT', 'SIGTERM'])
-  process.on(signal, () => {
-    if (testRun?.pid) process.kill(-testRun.pid, 'SIGTERM');
-    removeDatabase();
-    process.exit(1);
-  });
+process.on('exit', () => {
+  for (const child of running) stopTests(child);
+  removeDatabase();
+});
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 
 mkdirSync(folder, { recursive: true });
-let run;
-try {
-  const database = await startDatabase();
-  console.log(`Running ${tests.join(' ')} for ${flows.join(', ')} on a disposable database.\n`);
-  run = await runTests(tests, database);
-} finally {
-  removeDatabase();
+const database = await startDatabase();
+console.log(
+  `Verifying ${flows.join(', ')} on a disposable database. Each flow's result prints when its tests end.`,
+);
+const results = new Map();
+for (const id of flows) {
+  const fresh = map.flows[id].verify.tests.filter((file) => !runs.has(file));
+  if (fresh.length) console.log(`\nRunning ${fresh.join(' ')} for ${id}.\n`);
+  await Promise.all(
+    fresh.map(async (file) => {
+      const run = await runTests(file, database);
+      runs.set(file, run);
+      process.stdout.write(run.output);
+    }),
+  );
+  results.set(id, flowResult(id));
+  console.log(`\n${id}: ${results.get(id)}`);
 }
 
 const seconds = Math.round((Date.now() - startedAt) / 1000);
-const counts = Object.fromEntries(
-  ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'].map((name) => [
-    name,
-    count(run.output, name),
-  ]),
-);
-const skippedCases = run.output
-  .split('\n')
-  .filter((line) => /# (SKIP|TODO)/.test(line))
-  .map((line) =>
-    line
-      .trim()
-      .replace(/^\S+\s+/, '')
-      .replace(/\s+\(.*$/, ''),
-  );
-const unproven = (counts.skipped ?? 0) + (counts.todo ?? 0);
+const total = (name) => [...runs.values()].reduce((sum, run) => sum + count(run.output, name), 0);
 const result =
-  run.error || run.code !== 0 || counts.fail || counts.cancelled || counts.tests === null
-    ? 'failed'
-    : counts.tests === 0 || unproven
-      ? 'not proven'
-      : 'tests passed';
-
-const tree = realpathSync(root);
-const cases = (existsSync(caseLog) ? readFileSync(caseLog, 'utf8') : '')
-  .split('\n')
-  .filter(Boolean)
-  .map((line) => JSON.parse(line))
-  .map((item) => ({ ...item, file: item.file ? relative(tree, item.file) : '' }));
-rmSync(caseLog, { force: true });
-
-function flowResult(id) {
-  const files = map.flows[id].verify.tests;
-  const mine = cases.filter((item) => files.includes(item.file));
-  const named = (kind) =>
-    mine.filter((item) => item.result === kind).map((item) => `${item.name} (${item.file})`);
-  const failed = named('failed');
-  if (failed.length) return `failed: ${failed.slice(0, 5).join('; ')}`;
-  const gaps = [
-    ...named('skipped').map((name) => `skipped ${name}`),
-    ...files
-      .filter((file) => !mine.some((item) => item.file === file))
-      .map((file) => `no case ran in ${file}`),
-  ];
-  return gaps.length ? `not proven: ${gaps.slice(0, 5).join('; ')}` : 'tests passed';
-}
+  ['failed', 'not proven'].find((kind) =>
+    [...results.values()].some((text) => text.startsWith(kind)),
+  ) ?? 'tests passed';
 
 const report = [
   `## Verify: ${flows.join(', ')}`,
@@ -229,14 +265,7 @@ const report = [
   `- Commit: ${commit}${dirty ? ' with uncommitted changes, so this is not proof for the commit alone' : ''}`,
   `- Result: ${result}`,
   `- Tests: ${tests.join(' ')}`,
-  `- Counts: ${counts.tests ?? 'unknown'} run, ${counts.pass ?? 'unknown'} passed, ${counts.fail ?? 'unknown'} failed, ${counts.cancelled ?? 'unknown'} cancelled, ${unproven} skipped, in ${seconds} seconds`,
-  ...(run.error ? [`- The test runner did not start: ${run.error}`] : []),
-  ...(counts.tests === null && !run.error
-    ? [`- The test runner exited with code ${run.code} before it printed a summary`]
-    : []),
-  ...(skippedCases.length
-    ? [`- Skipped, so not proven: ${skippedCases.slice(0, 20).join('; ')}`]
-    : []),
+  `- Counts: ${total('tests')} run, ${total('pass')} passed, ${total('fail')} failed, ${total('cancelled')} cancelled, ${total('skipped') + total('todo')} skipped, in ${seconds} seconds`,
   `- Database: disposable ${image} container, removed after the run`,
   '- Not checked: the interface. This command does not open Nod. Perform the steps below in a running Nod with made-up data and compare what you see with the expected result.',
   ...flows.flatMap((id) => {
@@ -245,7 +274,7 @@ const report = [
       '',
       `### ${id}: ${flow.name}`,
       '',
-      `Tests: ${flowResult(id)}`,
+      `Tests: ${results.get(id)}`,
       '',
       `Open ${flow.verify.open}`,
       '',
