@@ -755,7 +755,7 @@ function ModelOverrides() {
   );
 }
 
-export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean): void } = {}) {
+export function ModelSettings() {
   const models = useModels();
   const keyErrorId = useId();
   const [panel, setPanel] = useState<ModelPanel | null>(null);
@@ -780,7 +780,6 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
     (url.trim() && url.trim() !== localServerAddress) ||
     Object.values(settings).some((value) => value.trim()),
   );
-  const dirty = busy || formDirty;
   const keyFormatError = keyProvider && key ? modelKeyError(keyProvider, key) : undefined;
   const keySubmissionError = ['/api/models/keys', '/api/models/endpoints'].includes(
     models.errorPath ?? '',
@@ -844,10 +843,6 @@ export function ModelSettings({ onDirtyChange }: { onDirtyChange?(dirty: boolean
     save: saveKey,
     discard: closePanel,
   });
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-    return () => onDirtyChange?.(false);
-  }, [dirty, onDirtyChange]);
   useEffect(() => {
     if (!panel) return;
     const frame = requestAnimationFrame(() => {

@@ -79,7 +79,6 @@
   color: var(--color-text);
   background: var(--surface-raised);
   box-shadow: var(--shadow-sm);
-  cursor: pointer;
   font-size: var(--font-size-caption);
   font-weight: 550;
   transition:

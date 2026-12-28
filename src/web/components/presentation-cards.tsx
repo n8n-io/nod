@@ -24,8 +24,6 @@ import './presentation-places.css';
 import './presentation-cards.css';
 import './action-card.css';
 
-export { CardPickContext, type CardPick };
-
 const hostLabel = (link: string) => new URL(link).hostname.replace(/^www\./, '');
 
 export function pickLinks(visual: Presentation) {
@@ -169,12 +167,11 @@ export function CardNote({ note }: { note?: string }) {
   return note ? <p className="card-band card-note">{note}</p> : null;
 }
 
-function Chips({ badge, tags }: { badge?: string; tags?: string[] }) {
-  if (!badge && !tags?.length) return null;
+function Chips({ tags }: { tags?: string[] }) {
+  if (!tags?.length) return null;
   return (
     <span className="card-chips">
-      {badge && <span className="card-badge">{badge}</span>}
-      {tags?.map((tag, index) => (
+      {tags.map((tag, index) => (
         <span key={index} className="card-tag">
           {tag}
         </span>

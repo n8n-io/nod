@@ -1,18 +1,6 @@
 import type { Message, Task, Turn } from '../../../shared/contracts';
 import { isSameDay, type DateFormat } from '../../lib/date-format';
 
-export function visibleConversationTurns(
-  turns: Array<{ id: string; top: number }>,
-  viewport: { top: number; bottom: number },
-) {
-  return turns
-    .filter(
-      (turn, index) =>
-        turn.top < viewport.bottom && (turns[index + 1]?.top ?? Infinity) > viewport.top,
-    )
-    .map((turn) => turn.id);
-}
-
 export function messagesAreGrouped(
   previous: Message | undefined,
   next: Message | undefined,

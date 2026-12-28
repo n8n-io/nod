@@ -21,12 +21,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .survey-card {
-    animation: none;
-  }
-}
-
 .survey-card form {
   display: grid;
   gap: 16px;

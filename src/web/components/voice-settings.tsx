@@ -384,7 +384,6 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
               <VoicePicker
                 voices={voices}
                 value={data.speechVoice}
-                defaultVoice={data.defaultVoice}
                 open={pickerOpen}
                 disabled={saving || connectionBusy}
                 labelledBy={`${id}-voice`}

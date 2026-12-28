@@ -85,7 +85,6 @@ const numberLike = /^[-+(]?[$€£¥]?\s?\d[\d,.\s]*%?\)?(?:\s?[$€£¥]|\s?[A-
 import { PreviewLoading, PreviewUnavailable } from './attachment-status';
 import './artifact-preview.css';
 import './artifact-drawer.css';
-export { PreviewLoading, PreviewUnavailable };
 
 function SpreadsheetLink({ href }: { href: string }) {
   const url = new URL(href);

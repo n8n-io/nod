@@ -125,7 +125,7 @@ async function vaultFixture() {
     },
   });
   const vault = await createVault(database, {
-    keyStore: { id: 'fixture', configured: true, getKey: async () => randomBytes(32) },
+    keyStore: { configured: true, getKey: async () => randomBytes(32) },
     page: async (_id, step) => ({
       ...(await inspecting()),
       ...(step?.selector && step.selector === absent ? { controls: [] } : {}),
@@ -560,7 +560,7 @@ test(
     const injections: CredentialInput[] = [];
     let observedOrigin = 'https://example.com';
     const vault = await createVault(pool, {
-      keyStore: { id: 'fixture', configured: true, getKey: async () => key },
+      keyStore: { configured: true, getKey: async () => key },
       page: async () => ({ origin: observedOrigin, url: `${observedOrigin}/login` }),
       inject: async (input) => {
         injections.push(input);
@@ -793,7 +793,7 @@ test(
       const app = Fastify({ logger: false });
       registerLocalAccess(app, 4310, { key: 'synthetic-local-access' });
       const vault = await createVault(pool, {
-        keyStore: { id: 'synthetic', configured: true, getKey: async () => key },
+        keyStore: { configured: true, getKey: async () => key },
         inject: async () => assert.fail('Cards must never enter a website login.'),
       });
       vault.registerRoutes(app);
@@ -892,7 +892,7 @@ test(
       const instance = Fastify({ logger: false });
       registerLocalAccess(instance, 4310, { key: 'synthetic-local-access' });
       const vault = await createVault(pool, {
-        keyStore: checkedKeyStore(pool, { id: 'fixture', configured: true, getKey }),
+        keyStore: checkedKeyStore(pool, { configured: true, getKey }),
         inject: async () => assert.fail('Viewing or editing a login must not fill a browser.'),
       });
       vault.registerRoutes(instance);
@@ -1156,7 +1156,7 @@ test(
       let observedOrigin = origin;
       const injections: CredentialInput[] = [];
       const vault = await createVault(pool, {
-        keyStore: { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 9) },
+        keyStore: { configured: true, getKey: async () => Buffer.alloc(32, 9) },
         page: async () => ({ origin: observedOrigin, url: `${observedOrigin}/verify` }),
         inject: async (input) => {
           injections.push(input);
@@ -1232,7 +1232,6 @@ test(
       `);
       const vault = await createVault(pool, {
         keyStore: checkedKeyStore(pool, {
-          id: 'synthetic',
           configured: true,
           getKey: async () => key,
         }),
@@ -1945,7 +1944,6 @@ test(
           const privateFailure = 'Synthetic private key-store detail';
           const vault = await createVault(pool, {
             keyStore: {
-              id: 'fixture',
               configured: true,
               getKey: async () => {
                 if (unavailable) throw new Error(privateFailure);
@@ -3649,7 +3647,6 @@ test(
       assert.deepEqual(openedIdentity, identityPlaintext);
 
       const checked = checkedKeyStore(pool, {
-        id: 'test',
         configured: true,
         async getKey() {
           return newKey;

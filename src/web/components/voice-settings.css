@@ -4,7 +4,6 @@
 .voice-settings .voice-settings-choice {
   width: auto;
   max-width: 100%;
-  gap: 8px;
 }
 .voice-microphone-control {
   width: 280px;
@@ -177,10 +176,6 @@
   color: var(--error);
   overflow-wrap: anywhere;
 }
-.voice-connection-dialog .voice-connect-option {
-  padding: 0;
-  border: 0;
-}
 .voice-connection-dialog .voice-connect-actions {
   margin-top: 12px;
 }
@@ -188,7 +183,6 @@
   margin-top: 16px;
 }
 .voice-connection-dialog .voice-connection-entry {
-  align-items: center;
   gap: 12px;
   padding-block: 10px;
 }

@@ -1107,5 +1107,3 @@ export function createComputerUse(
     registerRoutes,
   };
 }
-
-export type ComputerUse = ReturnType<typeof createComputerUse>;

@@ -285,7 +285,6 @@ test('schedule confirmations show the checked name and timing, never the instruc
       });
       const result = await communication.describe({
         turn: { threadId: 'synthetic-thread', turnId: 'synthetic-turn' },
-        channel: 'web',
         action: 'NOD_schedule_update',
         args: { id: randomUUID(), prompt },
         details: { scheduleDefinition: definition },
@@ -325,7 +324,6 @@ test('schedule confirmations refuse names that add summary lines', async (t) => 
       await assert.rejects(
         communication.describe({
           turn: { threadId: 'synthetic-thread', turnId: 'synthetic-turn' },
-          channel: 'web',
           action: 'NOD_schedule_create',
           args: { ...definition },
           details: { scheduleDefinition: definition },

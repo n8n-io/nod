@@ -63,8 +63,5 @@ export function writeChatDraft(key: string, draft: ChatDraft | null, privateRepl
     )
       localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify({ ...draft, version: 1 }));
-  } catch {
-    return false;
-  }
-  return true;
+  } catch {}
 }

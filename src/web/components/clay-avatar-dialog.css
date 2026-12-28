@@ -47,12 +47,6 @@
   background: var(--color-bg-subtle);
 }
 
-.clay-dialog-name {
-  font-size: var(--font-size-heading);
-  font-weight: 600;
-  color: var(--color-text);
-}
-
 .clay-dialog-name-field {
   display: flex;
   flex-direction: column;

@@ -20,7 +20,7 @@
 .app-discovery-setup {
   display: flex;
   width: fit-content;
-  margin-bottom: 16px;
+  margin: 12px 0 0 -12px;
 }
 .app-discovery-path {
   display: grid;
@@ -31,7 +31,6 @@
 }
 .app-discovery-path > span {
   color: var(--color-text-tertiary);
-  font-size: var(--font-size-body);
 }
 .app-discovery-path > strong {
   font-weight: 500;
@@ -86,7 +85,4 @@
 .app-discovery-details > p {
   margin: 12px 0 0;
   line-height: 1.6;
-}
-.app-discovery-details .app-discovery-setup {
-  margin: 12px 0 0 -12px;
 }

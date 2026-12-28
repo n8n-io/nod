@@ -170,11 +170,9 @@ const RecordingSeek = lazy(() => import('../recording-seek'));
 
 function RecordingPreview({
   recording,
-  sending,
   levels,
 }: {
   recording: NonNullable<ReturnType<typeof useVoiceRecorder>['recording']>;
-  sending: boolean;
   levels: number[];
 }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -196,9 +194,6 @@ function RecordingPreview({
       element?.load();
     };
   }, []);
-  useEffect(() => {
-    if (sending) audio.current?.pause();
-  }, [sending]);
   function pause() {
     setPlaying(false);
     setWaiting(false);
@@ -237,7 +232,6 @@ function RecordingPreview({
         type="button"
         className="audio-player-play"
         aria-label={playing ? 'Pause recording' : 'Play recording'}
-        disabled={sending}
         onClick={() => {
           const element = audio.current;
           if (!element) return;
@@ -275,7 +269,7 @@ function RecordingPreview({
         <RecordingSeek
           current={current}
           duration={duration}
-          disabled={sending || !duration || failed}
+          disabled={!duration || failed}
           label={timeLabel}
           onSeek={(value) => {
             if (!audio.current) return;
@@ -327,12 +321,7 @@ export function VoiceRecorder({
     <section className="voice-recorder" aria-label="Audio message" data-analytics-private>
       <div className="voice-recorder-bar">
         {preview ? (
-          <RecordingPreview
-            key={recording.url}
-            recording={recording}
-            sending={sending}
-            levels={levels}
-          />
+          <RecordingPreview key={recording.url} recording={recording} levels={levels} />
         ) : phase === 'recording' ? (
           <div className="voice-recorder-input">
             <span className="voice-recorder-dot" aria-hidden="true" />
