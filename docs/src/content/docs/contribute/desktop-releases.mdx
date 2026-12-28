@@ -194,12 +194,12 @@ Merging publishes the version as the latest, and an installed app can't go back 
 
 1. Check out the head commit of the draft `release/desktop` branch in a separate detached worktree.
 2. Run `pnpm verify --all`. It runs the tests of every flow in the [feature map](/contribute/feature-map/) and reports each flow on its own line.
-3. Start the same commit unpackaged with `pnpm run desktop:dev --agent`. Packaged builds block remote debugging, so an agent can't drive them.
+3. Start the same commit unpackaged with `pnpm run desktop:dev -- --agent --scripted-model`. Packaged builds block remote debugging, so an agent can't drive them. The scripted model is a local stand-in that answers with fixed text, so setup gets past **Connect an AI provider** without a live model.
 4. Walk each flow's interface steps from the feature map with made-up data. Take a screenshot after each step.
 5. Write the result: the version, the commit, each flow's outcome, and every finding with steps to reproduce and a screenshot. If nothing was found, the result says so and names the flows explored in the app.
 6. Attach the result to the release PR. A person, or an agent that a maintainer gave Linear access, files each finding in **Nod Intake** in Linear.
 
-Today the exploration reaches less of the app than these steps describe. Setup stops at **Connect an AI provider** without a model, and the exploration never uses a live model. The scripted model in `tests/e2e-harness.ts` answers `/api` only, so it can't serve the app's screens. The agent therefore explores the first two onboarding steps in the app. Every other flow is covered by `pnpm verify --all` only, and the result must say so. Read such a result as proof from tests, not as an explored interface.
+Today the exploration reaches less of the app than these steps describe, and it never uses a live model. With the scripted model, the agent walks six flows in the app: onboarding, sending a message, stopping work, usage, memory and nods. Apps and channels stop at the step that needs a real account or a second device. Schedules, artifacts, the Vault sign-in and approvals can't be walked, because the scripted model makes no tool calls and the unpackaged app has no Runtime pack. Those four are covered by `pnpm verify --all` only, and the result must say so. Read such a result as proof from tests, not as an explored interface.
 
 ### Write release highlights
 
