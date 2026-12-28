@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { CreditCardIcon, GlobeIcon } from '../ui/icons';
-import type { VaultEntry, VaultEntryDetails, VaultListEntry } from '../../shared/contracts';
-import { api, ApiError } from '../lib/api';
+import type { VaultEntryDetails, VaultListEntry } from '../../shared/contracts';
+import { vaultEntrySchema } from '../../shared/vault-entries';
+import { apiWrite, ApiError } from '../lib/api';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { Field } from '../ui/field';
@@ -301,7 +302,7 @@ export function VaultItemForm({
     setSaving(true);
     setError('');
     try {
-      const pending = api<VaultEntry>('/api/vault', {
+      const pending = apiWrite('/api/vault', vaultEntrySchema, {
         method: 'POST',
         body,
         cache: 'no-store',

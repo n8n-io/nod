@@ -9,6 +9,7 @@ import {
   VaultIcon,
 } from '../ui/icons';
 import type { VaultListEntry } from '../../shared/contracts';
+import { vaultListSchema } from '../../shared/vault-entries';
 import { usePageData } from '../hooks/use-page-data';
 import { VaultDetails } from '../components/vault-details';
 import { VaultSiteAccess } from '../components/vault-site';
@@ -54,7 +55,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
     loading,
     refresh,
     update,
-  } = usePageData<VaultListEntry[]>('/api/vault');
+  } = usePageData('/api/vault', vaultListSchema);
   const [request] = useState(requested);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<VaultListEntry['kind'] | null>(null);

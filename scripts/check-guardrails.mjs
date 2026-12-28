@@ -248,6 +248,14 @@ export const rules = [
     files: (path) => webCode(path) && linted(path),
     measure: ({ text }) => count(codeOnly(text), deferCall),
   },
+  {
+    id: 'api-direct',
+    fix: 'Do not call api() from a page, feature or component: nothing checks what the server returned. Read with usePageData(path, schema) from src/web/hooks/use-page-data.ts and write with apiWrite(path, schema, { method, body }) from src/web/lib/api.ts. Both fail with the endpoint and the field that did not match. Put the schema and the type inferred from it in src/shared.',
+    files: (path) =>
+      webCode(path) &&
+      !['src/web/lib/', 'src/web/hooks/'].some((folder) => path.startsWith(folder)),
+    measure: ({ text }) => count(codeOnly(text), /(?<![\w$.])api\s*(?:<|\()/g),
+  },
 ];
 
 export const reviewRules = [

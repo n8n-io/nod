@@ -61,6 +61,7 @@ The checker counts these patterns:
 | `timer-instant` | `setTimeout` and `setInterval` calls with no delay, 0 ms or 1 ms, outside tests                                       | Run the work where its cause is known: in the event handler, in the hook that owns the element, or after the promise that finishes first. |
 | `timer`         | `setTimeout` and `setInterval` calls under `src/web`, outside `src/web/lib/clay`                                      | Use `usePageData`, `subscribeAppEvents`, `useDeferredValue`, a CSS transition or a hook that already waits for the service.               |
 | `defer`         | `requestAnimationFrame`, `requestIdleCallback` and `queueMicrotask` calls under `src/web`, outside `src/web/lib/clay` | Focus with `autoFocus` or a ref callback, measure in a hook in `src/web/hooks`, and animate with CSS.                                     |
+| `api-direct`    | `api()` calls under `src/web`, outside `src/web/lib` and `src/web/hooks`                                              | Read with `usePageData(path, schema)` and write with `apiWrite(path, schema, options)`. Keep the schema and its type in `src/shared`.     |
 
 The baseline is also the list of timers that stay, such as the zero-delay fallback for `requestIdleCallback` in `src/web/workspace.tsx`. A new one needs the comment from a person described below.
 

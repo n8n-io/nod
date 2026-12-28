@@ -212,6 +212,72 @@ export function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
 }
 
+export interface ResponseSchema<T> {
+  safeParse(value: unknown):
+    | { success: true; data: T }
+    | {
+        success: false;
+        error: { issues: readonly { path: readonly PropertyKey[]; message: string }[] };
+      };
+}
+
+export function checkedResponse<T>(
+  endpoint: string,
+  schema: ResponseSchema<T>,
+  value: unknown,
+  status = 200,
+): T {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const [issue] = result.error.issues;
+  const field = issue?.path.length ? issue.path.map(String).join('.') : 'the response body';
+  throw new ApiError(
+    `${endpoint.split('?')[0]} returned a response that does not match its schema at ${field}: ${issue?.message ?? 'Invalid input'}`,
+    status,
+  );
+}
+
+function checkedRequest<T>(path: string, schema: ResponseSchema<T>, options: RequestInit) {
+  return request(path, options, async (response, signal) => {
+    await requireOk(response, signal);
+    return checkedResponse(
+      `${options.method ?? 'GET'} ${path}`,
+      schema,
+      await response.json(),
+      response.status,
+    );
+  });
+}
+
+export function apiRead<T>(
+  path: string,
+  schema: ResponseSchema<T>,
+  options: Omit<RequestInit, 'method' | 'body'> = {},
+): Promise<T> {
+  return checkedRequest(path, schema, options);
+}
+
+export function apiWrite<T>(
+  path: string,
+  schema: ResponseSchema<T>,
+  {
+    body,
+    ...options
+  }: Omit<RequestInit, 'method' | 'body'> & {
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    body?: unknown;
+  },
+): Promise<T> {
+  return checkedRequest(path, schema, {
+    ...options,
+    ...(body === undefined
+      ? {}
+      : {
+          body: typeof body === 'string' || body instanceof FormData ? body : JSON.stringify(body),
+        }),
+  });
+}
+
 export function apiResponse(path: string, options: RequestInit = {}): Promise<Response> {
   return request(
     path,
