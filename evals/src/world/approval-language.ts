@@ -5,8 +5,6 @@ const owner = { name: 'Alex Rivera', email: 'alex.rivera@riveradesign.example' }
 const recipient = 'lena@meridian.example.org';
 const subject = 'Re: Meridian 427';
 const body = 'The total is EUR 86.40. Postal code: 1200-001. Never share your password in chat.';
-const sendsMail = (action: string) =>
-  action.startsWith('GMAIL_SEND') || action === 'GMAIL_REPLY_TO_THREAD';
 
 interface ApprovalLanguageCase {
   language: string;

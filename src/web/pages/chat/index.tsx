@@ -3,7 +3,6 @@ import {
   lazy,
   memo,
   Suspense,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,7 +10,6 @@ import {
   useState,
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
   type SetStateAction,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
@@ -74,8 +72,8 @@ import {
   suggestedTaskStatus,
 } from './chat-messages';
 import { formatDayLabel, isSameDay, useDateFormat } from '../../lib/date-format';
-import { Rise, prefersReducedMotion } from '../../ui/motion';
-import { openTask, Working } from './working';
+import { Rise } from '../../ui/motion';
+import { Working } from './working';
 import { recordingSource } from '../../lib/recording';
 import { money } from '../../lib/money';
 import type { ImagePreview } from '../../components/attachment-images';
@@ -1121,21 +1119,6 @@ export function Chat({
     message.approval && message.work?.kind === 'task'
       ? state.tasks?.find((task) => task.id === message.work!.id)
       : undefined;
-  const labelOf = (
-    work: NonNullable<Message['work']>,
-    status: MessageWork['status'],
-    item: Activity | undefined,
-  ): MessageWork => {
-    const task =
-      work.kind === 'task' ? state.tasks?.find((entry) => entry.id === work.id) : undefined;
-    return {
-      title: work.title,
-      status,
-      ...(task?.status === 'done' ? { done: true } : {}),
-      live: item,
-      ...(task?.messageId ? { onOpen: () => openTask(task, chat?.id) } : {}),
-    };
-  };
   const lastChatWork = useRef<{ threadId: string; item: Activity } | null>(null);
   if (chatWork) lastChatWork.current = { threadId, item: chatWork };
   const finishing = lastChatWork.current?.threadId === threadId ? lastChatWork.current.item : null;

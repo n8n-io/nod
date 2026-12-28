@@ -72,9 +72,10 @@ export function deliveryTime(preferences: QuietHours, now: number) {
 function canonicalLocale(value: string) {
   try {
     const [locale] = Intl.getCanonicalLocales(value);
-    if (locale && Intl.DateTimeFormat.supportedLocalesOf(locale).length) return locale;
-  } catch {}
-  return null;
+    return locale && Intl.DateTimeFormat.supportedLocalesOf(locale).length ? locale : null;
+  } catch {
+    return null;
+  }
 }
 const columns =
   'speech_voice AS "speechVoice",speech_reply AS "speechReply",notification_rule AS "notificationRule",rules,time_zone AS "timeZone",locale,hour_cycle AS "hourCycle",quiet_hours_enabled AS "quietHoursEnabled",quiet_start AS "quietStart",quiet_end AS "quietEnd",proactive_paused AS "proactivePaused",local_files_enabled AS "localFilesEnabled"';

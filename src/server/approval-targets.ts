@@ -36,6 +36,14 @@ const verifiedInstructionSchema = z
   })
   .strict();
 
+function boundAccount(binding: string): unknown {
+  try {
+    return JSON.parse(binding)[0];
+  } catch {
+    return undefined;
+  }
+}
+
 export function createApprovalTargetVerifier(options: {
   pool: Pool;
   ownerId: string;
@@ -366,11 +374,7 @@ export function createApprovalTargetVerifier(options: {
         targetBinding = await integrations.binding(connectionId);
         if (!targetBinding)
           throw new Error('The selected Gmail account is no longer available for deletion.');
-        let boundAccountId: unknown;
-        try {
-          boundAccountId = JSON.parse(targetBinding)[0];
-        } catch {}
-        if (!account?.accountId || account.accountId !== boundAccountId)
+        if (!account?.accountId || account.accountId !== boundAccount(targetBinding))
           throw new Error('The selected Gmail account changed before deletion was proposed.');
         const readAction = deletingDraft ? 'GMAIL_GET_DRAFT' : 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID';
         const metadataArgs = {
@@ -424,11 +428,11 @@ export function createApprovalTargetVerifier(options: {
         if (typeof connectionId !== 'string')
           throw new Error('Nod cannot identify the Calendar account proposed for change.');
         targetBinding = await integrations.binding(connectionId);
-        let boundAccountId: unknown;
-        try {
-          boundAccountId = targetBinding && JSON.parse(targetBinding)[0];
-        } catch {}
-        if (!targetBinding || !account?.accountId || account.accountId !== boundAccountId)
+        if (
+          !targetBinding ||
+          !account?.accountId ||
+          account.accountId !== boundAccount(targetBinding)
+        )
           throw new Error('The selected Calendar account changed before the change was proposed.');
         const current = await readCalendarTarget(turn, prepared, targetBinding, signal, readWork);
         target = current.target;

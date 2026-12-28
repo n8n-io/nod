@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { WarningCircleIcon, FilterIcon, ChatCircleIcon, PlusIcon, XIcon } from '../ui/icons';
 import type { Configuration, Connection } from '../../shared/contracts';

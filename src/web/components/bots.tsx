@@ -7,7 +7,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type KeyboardEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -16,7 +15,7 @@ import { ContextMenu } from '@base-ui/react/context-menu';
 import type { Activity, Schedule, Task } from '../../shared/contracts';
 import { botEmojis, pickBotName, type BotOpenSource } from '../../shared/bot-profile';
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
-import { botActivity, botPath, botsChanged, type Bot } from '../lib/bots';
+import { botActivity, botPath, type Bot } from '../lib/bots';
 import { clayRoles } from '../lib/clay-avatar';
 import {
   SquaresFourIcon,

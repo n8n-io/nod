@@ -37,7 +37,7 @@ import {
   desktopSettingsAvailable,
   removeDesktopData,
 } from '../lib/desktop';
-import { guardNavigation, navigate } from '../lib/navigation';
+import { guardNavigation } from '../lib/navigation';
 import { SettingsNav } from './settings-nav';
 import { captureAnalytics, type AnalyticsProperties } from '../lib/analytics';
 import { errorMessage } from '../lib/api';

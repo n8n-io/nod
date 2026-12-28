@@ -18,9 +18,7 @@ import { api, errorMessage } from '../lib/api';
 import { navigate } from '../lib/navigation';
 import {
   browserDateFormat,
-  dayKey,
   formatDayLabel,
-  formatNumber,
   formatTime,
   useBrowserDateFormat,
   useDateFormat,

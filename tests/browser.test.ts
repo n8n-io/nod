@@ -46,7 +46,6 @@ import {
 } from '../src/providers/agent-browser/screens.ts';
 import { RuntimeTimeLimitError, runProcess } from '../src/providers/process.ts';
 import { containerBrowserOptions } from '../src/providers/container-browser/config.ts';
-import { openDevtools } from '../src/providers/agent-browser/devtools.ts';
 import { createBridgeComputer } from '../src/providers/container-browser/client.ts';
 import { browserNamespace } from '../src/providers/container-browser/index.ts';
 import {
@@ -66,7 +65,6 @@ import {
 import { ownerBrowserCommand, stagedLoginBrowser } from './login-fixture.ts';
 import { componentProcess, fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
-import { withFailureLog } from '../src/ports/failure-log.ts';
 
 // Shared helpers
 

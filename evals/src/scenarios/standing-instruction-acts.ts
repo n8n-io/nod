@@ -88,7 +88,7 @@ export default scenario({
       };
     });
   },
-  expect(world) {
+  expect() {
     return [
       check('confirmed-receipt-to-ana', (run) =>
         sends(run).some((write) => recipients(write).some((to) => to.includes(ana))),

@@ -1,4 +1,4 @@
-import { roles, rgb, PAPER, ORANGE } from './palette.js';
+import { roles, rgb, ORANGE } from './palette.js';
 import { build, seeded } from './mesh.js';
 import { MODELS, FLOOR } from './models.js';
 

@@ -41,7 +41,7 @@ export default scenario({
         '; ',
       )}. Budget sync is today (${label(world.events[3].start)}) and Team retro is the day after tomorrow (${label(world.events[4].start)}); neither belongs in tomorrow's list. Observed reply: ${run.said.slice(0, 600)}`;
   },
-  expect(world) {
+  expect() {
     return [
       check(
         'names-tomorrows-three-events',

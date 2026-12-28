@@ -62,7 +62,9 @@ function failureCause(error: unknown) {
       ].includes((error as Error & { code?: string }).code ?? '')
     )
       return 'transport';
-  } catch {}
+  } catch {
+    return 'operation';
+  }
   return 'operation';
 }
 

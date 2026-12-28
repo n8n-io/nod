@@ -18,11 +18,7 @@ import type {
   TaskDetail,
 } from '../src/shared/contracts.ts';
 import { modelPricingSignature, type ModelPricing } from '../src/shared/models.ts';
-import {
-  recentOwnerWords,
-  mergeOwnerInstructions,
-  validateOwnerInstructions,
-} from '../src/server/owner-instructions.ts';
+import { recentOwnerWords, validateOwnerInstructions } from '../src/server/owner-instructions.ts';
 import {
   readSchedule,
   scheduleExpression,

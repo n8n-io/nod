@@ -49,7 +49,7 @@
     "no-control-regex": "off",
     "no-div-regex": "off",
     "no-duplicate-imports": "off",
-    "no-empty": "off",
+    "no-empty": ["error", { "allowEmptyCatch": true }],
     "no-empty-function": "off",
     "no-eq-null": "off",
     "no-implicit-coercion": "off",
@@ -90,7 +90,15 @@
     "no-unmodified-loop-condition": "off",
     "no-unsafe-finally": "off",
     "no-unused-expressions": "off",
-    "no-unused-vars": "off",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_",
+        "ignoreRestSiblings": true,
+        "varsIgnorePattern": "^_"
+      }
+    ],
     "no-use-before-define": "off",
     "no-useless-escape": "off",
     "no-useless-return": "off",

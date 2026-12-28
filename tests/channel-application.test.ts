@@ -1354,7 +1354,6 @@ test(
     const acknowledgements: string[] = [];
     const whatsapp = new EventEmitter();
     const whatsappReplies: { jid: string; text: string; id: string }[] = [];
-    const allowedNumber = '12025550101';
     let incomingFile: MessagingAttachment | undefined;
     let voiceCalls = 0;
     let modelConfigured = false;

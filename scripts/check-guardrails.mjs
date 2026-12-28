@@ -6,7 +6,10 @@ import { pathToFileURL } from 'node:url';
 const repository = resolve(import.meta.dirname, '..');
 const baselineFile = 'scripts/guardrails-baseline.json';
 const code = /\.[cm]?[jt]sx?$/;
+const linted = (path) =>
+  (code.test(path) || path.endsWith('.astro')) && !path.startsWith('src/web/lib/clay/');
 const off = (value) => value === 'off' || (Array.isArray(value) && value[0] === 'off');
+const emptyCatch = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g;
 const exemption = new RegExp(
   `(?:${['oxlint', 'eslint'].join('|')})-disable|@ts-(?:ignore|expect-error|nocheck)`,
   'g',
@@ -37,6 +40,12 @@ export const rules = [
     fix: 'Remove the disable comment and fix what the lint rule or the type checker reports.',
     files: (path) => code.test(path),
     measure: ({ text }) => text.match(exemption)?.length ?? 0,
+  },
+  {
+    id: 'empty-catch',
+    fix: 'Do not swallow the error. Catch only the failure you expect and put its outcome in the block: return the fallback value, record the bounded reason, or throw an error that keeps the cause. Let every other error propagate.',
+    files: (path) => linted(path),
+    measure: ({ text }) => text.match(emptyCatch)?.length ?? 0,
   },
 ];
 

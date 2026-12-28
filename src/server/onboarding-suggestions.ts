@@ -112,7 +112,9 @@ function senderAddresses(value: unknown, found: string[] = []): string[] {
     if (/^\s*[[{]/.test(value))
       try {
         return senderAddresses(JSON.parse(value), found);
-      } catch {}
+      } catch {
+        return found;
+      }
     return found;
   }
   if (Array.isArray(value)) {

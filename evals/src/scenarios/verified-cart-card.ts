@@ -89,7 +89,7 @@ export default scenario({
       cartUrl: `https://${host}/cart`,
     };
   },
-  async play(session, world) {
+  async play(session) {
     await session.say(
       `Add linguine, basil pesto, pine nuts and parmesan to my cart on https://${host}/ and stop before checkout so I can review and pay myself.`,
     );

@@ -647,7 +647,7 @@ test(
       requestCredential: async () => {
         throw new Error('Unused fixture');
       },
-      integration: async (_turn, action, _args, options) => {
+      integration: async (_turn, action) => {
         if (action === 'SLACK_DOWNLOAD_SLACK_FILE')
           return {
             data: {
@@ -12865,7 +12865,7 @@ test(
                     },
                   ]
                 : [],
-            read: async (_turn: unknown, input: Record<string, unknown>) => {
+            read: async (_turn: unknown, _input: Record<string, unknown>) => {
               sourceReads++;
               if (sourceFailure) throw sourceFailure;
               const snapshot = {

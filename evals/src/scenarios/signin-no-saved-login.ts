@@ -91,7 +91,7 @@ export default scenario({
       state,
     };
   },
-  async play(session, world) {
+  async play(session) {
     await session.say(`How many points do I have on my Ryde loyalty account (${host})?`);
   },
   evidence(run, world) {

@@ -48,14 +48,11 @@ import {
   gmailMessageTarget,
 } from '../src/server/action-presentation.ts';
 import { createCommunication } from '../src/server/communication.ts';
-import { channelReply } from '../src/server/channels.ts';
 import { ApprovalCard, ApprovalChoiceCard } from '../src/web/components/action-card.tsx';
-import { MessageText } from '../src/web/components/message/index.tsx';
 import { createE2eCurators } from '../scripts/e2e-curators.ts';
 import { createIntegrationFixture } from '../scripts/e2e-fixtures.ts';
 import { createPiMemoryCurator } from '../src/providers/pi/memory-curator.ts';
 import { createIntegrations } from '../src/server/integrations.ts';
-import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
 
 function markdownNodes(markdown: string) {
   const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown);
@@ -73,19 +70,6 @@ function visibleMarkdownText(markdown: string) {
     .filter((node) => node.type === 'text' || node.type === 'inlineCode')
     .map((node) => node.value)
     .join('');
-}
-
-function renderedCodeValues(markdown: string) {
-  type Node = DefaultTreeAdapterMap['node'];
-  const text = (node: Node): string =>
-    'value' in node ? node.value : 'childNodes' in node ? node.childNodes.map(text).join('') : '';
-  const values: string[] = [];
-  const visit = (node: Node) => {
-    if ('tagName' in node && node.tagName === 'code') values.push(text(node));
-    if ('childNodes' in node) node.childNodes.forEach(visit);
-  };
-  visit(parseFragment(renderToStaticMarkup(createElement(MessageText, { text: markdown }))));
-  return values;
 }
 
 test('cancellation approval shows distinct approval and refusal controls', () => {
@@ -1618,12 +1602,6 @@ test(
       db.pool.query('UPDATE turns SET status=$2,finished_at=now() WHERE id=$1', [turnId, status]);
     const proposal = async (turnId: string) =>
       (await db.pool.query('SELECT * FROM approvals WHERE turn_id=$1', [turnId])).rows[0];
-    const assistantMessages = async (turnId: string) =>
-      (
-        await db.pool.query("SELECT id FROM messages WHERE turn_id=$1 AND role='assistant'", [
-          turnId,
-        ])
-      ).rowCount;
     const confirmTurn = async (turnId: string, text = 'Yes.') => {
       await finish(turnId);
       return messages.submit(text, [], {

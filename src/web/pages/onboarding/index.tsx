@@ -7,7 +7,6 @@ import {
   type OnboardingStep,
 } from '../../../shared/onboarding';
 import { Button } from '../../ui/button';
-import { Notice } from '../../ui/notice';
 import { SetupProgress } from '../../components/setup-progress';
 import {
   desktopRuntimeAvailable,

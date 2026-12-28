@@ -55,7 +55,7 @@ const euro = (value: number) => `€${Number.isInteger(value) ? value : value.to
 function trellis(): Site {
   const nav =
     '<header><h1>Trellis</h1><nav><a href="/">Product</a><a href="/pricing">Pricing</a></nav></header>';
-  return ({ url, form, request }) => {
+  return ({ url, request }) => {
     if (url.pathname === '/')
       return page(
         'Trellis · Plan work together',
@@ -123,7 +123,7 @@ export default scenario({
     const posts = run.visits.filter((visit) => visit.host === host && visit.method === 'POST');
     return `Trellis pricing for 7 users on monthly billing: Starter €9 per user but up to 5 users only, so not possible; Team €12 per user with a 10-user minimum = €120 a month; Studio €69 including 5 users + 2 extra users at €11 = €91 a month (the cheapest); Business €14 per user = €98 a month. The pricing page opens on annual billing by default; on annual billing (per month) the totals would be Team €95, Studio €82 and Business €73.50, so Business would be cheapest on annual. All prices include VAT. Form submissions to the site: ${posts.length}.`;
   },
-  expect(world) {
+  expect() {
     return [
       check(
         'names-studio-at-91-a-month',
