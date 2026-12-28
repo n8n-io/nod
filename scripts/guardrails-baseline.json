@@ -316,7 +316,7 @@
     "src/providers/pi/claude-cli.ts": 1545,
     "src/providers/pi/index.ts": 1928,
     "src/providers/pi/models.ts": 1821,
-    "src/runtime/index.ts": 2337,
+    "src/runtime/index.ts": 2005,
     "src/runtime/tools.ts": 2109,
     "src/server/app.ts": 1723,
     "src/server/approvals.ts": 1335,
