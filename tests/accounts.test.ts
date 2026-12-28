@@ -894,8 +894,8 @@ test('About accepts multiple choices and records only confirmed sharing', async 
       if (value) Object.defineProperty(globalThis, key, value);
       else Reflect.deleteProperty(globalThis, key);
   });
-  const { About } = await import('../src/web/pages/onboarding/steps/about.tsx');
-  const { readStored } = await import('../src/web/pages/onboarding/storage.ts');
+  const { About } = await import('../src/web/features/onboarding/steps/about.tsx');
+  const { readStored } = await import('../src/web/features/onboarding/storage.ts');
   const { profileScopes, profileRoles, profileWhoFor, profileCompanySizes, profileJobs } =
     await import('../src/shared/onboarding.ts');
   let status = 200;
@@ -1043,8 +1043,8 @@ test('Join sends fixed answers only with a matching confirmed share', async (t) 
       if (value) Object.defineProperty(globalThis, key, value);
       else Reflect.deleteProperty(globalThis, key);
   });
-  const { Join } = await import('../src/web/pages/onboarding/steps/join.tsx');
-  const { writeStored } = await import('../src/web/pages/onboarding/storage.ts');
+  const { Join } = await import('../src/web/features/onboarding/steps/join.tsx');
+  const { writeStored } = await import('../src/web/features/onboarding/storage.ts');
   const profile = {
     scope: 'work',
     roles: ['engineering'],
@@ -8654,7 +8654,7 @@ async function notificationPage(t: import('node:test').TestContext) {
 }
 
 async function notificationStep(f: Awaited<ReturnType<typeof notificationPage>>) {
-  const { Notifications } = await import('../src/web/pages/onboarding/steps/notifications.tsx');
+  const { Notifications } = await import('../src/web/features/onboarding/steps/notifications.tsx');
   return f.createElement(Notifications, {
     key: f.owner(),
     ownerId: f.owner(),

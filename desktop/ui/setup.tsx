@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Progress } from './progress';
 import { PasswordInput } from '../../src/web/ui/password-input';
-import { Welcome, WelcomeNote } from '../../src/web/pages/onboarding/steps/welcome';
-import { OnboardingFrame } from '../../src/web/pages/onboarding/frame';
+import { Welcome, WelcomeNote } from '../../src/web/features/onboarding/steps/welcome';
+import { OnboardingFrame } from '../../src/web/features/onboarding/frame';
 import { StartupFeedback } from './feedback';
 import {
   applyPreferences,
@@ -24,8 +24,8 @@ import '../../src/web/ui/password-input.css';
 import '../../src/web/ui/text-link.css';
 import '../../src/web/ui/dialog.css';
 import '../../src/web/components/data-sharing.css';
-import '../../src/web/pages/onboarding/onboarding.css';
-import '../../src/web/pages/onboarding/steps/welcome.css';
+import '../../src/web/features/onboarding/onboarding.css';
+import '../../src/web/features/onboarding/steps/welcome.css';
 import './styles.css';
 
 const desktop = desktopBridge();

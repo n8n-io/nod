@@ -59,7 +59,7 @@ const BrowserWindow = lazy(() =>
   import('./pages/browser').then((m) => ({ default: m.BrowserWindow })),
 );
 const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.Privacy })));
-const Onboarding = lazy(() => import('./pages/onboarding/entry'));
+const Onboarding = lazy(() => import('./features/onboarding/entry'));
 const AccountSettings = lazy(() => import('./pages/settings'));
 const SurveyCard = lazy(() =>
   import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),

@@ -2228,12 +2228,12 @@ window.fetch=globalThis.fetch=async(url,options={})=>{
 };
 const {createElement,act}=await import('react');
 const {createRoot}=await import('react-dom/client');
-const {Onboarding}=await import('./src/web/pages/onboarding/index.tsx');
+const {Onboarding}=await import('./src/web/features/onboarding/index.tsx');
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const session={user:{id:'synthetic-native-owner',name:'',email:null,avatarUrl:null},settings:{usageData:false,onboardingCompleted:false}};
 const {sessionStore}=await import('./src/web/lib/session.ts');
 const {setAnalyticsClient,configureAnalytics}=await import('./src/web/lib/analytics.ts');
-const {writeStep}=await import('./src/web/pages/onboarding/storage.ts');
+const {writeStep}=await import('./src/web/features/onboarding/storage.ts');
 const {onboardingVersion}=await import('./src/shared/onboarding.ts');
 sessionStore.getSnapshot=()=>({session,epoch:0});
 setAnalyticsClient(analyticsClient);
@@ -3000,7 +3000,7 @@ window.fetch=globalThis.fetch=async(url,options={})=>{
 const {sessionStore}=await import('./src/web/lib/session.ts');
 await sessionStore.refresh();restore();
 const {BrowserNotificationSettings}=await import('./src/web/components/browser-notifications.tsx');
-const {Notifications}=await import('./src/web/pages/onboarding/steps/notifications.tsx');
+const {Notifications}=await import('./src/web/features/onboarding/steps/notifications.tsx');
 const notice=()=>document.querySelector('[role="switch"][aria-label="Notifications"]');
 await remount(createElement(BrowserNotificationSettings,{ownerId:owner}));
 const startNotifications=count('local_setting_changed');

@@ -40,8 +40,7 @@
     "onboarding": {
       "name": "Onboarding",
       "where": "First start, before the chat (/onboarding)",
-      "current": ["src/web/pages/onboarding"],
-      "planned": "src/web/features/onboarding"
+      "current": ["src/web/features/onboarding"]
     },
     "channels": {
       "name": "Channels",
@@ -237,7 +236,7 @@
       "name": "Set up Nod for the first time",
       "feature": "onboarding",
       "code": [
-        "src/web/pages/onboarding",
+        "src/web/features/onboarding",
         "src/web/app.tsx",
         "src/server/onboarding-profile.ts",
         "src/server/onboarding-suggestions.ts",
