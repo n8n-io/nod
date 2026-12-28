@@ -51,13 +51,18 @@ pnpm run build
 
 The checker counts these patterns:
 
-| Rule           | Counts                                                                                                                | Do instead                                                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `lint-off`     | Oxlint rules, overrides and ignore patterns switched off                                                              | Keep the rule on and fix the code.                                                                                               |
-| `lint-disable` | Comments that switch off a lint rule or a type error                                                                  | Fix what the rule or the type checker reports.                                                                                   |
-| `empty-catch`  | `catch` blocks with nothing in them, also in scripts kept as strings                                                  | Catch only the failure you expect and put its outcome in the block. Let every other error propagate.                             |
-| `comment`      | Code comments and JSDoc, outside `docs/src/scripts/nod-avatars` and `src/web/lib/clay`                                | Delete the comment and say it in the code, a test or the docs. A comment inside a `catch` block still counts as an empty block.  |
-| `effect`       | `useEffect` and `useLayoutEffect` calls and renamed imports under `src/web`, outside `src/web/hooks` and `src/web/ui` | Read server data with `usePageData`, use the hook in `src/web/hooks` that owns the state, or add a named hook there and call it. |
+| Rule            | Counts                                                                                                                | Do instead                                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `lint-off`      | Oxlint rules, overrides and ignore patterns switched off                                                              | Keep the rule on and fix the code.                                                                                                        |
+| `lint-disable`  | Comments that switch off a lint rule or a type error                                                                  | Fix what the rule or the type checker reports.                                                                                            |
+| `empty-catch`   | `catch` blocks with nothing in them, also in scripts kept as strings                                                  | Catch only the failure you expect and put its outcome in the block. Let every other error propagate.                                      |
+| `comment`       | Code comments and JSDoc, outside `docs/src/scripts/nod-avatars` and `src/web/lib/clay`                                | Delete the comment and say it in the code, a test or the docs. A comment inside a `catch` block still counts as an empty block.           |
+| `effect`        | `useEffect` and `useLayoutEffect` calls and renamed imports under `src/web`, outside `src/web/hooks` and `src/web/ui` | Read server data with `usePageData`, use the hook in `src/web/hooks` that owns the state, or add a named hook there and call it.          |
+| `timer-instant` | `setTimeout` and `setInterval` calls with no delay, 0 ms or 1 ms, outside tests                                       | Run the work where its cause is known: in the event handler, in the hook that owns the element, or after the promise that finishes first. |
+| `timer`         | `setTimeout` and `setInterval` calls under `src/web`, outside `src/web/lib/clay`                                      | Use `usePageData`, `subscribeAppEvents`, `useDeferredValue`, a CSS transition or a hook that already waits for the service.               |
+| `defer`         | `requestAnimationFrame`, `requestIdleCallback` and `queueMicrotask` calls under `src/web`, outside `src/web/lib/clay` | Focus with `autoFocus` or a ref callback, measure in a hook in `src/web/hooks`, and animate with CSS.                                     |
+
+The baseline is also the list of timers that stay, such as the zero-delay fallback for `requestIdleCallback` in `src/web/workspace.tsx`. A new one needs the comment from a person described below.
 
 Oxlint itself rejects unused variables, imports and parameters, and every other empty block. Start a name with `_` only for a parameter you must accept and don't use.
 

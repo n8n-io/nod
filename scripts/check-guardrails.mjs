@@ -28,14 +28,17 @@ function scan(text) {
   };
   const template = () => {
     const start = index;
+    let end = text.length;
     while (index < text.length) {
       const char = text[index];
       if (char === '\\') index += 2;
       else if (char === '`') {
         index += 1;
+        end = index;
         last = char;
         break;
       } else if (char === '$' && text[index + 1] === '{') {
+        end = index + 1;
         index += 2;
         templates.push(depth);
         depth = 0;
@@ -43,7 +46,7 @@ function scan(text) {
         break;
       } else index += 1;
     }
-    strings.push([start, index]);
+    strings.push([start, end]);
   };
   const quoted = (quote) => {
     const start = index;
@@ -139,6 +142,43 @@ const webCode = (path) => path.startsWith('src/web/') && code.test(path);
 const effect = /(?<![\w$])use(?:Layout)?Effect\s*(?:\(|as\s)/g;
 const countEffects = ({ text }) => codeOnly(text).match(effect)?.length ?? 0;
 
+const testCode = (path) => /(?:^|\/)tests?\//.test(path) || /\.test\.[cm]?[jt]sx?$/.test(path);
+const timerCall = /(?:(?<![\w$.])|(?<=(?:window|globalThis|self)\.))set(?:Timeout|Interval)\s*\(/g;
+const deferCall = /(?<![\w$])(?:requestAnimationFrame|requestIdleCallback|queueMicrotask)\s*\(/g;
+const count = (text, pattern) => text.match(pattern)?.length ?? 0;
+
+function callArguments(text, from) {
+  const parts = [];
+  let depth = 0;
+  let start = from;
+  for (let index = from; index < text.length; index += 1) {
+    const char = text[index];
+    if ('([{'.includes(char)) depth += 1;
+    else if (')]}'.includes(char)) {
+      if (depth === 0)
+        return [...parts, text.slice(start, index)].map((part) => part.trim()).filter(Boolean);
+      depth -= 1;
+    } else if (char === ',' && depth === 0) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  return [];
+}
+
+function countInstantTimers({ path, text }) {
+  const source = code.test(path) ? codeOnly(text) : text;
+  let found = 0;
+  for (const match of source.matchAll(timerCall)) {
+    const [first, delay = /^[\d._]+$/.test(first ?? '') ? first : '0'] = callArguments(
+      source,
+      match.index + match[0].length,
+    );
+    if (first && /^[01]$/.test(delay)) found += 1;
+  }
+  return found;
+}
+
 const emptyCatch = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g;
 const exemption = new RegExp(
   `(?:${['oxlint', 'eslint'].join('|')})-disable|@ts-(?:ignore|expect-error|nocheck)`,
@@ -189,6 +229,24 @@ export const rules = [
     fix: 'Do not call useEffect or useLayoutEffect in a page or component, and do not rename the import. Read server data with usePageData(path). Take shared state from the hook that owns it in src/web/hooks: useAppState, useSession, useModels, useChannelSettings, usePresentations, useBrowserState, useBrowserTimeZone, useHistoryEntry or usePhone. Compute a value from props or state while rendering, and do the work that follows a click in its event handler. When none of these fits, add a named hook in src/web/hooks that owns the effect and its cleanup, and call that hook here.',
     files: (path) => webCode(path) && !effectHome(path),
     measure: countEffects,
+  },
+  {
+    id: 'timer-instant',
+    fix: 'A timer with no delay, or with 0 or 1 ms, hides an ordering problem, and the next change copies it. Run the work where its cause is known: in the event handler, in the effect of the hook that owns the element, or after awaiting the promise that finishes first. Pass a value to the page that renders next through state, as setBotFocus does in src/web/workspace.tsx, instead of sending an event one tick later. Focus with autoFocus or a ref callback. Do not swap the timer for queueMicrotask, requestAnimationFrame or a longer delay.',
+    files: (path) => linted(path) && !testCode(path),
+    measure: countInstantTimers,
+  },
+  {
+    id: 'timer',
+    fix: 'Do not add setTimeout or setInterval to web code. Read server data with usePageData(path) and call its refresh, and listen with subscribeAppEvents from src/web/lib/app-events.ts instead of polling. Use the hook that already waits for the service: useBrowserState, useChannelSettings, useModels or useAppSignIn. Wait for typing with useDeferredValue, as src/web/pages/vault.tsx does. Time a visual change with a CSS transition or animation. When none of these fits, put the timer in a named hook in src/web/hooks that clears it in its cleanup; a person with write access accepts the new count.',
+    files: (path) => webCode(path) && linted(path),
+    measure: ({ text }) => count(codeOnly(text), timerCall),
+  },
+  {
+    id: 'defer',
+    fix: 'Do not add requestAnimationFrame, requestIdleCallback or queueMicrotask to web code: each can hide the same workaround as a zero-delay timer. Focus with autoFocus or a ref callback. Measure after layout with useLayoutEffect or a ResizeObserver in a hook in src/web/hooks. Animate with CSS. Open a task or schedule from another page with openWork from src/web/lib/open-work.ts. When none of these fits, put the call in a named hook in src/web/hooks that cancels it in its cleanup; a person with write access accepts the new count.',
+    files: (path) => webCode(path) && linted(path),
+    measure: ({ text }) => count(codeOnly(text), deferCall),
   },
 ];
 

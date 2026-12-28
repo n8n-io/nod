@@ -103,7 +103,7 @@ test('a new disable comment or switched-off rule is counted in a checkout', asyn
   }
 });
 
-test('a new effect fails in a page and waits for a person in the hook folders', async () => {
+test('a new effect or timer fails in a page, and an effect in the hook folders waits for a person', async () => {
   const checkout = async (files) => {
     const root = await mkdtemp(join(tmpdir(), 'nod-guardrails-'));
     execFileSync('git', ['init', '--quiet'], { cwd: root });
@@ -120,16 +120,26 @@ test('a new effect fails in a page and waits for a person in the hook folders', 
     'src/web/pages/a.tsx': `${call}const label = 'useEffect(() => {})';\nuseEffectEvent(() => {});\n`,
     'src/web/components/b.tsx':
       "import { useEffect as run } from 'react';\nReact.useLayoutEffect(() => {}, []);\n",
+    'src/web/components/c.tsx':
+      'window.setTimeout(() => {\n  run(`${id}`, [1, 2]);\n}, 0);\nsetTimeout(run);\n' +
+      "setTimeout(run, 400);\nsocket.setTimeout(0);\nconst label = 'setTimeout(run, 0)';\n" +
+      'requestAnimationFrame(run);\n',
   });
   try {
     const baseline = { effect: { 'src/web/pages/a.tsx': 1 } };
     const listed = (rises) => rises.map((rise) => [rise.rule, rise.key, rise.now]);
     assert.deepEqual(listed(compare(baseline, measure(head)).rises), [
       ['effect', 'src/web/components/b.tsx', 2],
+      ['timer-instant', 'src/web/components/c.tsx', 2],
+      ['timer', 'src/web/components/c.tsx', 3],
+      ['defer', 'src/web/components/c.tsx', 1],
     ]);
     assert.deepEqual(listed(countRises(base, head, baseline, new Map())), [
       ['effect', 'src/web/components/b.tsx', 2],
       ['effect-home', 'src/web/hooks/use-a.ts', 2],
+      ['timer-instant', 'src/web/components/c.tsx', 2],
+      ['timer', 'src/web/components/c.tsx', 3],
+      ['defer', 'src/web/components/c.tsx', 1],
     ]);
   } finally {
     await rm(base, { recursive: true, force: true });
