@@ -26,7 +26,8 @@ import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { FilterChips } from '../ui/filter-chips';
 import { usePageData } from '../hooks/use-page-data';
-import { api, errorMessage } from '../lib/api';
+import { api, apiRead, errorMessage } from '../lib/api';
+import { artifactListSchema, artifactVersionsSchema } from '../../shared/artifact-entries';
 import { attachmentKind } from '../lib/attachment-kind';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import { navigate } from '../lib/navigation';
@@ -59,9 +60,11 @@ const sortLabels: Record<ArtifactSort, string> = {
   title: 'Title, A to Z',
 };
 
-interface ArtifactList {
-  artifacts: ArtifactEntry[];
-  next?: string;
+function readOlderArtifacts(before: string, filter: string) {
+  return apiRead(
+    `/api/artifacts?before=${encodeURIComponent(before)}${filter && `&${filter}`}`,
+    artifactListSchema,
+  );
 }
 
 function ArtifactCards({
@@ -83,8 +86,9 @@ function ArtifactCards({
     const request = ++opening.current;
     setFailed(null);
     try {
-      const { versions } = await api<{ versions: ArtifactVersion[] }>(
+      const { versions } = await apiRead(
         `/api/artifacts/${entry.id}/versions`,
+        artifactVersionsSchema,
       );
       if (request !== opening.current) return;
       if (!versions.length) throw new Error('The artifact has no versions.');
@@ -191,8 +195,9 @@ export function Artifacts({
   ]
     .filter(Boolean)
     .join('&');
-  const { data, error, refresh } = usePageData<ArtifactList>(
+  const { data, error, refresh } = usePageData(
     `/api/artifacts${filter && `?${filter}`}`,
+    artifactListSchema,
   );
   const [more, setMore] = useState<{
     filter: string;
@@ -261,9 +266,7 @@ export function Artifacts({
     setLoadingOlder(true);
     setFailed(null);
     try {
-      const result = await api<ArtifactList>(
-        `/api/artifacts?before=${encodeURIComponent(next)}${filter && `&${filter}`}`,
-      );
+      const result = await readOlderArtifacts(next, filter);
       if (current.current !== filter) return;
       setMore({
         filter,

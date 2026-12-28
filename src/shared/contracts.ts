@@ -4,28 +4,10 @@ import type { AskReason, TrustBecause, TrustCheck } from './trust';
 import type { AnswerChoices } from './answer-choices';
 import type { ModelIssue, ModelSelection, WorkKind } from './models';
 import type { Bot } from './bots';
-import type { ArtifactType } from './attachment-kind';
 import type { VaultCardEntry, VaultLoginEntry } from './vault-entries';
+import type { Artifact } from './artifact-entries';
 export type TurnStatus = 'queued' | 'running' | 'succeeded' | 'waiting' | 'failed' | 'cancelled';
-export interface Artifact {
-  id: string;
-  name: string;
-  mimeType: string;
-  size: number;
-  url: string;
-  source?: 'browser_screenshot' | 'sticker' | 'sticker-preview' | 'location' | 'contact';
-  version?: { id: string; version: number; title: string; type: ArtifactType };
-}
-export interface ArtifactVersion {
-  version: number;
-  createdAt: string;
-  artifact: Artifact;
-}
-export interface ArtifactEntry extends ArtifactVersion {
-  id: string;
-  title: string;
-  type: ArtifactType;
-}
+export type { Artifact, ArtifactEntry, ArtifactVersion } from './artifact-entries';
 export type MessageReaction = string;
 export type AgentReactionResult =
   | { status: 'updated' | 'unchanged' }
