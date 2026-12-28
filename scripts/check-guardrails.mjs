@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
 
 const repository = resolve(import.meta.dirname, '..');
 const baselineFile = 'scripts/guardrails-baseline.json';
@@ -179,6 +180,109 @@ function countInstantTimers({ path, text }) {
   return found;
 }
 
+const functionLimit = 200;
+const kind = ts.SyntaxKind;
+const functionKinds = new Set([
+  kind.FunctionDeclaration,
+  kind.FunctionExpression,
+  kind.ArrowFunction,
+  kind.MethodDeclaration,
+  kind.Constructor,
+  kind.GetAccessor,
+  kind.SetAccessor,
+]);
+const namingKinds = new Set([
+  ...functionKinds,
+  kind.ClassDeclaration,
+  kind.ClassExpression,
+  kind.VariableDeclaration,
+  kind.PropertyAssignment,
+  kind.PropertyDeclaration,
+]);
+const branchKinds = new Set([
+  kind.IfStatement,
+  kind.ConditionalExpression,
+  kind.ForStatement,
+  kind.ForInStatement,
+  kind.ForOfStatement,
+  kind.WhileStatement,
+  kind.DoStatement,
+  kind.CaseClause,
+  kind.CatchClause,
+]);
+const branchOperators = new Set([
+  kind.AmpersandAmpersandToken,
+  kind.BarBarToken,
+  kind.QuestionQuestionToken,
+  kind.AmpersandAmpersandEqualsToken,
+  kind.BarBarEqualsToken,
+  kind.QuestionQuestionEqualsToken,
+]);
+
+function chain(node) {
+  if (ts.isIdentifier(node)) return node.text;
+  if (node.kind === kind.ThisKeyword) return 'this';
+  if (ts.isPropertyAccessExpression(node)) return `${chain(node.expression)}.${node.name.text}`;
+  if (ts.isCallExpression(node)) return `${chain(node.expression)}()`;
+  return '';
+}
+
+function receiver(node, parent) {
+  if (ts.isCallExpression(parent) && parent.expression !== node)
+    return `${chain(parent.expression)}()`;
+  if (
+    ts.isBinaryExpression(parent) &&
+    parent.right === node &&
+    parent.operatorToken.kind === kind.EqualsToken
+  )
+    return chain(parent.left);
+  return '';
+}
+
+function findFunctions({ path, text }) {
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false);
+  const lineOf = (position) => source.getLineAndCharacterOfPosition(position).line;
+  const found = [];
+  const visit = (node, parent, outer, owner) => {
+    let names = outer;
+    let current = owner;
+    const isFunction = functionKinds.has(node.kind) && node.body;
+    const assigned = parent && namingKinds.has(parent.kind) && parent.initializer === node;
+    const own = node.kind === kind.Constructor ? 'constructor' : node.name?.text;
+    const label = namingKinds.has(node.kind) && own ? own : '';
+    if (label && label !== outer.at(-1)) names = [...outer, label];
+    else if (isFunction && !label && !(assigned && parent.name.text))
+      names = [...outer, receiver(node, parent) || '(anonymous)'];
+    if (isFunction) {
+      const start = lineOf(node.getStart(source));
+      current = { name: names.join('.'), lines: lineOf(node.end) - start + 1, complexity: 1 };
+      found.push(current);
+    } else if (
+      current &&
+      (branchKinds.has(node.kind) ||
+        (ts.isBinaryExpression(node) && branchOperators.has(node.operatorToken.kind)))
+    )
+      current.complexity += 1;
+    ts.forEachChild(node, (child) => visit(child, node, names, current));
+  };
+  visit(source, undefined, [], undefined);
+  return found;
+}
+
+function byName(functions, field) {
+  const seen = {};
+  const named = {};
+  for (const item of functions.toSorted((left, right) => right[field] - left[field])) {
+    seen[item.name] = (seen[item.name] ?? 0) + 1;
+    named[seen[item.name] > 1 ? `${item.name} (${seen[item.name]})` : item.name] = item[field];
+  }
+  return named;
+}
+
+const sum = (values) => values.reduce((total, value) => total + value, 0);
+const sizes = (values) => `${values.length}, longest ${Math.max(...values)}`;
+const sized = (path) => linted(path) && !testCode(path);
+
 const emptyCatch = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g;
 const exemption = new RegExp(
   `(?:${['oxlint', 'eslint'].join('|')})-disable|@ts-(?:ignore|expect-error|nocheck)`,
@@ -256,6 +360,17 @@ export const rules = [
       !['src/web/lib/', 'src/web/hooks/'].some((folder) => path.startsWith(folder)),
     measure: ({ text }) => count(codeOnly(text), /(?<![\w$.])api\s*(?:<|\()/g),
   },
+  {
+    id: 'function-lines',
+    fix: `Keep a function to ${functionLimit} lines, counted from its first line to its last, and do not add lines to one that is already longer. Split it instead: move a step that has its own inputs and result into a named function, in the same file or a new one, and call it here. In a create* factory, move a group of related inner functions into its own factory and pass in what they share. In a React component, move a section of the markup into its own component and a group of state and handlers into a hook in src/web/hooks. Deleting blank lines or joining statements to make room is not a fix. The name after # is the path to the function: the functions, variables and properties around it, call() for a callback passed to that call, and (anonymous) for any other function without a name.`,
+    files: (path) => code.test(path) && sized(path),
+    measure: (file) =>
+      byName(
+        findFunctions(file).filter((item) => item.lines > functionLimit),
+        'lines',
+      ),
+    summary: sizes,
+  },
 ];
 
 export const reviewRules = [
@@ -264,6 +379,16 @@ export const reviewRules = [
     fix: 'An effect may live in src/web/hooks or src/web/ui, and a person with write access reads each new one before it merges. Use an existing hook when one covers the case. Keep one purpose per hook, return a cleanup for every listener, subscription and timer, and list every dependency.',
     files: (path) => webCode(path) && effectHome(path),
     measure: countEffects,
+  },
+];
+
+export const trackedRules = [
+  {
+    id: 'complexity',
+    files: (path) => code.test(path) && sized(path),
+    measure: (file) => byName(findFunctions(file), 'complexity'),
+    summary: (values) =>
+      `${sum(values)} in ${values.length} functions, highest ${Math.max(...values)}`,
   },
 ];
 
@@ -387,21 +512,20 @@ function serialize(baseline) {
 }
 
 function run(args) {
-  const current = measure(
-    repository,
-    args.includes('--report') ? [...rules, ...reviewRules] : rules,
-  );
+  const reported = args.includes('--report') ? [...rules, ...reviewRules, ...trackedRules] : rules;
+  const current = measure(repository, reported);
   if (args.includes('--json')) {
     console.log(JSON.stringify(current));
     return 0;
   }
   if (args.includes('--report')) {
-    for (const [rule, entries] of Object.entries(current)) {
+    for (const rule of reported) {
       const layers = {};
-      for (const [key, value] of Object.entries(entries))
-        layers[layerOf(key)] = (layers[layerOf(key)] ?? 0) + value;
-      console.log(rule);
-      for (const layer of Object.keys(layers).sort()) console.log(`  ${layer}: ${layers[layer]}`);
+      for (const [key, value] of Object.entries(current[rule.id]))
+        (layers[layerOf(key)] ??= []).push(value);
+      console.log(rule.id);
+      for (const layer of Object.keys(layers).sort())
+        console.log(`  ${layer}: ${(rule.summary ?? sum)(layers[layer])}`);
     }
     return 0;
   }
