@@ -60,11 +60,12 @@ export function decide(rises, checkerChanges, bypasses) {
   });
 }
 
-export const countRises = (base, head, baseline, renames) =>
+export const countRises = (base, head, baseline, renames, changed) =>
   compare(
     { ...baseline, ...measure(base, reviewRules) },
     measure(head, [...rules, ...reviewRules]),
     renames,
+    changed,
   ).rises;
 
 export function report(groups, ruleList = [...rules, ...reviewRules]) {
@@ -124,7 +125,7 @@ async function main() {
     git('diff', '--no-ext-diff', '--no-textconv', '-M', '--name-status', '-z', 'HEAD^1', 'HEAD'),
   );
   const baseline = JSON.parse(readFileSync('scripts/guardrails-baseline.json', 'utf8'));
-  const rises = countRises(resolve('.'), head, baseline, renames);
+  const rises = countRises(resolve('.'), head, baseline, renames, changed);
   const checkerChanges = guarded
     .filter((path) => changed.includes(path))
     .map((path) => {

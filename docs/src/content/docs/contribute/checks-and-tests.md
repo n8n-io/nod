@@ -47,7 +47,9 @@ pnpm run build
 
 ### Keep counts from rising
 
-`pnpm run lint` also runs `scripts/check-guardrails.mjs`. It counts patterns that Nod is removing and compares each file with `scripts/guardrails-baseline.json`. A count above the baseline fails and names the fix. A count below it fails until you run `pnpm run lint:baseline`, which lowers the baseline and never raises it. The pre-commit hook runs that command for you.
+`pnpm run lint` also runs `scripts/check-guardrails.mjs`. It counts patterns that Nod is removing and compares each file with `scripts/guardrails-baseline.json`. A count above the baseline fails and names the fix. A count below it fails until you run `pnpm run lint:baseline`, which lowers the baseline and never raises the total of a rule. The pre-commit hook runs that command for you.
+
+A moved or split file keeps its counts. For each rule, `pnpm run lint:baseline` adds up the files that differ from the last commit, old and new paths together, and accepts their new counts when that total is not higher than the baseline allows them. The pull request check decides the same way over the files the pull request changes. So within one change a count can move from one file to another, and only the total over the changed files is held. A file outside the change keeps its own count.
 
 The checker counts these patterns:
 

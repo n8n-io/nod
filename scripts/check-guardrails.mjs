@@ -544,9 +544,11 @@ export function measure(root = repository, ruleList = rules) {
 
 const pathOf = (key) => key.split('#')[0];
 
-export function compare(baseline, current, renames = new Map()) {
+export function compare(baseline, current, renames = new Map(), changed = []) {
   const rises = [];
   const drops = [];
+  const totals = [];
+  const touched = new Set(changed);
   for (const rule of new Set([...Object.keys(baseline), ...Object.keys(current)])) {
     const allowed = {};
     for (const [key, value] of Object.entries(baseline[rule] ?? {})) {
@@ -555,13 +557,21 @@ export function compare(baseline, current, renames = new Map()) {
       allowed[moved] = (allowed[moved] ?? 0) + value;
     }
     const now = current[rule] ?? {};
-    for (const key of [...new Set([...Object.keys(allowed), ...Object.keys(now)])].sort()) {
-      const entry = { rule, key, was: allowed[key] ?? 0, now: now[key] ?? 0 };
-      if (entry.now > entry.was) rises.push(entry);
-      else if (entry.now < entry.was) drops.push(entry);
+    const entries = [...new Set([...Object.keys(allowed), ...Object.keys(now)])]
+      .sort()
+      .map((key) => ({ rule, key, was: allowed[key] ?? 0, now: now[key] ?? 0 }));
+    const pool = entries.filter((entry) => touched.has(pathOf(entry.key)));
+    const was = sum(pool.map((entry) => entry.was));
+    const total = sum(pool.map((entry) => entry.now));
+    const carried = total <= was;
+    if (!carried)
+      totals.push({ rule, was, now: total, held: pool.filter((entry) => entry.now < entry.was) });
+    for (const entry of entries) {
+      if (entry.now > entry.was && !(carried && pool.includes(entry))) rises.push(entry);
+      else if (entry.now !== entry.was) drops.push(entry);
     }
   }
-  return { rises, drops };
+  return { rises, drops, totals };
 }
 
 export function parseRenames(output) {
@@ -582,17 +592,24 @@ export function parseRenames(output) {
   return { renames, changed };
 }
 
-function localRenames(root, baseline, current) {
+function localChanges(root, baseline, current) {
   let renames = new Map();
+  let changed = [];
   try {
-    const output = execFileSync(
-      'git',
-      ['diff', '--no-ext-diff', '--no-textconv', '-M', '--name-status', '-z', 'HEAD'],
-      { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
-    );
-    ({ renames } = parseRenames(output));
+    const git = (...args) =>
+      execFileSync('git', args, {
+        cwd: root,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    ({ renames, changed } = parseRenames(
+      git('diff', '--no-ext-diff', '--no-textconv', '-M', '--name-status', '-z', 'HEAD'),
+    ));
+    changed.push(...git('ls-files', '-o', '--exclude-standard', '-z').split('\0').filter(Boolean));
   } catch {
     renames = new Map();
+    changed = [];
   }
   const known = new Set(
     Object.values(baseline).flatMap((entries) => Object.keys(entries).map(pathOf)),
@@ -605,7 +622,7 @@ function localRenames(root, baseline, current) {
     const matches = fresh.filter((candidate) => basename(candidate) === basename(path));
     if (matches.length === 1) renames.set(path, matches[0]);
   }
-  return renames;
+  return { renames, changed };
 }
 
 export function layerOf(key) {
@@ -613,11 +630,16 @@ export function layerOf(key) {
   return folders.slice(0, folders[0] === 'src' && folders[1] === 'web' ? 3 : 2).join('/') || '.';
 }
 
-function describe(rises, ruleList) {
+function describe(rises, ruleList, totals = []) {
   const lines = [];
   for (const rule of new Set(rises.map((rise) => rise.rule))) {
     const found = rises.filter((rise) => rise.rule === rule);
     lines.push(`${rule}: ${found.length} above the baseline`);
+    const total = totals.find((item) => item.rule === rule);
+    if (total)
+      lines.push(
+        `  The files in this change hold ${total.now} in total, the baseline allows them ${total.was}.`,
+      );
     for (const rise of found)
       lines.push(`  ${rise.key}: ${rise.now}, the baseline allows ${rise.was}`);
     const fix = ruleList.find((item) => item.id === rule)?.fix;
@@ -655,34 +677,36 @@ function run(args) {
   }
   const path = resolve(repository, baselineFile);
   const baseline = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
-  const { rises, drops } = compare(baseline, current, localRenames(repository, baseline, current));
+  const { renames, changed } = localChanges(repository, baseline, current);
+  const { rises, drops, totals } = compare(baseline, current, renames, changed);
   if (args.includes('--update')) {
     const raised = new Set(
       args.filter((arg) => arg.startsWith('--raise=')).flatMap((arg) => arg.slice(8).split(',')),
     );
     const blocked = rises.filter((rise) => !raised.has(rise.rule));
+    const held = totals.filter((total) => !raised.has(total.rule)).flatMap((total) => total.held);
     const next = structuredClone(current);
-    for (const rise of blocked) {
-      if (rise.was > 0) next[rise.rule][rise.key] = rise.was;
-      else delete next[rise.rule][rise.key];
+    for (const entry of [...blocked, ...held]) {
+      if (entry.was > 0) next[entry.rule][entry.key] = entry.was;
+      else delete next[entry.rule][entry.key];
     }
     writeFileSync(path, serialize(next));
     if (!blocked.length) return 0;
-    console.error(describe(blocked, rules).join('\n'));
+    console.error(describe(blocked, rules, totals).join('\n'));
     console.error(
       '\nThe baseline only goes down. A person who accepts a rise runs this with --raise=<rule>.',
     );
     return 1;
   }
   if (rises.length) {
-    console.error(describe(rises, rules).join('\n'));
+    console.error(describe(rises, rules, totals).join('\n'));
     console.error(
       '\nFix these. Only a person with write access can accept a rise, with a /bypass comment on the pull request.',
     );
   }
   if (drops.length)
     console.error(
-      `${drops.length} baseline ${drops.length === 1 ? 'entry is' : 'entries are'} lower now. Run pnpm run lint:baseline and commit ${baselineFile}.`,
+      `${drops.length} baseline ${drops.length === 1 ? 'entry is' : 'entries are'} lower now or moved within this change. Run pnpm run lint:baseline and commit ${baselineFile}.`,
     );
   if (rises.length || drops.length) return 1;
   console.log('Guardrail baseline checks passed.');

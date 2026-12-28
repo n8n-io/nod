@@ -23,8 +23,32 @@ test('a removed violation does not hide a new one, and a moved file keeps its co
   );
   assert.deepEqual(changed, ['src/web/a.tsx', 'src/web/features/a.tsx', 'src/web/b.tsx']);
   const moved = { effects: { 'src/web/features/a.tsx': 2, 'src/web/b.tsx': 1 } };
-  assert.deepEqual(compare(baseline, moved, renames), { rises: [], drops: [] });
+  assert.deepEqual(compare(baseline, moved, renames), { rises: [], drops: [], totals: [] });
   assert.equal(compare(baseline, moved).rises.length, 1);
+});
+
+test('a split keeps its total, one more is refused with both totals, and a file outside the change stays strict', () => {
+  const baseline = { effects: { 'src/web/a.tsx': 2, 'src/web/b.tsx': 1 } };
+  const inChange = ['src/web/a.tsx', 'src/web/features/a.tsx', 'src/web/features/row.tsx'];
+  const split = { 'src/web/features/a.tsx': 1, 'src/web/features/row.tsx': 1, 'src/web/b.tsx': 1 };
+  const carried = compare(baseline, { effects: split }, new Map(), inChange);
+  assert.deepEqual(carried.rises, []);
+  assert.equal(carried.drops.length, 3);
+  const grown = { effects: { ...split, 'src/web/features/row.tsx': 2 } };
+  const refused = compare(baseline, grown, new Map(), inChange);
+  assert.deepEqual(
+    refused.rises.map((rise) => rise.key),
+    ['src/web/features/a.tsx', 'src/web/features/row.tsx'],
+  );
+  assert.deepEqual(
+    refused.totals.map((total) => [total.rule, total.was, total.now, total.held.length]),
+    [['effects', 2, 3, 1]],
+  );
+  const outside = { effects: { ...split, 'src/web/b.tsx': 2 } };
+  assert.deepEqual(
+    compare(baseline, outside, new Map(), inChange).rises.map((rise) => rise.key),
+    ['src/web/b.tsx'],
+  );
 });
 
 test('a bypass needs write access, the rule and the listed violations', () => {
