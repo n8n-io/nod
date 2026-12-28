@@ -13,31 +13,23 @@ A feature's `current` paths are where its web code is today. `planned` is where 
 
 ## 2. Run the flow's tests
 
-Most of these tests skip their database cases without `TEST_DATABASE_URL`, and a skipped case proves nothing. Start a disposable database, never the normal local one:
+Run `pnpm verify <flow>` with the flow's ID from the map. Name several flows to run them together. With no flow, `pnpm verify` picks every flow whose `code` or tests differ from `origin/main`, and `--base <ref>` compares with another branch.
 
-```sh
-docker run -d --rm --name nod-verify-db -p 127.0.0.1:55432:5432 -e POSTGRES_USER=nod -e POSTGRES_PASSWORD=nod postgres:17-alpine
-```
+The command starts a disposable PostgreSQL container on a free port, runs the flow's `verify.tests` against it and removes the container, also when a test fails. It needs Docker and never touches the normal local database. Don't start a database by hand or set `TEST_DATABASE_URL` yourself.
 
-Run every file in the flow's `verify.tests`:
-
-```sh
-TEST_DATABASE_URL=postgres://nod:nod@127.0.0.1:55432/nod pnpm exec tsx --import ./scripts/css-imports.mjs --test <verify.tests>
-```
-
-Read the summary. The flow is proven only when it shows no failed and no skipped test. Stop the database with `docker stop nod-verify-db`.
+It prints a result and saves it outside the repository. The result names the commit, the flows, the test files, the counts and the steps it did not perform. It says `tests passed` only when no case failed and none was skipped. A skipped case proves nothing, so the result lists skipped cases as not proven and the command fails.
 
 If the change fixes a bug, first look for an existing case in the flow's test files that covers the broken behaviour, and tighten that case until it fails without the fix. Add a case only when no existing one can be tightened and the bug is in an area the test policy in `AGENTS.md` keeps tests for: the core harness, sandbox isolation, safety, owner isolation or a real integration contract. For any other bug, such as wording, layout or styling, add no test and prove the fix with the steps below.
 
 ## 3. Check the interface
 
-For a change under `src/web`, follow `verify.steps` from the address in `verify.open` and compare what you see with `verify.expect`. Use made-up data only. Never use a live model, a connected account or a real recipient.
+`pnpm verify` does not open Nod. It prints the flow's steps and expected result for you to perform. For a change under `src/web`, follow `verify.steps` from the address in `verify.open` and compare what you see with `verify.expect`. Use made-up data only. Never use a live model, a connected account or a real recipient.
 
 To see a screen without a server, run the capture script from the `feature-video` skill with a fixtures file and a plan that opens `verify.open` and performs the steps. Read every screenshot it saves.
 
 ## 4. Report
 
-Name the flow, the commit, the test files with their pass, fail and skip counts, the steps you performed and what you saw against `verify.expect`. Say which part you could not check and why. Don't report a flow as verified from the tests alone when the change is in the interface.
+Paste the result that `pnpm verify` printed. It names the commit, so run it again after your last commit. Add the steps you performed and what you saw against `verify.expect`. Say which part you could not check and why. Don't report a flow as verified from the tests alone when the change is in the interface.
 
 ## Keep the map true
 

@@ -176,13 +176,14 @@ Secret scanning skips its generic keyword check in tests and fixtures. Known key
 
 ## Checks for affected areas
 
-| If you change                           | Also run                                                                                                                                      |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `desktop/`                              | `pnpm run desktop:test`                                                                                                                       |
-| Windows desktop code or the installer   | CI started by hand on your branch. See [Test on Windows runners](/windows/runners/#run-ci-on-your-branch).                                    |
-| `deployment/self-host/`                 | The server and standalone bundle checks in [Self-host bundle](https://github.com/n8n-io/nod/blob/main/.github/workflows/self-host-bundle.yml) |
-| `evals/`                                | `pnpm --dir evals run check` and `pnpm --dir evals test`                                                                                      |
-| Docs site pages, configuration, or code | `pnpm --dir docs build`                                                                                                                       |
+| If you change                                                           | Also run                                                                                                                                      |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `desktop/`                                                              | `pnpm run desktop:test`                                                                                                                       |
+| Windows desktop code or the installer                                   | CI started by hand on your branch. See [Test on Windows runners](/windows/runners/#run-ci-on-your-branch).                                    |
+| `deployment/self-host/`                                                 | The server and standalone bundle checks in [Self-host bundle](https://github.com/n8n-io/nod/blob/main/.github/workflows/self-host-bundle.yml) |
+| `evals/`                                                                | `pnpm --dir evals run check` and `pnpm --dir evals test`                                                                                      |
+| Code a flow in the [feature map](/contribute/feature-map/) runs through | `pnpm verify`, which runs the tests of every flow your branch touches on a disposable database                                                |
+| Docs site pages, configuration, or code                                 | `pnpm --dir docs build`                                                                                                                       |
 
 For Linux release packaging, run **Build Linux desktop** in Actions. It builds the x64 runtime and Flatpak, installs the bundle, and checks the engine inside it. It also sends and releases sleep prevention requests through the installed sandbox to private D-Bus services. Removing either power-service permission must block its request. These checks do not suspend the runner. The workflow saves the checked bundle as `desktop-linux-x64`. The desktop release workflow requires this build. Full KVM startup and desktop integration still need a Linux desktop check. See [Linux builds](/contribute/desktop-releases/#build-a-linux-flatpak).
 

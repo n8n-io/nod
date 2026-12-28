@@ -14,7 +14,7 @@ Use it when a request names something on the screen, such as "the list in the le
 ```mermaid
 flowchart LR
   map[scripts/feature-map.json]:::accent --> lint[pnpm run lint<br/>fails when the map is wrong]
-  map --> skill[verify skill<br/>runs a flow's proof]:::go
+  map --> verify[pnpm verify<br/>runs a flow's tests]:::go
   map --> folders[Feature folders<br/>not moved yet]:::muted
 ```
 
@@ -57,27 +57,49 @@ A flow belongs to one feature but often crosses folders. Approvals run through t
 
 ## Verify a flow
 
-1. Find the flow. If your change touches a path under a flow's `code`, verify that flow.
+Run `pnpm verify` with the flow's ID. This example verifies the usage flow.
 
-2. Start a disposable database. Most of these tests skip their database cases without one, and a skipped case proves nothing. Never use your normal local database.
+```sh title="Terminal"
+pnpm verify usage
+```
 
-   ```sh title="Terminal"
-   docker run -d --rm --name nod-verify-db -p 127.0.0.1:55432:5432 -e POSTGRES_USER=nod -e POSTGRES_PASSWORD=nod postgres:17-alpine
-   ```
+```mermaid
+flowchart LR
+  flow([Flow ID<br/>or your diff]):::accent --> db[(Disposable<br/>PostgreSQL)]
+  db --> tests[Run the flow's<br/>test files]
+  tests --> clean[Remove the<br/>database]:::muted
+  clean --> result[Result with the commit,<br/>counts and steps]:::go
+```
 
-3. Run the files in `verify.tests`. This example runs the schedules flow.
+The command needs Docker. It starts a PostgreSQL container on a free port, runs the files in `verify.tests` against it and removes the container, also when a test fails or you stop the run. It never uses your normal local database, and it ignores a `TEST_DATABASE_URL` you set. If a run is killed before it can clean up, the next run removes the container it left.
 
-   ```sh title="Terminal"
-   TEST_DATABASE_URL=postgres://nod:nod@127.0.0.1:55432/nod pnpm exec tsx --import ./scripts/css-imports.mjs --test tests/schedules.test.ts tests/e2e.test.ts
-   ```
+| Command                           | Verifies                                                         |
+| --------------------------------- | ---------------------------------------------------------------- |
+| `pnpm verify usage`               | One flow                                                         |
+| `pnpm verify schedules approvals` | Several flows in one run                                         |
+| `pnpm verify`                     | Every flow whose `code` or tests differ from `origin/main`       |
+| `pnpm verify --base my-branch`    | Every flow whose `code` or tests differ from the branch you name |
 
-4. For a change to the interface, open `verify.open`, follow `verify.steps` with made-up data and compare the result with `verify.expect`.
+### Read the result
 
-5. Stop the database with `docker stop nod-verify-db`.
+The command prints a result and saves it in your system's temporary folder, outside the repository. Paste it into your pull request.
 
-The repository includes an agent skill, `verify`, in `.claude/skills/verify`. It follows these steps and says what to report.
+| Line        | Meaning                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------ |
+| Commit      | The commit the tests ran on. It says so when the folder had uncommitted changes                  |
+| Result      | `tests passed`, `failed` or `not proven`                                                         |
+| Counts      | Cases run, passed, failed, cancelled and skipped, with the time the run took                     |
+| Not checked | What the command did not do. It does not open Nod, so the interface steps are always listed here |
 
-The tests prove the server and the simulated interface. The steps need a running Nod, and no command runs them for you yet. A test file can cover more than one flow, so a pass also runs cases for other flows.
+A skipped case proves nothing. The result is `not proven` when any case was skipped or none ran, it names the skipped cases, and the command fails. It is `tests passed` only when every case ran and passed.
+
+### Check the interface
+
+The result ends with each flow's address, steps and expected result. `pnpm verify` doesn't perform them. For a change to the interface, open the address in a running Nod, follow the steps with made-up data and compare what you see with the expected result. Say in your pull request what you saw.
+
+The repository includes an agent skill, `verify`, in `.claude/skills/verify`. It uses this command and says what to report.
+
+A test file can cover more than one flow, so a run also includes cases for other flows.
 
 ## Keep the map true
 
