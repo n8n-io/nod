@@ -1,18 +1,48 @@
-import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog';
-import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
+import type { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog';
+import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { clsx as cn } from 'clsx';
 import type { ComponentProps } from 'react';
 import { Button } from './button';
 import { XIcon } from './core-icons';
+import { popups } from './popup';
 import './dialog.css';
 
-export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogTitle = DialogPrimitive.Title;
-export const DialogDescription = DialogPrimitive.Description;
-export const DialogClose = DialogPrimitive.Close;
-export const AlertDialog = AlertDialogPrimitive.Root;
-export const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
+const kit = popups(() => import('./dialog-kit'));
+const trigger = {
+  tag: 'button',
+  idle: () => ({
+    type: 'button',
+    tabIndex: 0,
+    'data-base-ui-click-trigger': '',
+    'aria-haspopup': 'dialog',
+    'aria-expanded': false,
+  }),
+};
+const parts = {
+  ...kit.define(trigger),
+  Backdrop: kit.part('Backdrop'),
+  Popup: kit.part('Popup'),
+  Title: kit.part('Title'),
+  Description: kit.part('Description'),
+  Close: kit.part('Close'),
+} as unknown as Pick<
+  typeof DialogPrimitive,
+  'Root' | 'Trigger' | 'Portal' | 'Backdrop' | 'Popup' | 'Title' | 'Description' | 'Close'
+>;
+const alert = kit.define({
+  ...trigger,
+  names: { Root: 'AlertRoot', Trigger: 'AlertTrigger', createHandle: 'createAlertHandle' },
+}) as unknown as Pick<typeof AlertDialogPrimitive, 'Root' | 'Trigger'>;
+
+export const loadDialog = () => kit.load().catch(() => {});
+export const useDialogReady = kit.useReady;
+export const Dialog = parts.Root;
+export const DialogTrigger = parts.Trigger;
+export const DialogTitle = parts.Title;
+export const DialogDescription = parts.Description;
+export const DialogClose = parts.Close;
+export const AlertDialog = alert.Root;
+export const AlertDialogTrigger = alert.Trigger;
 
 export function DialogContent({
   className,
@@ -26,22 +56,19 @@ export function DialogContent({
   bare?: boolean;
 }) {
   return (
-    <DialogPrimitive.Portal className="dialog-portal">
-      <DialogPrimitive.Backdrop className="dialog-overlay" forceRender />
-      <DialogPrimitive.Popup
-        {...props}
-        className={cn('dialog-content', bare && 'dialog-bare', className)}
-      >
+    <parts.Portal className="dialog-portal">
+      <parts.Backdrop className="dialog-overlay" forceRender />
+      <parts.Popup {...props} className={cn('dialog-content', bare && 'dialog-bare', className)}>
         {children}
         {closeButton && (
-          <DialogPrimitive.Close
+          <parts.Close
             render={<Button variant="ghost" square className="dialog-close" aria-label="Close" />}
           >
             <XIcon />
-          </DialogPrimitive.Close>
+          </parts.Close>
         )}
-      </DialogPrimitive.Popup>
-    </DialogPrimitive.Portal>
+      </parts.Popup>
+    </parts.Portal>
   );
 }
 

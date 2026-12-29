@@ -12,7 +12,7 @@ import {
 } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { remarkLinkDestinations } from '../lib/markdown';
+import { remarkLinkDestinations } from '../lib/link-destinations';
 import { ArrowSquareOutIcon, FileTextIcon, FolderIcon, PlusIcon } from '../ui/icons';
 import { safeMessageLink } from '../lib/message-links';
 import { fileSize, textPreviewBytes } from '../lib/attachment-kind';

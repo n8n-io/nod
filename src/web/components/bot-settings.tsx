@@ -1,5 +1,4 @@
 import { lazy, Suspense, useId, useState, useEffect, useRef, type ReactNode } from 'react';
-import { Popover } from '@base-ui/react/popover';
 import type { Task } from '../../shared/contracts';
 import { botInstructionsLimit, botNameLimit, type BotOpenSource } from '../../shared/bot-profile';
 import { defaultBotClayAvatar, parseClayAvatar } from '../../shared/clay-avatar';
@@ -17,6 +16,7 @@ import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } 
 import { Input, Textarea } from '../ui/input';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
+import { Popover } from '../ui/popover';
 import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
 import { PanelWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';

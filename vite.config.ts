@@ -184,6 +184,13 @@ export default defineConfig(({ mode }) => {
                     test: /[\\/](?:@base-ui[\\/](?:utils[\\/](?:clamp|formatNumber|stringifyLocale)|react[\\/]utils[\\/]valueToPercent)\.mjs|zwitch[\\/]index\.js|web[\\/]lib[\\/]money\.ts)$/,
                     includeDependenciesRecursively: false,
                   },
+                  {
+                    name: 'reader',
+                    test: /[\\/]web[\\/]lib[\\/](?:markdown|message-markdown)\.ts$/,
+                  },
+                  { name: 'store', test: /node_modules[\\/]use-sync-external-store[\\/]/ },
+                  { name: 'dialog', test: /[\\/]@base-ui[\\/]react[\\/]dialog[\\/]/ },
+                  { name: 'popup', test: /[\\/]@base-ui[\\/]react[\\/]utils[\\/]popups[\\/]/ },
                   { name: 'markup', test: /node_modules[\\/](?:react-markdown|remark-parse)[\\/]/ },
                   {
                     name: 'attachment',

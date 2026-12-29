@@ -19,7 +19,6 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, loadWorkspace } from './app';
 import { AppRoot } from './components/app-boundary';
-import { TooltipProvider } from './ui/tooltip';
 
 let client: typeof import('./lib/analytics-client') | undefined;
 let surveysReady = false;
@@ -63,9 +62,7 @@ updateAnalytics();
 void accessReady.finally(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <TooltipProvider>
-        <AppRoot>{(sessionState) => <App sessionState={sessionState} />}</AppRoot>
-      </TooltipProvider>
+      <AppRoot>{(sessionState) => <App sessionState={sessionState} />}</AppRoot>
     </StrictMode>,
   ),
 );

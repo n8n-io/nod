@@ -1,5 +1,6 @@
 import { lazy } from 'react';
+import { loadDialog } from '../ui/dialog';
 
 export const FeedbackDialog = lazy(() =>
-  import('./feedback').then((m) => ({ default: m.FeedbackDialog })),
+  Promise.all([import('./feedback'), loadDialog()]).then(([m]) => ({ default: m.FeedbackDialog })),
 );

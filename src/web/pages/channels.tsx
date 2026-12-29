@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Collapsible } from '@base-ui/react/collapsible';
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '../ui/collapsible';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -31,6 +31,7 @@ import {
   DialogDescription,
   DialogTitle,
   DialogTrigger,
+  useDialogReady,
 } from '../ui/dialog';
 import { Field } from '../ui/field';
 import { Input } from '../ui/input';
@@ -80,18 +81,18 @@ function ExternalLinkText({ href, children }: { href: string; children: React.Re
 function TelegramChat({ url }: { url: string }) {
   const id = useId();
   return (
-    <Collapsible.Root className="channel-chat" render={<section aria-labelledby={`${id}-title`} />}>
+    <Collapsible className="channel-chat" render={<section aria-labelledby={`${id}-title`} />}>
       <h3 id={`${id}-title`}>Chat from Telegram</h3>
       <div className="channel-chat-actions">
         <ButtonLink href={url} target="_blank" rel="noopener noreferrer">
           Open on this computer
           <ArrowSquareOutIcon aria-hidden="true" />
         </ButtonLink>
-        <Collapsible.Trigger render={<Button variant="secondary" />}>
+        <CollapsibleTrigger render={<Button variant="secondary" />}>
           Scan on phone
-        </Collapsible.Trigger>
+        </CollapsibleTrigger>
       </div>
-      <Collapsible.Panel className="channel-chat-phone">
+      <CollapsiblePanel className="channel-chat-phone">
         <div className="channel-chat-qr" data-analytics-private>
           <QRCodeSVG
             value={url}
@@ -103,8 +104,8 @@ function TelegramChat({ url }: { url: string }) {
           />
         </div>
         <p>Scan with your phone camera to open this bot in Telegram.</p>
-      </Collapsible.Panel>
-    </Collapsible.Root>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -445,12 +446,13 @@ export function Channels() {
           telegramWaiting,
           pairingUrl,
         ].join(':');
+  const dialogReady = useDialogReady();
   useEffect(() => {
     if (telegramStage)
       document
         .querySelector<HTMLElement>('[role="dialog"] [data-telegram-primary]')
         ?.focus({ preventScroll: true });
-  }, [telegramStage]);
+  }, [telegramStage, dialogReady]);
   function close() {
     returnToDisconnect.current = false;
     setEditing(null);

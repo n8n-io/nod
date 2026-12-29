@@ -5,13 +5,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { ContextMenu } from '@base-ui/react/context-menu';
-import { Popover } from '@base-ui/react/popover';
 import { parseClayAvatar } from '../../../shared/clay-avatar';
 import { TaskMark } from '../task-mark';
 import { ChatBot, ChatBots, botIdOf, botPath, focusMessage, type Bot } from '../../lib/bots';
@@ -25,10 +24,6 @@ import {
   DotsThreeIcon,
   SmileyIcon,
 } from '../../ui/common-icons';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import type rehypeRaw from 'rehype-raw';
-import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { choiceAnswerText, splitQuestion } from '../../../shared/answer-text';
 import type { Activity, Message, Schedule } from '../../../shared/contracts';
 import { usePageData } from '../../hooks/use-page-data';
@@ -42,6 +37,8 @@ import { Button } from '../../ui/button';
 import { Loading } from '../../ui/loading';
 import { Notice } from '../../ui/notice';
 import { ActionMenuItem, ActionMenuPopup } from '../../ui/action-menu';
+import { ContextMenu } from '../../ui/menu';
+import { Popover } from '../../ui/popover';
 import { pointAnchor } from '../../lib/point-anchor';
 import { errorMessage, post } from '../../lib/api';
 import {
@@ -49,21 +46,9 @@ import {
   captureAnalytics,
   type AnalyticsProperties,
 } from '../../lib/analytics';
-import {
-  messageLinkText,
-  messageSetupLinks,
-  safeMessageLink,
-  setupLink,
-} from '../../lib/message-links';
-import {
-  isPlainParagraph,
-  textDirection,
-  rehypeDropBlankMessage,
-  rehypeTextDirection,
-  rehypeLocalLinks,
-  rehypeMessageBreaks,
-  remarkLinkDestinations,
-} from '../../lib/markdown';
+import { messageLinkText, safeMessageLink, setupLink } from '../../lib/message-links';
+import { isPlainParagraph, textDirection } from '../../lib/markdown';
+import { Formatted, type Reading } from './formatted';
 import { nextReaction, reactionName } from './reactions';
 import { TelegramChatLink, useTelegramChatUrl } from '../telegram-chat-link';
 import { loadAttachmentStyles, messageFiles } from '../attachment-files';
@@ -71,11 +56,7 @@ import { AudioPlayer } from '../media-players';
 import { ChoiceAnswer } from '../choice';
 import type { AnswerChoicesProps } from '../answer-choices';
 import { ApprovalCard, ApprovalChoiceCard, ApprovalFields, CodeRequestCard } from '../action-card';
-import {
-  MessageExternalLink,
-  MessageLinkTooltip,
-  useMessageLinkPreview,
-} from './message-link-tooltip';
+import { MessageExternalLink, MessageLinkCard } from './message-link-tooltip';
 import { Tooltip, TooltipGroup, TooltipTrigger } from '../../ui/tooltip';
 import type { ImagePreview } from '../attachment-images';
 import { CardPickContext, type CardPick } from '../card-pick-context';
@@ -197,34 +178,10 @@ const analyticsReactions: Record<string, ReactionAnalytics['reaction']> = {
   '👎': 'thumbs_down',
 };
 type ReactionAnalytics = AnalyticsProperties<'message_reaction_changed'>;
-const messageSchema = {
-  ...defaultSchema,
-  tagNames: [...(defaultSchema.tagNames ?? []), 'u'],
-};
-
 function QuoteBlock({ children }: { children?: React.ReactNode }) {
   return <span> {children} </span>;
 }
 
-type RenderMarkdown = (raw?: typeof rehypeRaw) => ReactNode;
-const HtmlMarkdown = lazy(async () => {
-  const { default: raw } = await import('rehype-raw');
-  return { default: ({ children }: { children: RenderMarkdown }) => children(raw) };
-});
-function renderMarkdown(text: string, render: RenderMarkdown) {
-  if (!text.includes('<')) return render();
-  return (
-    <Suspense fallback={<span aria-busy="true">…</span>}>
-      <HtmlMarkdown>{render}</HtmlMarkdown>
-    </Suspense>
-  );
-}
-
-const quoteRemarkPlugins = [remarkGfm];
-const quoteRehypePlugins: NonNullable<Parameters<typeof Markdown>[0]['rehypePlugins']> = [
-  rehypeMessageBreaks,
-  [rehypeSanitize, messageSchema],
-];
 const quoteAllowedElements = [
   'p',
   'div',
@@ -264,6 +221,7 @@ const quoteComponents = {
   h6: QuoteBlock,
   img: QuoteImage,
 };
+const quoteOptions = { allowedElements: quoteAllowedElements, components: quoteComponents };
 
 export const MessageQuote = memo(function MessageQuote({
   message,
@@ -290,19 +248,13 @@ export const MessageQuote = memo(function MessageQuote({
           className="message-excerpt"
           style={{ whiteSpace: message.isQuote ? 'pre-wrap' : 'normal' }}
         >
-          {message.isQuote
-            ? message.text
-            : renderMarkdown(message.text, (raw) => (
-                <Markdown
-                  remarkPlugins={quoteRemarkPlugins}
-                  rehypePlugins={raw ? [raw, ...quoteRehypePlugins] : quoteRehypePlugins}
-                  allowedElements={quoteAllowedElements}
-                  unwrapDisallowed
-                  components={quoteComponents}
-                >
-                  {message.text || 'Attachment'}
-                </Markdown>
-              ))}
+          {message.isQuote ? (
+            message.text
+          ) : (
+            <Formatted text={message.text || 'Attachment'}>
+              {(reading) => reading.elements(quoteOptions)}
+            </Formatted>
+          )}
         </span>
       </button>
     </Tooltip>
@@ -436,27 +388,18 @@ function FormattedMessage({
   scheduleId?: string;
   children: ReactNode;
 }) {
-  const preview = useMessageLinkPreview();
+  const preview = useId();
   const telegramUrl = useTelegramChatUrl(text);
-  return renderMarkdown(text, (raw) => {
-    const actions = messageSetupLinks(text, origin, raw);
+  const format = (reading: Reading) => {
+    const actions = reading.links(origin);
     const connected = (href: string) =>
       href.startsWith('/apps?connect=') &&
       Boolean(connectedAppIds?.has(href.slice('/apps?connect='.length)));
     return (
-      <>
+      <MessageLinkCard id={preview}>
         <div className="message-text">
-          <Markdown
-            remarkPlugins={[remarkGfm, remarkLinkDestinations]}
-            rehypePlugins={[
-              ...(raw ? [raw] : []),
-              rehypeMessageBreaks,
-              rehypeLocalLinks,
-              [rehypeSanitize, messageSchema],
-              rehypeTextDirection,
-              rehypeDropBlankMessage,
-            ]}
-            components={{
+          {reading.elements({
+            components: {
               table: ({ node, ...props }) => (
                 <CopyBlock table>
                   <table {...props} tabIndex={0} />
@@ -528,10 +471,8 @@ function FormattedMessage({
                   disabled
                 />
               ),
-            }}
-          >
-            {text}
-          </Markdown>
+            },
+          })}
           {actions.length > 0 && (
             <Suspense fallback={<span aria-busy="true">…</span>}>
               <SetupActions actions={actions.filter((action) => !connected(action.href))} />
@@ -539,10 +480,10 @@ function FormattedMessage({
           )}
           {children}
         </div>
-        <MessageLinkTooltip preview={preview} />
-      </>
+      </MessageLinkCard>
     );
-  });
+  };
+  return <Formatted text={text}>{format}</Formatted>;
 }
 
 type MessagePanel =

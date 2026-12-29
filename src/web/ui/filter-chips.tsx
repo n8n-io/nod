@@ -1,6 +1,5 @@
 import { clsx as cn } from 'clsx';
-import { Toggle } from '@base-ui/react/toggle';
-import { ToggleGroup } from '@base-ui/react/toggle-group';
+import { Toggle, ToggleGroup } from './toggle';
 import './filter-chips.css';
 
 const all = 'all';

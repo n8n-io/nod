@@ -1,10 +1,63 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Select as SelectPrimitive } from '@base-ui/react/select';
+import type { Select as SelectPrimitive } from '@base-ui/react/select';
 import { clsx as cn } from 'clsx';
 import { CheckIcon, CaretDownIcon, MagnifyingGlassIcon, XIcon } from './common-icons';
 import { Button, type Size } from './button';
+import { useField } from './field';
+import { popups } from './popup';
+import { hiddenInput, showInvalid } from './props';
 import { Tooltip } from './tooltip';
 import './select.css';
+
+const kit = popups(() => import('./select-kit'));
+const parts = {
+  ...kit.define({
+    tag: 'button',
+    arrows: true,
+    idle: (_, root) => ({
+      type: 'button',
+      tabIndex: root.disabled ? -1 : 0,
+      role: 'combobox',
+      'aria-expanded': false,
+      'aria-haspopup': root.filter ? 'dialog' : 'listbox',
+      disabled: root.disabled,
+      'data-disabled': root.disabled ? '' : undefined,
+      'aria-readonly': root.readOnly || undefined,
+    }),
+    placeholder: (root) => (
+      <input
+        type={root.required || root.inputRef ? undefined : 'hidden'}
+        aria-hidden
+        tabIndex={-1}
+        name={root.name as string | undefined}
+        style={
+          root.name
+            ? { ...hiddenInput, position: 'absolute', top: undefined, left: undefined }
+            : hiddenInput
+        }
+        required={!!root.required}
+        disabled={!!root.disabled}
+        value={root.multiple ? '' : ((root.value as string | null) ?? '')}
+        onChange={() => {}}
+        onInvalid={showInvalid}
+        onFocus={({ currentTarget }) =>
+          (currentTarget.previousElementSibling as HTMLElement).focus()
+        }
+      />
+    ),
+  }),
+  Positioner: kit.part('Positioner'),
+  Popup: kit.part('Popup'),
+  Input: kit.part('Input'),
+  Clear: kit.part('Clear'),
+  Empty: kit.part('Empty'),
+  List: kit.part('List'),
+  Item: kit.part('Item'),
+  ItemText: kit.part('ItemText'),
+  ItemIndicator: kit.part('ItemIndicator'),
+} as unknown as Omit<typeof SelectPrimitive, 'Root'> & {
+  Root<Value>(props: SelectPrimitive.Root.Props<Value, boolean> & { filter?: string }): ReactNode;
+};
 
 export interface SelectOption<Value extends string = string> {
   value: Value;
@@ -49,15 +102,18 @@ export default function Select<Value extends string>({
   ...props
 }: SelectProps<Value>) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const [align, setAlign] = useState<'start' | 'end'>('start');
-  const { contains } = SelectPrimitive.useFilter();
+  const { id, 'aria-describedby': describedBy } = useField({});
   const search = `Search ${filter}`;
   const known = value || options.some((option) => option.value === '');
   const selectedLabel = options.find((option) => option.value === value)?.label;
   const count = multiple ? value.length : 0;
-  const select = (
-    <SelectPrimitive.Root<Value, boolean>
+  return (
+    <parts.Root<Value>
       {...props}
+      filter={filter}
+      inputRef={id ? input : undefined}
       items={options}
       onOpenChange={(open, details) => {
         if (open && trigger.current) {
@@ -73,7 +129,7 @@ export default function Select<Value extends string>({
       }}
     >
       <Tooltip content={title ?? selectedLabel}>
-        <SelectPrimitive.Trigger
+        <parts.Trigger
           ref={trigger}
           data-size={size}
           className={cn(
@@ -83,7 +139,9 @@ export default function Select<Value extends string>({
             className,
           )}
           aria-label={ariaLabel && count > 0 ? `${ariaLabel} (${count})` : ariaLabel}
+          id={id}
           aria-labelledby={labelledBy}
+          aria-describedby={describedBy}
         >
           {icon}
           {multiple ? (
@@ -92,61 +150,49 @@ export default function Select<Value extends string>({
               {count > 0 && <span className="select-count">{count}</span>}
             </>
           ) : (
-            <SelectPrimitive.Value placeholder={placeholder} />
+            <span>{selectedLabel ?? (value || placeholder)}</span>
           )}
           <CaretDownIcon size="xs" />
-        </SelectPrimitive.Trigger>
+        </parts.Trigger>
       </Tooltip>
-      <SelectPrimitive.Portal>
-        <SelectPrimitive.Positioner
+      <parts.Portal>
+        <parts.Positioner
           alignItemWithTrigger={false}
           align={align}
           sideOffset={6}
           collisionPadding={12}
         >
-          <SelectPrimitive.Popup data-size={size} className="menu select-popup">
+          <parts.Popup data-size={size} className="menu select-popup">
             {filter && (
               <>
                 <div className="select-filter">
                   <MagnifyingGlassIcon size="sm" />
-                  <SelectPrimitive.Input aria-label={search} placeholder={search} />
-                  <SelectPrimitive.Clear render={<Button variant="ghost" square size="sm" />}>
+                  <parts.Input aria-label={search} placeholder={search} />
+                  <parts.Clear render={<Button variant="ghost" square size="sm" />}>
                     <XIcon size="sm" />
-                  </SelectPrimitive.Clear>
+                  </parts.Clear>
                 </div>
-                <SelectPrimitive.Empty className="select-empty">
-                  No {filter} found.
-                </SelectPrimitive.Empty>
+                <parts.Empty className="select-empty">No {filter} found.</parts.Empty>
               </>
             )}
-            <SelectPrimitive.List className="select-list">
+            <parts.List className="select-list">
               {options.map(({ value, label, keywords }) => (
-                <SelectPrimitive.Item
+                <parts.Item
                   key={value}
                   value={value}
                   label={keywords ? `${label} ${keywords}` : label}
                   className="menu-item select-item"
                 >
-                  <SelectPrimitive.ItemText>{label}</SelectPrimitive.ItemText>
-                  <SelectPrimitive.ItemIndicator className="select-check">
+                  <parts.ItemText>{label}</parts.ItemText>
+                  <parts.ItemIndicator className="select-check">
                     <CheckIcon size="sm" />
-                  </SelectPrimitive.ItemIndicator>
-                </SelectPrimitive.Item>
+                  </parts.ItemIndicator>
+                </parts.Item>
               ))}
-            </SelectPrimitive.List>
-          </SelectPrimitive.Popup>
-        </SelectPrimitive.Positioner>
-      </SelectPrimitive.Portal>
-    </SelectPrimitive.Root>
-  );
-  return filter ? (
-    <SelectPrimitive.FilterProvider
-      autoHighlight
-      filter={(text, query) => query.split(/\s+/).every((word) => contains(text, word))}
-    >
-      {select}
-    </SelectPrimitive.FilterProvider>
-  ) : (
-    select
+            </parts.List>
+          </parts.Popup>
+        </parts.Positioner>
+      </parts.Portal>
+    </parts.Root>
   );
 }

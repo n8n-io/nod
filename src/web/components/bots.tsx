@@ -12,7 +12,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
-import { ContextMenu } from '@base-ui/react/context-menu';
 import type { Activity, Schedule, Task } from '../../shared/contracts';
 import { botEmojis, pickBotName, type BotOpenSource } from '../../shared/bot-profile';
 import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
@@ -33,9 +32,10 @@ import { NodAvatar, BotAvatar } from './bot-avatar';
 import { LiveLine } from './live-line';
 import { sidebarItems } from '../lib/navigation';
 import { Button } from '../ui/button';
-import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Dialog, DialogContent, DialogTitle, loadDialog } from '../ui/dialog';
 import { Loading } from '../ui/loading';
 import { ActionMenuItem, ActionMenuPopup } from '../ui/action-menu';
+import { ContextMenu } from '../ui/menu';
 import { sortSchedules, sortWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import { usePageData } from '../hooks/use-page-data';
@@ -48,15 +48,21 @@ const DesktopUpdateButton = lazy(() =>
 );
 
 const EditBotDialog = lazy(() =>
-  import('./bot-settings').then((m) => ({ default: m.EditBotDialog })),
+  Promise.all([import('./bot-settings'), loadDialog()]).then(([m]) => ({
+    default: m.EditBotDialog,
+  })),
 );
 const CreateBotDialog = lazy(() =>
-  import('./bot-settings').then((m) => ({ default: m.CreateBotDialog })),
+  Promise.all([import('./bot-settings'), loadDialog()]).then(([m]) => ({
+    default: m.CreateBotDialog,
+  })),
 );
 const BotPanelContent = lazy(() =>
   import('./bot-settings').then((m) => ({ default: m.BotPanelContent })),
 );
-const WorkDialog = lazy(() => import('./work-dialog'));
+const WorkDialog = lazy(() =>
+  Promise.all([import('./work-dialog'), loadDialog()]).then(([m]) => m),
+);
 
 function plain(event: MouseEvent) {
   return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);

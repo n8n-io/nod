@@ -61,9 +61,9 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
     };
   }, [opened, ChatSearch]);
   useLayoutEffect(() => {
-    if (!opened || !ChatSearch || composing || !selection.current || !input.current) return;
+    if (!opened || !ChatSearch || composing || !input.current) return;
     input.current.focus({ preventScroll: true });
-    input.current.setSelectionRange(...selection.current);
+    if (selection.current) input.current.setSelectionRange(...selection.current);
     selection.current = null;
   }, [opened, ChatSearch, composing]);
   const previousFocus = useRef<HTMLElement | null>(null);

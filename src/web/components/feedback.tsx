@@ -7,7 +7,6 @@ import {
   type DragEvent,
   type FormEvent,
 } from 'react';
-import { Toast } from '@base-ui/react/toast';
 import { CheckIcon, CopyIcon, PaperclipIcon, PaperPlaneTiltIcon, XIcon } from '../ui/icons';
 import {
   feedbackAttachmentAccept,
@@ -40,8 +39,8 @@ import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics'
 import { FeedbackEditor, type FeedbackEditorHandle } from './feedback-editor';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
-import { Toggle } from '@base-ui/react/toggle';
-import { ToggleGroup } from '@base-ui/react/toggle-group';
+import { Toggle, ToggleGroup } from '../ui/toggle';
+import { Toast, Toaster, createToaster } from '../ui/toast';
 import './feedback.css';
 import './editor-formatting.css';
 
@@ -81,20 +80,7 @@ function sameDraft(first: FeedbackDraft, second: FeedbackDraft | null) {
   );
 }
 
-const feedbackToasts = Toast.createToastManager();
-
-function FeedbackToasts() {
-  const { toasts } = Toast.useToastManager();
-  return toasts.map((toast) => (
-    <Toast.Root key={toast.id} toast={toast} className="feedback-toast">
-      <CheckIcon aria-hidden="true" />
-      <Toast.Description render={<span />} />
-      <Toast.Close aria-label="Dismiss notification">
-        <XIcon aria-hidden="true" />
-      </Toast.Close>
-    </Toast.Root>
-  ));
-}
+const feedbackToasts = createToaster();
 
 export function FeedbackDialog(props: FeedbackDialogProps) {
   return <FeedbackDraftDialog key={props.ownerId} {...props} />;
@@ -1064,13 +1050,17 @@ function FeedbackDraftDialog({
           </form>
         </DialogContent>
       </Dialog>
-      <Toast.Provider toastManager={feedbackToasts}>
-        <Toast.Portal>
-          <Toast.Viewport>
-            <FeedbackToasts />
-          </Toast.Viewport>
-        </Toast.Portal>
-      </Toast.Provider>
+      <Toaster toaster={feedbackToasts}>
+        {(toast) => (
+          <Toast.Root key={toast.id} toast={toast} className="feedback-toast">
+            <CheckIcon aria-hidden="true" />
+            <Toast.Description render={<span />} />
+            <Toast.Close aria-label="Dismiss notification">
+              <XIcon aria-hidden="true" />
+            </Toast.Close>
+          </Toast.Root>
+        )}
+      </Toaster>
     </>
   );
 }

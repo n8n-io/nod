@@ -9,7 +9,6 @@ overrides:
   css-what@<8.1.0: 8.1.0
   domutils@<4.1.2: 4.1.2
   glob@<14.0.9: 14.0.9
-  hast-util-raw@<9.2.2: 9.2.2
   htmlparser2@<10.1.0: 10.1.0
   linkedom@<0.18.15: 0.18.15
   minimatch@<11.0.22: 11.0.22

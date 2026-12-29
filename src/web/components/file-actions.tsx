@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Popover } from '@base-ui/react/popover';
 import { CopyIcon, DownloadSimpleIcon, ListBulletsIcon, PlusIcon } from '../ui/icons';
 import type { Artifact } from '../../shared/contracts';
 import type { Bot } from '../lib/bots';
@@ -13,6 +12,7 @@ import { Button, ButtonLink } from '../ui/button';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { attachmentKind, textPreviewBytes } from '../lib/attachment-kind';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
+import { Popover } from '../ui/popover';
 import { exportFile, exportFormats, tabSeparated } from '../lib/convert';
 
 export const AttachTargets = createContext<{

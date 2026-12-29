@@ -1,7 +1,7 @@
 import { Tooltip } from '../ui/tooltip';
 import { lazy, Suspense, useEffect, useRef } from 'react';
-import { Toggle } from '@base-ui/react/toggle';
-import { Toolbar } from '@base-ui/react/toolbar';
+import { Toggle } from '../ui/toggle';
+import { Toolbar, ToolbarButton } from '../ui/toolbar';
 import { PlusIcon } from '../ui/icons';
 import { reactionEmoji } from '../../shared/emoji';
 import { reactionName } from './message/reactions';
@@ -43,23 +43,23 @@ export default function ReactionPicker({
       </Suspense>
     );
   return (
-    <Toolbar.Root className="chat-reaction-strip" aria-label="Quick reactions" ref={strip}>
+    <Toolbar className="chat-reaction-strip" aria-label="Quick reactions" ref={strip}>
       {commonReactions.map((emoji) => (
         <Tooltip key={emoji} content={reactionName(emoji)}>
-          <Toolbar.Button
+          <ToolbarButton
             render={<Toggle pressed={reactionEmoji(selected ?? '') === emoji} />}
             aria-label={reactionName(emoji)}
             onClick={() => onSelect(emoji, reactionName(emoji))}
           >
             <span aria-hidden="true">{emoji}</span>
-          </Toolbar.Button>
+          </ToolbarButton>
         </Tooltip>
       ))}
       <Tooltip content="More emoji">
-        <Toolbar.Button className="chat-reaction-more" aria-label="More emoji" onClick={onExpand}>
+        <ToolbarButton className="chat-reaction-more" aria-label="More emoji" onClick={onExpand}>
           <PlusIcon aria-hidden="true" />
-        </Toolbar.Button>
+        </ToolbarButton>
       </Tooltip>
-    </Toolbar.Root>
+    </Toolbar>
   );
 }

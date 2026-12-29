@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Combobox } from '@base-ui/react/combobox';
 import { Button } from './button';
 import { CheckIcon, CaretDownIcon } from './common-icons';
-import { Field } from './field';
+import { Field, useField } from './field';
 import { formatClockTime, usesTwelveHourClock, type DateFormat } from '../lib/date-format';
 import './select.css';
 import './time-picker.css';
@@ -28,21 +28,26 @@ function parseTime(text: string, current: string, twelveHour: boolean) {
   return hour < 24 ? `${String(hour).padStart(2, '0')}:${minutes}` : undefined;
 }
 
-export function TimePicker({
-  label,
-  format,
-  value,
-  onChange,
-  disabled,
-  invalid,
-}: {
+interface TimePickerProps {
   label: string;
   format: DateFormat;
   value: string;
   onChange(value: string): void;
   disabled?: boolean;
   invalid?: boolean;
-}) {
+}
+
+export function TimePicker(props: TimePickerProps) {
+  return (
+    <Field label={props.label}>
+      <TimeInput {...props} />
+    </Field>
+  );
+}
+
+function TimeInput({ label, format, value, onChange, disabled, invalid }: TimePickerProps) {
+  const names = useField({});
+  const input = useRef<HTMLInputElement>(null);
   const shown = formatClockTime(value, format);
   const [draft, setDraft] = useState<string>();
   const commit = () => {
@@ -52,70 +57,68 @@ export function TimePicker({
     if (next && next !== value) onChange(next);
   };
   return (
-    <Field label={label}>
-      <Combobox.Root
-        items={[...new Set([...quarterHours, value])].sort()}
-        value={value}
-        onValueChange={(next) => {
-          setDraft(undefined);
-          if (next && next !== value) onChange(next);
-        }}
-        itemToStringLabel={(time) => formatClockTime(time, format)}
-        inputValue={draft ?? shown}
-        onInputValueChange={(text, details) => {
-          if (details.reason === 'input-change') setDraft(text);
-        }}
-        filter={null}
-        disabled={disabled}
-      >
-        <Combobox.InputGroup className="time-picker">
-          <Combobox.Input
-            className="input"
-            aria-invalid={invalid || undefined}
-            onFocus={(event) => event.currentTarget.select()}
-            onBlur={commit}
-            onPaste={(event) => {
-              const text = event.clipboardData.getData('text');
-              const next = /\d[:.]\d\d/.test(text) && parseTime(text, value, false);
-              if (!next) return;
-              event.preventDefault();
-              setDraft(undefined);
-              if (next !== value) onChange(next);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setDraft(undefined);
-              if (
-                event.key === 'Enter' &&
-                !event.currentTarget.hasAttribute('aria-activedescendant')
-              )
-                commit();
-            }}
-          />
-          <Combobox.Trigger
-            render={<Button variant="ghost" square size="sm" />}
-            aria-label={`${label}: show times`}
-          >
-            <CaretDownIcon size="sm" />
-          </Combobox.Trigger>
-        </Combobox.InputGroup>
-        <Combobox.Portal>
-          <Combobox.Positioner sideOffset={6} collisionPadding={12}>
-            <Combobox.Popup className="menu select-popup time-picker-popup">
-              <Combobox.List className="select-list">
-                {(time: string) => (
-                  <Combobox.Item key={time} value={time} className="menu-item select-item">
-                    {formatClockTime(time, format)}
-                    <Combobox.ItemIndicator
-                      className="select-check"
-                      render={<CheckIcon size="sm" />}
-                    />
-                  </Combobox.Item>
-                )}
-              </Combobox.List>
-            </Combobox.Popup>
-          </Combobox.Positioner>
-        </Combobox.Portal>
-      </Combobox.Root>
-    </Field>
+    <Combobox.Root
+      items={[...new Set([...quarterHours, value])].sort()}
+      value={value}
+      onValueChange={(next) => {
+        setDraft(undefined);
+        if (next && next !== value) onChange(next);
+      }}
+      itemToStringLabel={(time) => formatClockTime(time, format)}
+      inputValue={draft ?? shown}
+      onInputValueChange={(text, details) => {
+        if (details.reason === 'input-change') setDraft(text);
+      }}
+      filter={null}
+      inputRef={input}
+      disabled={disabled}
+    >
+      <Combobox.InputGroup className="time-picker">
+        <Combobox.Input
+          {...names}
+          className="input"
+          aria-invalid={invalid || undefined}
+          onFocus={(event) => event.currentTarget.select()}
+          onBlur={commit}
+          onPaste={(event) => {
+            const text = event.clipboardData.getData('text');
+            const next = /\d[:.]\d\d/.test(text) && parseTime(text, value, false);
+            if (!next) return;
+            event.preventDefault();
+            setDraft(undefined);
+            if (next !== value) onChange(next);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setDraft(undefined);
+            if (event.key === 'Enter' && !event.currentTarget.hasAttribute('aria-activedescendant'))
+              commit();
+          }}
+        />
+        <Combobox.Trigger
+          render={<Button variant="ghost" square size="sm" />}
+          aria-label={`${label}: show times`}
+          aria-labelledby={names['aria-labelledby']}
+        >
+          <CaretDownIcon size="sm" />
+        </Combobox.Trigger>
+      </Combobox.InputGroup>
+      <Combobox.Portal>
+        <Combobox.Positioner sideOffset={6} collisionPadding={12}>
+          <Combobox.Popup className="menu select-popup time-picker-popup">
+            <Combobox.List className="select-list">
+              {(time: string) => (
+                <Combobox.Item key={time} value={time} className="menu-item select-item">
+                  {formatClockTime(time, format)}
+                  <Combobox.ItemIndicator
+                    className="select-check"
+                    render={<CheckIcon size="sm" />}
+                  />
+                </Combobox.Item>
+              )}
+            </Combobox.List>
+          </Combobox.Popup>
+        </Combobox.Positioner>
+      </Combobox.Portal>
+    </Combobox.Root>
   );
 }

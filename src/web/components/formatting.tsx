@@ -3,8 +3,8 @@ import type { Editor } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { errorMessage } from '../lib/api';
 import { isPrimaryModifier } from '../lib/navigation';
-import { Popover } from '@base-ui/react/popover';
 import { Notice } from '../ui/notice';
+import { loadPopover, Popover } from '../ui/popover';
 import { EditorLink } from './editor-link';
 
 export type FormattingCommand = 'link' | 'focus';
@@ -45,8 +45,8 @@ export function EditorFormatting({
       controls.dismissed = false;
       if (controls.open || loading || failed || !selected()) return;
       loading = true;
-      void import('./editor-formatting').then(
-        (module) => {
+      void Promise.all([import('./editor-formatting'), loadPopover()]).then(
+        ([module]) => {
           if (mounted) setMenu(() => module.FormattingMenu);
         },
         (cause) => {

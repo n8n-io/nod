@@ -1,6 +1,6 @@
-import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { cva, type VariantProps } from 'class-variance-authority';
-import type { ComponentProps, ReactElement } from 'react';
+import type { ComponentProps, KeyboardEvent, ReactElement, SyntheticEvent } from 'react';
+import type { PreventableEvent } from './props';
 import { Tooltip, type TooltipProps } from './tooltip';
 
 export type Size = 'sm' | 'md' | 'lg';
@@ -46,11 +46,36 @@ function split<Props extends ButtonStyle & { className?: string; title?: string 
   };
 }
 
+const ignore = (event: PreventableEvent) => event.preventBaseUIHandler?.();
+const block = (event: SyntheticEvent) => {
+  event.preventDefault();
+  ignore(event);
+};
+const focusableDisabled = {
+  'aria-disabled': true,
+  onClick: block,
+  onPointerDown: block,
+  onMouseDown: ignore,
+  onKeyUp: ignore,
+  onKeyDown: (event: KeyboardEvent) => (event.key === 'Tab' ? ignore : block)(event),
+};
+
 export function Button(
   options: ComponentProps<'button'> & ButtonStyle & { focusableWhenDisabled?: boolean },
 ) {
-  const { props, withTooltip } = split(options);
-  return withTooltip(<ButtonPrimitive focusableWhenDisabled={!!options.title} {...props} />);
+  const {
+    props: { disabled, focusableWhenDisabled = !!options.title, ...props },
+    withTooltip,
+  } = split(options);
+  return withTooltip(
+    <button
+      type="button"
+      tabIndex={0}
+      {...props}
+      {...(disabled && { 'data-disabled': '' })}
+      {...(disabled && focusableWhenDisabled ? focusableDisabled : { disabled })}
+    />,
+  );
 }
 
 export function ButtonLink(options: ComponentProps<'a'> & ButtonStyle) {

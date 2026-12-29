@@ -3293,6 +3293,7 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   const { PauseSwitch, PlanToast, ScheduleEditor, useDirectChange } =
     await import('../src/web/components/plan-controls.tsx');
   const { DeletePlan } = await import('../src/web/components/delete-plan.tsx');
+  await (await import('../src/web/ui/dialog.tsx')).loadDialog();
   t.mock.timers.enable({ apis: ['setTimeout'] });
   pageDataCache.clear();
   pageDataCache.update('/api/schedules', () => [schedule]);
@@ -3326,9 +3327,9 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     ),
   );
   const click = async (selector: string) => {
-    const button = dom.window.document.querySelector<HTMLButtonElement>(selector);
-    assert.ok(button);
-    await act(async () => button.click());
+    const button = () => dom.window.document.querySelector<HTMLButtonElement>(selector);
+    await waitFor(() => !!button(), selector);
+    await act(async () => button()!.click());
   };
   const buttonByText = (label: string) =>
     [...dom.window.document.querySelectorAll<HTMLButtonElement>('button')].find(
@@ -3495,8 +3496,11 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   current = { ...schedule, title: 'Changed elsewhere', revision: 2 };
   mutationDelay = 0;
   await click('button[aria-label="Edit schedule Delayed schedule"]');
-  const title = dom.window.document.querySelector<HTMLInputElement>('.schedule-editor-form input');
-  assert.ok(title);
+  await waitFor(
+    () => !!dom.window.document.querySelector('.schedule-editor-form input'),
+    'the schedule editor',
+  );
+  const title = dom.window.document.querySelector<HTMLInputElement>('.schedule-editor-form input')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(
       title,

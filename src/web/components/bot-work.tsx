@@ -1,7 +1,6 @@
 import { useContext, type ReactNode } from 'react';
 import { ChatBots } from '../lib/bots';
 import { BotAvatar } from './bot-avatar';
-import Markdown from 'react-markdown';
 import type { Schedule, Task } from '../../shared/contracts';
 import { taskHeadline, taskLabels } from '../../shared/task-status';
 import { usePageData } from '../hooks/use-page-data';
@@ -11,6 +10,7 @@ import { schedulesPath } from '../lib/schedule-reconciliation';
 import { CalendarDotsIcon, CheckIcon, CaretRightIcon, ListChecksIcon } from '../ui/common-icons';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
+import { PlainLine } from './plain-line';
 import './bot-work.css';
 
 export type WorkView =
@@ -87,9 +87,7 @@ export function WorkRow({
         <span className="work-row-title">{title}</span>
         {line && (
           <span className="work-row-line">
-            <Markdown allowedElements={[]} unwrapDisallowed>
-              {line}
-            </Markdown>
+            <PlainLine text={line} />
           </span>
         )}
       </span>

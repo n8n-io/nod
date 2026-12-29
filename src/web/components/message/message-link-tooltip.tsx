@@ -1,39 +1,32 @@
-import { useId, useRef, useState, type ComponentProps } from 'react';
-import { PreviewCard } from '@base-ui/react/preview-card';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { post } from '../../lib/api';
 import { ArrowUpRightIcon } from '../../ui/common-icons';
+import { PreviewCard, PreviewCardPortal, useClosePreviewCard } from '../../ui/preview-card';
 import './message-link-tooltip.css';
 
 function opened(url: string, source: 'text' | 'tooltip') {
   void post('/api/link-preview/opened', { url, source }).catch(() => undefined);
 }
 
-export function useMessageLinkPreview() {
-  const [handle] = useState(() => PreviewCard.createHandle<string>());
-  return { handle, id: useId() };
-}
-
-type LinkPreview = ReturnType<typeof useMessageLinkPreview>;
-
 export function MessageExternalLink({
   preview,
   href,
   ...props
-}: Omit<ComponentProps<'a'>, 'href'> & { preview: LinkPreview; href: string }) {
+}: Omit<ComponentProps<'a'>, 'href'> & { preview: string; href: string }) {
+  const close = useClosePreviewCard();
   return (
     <PreviewCard.Trigger
       {...props}
       href={href}
-      handle={preview.handle}
       payload={href}
       delay={100}
       closeDelay={250}
       onClick={() => {
         opened(href, 'text');
-        preview.handle.close();
+        close();
       }}
       render={({ children, ...triggerProps }, state) => (
-        <a {...triggerProps} aria-describedby={state.open ? preview.id : undefined}>
+        <a {...triggerProps} aria-describedby={state.open ? preview : undefined}>
           {children}
         </a>
       )}
@@ -41,7 +34,7 @@ export function MessageExternalLink({
   );
 }
 
-export function MessageLinkTooltip({ preview }: { preview: LinkPreview }) {
+export function MessageLinkCard({ id, children }: { id: string; children: ReactNode }) {
   const [shown, setShown] = useState<{ open: boolean; trigger: string | null }>({
     open: false,
     trigger: null,
@@ -49,7 +42,6 @@ export function MessageLinkTooltip({ preview }: { preview: LinkPreview }) {
   const card = useRef<HTMLDivElement>(null);
   return (
     <PreviewCard.Root
-      handle={preview.handle}
       open={shown.open}
       triggerId={shown.trigger}
       onOpenChange={(open, details) => {
@@ -64,33 +56,32 @@ export function MessageLinkTooltip({ preview }: { preview: LinkPreview }) {
         setShown({ open, trigger });
       }}
     >
-      {({ payload }) =>
-        payload && (
-          <PreviewCard.Portal>
-            <PreviewCard.Positioner side="top" align="start" sideOffset={6} collisionPadding={8}>
-              <PreviewCard.Popup
-                ref={card}
-                id={preview.id}
-                data-analytics-private
-                className="tooltip-surface message-link-tooltip"
-                render={
-                  <a
-                    href={payload}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    referrerPolicy="no-referrer"
-                    tabIndex={-1}
-                    onClick={() => opened(payload, 'tooltip')}
-                  />
-                }
-              >
-                <span>{payload}</span>
-                <ArrowUpRightIcon size="sm" />
-              </PreviewCard.Popup>
-            </PreviewCard.Positioner>
-          </PreviewCard.Portal>
-        )
-      }
+      {children}
+      <PreviewCardPortal>
+        {(href: string) => (
+          <PreviewCard.Positioner side="top" align="start" sideOffset={6} collisionPadding={8}>
+            <PreviewCard.Popup
+              ref={card}
+              id={id}
+              data-analytics-private
+              className="tooltip-surface message-link-tooltip"
+              render={
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  referrerPolicy="no-referrer"
+                  tabIndex={-1}
+                  onClick={() => opened(href, 'tooltip')}
+                />
+              }
+            >
+              <span>{href}</span>
+              <ArrowUpRightIcon size="sm" />
+            </PreviewCard.Popup>
+          </PreviewCard.Positioner>
+        )}
+      </PreviewCardPortal>
     </PreviewCard.Root>
   );
 }

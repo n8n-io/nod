@@ -7709,6 +7709,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         'KeyboardEvent',
         'CustomEvent',
         'DOMParser',
+        'AbortController',
+        'AbortSignal',
       ])
         globalThis[name] = dom.window[name];
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator });
@@ -8779,7 +8781,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await microphoneSettings();
         assert.equal(microphoneRequests.length, beforeDiscovery);
         assert.equal(document.querySelectorAll('[role="menuitemradio"]').length, 0);
-        assert.ok(document.querySelector('[role="menu"]').contains(document.activeElement));
+        await settle(() => document.querySelector('[role="menu"]')?.contains(document.activeElement));
         await click('Allow microphone access');
         assert.equal(microphoneRequests.length, beforeDiscovery + 1);
         await click('Allow microphone access');

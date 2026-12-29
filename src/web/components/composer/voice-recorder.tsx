@@ -1,9 +1,6 @@
 import { Tooltip } from '../../ui/tooltip';
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ContextMenu } from '@base-ui/react/context-menu';
-import { Menu } from '@base-ui/react/menu';
-import { Popover } from '@base-ui/react/popover';
-import { Meter } from '@base-ui/react/meter';
+import { Meter } from '../../ui/meter';
 import type { useVoiceRecorder } from './use-voice-recorder';
 import {
   CircleNotchIcon,
@@ -15,6 +12,8 @@ import {
 } from '../../ui/common-icons';
 import { Button } from '../../ui/button';
 import { ActionMenuItem, ActionMenuPopup, ActionMenuRadioItem } from '../../ui/action-menu';
+import { ContextMenu, Menu } from '../../ui/menu';
+import { Popover } from '../../ui/popover';
 import '../audio-player.css';
 import './voice-recorder.css';
 
@@ -328,13 +327,13 @@ export function VoiceRecorder({
             <span className="voice-recorder-time" role="timer" aria-label="Recording duration">
               {recordingTime(elapsed)}
             </span>
-            <Meter.Root
+            <Meter
               className="voice-recorder-level"
               aria-label="Microphone input level"
               value={Math.round(level * 100)}
             >
               <RecordingWaveform levels={[...Array<number>(64).fill(0), ...levels].slice(-64)} />
-            </Meter.Root>
+            </Meter>
           </div>
         ) : (
           <div className="voice-recorder-status" role="status">

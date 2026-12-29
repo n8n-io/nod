@@ -12,7 +12,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { EditorContent } from '@tiptap/react';
-import { Progress } from '@base-ui/react/progress';
+import { Progress } from '../../ui/meter';
 import { openingEditor, takeOpening } from './opening';
 import type { Editor, JSONContent } from '@tiptap/core';
 import {
@@ -1219,14 +1219,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                     </button>
                   </Tooltip>
                   {uploading && (
-                    <Progress.Root
+                    <Progress
                       render={<span />}
                       className={`composer-file-progress${item.state === 'queued' ? ' is-queued' : ''}`}
                       aria-label={`${item.state === 'queued' ? 'Waiting to upload' : 'Uploading'} ${item.name}`}
                       value={null}
                     >
                       <span className="composer-file-progress-bar" />
-                    </Progress.Root>
+                    </Progress>
                   )}
                 </div>
               );

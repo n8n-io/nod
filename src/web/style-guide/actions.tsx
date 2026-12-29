@@ -7,8 +7,8 @@ import {
   PlusIcon,
   TrashIcon,
 } from '../ui/common-icons';
-import { Menu } from '@base-ui/react/menu';
 import { ActionMenu, ActionMenuItem, ActionMenuRadioItem } from '../ui/action-menu';
+import { Menu } from '../ui/menu';
 import { Cell, Grid, Section, StateRow, controlSizes, stateClass } from './parts';
 
 const buttonVariants = ['brand', 'primary', 'secondary', 'ghost', 'destructive'] as const;

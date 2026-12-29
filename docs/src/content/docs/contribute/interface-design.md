@@ -249,13 +249,18 @@ Use `isPrimaryModifier` for Command on macOS and Control on Windows and Linux. G
 
 Use `Tabs` for switching between related panels. Apps and workbook sheets use pills; Settings and diagnostics use the underline variant. The component owns selection, focus and arrow-key navigation. Pages own the content and can refuse a tab change while an edit needs saving. Keep page-specific tab styles to layout and spacing.
 
-Use `ActionMenu` for a button that opens a list of actions or choices. It shares menu spacing, selection, disabled states, keyboard navigation, dismissal and focus return. Menus that open another way, such as the message, microphone, voice and sidebar bot menus, put `ActionMenuPopup` and `ActionMenuItem` inside a Base UI `ContextMenu` or `Menu`. Use `ActionMenuRadioItem` when one choice stays picked. Base UI handles the keyboard, dismissal and focus return, so don't add your own handlers for them.
+Use `ActionMenu` for a button that opens a list of actions or choices. It shares menu spacing, selection, disabled states, keyboard navigation, dismissal and focus return. Menus that open another way, such as the message, microphone, voice and sidebar bot menus, put `ActionMenuPopup` and `ActionMenuItem` inside `ContextMenu` or `Menu` from `ui/menu.tsx`. Use `ActionMenuRadioItem` when one choice stays picked. Base UI handles the keyboard, dismissal and focus return, so don't add your own handlers for them.
 
-Each control lives in its own file under `src/web/ui`, built on the matching Base UI primitive. Import it from that file. Use `Button` for actions and `ButtonLink` for links that look like buttons. A `Button` in a form needs `type="submit"` to submit it.
+Each control lives in its own file under `src/web/ui`. Import it from that file, not from Base UI. Use `Button` for actions and `ButtonLink` for links that look like buttons. A `Button` in a form needs `type="submit"` to submit it.
 
-Use `SegmentedControl` for a short choice where one option is always on, such as a view or a setting, and `FilterChips` to narrow a list to one type. Both build on Base UI's `ToggleGroup` and `Toggle`, which you can use directly for other rows of pressed buttons. The arrow keys move along the row. Use a Base UI `RadioGroup` only when choosing an option doesn't send or move on right away, since its arrow keys pick as they move.
+Dialogs, menus, popovers, selects, link cards, toasts and tooltips are built on Base UI, which loads the first time someone uses one. Until then the trigger is a plain element, and the click, key or long touch that started the load opens the popup when it arrives. Escape cancels only the popup that is loading. If the file cannot load, a notice gives the reason and the next try starts again. Two rules keep this working:
 
-Short confirmations that leave on their own, such as a saved schedule or sent feedback, use a Base UI `Toast` manager, so they pause while hovered or focused and F6 reaches them. Notices that stay until the person acts, such as desktop updates, remain status panels.
+- **Keep the popup's content mounted inside its root.** Pass `open` or `disabled` instead of rendering the content only when the popup is open. The app throws an error when the content is missing.
+- **Export only the parts Nod uses.** The `-kit` files in `src/web/ui` name each Base UI part on its own line, so the build leaves out the rest.
+
+Use `SegmentedControl` for a short choice where one option is always on, such as a view or a setting, and `FilterChips` to narrow a list to one type. Both build on `ToggleGroup` and `Toggle` from `ui/toggle.tsx`, which you can use directly for other rows of pressed buttons. The arrow keys move along the row. Use a radio group only when choosing an option doesn't send or move on right away, since its arrow keys pick as they move.
+
+Short confirmations that leave on their own, such as a saved schedule or sent feedback, use `createToaster` and `Toaster` from `ui/toast.tsx`, so they pause while hovered or focused and F6 reaches them. Notices that stay until the person acts, such as desktop updates, remain status panels.
 
 Confirm a delete, disconnect, reset or discard with `AlertDialog` and `DialogContent` from `ui/dialog.tsx`. A click outside doesn't dismiss it, so the person answers with a button or Escape.
 
@@ -289,6 +294,15 @@ Use `Select` from `ui/select.tsx` for a short list where one option is picked, a
 | Native desktop setup      | Same palette and type scale as the web app                                                                         |
 
 </details>
+
+## Message formatting
+
+Messages are untrusted text, so every path below allows the same elements and link addresses, and nothing in a message runs as HTML.
+
+- **Common Markdown:** `src/web/lib/message-markdown.ts` reads paragraphs, lists, tables, code, links and emphasis. It ships with the chat.
+- **Everything else:** when a message has HTML tags, strikethrough, footnotes or another construct the small reader doesn't cover, `src/web/lib/markdown-parser.ts` loads the full parser. A streamed reply keeps showing its earlier text until the parser arrives.
+
+Both must give the same result. A test in `tests/url-guards.test.ts` compares them on thousands of generated messages, so when you change one reader, run that file. If the small reader can't match the full one for a construct, let it stop there and leave the message to the full parser.
 
 ## Check your change in the running app
 

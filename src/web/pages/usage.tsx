@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Collapsible } from '@base-ui/react/collapsible';
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '../ui/collapsible';
 import { NumberField } from '@base-ui/react/number-field';
 import { CaretRightIcon, DownloadSimpleIcon, CircleNotchIcon, PencilSimpleIcon } from '../ui/icons';
 import {
@@ -585,8 +585,8 @@ function TrustRow({
     ...new Set(entry.actions.filter((action) => !action.read).map((action) => action.label)),
   ];
   return (
-    <Collapsible.Root>
-      <Collapsible.Trigger className="vault-use usage-row">
+    <Collapsible>
+      <CollapsibleTrigger className="vault-use usage-row">
         <span className="vault-use-text">
           <b>{entry.title}</b>
           <span className={entry.error ? 'is-error' : undefined}>
@@ -618,11 +618,11 @@ function TrustRow({
           <span />
         )}
         <CaretRightIcon className="usage-chevron" aria-hidden="true" />
-      </Collapsible.Trigger>
-      <Collapsible.Panel>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
         <TrustLog entry={entry} showCosts={showCosts} format={format} />
-      </Collapsible.Panel>
-    </Collapsible.Root>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 

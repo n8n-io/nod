@@ -19,9 +19,10 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createElement } from 'react';
+import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { prerender } from 'react-dom/static';
+import { JSDOM } from 'jsdom';
 import { createBrowserProxy, publicLookup } from '../src/providers/agent-browser/network.ts';
 import {
   createPublicLinkPreviewProvider,
@@ -30,7 +31,15 @@ import {
 import { previewableUrl, publicMediaUrl } from '../src/shared/link-preview.ts';
 import { MessageQuote, MessageText } from '../src/web/components/message/index.tsx';
 import { connectionUrl } from '../src/web/lib/connection-url.ts';
+import {
+  rehypeLocalLinks,
+  rehypeMessageBreaks,
+  rehypeTextDirection,
+} from '../src/web/lib/markdown.ts';
+import { markdownElements } from '../src/web/lib/markdown-elements.ts';
+import { formatMarkdown, parseMarkdown } from '../src/web/lib/markdown-parser.ts';
 import { messageSetupLinks } from '../src/web/lib/message-links.ts';
+import { readMarkdown } from '../src/web/lib/message-markdown.ts';
 import { ownerAddress, publicHttps } from '../src/providers/discovered/remote.ts';
 import { paymentExplanation, paymentInvitation } from '../src/runtime/communication.ts';
 import {
@@ -45,6 +54,7 @@ async function markup(element: ReturnType<typeof createElement>) {
   const { prelude } = await prerender(element);
   return new Response(prelude).text();
 }
+globalThis.DOMParser = new JSDOM().window.DOMParser;
 const render = (text: string) => markup(createElement(MessageText, { text }));
 
 test(
@@ -474,7 +484,7 @@ test('connection navigation permits secure providers and same-origin app consent
     `${origin}/api/apps/connect/${'b'.repeat(43)}`,
   ]) {
     assert.equal(connectionUrl(hosted, origin), hosted);
-    assert.deepEqual(messageSetupLinks(`[Connect Gmail](${hosted})`, origin), [
+    assert.deepEqual(messageSetupLinks(`[Connect Gmail](${hosted})`, origin, parseMarkdown), [
       { href: hosted, setup: 'app', label: 'Connect Gmail' },
     ]);
   }
@@ -561,6 +571,115 @@ test('chat HTML cannot run scripts, submit forms, load trackers or link to local
   ])
     assert.doesNotMatch(result, expression);
   assert.match(result, /<input(?=[^>]*type="checkbox")(?=[^>]*disabled="")[^>]*>/);
+  const unfinished = await render(
+    '<div title="a\n\nNext <textarea>[one](https://a.example)</textarea> [two](https://b.example) <b onclick="x">end</b>\n\n<!-- three\n\nfour',
+  );
+  assert.match(
+    unfinished,
+    /Next [^]*one[^]*<a [^>]*href="https:\/\/b\.example\/?"[^]*two[^]*<b>end<\/b>/,
+  );
+  assert.doesNotMatch(unfinished, /onclick|a\.example|three|four/);
+});
+
+test('the quick message reader keeps the structure and safe addresses of the full sanitised parser', () => {
+  const blocks = [
+    '\n',
+    '\n',
+    '\n\n',
+    '- ',
+    '1. ',
+    '2) ',
+    '  ',
+    '    ',
+    '> ',
+    '# ',
+    '---',
+    '```\n',
+    '| ',
+  ].concat(['- [x] ', '|\n| - | :-: |\n| ', '\\\n', '  \n', '===', '[a]: /b']);
+  const words = [
+    'word',
+    'a_b_c',
+    '**',
+    '*',
+    '_',
+    '__',
+    '~',
+    '`',
+    '``',
+    '[',
+    ']',
+    '(',
+    ')',
+    '!',
+    '\\',
+    '<',
+  ]
+    .concat([
+      'a < b',
+      '&amp;',
+      'R&D',
+      'שלום',
+      '✅',
+      '8:37',
+      '|',
+      '"t"',
+      'https://example.com/a_(b)',
+      'www.a.test.',
+    ])
+    .concat([
+      'me@a.test',
+      '[x](javascript:alert(1))',
+      '[y](JaVaScRiPt:x)',
+      '[z](data:text/html,x)',
+      '![i](/p)',
+    ])
+    .concat([
+      '[Connect Gmail](/apps?connect=gmail)',
+      '[v](vbscript:x "t")',
+      '![p](data:x)',
+      '<b>',
+      '<b@c>',
+    ])
+    .concat([
+      '[s](//evil.example)',
+      '/api/artifacts/0a-1',
+      '`<script>`',
+      '**bold**',
+      '_em_',
+      '[l](/tasks "t")',
+    ]);
+  let seed = 7;
+  const random = (count: number) => {
+    seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+    return (seed >>> 8) % count;
+  };
+  const options = {
+    components: {
+      a: ({ href, children }: { href?: string; children?: ReactNode }) =>
+        createElement('a', { href }, children),
+    },
+  };
+  const shown = (value: ReactNode) => renderToStaticMarkup(value);
+  let quick = 0;
+  for (let index = 0; index < 6_000; index++) {
+    const pieces = Array.from({ length: 1 + random(9) }, () => {
+      const from = random(5) < 2 ? blocks : words;
+      return from[random(from.length)] + (random(3) ? ' ' : '');
+    });
+    const text = pieces.join('');
+    const tree = readMarkdown(text);
+    if (!tree) continue;
+    quick++;
+    for (const change of [rehypeMessageBreaks, rehypeLocalLinks, rehypeTextDirection])
+      change()(tree);
+    assert.equal(
+      shown(markdownElements(tree, options)),
+      shown(formatMarkdown(text, options)).replace(/ title="[^"]*"/g, ''),
+      JSON.stringify(text),
+    );
+  }
+  assert.ok(quick > 1_500, String(quick));
 });
 
 test('payment explanations cannot add links beside the private approval action', async () => {

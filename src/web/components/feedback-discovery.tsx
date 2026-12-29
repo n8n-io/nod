@@ -1,8 +1,8 @@
 import { useId, useRef } from 'react';
-import { Popover } from '@base-ui/react/popover';
 import { BugIcon, XIcon } from '../ui/common-icons';
 import { BrandMark } from './brand';
 import { Button } from '../ui/button';
+import { Popover } from '../ui/popover';
 import './feedback-discovery.css';
 
 export function FeedbackLauncher({

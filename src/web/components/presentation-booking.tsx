@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Collapsible } from '@base-ui/react/collapsible';
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '../ui/collapsible';
 import { reviewCount, type Presentation } from '../../shared/presentation';
 import { useArtifactDrawer } from './artifact-context';
 import {
@@ -9,8 +9,7 @@ import {
   ArrowSquareOutIcon,
   ArrowsOutSimpleIcon,
 } from '../ui/icons';
-import { Toggle } from '@base-ui/react/toggle';
-import { ToggleGroup } from '@base-ui/react/toggle-group';
+import { Toggle, ToggleGroup } from '../ui/toggle';
 import './presentation-booking.css';
 
 const priceLabel = /price|fare|cost|total|cena|preis|prix|precio|prezzo/i;
@@ -124,7 +123,7 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
     cancelled: 'Cancelled',
   };
   return (
-    <Collapsible.Root
+    <Collapsible
       className="booking-summary"
       render={<section aria-label={venue.name} />}
       open={open}
@@ -162,7 +161,7 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
           )}
         </div>
         {more && (
-          <Collapsible.Panel className="booking-details">
+          <CollapsiblePanel className="booking-details">
             {rest.length > 0 && (
               <dl className="booking-facts">
                 {rest.map((fact, index) => (
@@ -183,7 +182,7 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
                 </ul>
               </div>
             )}
-          </Collapsible.Panel>
+          </CollapsiblePanel>
         )}
         {(venue.url || more) && (
           <div className="booking-actions">
@@ -205,17 +204,17 @@ function VenueCard({ venue, action }: { venue: Venue; action?: ReactNode }) {
                 </a>
               )}
               {more && (
-                <Collapsible.Trigger className="booking-more">
+                <CollapsibleTrigger className="booking-more">
                   {open ? 'Hide details' : 'See details'}
                   <CaretDownIcon size="sm" aria-hidden="true" />
-                </Collapsible.Trigger>
+                </CollapsibleTrigger>
               )}
             </div>
             {venue.url && action}
           </div>
         )}
       </div>
-    </Collapsible.Root>
+    </Collapsible>
   );
 }
 

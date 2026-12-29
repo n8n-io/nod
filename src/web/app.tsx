@@ -21,6 +21,7 @@ import { ComputerNotice } from './components/computer-notice';
 import { DesktopUpdateToast } from './components/desktop-update-toast';
 import { SleepNotice } from './components/sleep-notice';
 import { FeedbackDialog } from './components/feedback-dialog';
+import { loadDialog } from './ui/dialog';
 import type { WorkspaceProps } from './workspace';
 import { createFeedbackCapture } from './lib/feedback-capture';
 import { navigate, replaceNavigation, sidebarItems, subscribeNavigation } from './lib/navigation';
@@ -60,7 +61,9 @@ const BrowserWindow = lazy(() =>
 );
 const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.Privacy })));
 const Onboarding = lazy(() => import('./pages/onboarding/entry'));
-const AccountSettings = lazy(() => import('./pages/settings'));
+const AccountSettings = lazy(() =>
+  Promise.all([import('./pages/settings'), loadDialog()]).then(([m]) => m),
+);
 const SurveyCard = lazy(() =>
   import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),
 );

@@ -8,7 +8,6 @@ import {
   type CSSProperties,
 } from 'react';
 import { Autocomplete } from '@base-ui/react/autocomplete';
-import { Popover } from '@base-ui/react/popover';
 import {
   BrainIcon,
   CheckIcon,
@@ -83,11 +82,19 @@ import { Tooltip } from '../ui/tooltip';
 import { useSettingsDraft } from './settings-drafts';
 import { desktopRuntimeAvailable } from '../lib/desktop';
 import { Button } from '../ui/button';
-import { AlertDialog, Dialog, DialogActions, DialogContent, DialogTitle } from '../ui/dialog';
+import {
+  AlertDialog,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  useDialogReady,
+} from '../ui/dialog';
 import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
+import { Popover } from '../ui/popover';
 import { SearchField } from '../ui/search-field';
 import Select from '../ui/select';
 import './models.css';
@@ -843,6 +850,7 @@ export function ModelSettings() {
     save: saveKey,
     discard: closePanel,
   });
+  const dialogReady = useDialogReady();
   useEffect(() => {
     if (!panel) return;
     const frame = requestAnimationFrame(() => {
@@ -853,7 +861,13 @@ export function ModelSettings() {
       target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [panel?.type, panel && 'provider' in panel ? panel.provider : null, keyForm, !!flow.signIn]);
+  }, [
+    panel?.type,
+    panel && 'provider' in panel ? panel.provider : null,
+    keyForm,
+    !!flow.signIn,
+    dialogReady,
+  ]);
   if (!models.data) return models.loading ? <Loading /> : <Notice>{models.error}</Notice>;
   const data = models.data;
   const connections = data.connections.filter(

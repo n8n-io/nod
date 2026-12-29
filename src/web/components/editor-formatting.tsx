@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Menu } from '@base-ui/react/menu';
-import { Toolbar } from '@base-ui/react/toolbar';
+import { Toolbar, ToolbarButton, ToolbarSeparator } from '../ui/toolbar';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
@@ -18,6 +17,7 @@ import {
 import { formatSelectedText } from '../lib/editor-formatting';
 import { EditorLink } from './editor-link';
 import { Tooltip } from '../ui/tooltip';
+import { Menu } from '../ui/menu';
 import { isPrimaryModifier, shortcutLabel } from '../lib/navigation';
 import './editor-formatting.css';
 
@@ -264,9 +264,9 @@ export function FormattingMenu({
       {panel === 'link' ? (
         <EditorLink editor={editor} closePanel={closePanel} />
       ) : (
-        <Toolbar.Root ref={bar} className="editor-format-bar" aria-label="Text formatting">
+        <Toolbar ref={bar} className="editor-format-bar" aria-label="Text formatting">
           <Tooltip content="Link" shortcut={shortcutLabel('k', mac)}>
-            <Toolbar.Button
+            <ToolbarButton
               className="editor-format-tool"
               aria-label="Link"
               aria-pressed={state.link}
@@ -274,7 +274,7 @@ export function FormattingMenu({
               onClick={openLink}
             >
               <LinkIcon />
-            </Toolbar.Button>
+            </ToolbarButton>
           </Tooltip>
           {(
             [
@@ -290,7 +290,7 @@ export function FormattingMenu({
                 mark === 'underline' && !underlineShortcut ? undefined : shortcutLabel(key, mac)
               }
             >
-              <Toolbar.Button
+              <ToolbarButton
                 className="editor-format-tool"
                 aria-label={label}
                 aria-pressed={state[mark]}
@@ -298,10 +298,10 @@ export function FormattingMenu({
                 onClick={() => editor.chain().focus()[command]().run()}
               >
                 <Icon />
-              </Toolbar.Button>
+              </ToolbarButton>
             </Tooltip>
           ))}
-          <Toolbar.Separator className="editor-format-separator" />
+          <ToolbarSeparator className="editor-format-separator" />
           <Menu.Root
             open={panel === 'styles'}
             modal={false}
@@ -323,7 +323,7 @@ export function FormattingMenu({
                   ?.focus();
             }}
           >
-            <Toolbar.Button
+            <ToolbarButton
               render={<Menu.Trigger />}
               className="editor-style-trigger"
               aria-label="Text style"
@@ -331,7 +331,7 @@ export function FormattingMenu({
             >
               {styles.find(([value]) => value === state.block)?.[1] ?? 'Text'}
               <CaretDownIcon size="sm" />
-            </Toolbar.Button>
+            </ToolbarButton>
             <Menu.Portal container={toolbar}>
               <Menu.Positioner anchor={bar} side="top" align="end" sideOffset={6}>
                 <Menu.Popup
@@ -362,7 +362,7 @@ export function FormattingMenu({
               </Menu.Positioner>
             </Menu.Portal>
           </Menu.Root>
-        </Toolbar.Root>
+        </Toolbar>
       )}
     </BubbleMenu>
   );

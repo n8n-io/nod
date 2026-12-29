@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react';
-import { Menu } from '@base-ui/react/menu';
+import type { Menu as MenuPrimitive } from '@base-ui/react/menu';
 import { clsx as cn } from 'clsx';
 import { CheckIcon } from './common-icons';
+import { Menu } from './menu';
 import './action-menu.css';
 
-type Positioning = Pick<Menu.Positioner.Props, 'align' | 'side' | 'sideOffset' | 'anchor'>;
+type Positioning = Pick<MenuPrimitive.Positioner.Props, 'align' | 'side' | 'sideOffset' | 'anchor'>;
 type Styled<Props> = Omit<Props, 'className'> & { className?: string };
 
 export function ActionMenuPopup({
@@ -15,7 +16,7 @@ export function ActionMenuPopup({
   sideOffset = 8,
   anchor,
   ...props
-}: Styled<Menu.Popup.Props> & Positioning & { label: string }) {
+}: Styled<MenuPrimitive.Popup.Props> & Positioning & { label: string }) {
   return (
     <Menu.Portal>
       <Menu.Positioner
@@ -39,7 +40,7 @@ export function ActionMenuItem({
   className,
   destructive,
   ...props
-}: Styled<Menu.Item.Props> & { destructive?: boolean }) {
+}: Styled<MenuPrimitive.Item.Props> & { destructive?: boolean }) {
   return (
     <Menu.Item
       {...props}
@@ -53,7 +54,7 @@ export function ActionMenuRadioItem({
   className,
   children,
   ...props
-}: Styled<Menu.RadioItem.Props>) {
+}: Styled<MenuPrimitive.RadioItem.Props>) {
   return (
     <Menu.RadioItem closeOnClick {...props} className={cn('menu-item action-menu-item', className)}>
       {children}
@@ -72,9 +73,9 @@ export function ActionMenu({
   align,
   side,
   ...root
-}: Omit<Menu.Root.Props, 'children'> &
+}: Omit<MenuPrimitive.Root.Props, 'children'> &
   Pick<Positioning, 'align' | 'side'> &
-  Pick<Menu.Popup.Props, 'children'> & {
+  Pick<MenuPrimitive.Popup.Props, 'children'> & {
     label: string;
     trigger: ReactElement;
     className?: string;

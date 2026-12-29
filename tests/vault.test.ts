@@ -7,6 +7,7 @@ import { runProcess } from '../src/providers/process.ts';
 import { Vault } from '../src/web/pages/vault.tsx';
 import { Payment } from '../src/web/pages/payment.tsx';
 import { SetupActions } from '../src/web/components/message/setup-link.tsx';
+import { parseMarkdown } from '../src/web/lib/markdown-parser.ts';
 import { messageSetupLinks } from '../src/web/lib/message-links.ts';
 import { paymentInvitation } from '../src/runtime/communication.ts';
 import { VaultItemForm } from '../src/web/components/vault-item-form.tsx';
@@ -1393,7 +1394,8 @@ test(
       assert.equal(first.action, 'Approve payment');
       assert.equal(first.url, `/payments/${(await latest()).id}`);
       const invitation = paymentInvitation(first.url, first.question, first.action);
-      assert.deepEqual(messageSetupLinks(invitation, 'http://localhost:4310'), [
+      globalThis.DOMParser = new JSDOM().window.DOMParser;
+      assert.deepEqual(messageSetupLinks(invitation, 'http://localhost:4310', parseMarkdown), [
         { href: first.url, setup: 'vault', label: first.action },
       ]);
       assert.throws(() =>

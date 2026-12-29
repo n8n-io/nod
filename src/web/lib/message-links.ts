@@ -1,12 +1,4 @@
-import type { Root, RootContent } from 'hast';
-import { unified } from 'unified';
-import remarkParse from 'remark-parse';
-import remarkGfm from 'remark-gfm';
-import remarkRehype from 'remark-rehype';
-import type rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
-import { SKIP, visit } from 'unist-util-visit';
-import { rehypeLocalLinks, remarkLinkDestinations } from './markdown';
+import type { Element, Root, RootContent } from 'hast';
 import { isConnectionBridge } from './connection-url';
 import { safeMessageLink, type SafeLink, type SetupKind } from './safe-link';
 export { safeMessageLink, type SetupKind } from './safe-link';
@@ -36,14 +28,6 @@ export function setupLink(
   };
 }
 
-const setupMarkdown = unified()
-  .use(remarkParse)
-  .use(remarkGfm)
-  .use(remarkLinkDestinations)
-  .use(remarkRehype, { allowDangerousHtml: true });
-const setupParser = setupMarkdown().use(rehypeLocalLinks).use(rehypeSanitize);
-let htmlSetupParser: typeof setupParser | undefined;
-
 export function messageLinkText(children: RootContent[]): string {
   return children
     .map((child) =>
@@ -62,23 +46,24 @@ const setupLinksCache = new Map<
 >();
 const setupLinkCandidate = /\]\(|\]\s*:|:\/\/|<a\b/i;
 
-export function messageSetupLinks(text: string, origin: string, raw?: typeof rehypeRaw) {
+export function messageSetupLinks(text: string, origin: string, read: (text: string) => Root) {
   if (!setupLinkCandidate.test(text)) return [];
-  const cacheKey = `${origin}\0${raw ? 1 : 0}${text}`;
+  const cacheKey = `${origin}\0${text}`;
   const cached = setupLinksCache.get(cacheKey);
   if (cached) return cached.slice();
   const actions = new Map<string, { href: string; setup: SetupKind; label: string }>();
-  const parser = raw
-    ? (htmlSetupParser ??= setupMarkdown().use(raw).use(rehypeLocalLinks).use(rehypeSanitize))
-    : setupParser;
-  const tree = parser.runSync(parser.parse(text)) as Root;
-  visit(tree, 'element', (node) => {
-    if (node.tagName === 'code' || node.tagName === 'pre') return SKIP;
-    if (node.tagName !== 'a' || typeof node.properties.href !== 'string') return;
-    const link = safeMessageLink(node.properties.href, origin);
-    const setup = link && setupLink(link, messageLinkText(node.children));
-    if (setup && !actions.has(setup.href)) actions.set(setup.href, setup);
-  });
+  const collect = (parent: Root | Element) => {
+    for (const node of parent.children) {
+      if (node.type !== 'element' || node.tagName === 'code' || node.tagName === 'pre') continue;
+      if (node.tagName === 'a' && typeof node.properties.href === 'string') {
+        const link = safeMessageLink(node.properties.href, origin);
+        const setup = link && setupLink(link, messageLinkText(node.children));
+        if (setup && !actions.has(setup.href)) actions.set(setup.href, setup);
+      }
+      collect(node);
+    }
+  };
+  collect(read(text));
   const result = Object.freeze([...actions.values()]);
   if (setupLinksCache.size >= 256) setupLinksCache.clear();
   setupLinksCache.set(cacheKey, result);

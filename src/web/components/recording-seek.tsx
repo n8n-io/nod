@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Slider } from '@base-ui/react/slider';
+import { Slider } from '../ui/slider';
 import './recording-seek.css';
 
 export default function RecordingSeek({
@@ -18,18 +18,18 @@ export default function RecordingSeek({
   children: ReactNode;
 }) {
   return (
-    <Slider.Root
+    <Slider
       className="recording-preview-position"
+      controlClassName="recording-preview-seek"
+      label="Seek recording"
+      valueText={label}
       value={Math.min(current, duration)}
       max={duration || 1}
       step={0.05}
       disabled={disabled}
       onValueChange={onSeek}
     >
-      <Slider.Control className="recording-preview-seek">
-        {children}
-        <Slider.Thumb aria-label="Seek recording" getAriaValueText={() => label} />
-      </Slider.Control>
-    </Slider.Root>
+      {children}
+    </Slider>
   );
 }

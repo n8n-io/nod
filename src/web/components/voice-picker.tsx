@@ -1,6 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { Menu } from '@base-ui/react/menu';
-import { Progress } from '@base-ui/react/progress';
+import { Progress } from '../ui/meter';
 import type { SpeechVoice } from '../../shared/speech';
 import {
   CaretDownIcon,
@@ -13,6 +12,7 @@ import { ActionMenuItem, ActionMenuPopup, ActionMenuRadioItem } from '../ui/acti
 import { ModelProviderLogo } from './models';
 import { Button } from '../ui/button';
 import { SearchField } from '../ui/search-field';
+import { Menu } from '../ui/menu';
 
 export const voiceProviderNames = {
   local: 'Free voices',
@@ -332,15 +332,22 @@ export function VoicePicker({
                   </ActionMenuItem>
                 )}
               </div>
-              <Progress.Root
+              <Progress
                 className="voice-download-progress"
                 data-active={downloading}
                 aria-label="Voice download"
                 value={downloading ? progress : null}
-                getAriaValueText={initializing ? () => 'Downloaded. Preparing voices.' : undefined}
+                valueText={initializing ? 'Downloaded. Preparing voices.' : undefined}
               >
-                <Progress.Indicator className="voice-download-bar" />
-              </Progress.Root>
+                <div
+                  className="voice-download-bar"
+                  style={
+                    downloading
+                      ? { insetInlineStart: 0, height: 'inherit', width: `${progress}%` }
+                      : undefined
+                  }
+                />
+              </Progress>
               {preparationError && (
                 <p className="voice-picker-error" role="alert">
                   {preparationError}

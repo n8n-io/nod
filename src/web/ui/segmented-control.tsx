@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
-import { Toggle } from '@base-ui/react/toggle';
-import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { clsx as cn } from 'clsx';
 import { Button, type Size } from './button';
+import { Toggle, ToggleGroup, type ToggleGroupProps } from './toggle';
 import './segmented-control.css';
 
 export function SegmentedControl<Value extends string>({
@@ -13,16 +12,12 @@ export function SegmentedControl<Value extends string>({
   iconOnly = false,
   className,
   ...props
-}: Omit<
-  ToggleGroup.Props<Value>,
-  'value' | 'defaultValue' | 'onValueChange' | 'multiple' | 'children' | 'className' | 'render'
-> & {
+}: Omit<ToggleGroupProps<Value>, 'value' | 'onValueChange' | 'multiple' | 'children'> & {
   value: Value | null;
   options: readonly { value: Value; label: string; icon?: ReactNode }[];
   onValueChange(value: NoInfer<Value>): void;
   size?: Size;
   iconOnly?: boolean;
-  className?: string;
 }) {
   return (
     <ToggleGroup

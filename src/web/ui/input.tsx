@@ -1,20 +1,20 @@
 import type { ComponentProps } from 'react';
-import { Input as InputPrimitive } from '@base-ui/react/input';
 import { clsx as cn } from 'clsx';
 import type { Size } from './button';
+import { useTextField } from './field';
 import { PasswordInput } from './password-input';
 
-export function Input({
-  className,
-  size,
-  variant,
-  ...props
-}: Omit<ComponentProps<'input'>, 'size'> & { size?: Size; variant?: 'ghost' }) {
-  return props.type === 'password' ? (
-    <PasswordInput {...props} size={size} className={className} />
-  ) : (
-    <InputPrimitive
-      {...props}
+type InputProps = Omit<ComponentProps<'input'>, 'size'> & { size?: Size; variant?: 'ghost' };
+
+export function Input(props: InputProps) {
+  const { variant, ...rest } = props;
+  return props.type === 'password' ? <PasswordInput {...rest} /> : <TextInput {...props} />;
+}
+
+function TextInput({ className, size, variant, ...props }: InputProps) {
+  return (
+    <input
+      {...useTextField(props as Parameters<typeof useTextField>[0])}
       data-size={size}
       data-variant={variant}
       className={cn('input', className)}
@@ -23,5 +23,10 @@ export function Input({
 }
 
 export function Textarea({ className, ...props }: ComponentProps<'textarea'>) {
-  return <InputPrimitive render={<textarea {...props} />} className={cn('input', className)} />;
+  return (
+    <textarea
+      {...useTextField(props as Parameters<typeof useTextField>[0])}
+      className={cn('input', className)}
+    />
+  );
 }

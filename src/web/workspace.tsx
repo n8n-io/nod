@@ -1,4 +1,3 @@
-import { plainText } from '../shared/plain-text';
 import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftIcon } from './ui/common-icons';
 import { ChatTop, BotNav, PanelProvider, NewBotDialog, newBot } from './components/bots';
@@ -16,6 +15,7 @@ import type { useAppState } from './hooks/use-app-state';
 import type { Artifact, MessageHistoryPage } from '../shared/contracts';
 import { useChatUnread } from './pages/chat/use-chat-unread';
 import { usePageData } from './hooks/use-page-data';
+import { usePlainText } from './hooks/use-plain-text';
 import { Button } from './ui/button';
 import { Notice } from './ui/notice';
 import { ChatSkeleton } from './pages/chat/chat-skeleton';
@@ -176,10 +176,8 @@ export default function WorkspaceView({
     [state],
   );
   const lastMain = state?.messages.findLast((message) => message.text.trim());
-  const nodLine = useMemo(
-    () => (lastMain ? `${lastMain.role === 'user' ? 'You: ' : ''}${plainText(lastMain.text)}` : ''),
-    [lastMain?.role, lastMain?.text],
-  );
+  const lastLine = usePlainText(lastMain?.text ?? '');
+  const nodLine = `${lastMain?.role === 'user' ? 'You: ' : ''}${lastLine}`;
   const nodWorking = Boolean(
     connected && state?.activity?.some((item) => !item.background && !item.botId),
   );

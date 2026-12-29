@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Toast } from '@base-ui/react/toast';
 import { CircleNotchIcon, PencilSimpleIcon, PlusIcon } from '../ui/icons';
 import type { PhoneOffer, Schedule } from '../../shared/contracts';
 import { Checkbox } from '../ui/checkbox';
@@ -9,6 +8,7 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../ui/dialog'
 import { Field } from '../ui/field';
 import { Input, Textarea } from '../ui/input';
 import { Notice } from '../ui/notice';
+import { Toast, Toaster, createToaster, loadToasts } from '../ui/toast';
 import { PhoneOfferCard } from './phone-offer';
 import Select from '../ui/select';
 import { TimeZonePicker } from '../ui/time-zone-picker';
@@ -54,7 +54,7 @@ type PlanNote = {
   undo?(): void;
   phoneOffer?: PhoneOffer;
 };
-const planToasts = Toast.createToastManager<PlanNote>();
+const planToasts = createToaster<PlanNote>();
 function showToast(value: PlanNote | null) {
   planToasts.close();
   if (value)
@@ -67,46 +67,37 @@ function showToast(value: PlanNote | null) {
     });
 }
 
-function PlanToasts() {
-  const { toasts } = Toast.useToastManager<PlanNote>();
-  return toasts.map((toast) => (
-    <Toast.Root key={toast.id} toast={toast}>
-      <div className={`notice notice-${toast.type}`}>
-        <Toast.Description render={<span />} />
-        {toast.data?.undo && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              showToast(null);
-              toast.data?.undo?.();
-            }}
-          >
-            Undo
-          </Button>
-        )}
-      </div>
-      {toast.data?.phoneOffer && (
-        <PhoneOfferCard
-          offer={toast.data.phoneOffer}
-          path="form"
-          viewKey={toast.id}
-          onAnswered={() => showToast(null)}
-        />
-      )}
-    </Toast.Root>
-  ));
-}
-
 export function PlanToast() {
   useEffect(() => () => showToast(null), []);
   return (
-    <Toast.Provider toastManager={planToasts}>
-      <Toast.Portal>
-        <Toast.Viewport className="plan-toast">
-          <PlanToasts />
-        </Toast.Viewport>
-      </Toast.Portal>
-    </Toast.Provider>
+    <Toaster toaster={planToasts} className="plan-toast">
+      {(toast) => (
+        <Toast.Root key={toast.id} toast={toast}>
+          <div className={`notice notice-${toast.type}`}>
+            <Toast.Description render={<span />} />
+            {toast.data?.undo && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  showToast(null);
+                  toast.data?.undo?.();
+                }}
+              >
+                Undo
+              </Button>
+            )}
+          </div>
+          {toast.data?.phoneOffer && (
+            <PhoneOfferCard
+              offer={toast.data.phoneOffer}
+              path="form"
+              viewKey={toast.id}
+              onAnswered={() => showToast(null)}
+            />
+          )}
+        </Toast.Root>
+      )}
+    </Toaster>
   );
 }
 
@@ -309,12 +300,15 @@ export function ScheduleEditor({
   schedule: Schedule;
   change: ScheduleChange;
 }) {
-  const [editing, setEditing] = useState<Schedule | null>(null);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(schedule);
   return (
     <Dialog
-      open={Boolean(editing)}
-      onOpenChange={(open) => {
-        if (!change.busy) setEditing(open ? { ...schedule } : null);
+      open={open}
+      onOpenChange={(next) => {
+        if (change.busy) return;
+        if (next) setEditing({ ...schedule });
+        setOpen(next);
       }}
     >
       <DialogTrigger
@@ -330,12 +324,10 @@ export function ScheduleEditor({
         <PencilSimpleIcon size="nav" aria-hidden="true" />
         Edit schedule
       </DialogTrigger>
-      {editing && (
-        <DialogContent bare className="schedule-editor-dialog" aria-busy={change.busy}>
-          <DialogTitle>Edit schedule</DialogTitle>
-          <ScheduleEditorForm schedule={editing} change={change} onClose={() => setEditing(null)} />
-        </DialogContent>
-      )}
+      <DialogContent bare className="schedule-editor-dialog" aria-busy={change.busy}>
+        <DialogTitle>Edit schedule</DialogTitle>
+        <ScheduleEditorForm schedule={editing} change={change} onClose={() => setOpen(false)} />
+      </DialogContent>
     </Dialog>
   );
 }
@@ -362,6 +354,7 @@ function ScheduleEditorForm({
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState('');
   const timeZoneLabel = useId();
+  useEffect(loadToasts, []);
   const [nextRun, setNextRun] = useState<string | null>(schedule.nextRun);
   const [previewError, setPreviewError] = useState('');
   const [previewing, setPreviewing] = useState(false);

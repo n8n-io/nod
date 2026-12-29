@@ -1,6 +1,5 @@
 import { Tooltip } from '../ui/tooltip';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { Slider } from '@base-ui/react/slider';
 import {
   DownloadSimpleIcon,
   CircleNotchIcon,
@@ -11,6 +10,7 @@ import {
 import { loadAudioWaveform } from '../lib/audio-waveform';
 import type { ImagePreview } from './attachment-images';
 import { ButtonLink } from '../ui/button';
+import { Slider } from '../ui/slider';
 import './audio-player.css';
 
 function audioTime(seconds: number) {
@@ -169,38 +169,35 @@ export function AudioControls({
           )}
         </button>
       </Tooltip>
-      <Slider.Root
+      <Slider
         className="audio-player-track"
+        controlClassName="audio-player-seek"
+        thumbClassName="audio-player-position"
+        label="Seek audio"
+        valueText={`${audioTime(current)} of ${audioTime(duration)}`}
         value={Math.min(current, duration)}
         max={duration || 1}
         step={0.1}
         disabled={!duration || failed}
         onValueChange={seek}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          seek(current + (event.key === 'ArrowLeft' ? -5 : 5));
+        }}
       >
-        <Slider.Control className="audio-player-seek">
-          <svg viewBox="0 0 320 48" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <clipPath id={clip}>
-                <rect width={320 * progress} height="48" />
-              </clipPath>
-            </defs>
-            <g className="audio-player-bars">{bars}</g>
-            <g className="audio-player-progress" clipPath={`url(#${clip})`}>
-              {bars}
-            </g>
-          </svg>
-          <Slider.Thumb
-            className="audio-player-position"
-            aria-label="Seek audio"
-            getAriaValueText={() => `${audioTime(current)} of ${audioTime(duration)}`}
-            onKeyDown={(event) => {
-              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-              event.preventDefault();
-              seek(current + (event.key === 'ArrowLeft' ? -5 : 5));
-            }}
-          />
-        </Slider.Control>
-      </Slider.Root>
+        <svg viewBox="0 0 320 48" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <clipPath id={clip}>
+              <rect width={320 * progress} height="48" />
+            </clipPath>
+          </defs>
+          <g className="audio-player-bars">{bars}</g>
+          <g className="audio-player-progress" clipPath={`url(#${clip})`}>
+            {bars}
+          </g>
+        </svg>
+      </Slider>
       <div className="audio-player-info">
         <span
           className="audio-player-time"
