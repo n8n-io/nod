@@ -46,6 +46,11 @@ const reflectOp = z.discriminatedUnion('op', [
 ]);
 
 const union = (...lists: string[][]) => [...new Set(lists.flat())].slice(-5);
+const subset = (a: string[], b: string[]) => a.every((key) => b.includes(key));
+const fingerprint = (path: string, group: string[]) =>
+  createHash('sha256')
+    .update(JSON.stringify([path, group]))
+    .digest('hex');
 
 export type Rejection = 'invalid' | 'source' | 'quote' | 'secret' | 'full' | 'stale';
 
@@ -86,28 +91,37 @@ export function applyOps(
     const texts = (items: typeof messages) =>
       [...new Set(items.map(({ text }) => foldQuote(text)))].sort();
     const support = texts(evidence);
-    const citations = evidence.length === cited.length ? support : texts(cited);
+    const citations = texts(cited);
+    const messageIds = [...new Set(cited.map(({ id }) => id))];
     for (const previous of op.replaces) {
       const entry = locate(tree, previous);
       if (!entry || previous === target || (origin === 'inferred' && entry.origin !== 'inferred'))
         continue;
-      const fingerprint = (group: string[]) =>
-        createHash('sha256')
-          .update(JSON.stringify([previous, group]))
-          .digest('hex');
       const correction = {
-        cited: fingerprint(citations),
-        support: support.map((text) => fingerprint([text])),
+        cited: fingerprint(previous, citations),
+        support: support.map((text) => fingerprint(previous, [text])),
+        target: fingerprint(previous, [entry.text]),
+        messages: messageIds,
       };
-      const keys = new Set(correction.support);
-      const legacy = fingerprint(support);
       const repeated = saved.corrections?.some((prior) => {
         if (typeof prior === 'string')
-          return prior === legacy || prior === correction.cited || keys.has(prior);
-        if (prior.cited === correction.cited) return true;
-        if (prior.support.length <= keys.size) return prior.support.every((key) => keys.has(key));
-        const previousKeys = new Set(prior.support);
-        return correction.support.every((key) => previousKeys.has(key));
+          return (
+            prior === correction.cited ||
+            prior === fingerprint(previous, support) ||
+            correction.support.includes(prior)
+          );
+        const known = prior.messages;
+        if (
+          prior.target === correction.target &&
+          known &&
+          evidence.every(({ id }) => !known.includes(id))
+        )
+          return false;
+        return (
+          prior.cited === correction.cited ||
+          subset(prior.support, correction.support) ||
+          subset(correction.support, prior.support)
+        );
       });
       if (repeated) continue;
       const single =

@@ -8,6 +8,7 @@ import { captureSettingChanges } from './analytics-settings.ts';
 import { activeThreadSql } from './history.ts';
 import {
   archive,
+  archiveRecovery,
   area,
   areaEntries,
   find,
@@ -31,7 +32,6 @@ import {
   slug,
   slugFor,
   unsafe,
-  verifiedSuccessor,
   view as memoryView,
   type Area,
   type Entry,
@@ -436,18 +436,11 @@ export function createMemoryService(options: {
       const rewritten = text !== entry.text;
       if (!rewritten && expires === entry.expires && !input.confirm) return false;
       const next: Entry = {
-        area: entry.area,
-        slug: entry.slug,
-        text,
-        ...(!rewritten && entry.corrections ? { corrections: entry.corrections } : {}),
-        ...(!rewritten && entry.abstract ? { abstract: entry.abstract } : {}),
-        ...(!rewritten && entry.fact ? { fact: entry.fact } : {}),
-        ...(!rewritten && entry.quote ? { quote: entry.quote } : {}),
+        ...(rewritten ? { area: entry.area, slug: entry.slug, text, sources: [] } : entry),
         origin: rewritten || input.confirm ? 'stated' : entry.origin,
         updated: now,
         edited: now,
-        sources: rewritten ? [] : entry.sources,
-        ...(expires ? { expires } : {}),
+        expires,
       };
       if (rewritten) {
         duplicate(tree, entry.area, text, entry);
@@ -475,10 +468,10 @@ export function createMemoryService(options: {
       if (!item) fail('This note is no longer in the archive.', 404);
       if (ambiguous) fail('More than one archived version matches this note.', 409);
       const current = locate(tree, input.path);
-      const successor = verifiedSuccessor(tree, item);
-      if (item.reason === 'superseded' && !successor)
+      const { recovery, successor } = archiveRecovery(tree)(item);
+      if (recovery === 'copy')
         fail(
-          'Nod can’t verify a single unchanged replacement for this note. Review your current notes before editing them.',
+          'Nod can’t verify which note replaced this version. Review your current notes before editing them.',
           409,
         );
       duplicate(tree, item.area, item.text, successor);

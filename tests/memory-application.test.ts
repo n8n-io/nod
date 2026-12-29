@@ -3059,7 +3059,7 @@ test('memory corrections keep their evidence, type and dates and do not archive 
   }
 });
 
-test('bringing back a chat correction swaps only the linked note and keeps both versions’ evidence', async () => {
+test('bringing back a chat correction swaps only the linked note and keeps both versions’ evidence', async (t) => {
   const original = entry({
     area: 'preferences',
     slug: 'updates',
@@ -3079,7 +3079,7 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
     sensitive: false,
     replaces: ['preferences/updates'],
   };
-  const corrected = async (ops: unknown[] = [add]) => {
+  const corrected = async (ops: unknown[] = [add], origin: 'stated' | 'inferred' = 'stated') => {
     const memory = createMemoryService({
       pool: {} as pg.Pool,
       ownerId: 'owner',
@@ -3087,8 +3087,8 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
     });
     await memory.edit(
       (tree) => {
-        tree.entries.push(original, other);
-        const result = applyOps(tree, ops, [{ id: ids[1], text: add.quote }], when, 'stated');
+        tree.entries.push({ ...original, origin }, other);
+        const result = applyOps(tree, ops, [{ id: ids[1], text: add.quote }], when, origin);
         assert.deepEqual(result.rejected, []);
       },
       { chat: null },
@@ -3099,12 +3099,45 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
   const current = 'preferences/updates-2';
   const memory = await corrected();
   await memory.restate([{ area: 'preferences', slug: 'updates', text: 'Uses metric units.' }]);
-  const repeat = (id: string) =>
-    memory.edit(
+  const repeat = (id: string, service = memory) =>
+    service.edit(
       (tree) =>
         applyOps(tree, [add], [{ id, text: add.quote }], '2026-01-02T00:00:00.000Z', 'stated'),
       { chat: null },
     );
+  await t.test(
+    'only a fresh correction can replace the same note after it is re-added',
+    async () => {
+      const fresh = await corrected();
+      const { area, slug, text } = original;
+      await fresh.restate([{ area, slug, text }]);
+      await repeat(ids[1], fresh);
+      assert.equal((await fresh.load()).entries.length, 3);
+      await repeat(ids[2], fresh);
+      const saved = await fresh.load();
+      assert.deepEqual(
+        saved.entries.map((item) => item.text),
+        [other.text, add.text],
+      );
+      assert.deepEqual(saved.entries[1].sources, [ids[1], ids[2]]);
+      assert.deepEqual(
+        saved.archive.map((item) => item.text),
+        [text, text],
+      );
+    },
+  );
+  await t.test('older grouped evidence still protects a reused path', async () => {
+    const legacy = await corrected();
+    await legacy.edit((tree) => {
+      const saved = tree.entries.find((item) => pathOf(item) === current)!;
+      saved.corrections = saved.corrections?.map((prior) =>
+        typeof prior === 'string' ? prior : { cited: prior.cited, support: prior.support },
+      );
+    });
+    await legacy.restate([{ area: 'preferences', slug: 'updates', text: 'Uses metric units.' }]);
+    await repeat(ids[2], legacy);
+    assert.ok((await legacy.load()).entries.some((note) => note.text === 'Uses metric units.'));
+  });
   await repeat(ids[2]);
   const repeated = await memory.load();
   assert.equal(repeated.archive.length, 1);
@@ -3165,10 +3198,12 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
     await assert.rejects(service.restore(previous), { statusCode: 409 });
     assert.deepEqual(await service.load(), snapshot);
   };
-  const edited = await corrected();
+  const edited = await corrected([add], 'inferred');
+  await edited.change(current, { confirm: true });
+  await edited.change(current, { expires: '2099-01-01' });
   await edited.change(current, { text: 'Prefers phone calls.' });
-  await refused(edited);
-  await edited.restore({ path: current, archived: (await edited.load()).archive.at(-1)!.archived });
+  await edited.change(current, { text: 'Prefers paper updates.' });
+  assert.equal(archiveView(await edited.load()).at(-1)?.recovery, 'restore');
   await edited.restore(previous);
   const undone = await edited.load();
   assert.deepEqual(
@@ -3177,9 +3212,37 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
   );
   assert.deepEqual(
     undone.archive.map((note) => note.text),
-    ['Prefers phone calls.', add.text],
+    [add.text, 'Prefers phone calls.', 'Prefers paper updates.'],
   );
+  assert.equal(undone.archive[0].expires, '2099-01-01');
+  assert.equal(undone.archive[0].origin, 'stated');
+  assert.deepEqual(undone.archive[0].sources, [ids[1]]);
   assert.notEqual(undone.archive[0].archived, undone.archive[1].archived);
+  await edited.restore({ path: current, archived: undone.archive[0].archived });
+  assert.deepEqual(
+    (await edited.load()).entries.map((note) => note.text),
+    [other.text, add.text],
+  );
+  const archived = await corrected();
+  await archived.archiveNote(current);
+  assert.equal(archiveView(await archived.load()).at(-1)?.recovery, 'restore');
+  await archived.restore(previous);
+  const recovered = await archived.load();
+  assert.deepEqual(
+    recovered.entries.map((note) => note.text),
+    [other.text, original.text],
+  );
+  assert.deepEqual(
+    recovered.archive.map((note) => note.text),
+    [add.text],
+  );
+  const broken = await corrected();
+  await broken.change(current, { text: 'Prefers phone calls.' });
+  await broken.forgetArchived({
+    path: current,
+    archived: (await broken.load()).archive.at(-1)!.archived,
+  });
+  await refused(broken);
   const reused = await corrected();
   await reused.archiveNote(current);
   await reused.restate([{ area: 'preferences', slug: 'updates-2', text: 'Uses metric units.' }]);

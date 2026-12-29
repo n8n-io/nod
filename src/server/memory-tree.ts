@@ -98,6 +98,8 @@ const fingerprint = z.hash('sha256');
 const correction = z.object({
   cited: fingerprint,
   support: z.array(fingerprint).min(1),
+  target: fingerprint.optional(),
+  messages: z.array(id).min(1).optional(),
 });
 const entryFields = z.object({
   area,
@@ -233,10 +235,33 @@ export const slugFor = (tree: Tree, target: Area, text: string) =>
 export const areaEntries = (tree: Tree, target: Area) =>
   tree.entries.filter((entry) => entry.area === target);
 
-export function verifiedSuccessor(tree: Tree, item: Archived) {
-  if (item.reason !== 'superseded' || !item.successor) return;
-  const current = locate(tree, item.by ?? pathOf(item));
-  return current?.revision === item.successor ? current : undefined;
+export function archiveRecovery(tree: Tree) {
+  const revisions = new Map<string, Entry | Archived | undefined>();
+  for (const note of [...tree.entries, ...tree.archive]) {
+    if (note.revision)
+      revisions.set(note.revision, revisions.has(note.revision) ? undefined : note);
+  }
+  return (item: Archived): { recovery: 'restore' | 'copy'; successor?: Entry } => {
+    const seen = new Set<Archived>();
+    let version = item;
+    while (version.reason === 'superseded') {
+      const next = version.successor && revisions.get(version.successor);
+      if (!next || pathOf(next) !== (version.by ?? pathOf(version)) || seen.has(version))
+        return { recovery: 'copy' };
+      if (!('archived' in next)) return { recovery: 'restore', successor: next };
+      seen.add(version);
+      version = next;
+    }
+    if (
+      version !== item &&
+      (version.by ||
+        version.reason === 'duplicate' ||
+        version.reason === 'merged' ||
+        locate(tree, pathOf(version)))
+    )
+      return { recovery: 'copy' };
+    return { recovery: 'restore' };
+  };
 }
 
 export function archive(
@@ -468,6 +493,7 @@ export function view(
   source: (id: string) => MemorySource,
   task: (turn: string | undefined) => string | null = () => null,
 ): Omit<MemoryView, 'addedSkills'> {
+  const recover = archiveRecovery(tree);
   const sources = (entry: Entry) =>
     entry.sources.map((id) => {
       const found = source(id);
@@ -498,8 +524,7 @@ export function view(
       area: entry.area,
       text: entry.text,
       reason: entry.reason,
-      recovery:
-        entry.reason === 'superseded' && !verifiedSuccessor(tree, entry) ? 'copy' : 'restore',
+      recovery: recover(entry).recovery,
       by: entry.by ?? null,
       archived: entry.archived,
       sources: sources(entry),
