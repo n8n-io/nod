@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useTimeout } from '../../hooks/use-timeout';
 import { QRCodeSVG } from 'qrcode.react';
 import type { ChannelLinkStatus, ChannelSetupSummary } from '../../../shared/contracts';
 import { api, errorMessage } from '../../lib/api';
@@ -164,11 +165,7 @@ export function WhatsAppSetup({
     return () => clearTimeout(timer);
   }, [state]);
 
-  useEffect(() => {
-    if (!justLinked) return;
-    const timer = setTimeout(() => setJustLinked(false), 1500);
-    return () => clearTimeout(timer);
-  }, [justLinked]);
+  useTimeout(() => setJustLinked(false), justLinked ? 1500 : null);
 
   useEffect(() => {
     const expiresAt = link?.expiresAt;
