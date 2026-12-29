@@ -2010,8 +2010,6 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   );
   for (const row of outstanding.rows) acknowledged.set(row.message_id, true);
   const withReaction = options.withReaction ?? ((_id, run) => run());
-  let presenceRunning: Promise<void> | undefined;
-  let nextPresence: LiveWork[] | undefined;
   let progressCall: { turnId: string; controller: AbortController } | undefined;
   let presenceCall: { turnIds: string[]; controller: AbortController } | undefined;
   const presenceUnavailable = () =>
@@ -2230,8 +2228,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     );
   }
 
-  async function acknowledgeStep(work: LiveWork[]) {
-    if (!transport.react) return;
+  async function acknowledgeStep(work: LiveWork[], stale: () => boolean) {
     const pending = new Map<string, string | undefined>();
     for (const item of work) {
       if (item.acknowledgedMessageId && item.channel !== 'web')
@@ -2239,7 +2236,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       for (const id of item.receivedMessageIds ?? []) pending.set(id, undefined);
     }
     for (const messageId of new Set([...pending.keys(), ...acknowledged.keys()])) {
-      if (presenceUnavailable() || nextPresence) return;
+      if (stale()) return;
       if (pending.has(messageId) === acknowledged.has(messageId)) continue;
       if (acknowledged.get(messageId) === false) {
         acknowledged.delete(messageId);
@@ -2252,42 +2249,67 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     }
   }
 
-  async function requestPresence() {
-    if (!options.activity || presenceUnavailable()) return;
+  function activityWorker<T>(step: (current: T, stale: () => boolean) => Promise<void>) {
+    let next: T | undefined;
+    let running: Promise<void> | undefined;
+    const stale = () => next !== undefined || Boolean(presenceUnavailable());
+    return {
+      get running() {
+        return running;
+      },
+      get pending() {
+        return next !== undefined;
+      },
+      request(value: T) {
+        if (presenceUnavailable()) return;
+        next = value;
+        if (running) return;
+        const release = options.admission?.enter();
+        if (options.admission && !release) return;
+        running = (async () => {
+          try {
+            while (next !== undefined && !presenceUnavailable()) {
+              const current = next;
+              next = undefined;
+              await step(current, stale).catch((cause) =>
+                logFailure('channel_presence_failed', cause),
+              );
+            }
+          } finally {
+            running = undefined;
+            release?.();
+          }
+        })();
+      },
+    };
+  }
+
+  const acknowledgements = activityWorker(acknowledgeStep);
+  const progress = activityWorker<LiveWork[]>(async (work, stale) => {
+    await progressStep(work);
+    if (!stale()) await presenceStep(work);
+  });
+  const snapshots = activityWorker<'all' | 'reactions'>(async (scope) => {
+    if (!options.activity) return;
     const work = (await options.activity()).filter((item) => !item.background);
     if (presenceUnavailable()) return;
-    nextPresence = work;
     if (progressCall?.turnId && !work.some((item) => item.turnId === progressCall!.turnId))
       progressCall.controller.abort();
     if (presenceCall && !work.some((item) => presenceCall!.turnIds.includes(item.turnId)))
       presenceCall.controller.abort();
-    if (presenceRunning) return;
-    const release = options.admission?.enter();
-    if (options.admission && !release) return;
-    presenceRunning = (async () => {
-      while (nextPresence && !presenceUnavailable()) {
-        const current = nextPresence;
-        nextPresence = undefined;
-        await progressStep(current);
-        if (!nextPresence && !presenceUnavailable()) await presenceStep(current);
-        if (!nextPresence && !presenceUnavailable()) await acknowledgeStep(current);
-      }
-    })()
-      .catch((cause) => logFailure('channel_presence_failed', cause))
-      .finally(() => {
-        presenceRunning = undefined;
-        release?.();
-      });
-  }
-
-  function updatePresence() {
-    void requestPresence().catch((cause) => logFailure('channel_presence_failed', cause));
-  }
+    if (transport.react) acknowledgements.request(work);
+    if (
+      scope === 'all' ||
+      progressCall?.controller.signal.aborted ||
+      presenceCall?.controller.signal.aborted
+    )
+      progress.request(work);
+  });
 
   function drain() {
     if (closed || replacing || options.admission?.paused || options.admission?.closed)
       return Promise.resolve();
-    if (presenceRunning) updatePresence();
+    if (progress.running) snapshots.request('all');
     drainRequested = true;
     if (running) return running;
     const release = options.admission?.enter();
@@ -2338,7 +2360,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             if (outbox) outbox = await attempt(outboxStep);
           }
           await attempt(deliveryNotices);
-          updatePresence();
+          snapshots.request('all');
         }
       } finally {
         lastError = processingFailed
@@ -2350,7 +2372,12 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     })();
     return running;
   }
-  const unsubscribe = options.subscribe(() => void drain(), updatePresence);
+  const unsubscribe = options.subscribe(
+    () => void drain(),
+    () => {
+      if (transport.react && !snapshots.pending) snapshots.request('reactions');
+    },
+  );
   transport.onInput?.(() => void drain());
   const timer = setInterval(() => {
     void drain();
@@ -2364,7 +2391,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     clearInterval(timer);
     unsubscribe();
     await running;
-    await presenceRunning;
+    await Promise.all([snapshots.running, progress.running, acknowledgements.running]);
     await Promise.allSettled(pendingMedia.values());
     await sendFencePool?.end();
     await transport.close();
@@ -2379,7 +2406,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     receiving.abort();
     try {
       await running;
-      await presenceRunning;
+      await Promise.all([snapshots.running, progress.running, acknowledgements.running]);
       await Promise.allSettled(pendingMedia.values());
       await transport.close();
       transport = next;
