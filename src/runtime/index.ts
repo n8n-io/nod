@@ -2,7 +2,12 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
-import { isQuietReply } from '../shared/quiet-reply.ts';
+import {
+  endsWithNoReplyLine,
+  isNoReplyMarker,
+  isQuietReply,
+  mixesNoReply,
+} from '../shared/quiet-reply.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -610,8 +615,16 @@ export function createAgentRuntime(dependencies: {
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
     const isPlaceholder = (value: string) =>
       Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
+    let silenced = false;
+    let quietSends = 0;
+    let heldMarker = false;
+    let heldText = '';
+    let acknowledged = false;
+    const mixesMarker = (value: string) =>
+      Boolean(context.scheduledRun) && mixesNoReply(stripToolMarkup(value));
+    const isSilent = (value: string) => isNoReplyMarker(value) || mixesMarker(value);
     const isQuietNudgeReply = (value: string) => {
-      if (isQuietReply(value)) return true;
+      if (isQuietReply(value) || endsWithNoReplyLine(value)) return true;
       const trimmed = value.trim();
       return (
         trimmed.length <= 160 &&
@@ -653,6 +666,11 @@ export function createAgentRuntime(dependencies: {
       const sameTarget = !replyToMessageId || !lastReplyTo || replyToMessageId === lastReplyTo;
       if (trimmed && !visual && isPlaceholder(trimmed))
         return { delivered: false, presentation: outcome, withheld: true };
+      if (!visual && isNoReplyMarker(trimmed)) {
+        silenced = true;
+        quietSends++;
+        return { delivered: false, presentation: outcome, quiet: true };
+      }
       if (
         (!trimmed && !visual) ||
         (sameTarget && restates(trimmed, lastReply) && (!visual || visual === lastPresentation))
@@ -712,9 +730,15 @@ export function createAgentRuntime(dependencies: {
       return confirmationNotice;
     };
 
-    const flushText = () => {
+    const flushText = (holdMarker = false) => {
       if (bufferedText && !stopped && speaks) {
-        if ((speakNext || owed.length) && (taskStartRevision !== requestRevision || owed.length))
+        const marker = isSilent(streamedText + bufferedText);
+        if (marker && holdMarker) return;
+        if (
+          !marker &&
+          (speakNext || owed.length) &&
+          (taskStartRevision !== requestRevision || owed.length)
+        )
           context.delta(bufferedText, (streamId ??= randomUUID()));
         streamedText += bufferedText;
       }
@@ -727,7 +751,8 @@ export function createAgentRuntime(dependencies: {
       }
       pendingReplies = pendingReplies
         .then(async () => {
-          await deliverReply(text, id);
+          if (mixesMarker(text)) heldText = text;
+          else await deliverReply(text, id);
         })
         .finally(() => {
           if (!persistedStreams.delete(id)) context.delta('', id, true);
@@ -994,11 +1019,17 @@ export function createAgentRuntime(dependencies: {
           )
             taskRecorded = true;
           if (
-            (name === 'send_message' && !(output as ReplyDelivery).withheld) ||
-            name === 'create_audio'
+            name === 'share_file' ||
+            (name === 'react_to_message' &&
+              (params as { reaction?: unknown } | null)?.reaction &&
+              (output as { status?: unknown } | undefined)?.status !== 'skipped')
           )
-            reported = true;
-          if (name === 'send_message' && (output as ReplyDelivery).withheld) lastNote = '';
+            acknowledged = true;
+          const unsent =
+            name === 'send_message' &&
+            ((output as ReplyDelivery).withheld || (output as ReplyDelivery).quiet);
+          if ((name === 'send_message' && !unsent) || name === 'create_audio') reported = true;
+          if (unsent) lastNote = '';
           if (taskAction === 'start' || taskAction === 'reply') {
             if (taskAction === 'reply' || !context.scheduledRun) reported = true;
             taskStartRevision = revision;
@@ -1516,6 +1547,19 @@ export function createAgentRuntime(dependencies: {
           partial?: boolean,
         ) => {
           const chat = !context.taskContext && !handoff;
+          const shown = stripToolMarkup(text);
+          if (
+            context.scheduledRun &&
+            !presentation &&
+            !heldMarker &&
+            (isQuietReply(shown) || endsWithNoReplyLine(shown)) &&
+            !isNoReplyMarker(shown)
+          ) {
+            heldMarker = true;
+            silenced = true;
+            quietSends++;
+            return { delivered: false, presentation: 'none', quiet: true, held: true } as const;
+          }
           const delivery = await deliverReply(text, id, replyToMessageId, presentation, handoff);
           if (delivery.delivered && chat && !partial) {
             spoke = true;
@@ -2004,13 +2048,14 @@ export function createAgentRuntime(dependencies: {
             modelError = undefined;
             modelIncomplete = undefined;
             finalText = context.taskContext ? stripToolMarkup(event.text) : event.text.trim();
-            answered ||= Boolean(finalText);
+            answered ||= Boolean(finalText) && !isSilent(finalText);
+            if ((context.scheduledRun || context.automatic) && isSilent(finalText)) lastNote = '';
           }
           if (stopped || !speaks) return;
           if (event.type === 'text_delta') {
             streamId ??= randomUUID();
             bufferedText += event.text;
-            if (/[.!?\n]\s*$/.test(bufferedText)) flushText();
+            if (/[.!?\n]\s*$/.test(bufferedText)) flushText(true);
           }
           if (event.type === 'final') {
             pendingReplies = pendingReplies.then(() =>
@@ -2143,15 +2188,16 @@ export function createAgentRuntime(dependencies: {
         !scheduleObserved
       ) {
         const undelivered = stripToolMarkup(finalText);
-        const quietEnding = Boolean(undelivered) && isQuietReply(undelivered);
+        const quietEnding = undelivered ? isQuietReply(undelivered) : silenced;
         if (!quietEnding && (undelivered || (!taskRecorded && !scheduleBlocked()))) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
+          const quietSendsBefore = quietSends;
           try {
             await session!.prompt(
               instruct(
-                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.',
+                `${silenced ? 'You ended this scheduled run with text after a send_message that said NO_REPLY, so nothing was sent to the owner.' : 'You ended this scheduled run without calling send_message, so nothing was sent to the owner.'}\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.`,
               ),
               [],
               undefined,
@@ -2178,12 +2224,64 @@ export function createAgentRuntime(dependencies: {
             !scheduleBlocked()
           ) {
             const retryText = nudgeSucceeded ? stripToolMarkup(finalText) : '';
-            const text = (retryText && !isPlaceholder(retryText) ? retryText : '') || undelivered;
-            const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
-            if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
-              silentSchedule = !taskRecorded;
+            const quietSend = quietSends > quietSendsBefore;
+            const text =
+              (retryText && !isPlaceholder(retryText) ? retryText : '') ||
+              (quietSend ? '' : undelivered);
+            const declined = nudgeSucceeded && (text ? isQuietNudgeReply(text) : silenced);
+            const sent =
+              !declined &&
+              text &&
+              !endsWithNoReplyLine(text) &&
+              (await deliverReply(text)).delivered;
+            if (!declined && !sent && !lastReply) silentSchedule = !taskRecorded;
           }
         }
+      }
+      let askedAgain = false;
+      if (
+        coordinator &&
+        !context.automatic &&
+        silenced &&
+        status === 'succeeded' &&
+        !stopped &&
+        !reported &&
+        !acknowledged &&
+        !lastReply &&
+        !lastPresentation
+      ) {
+        askedAgain = true;
+        speakNext = true;
+        await session!.prompt(
+          instruct(
+            'You answered NO_REPLY, which Nod never shows, so the owner has no answer. Answer the owner now: reply in words, or use ask_user when blocked on a necessary question. Do not repeat any action you already took in this turn.',
+          ),
+          [],
+          undefined,
+        );
+        await settlePrompt();
+      }
+      const unsentText = heldText || finalText || (answered || reported ? '' : lastNote);
+      if (
+        speaks &&
+        status === 'succeeded' &&
+        !stopped &&
+        mixesMarker(unsentText) &&
+        !restates(unsentText, lastReply)
+      ) {
+        finalText = '';
+        finalDelivered = false;
+        heldMarker = true;
+        await session!.prompt(
+          instruct(
+            'Your text was not sent to the owner: it contains NO_REPLY, the signal for nothing to send. If nothing needs sending, reply with only NO_REPLY. If the owner needs that text, call send_message with it now: text that contains NO_REPLY reaches the owner only that way. Keep NO_REPLY only where it names something real, such as a sender: the next message is sent as written. Do not repeat any action you already took in this run.',
+          ),
+          [],
+          undefined,
+          scheduled?.stable,
+        );
+        await settlePrompt();
+        lastNote = '';
       }
       if (
         context.taskContext &&
@@ -2195,7 +2293,7 @@ export function createAgentRuntime(dependencies: {
         !taskRecorded &&
         !scheduleObserved &&
         !lastNote &&
-        !finalText
+        (!finalText || isNoReplyMarker(finalText))
       ) {
         try {
           await session!.prompt(
@@ -2222,12 +2320,14 @@ export function createAgentRuntime(dependencies: {
         lastNote
       )
         await deliverReply(lastNote);
+      const unanswered = askedAgain && !reported && !lastReply && !lastPresentation;
       const result =
         context.taskContext &&
         finalText &&
         !finalDelivered &&
         finalText !== lastReply &&
-        !isPlaceholder(finalText)
+        !isPlaceholder(finalText) &&
+        !isSilent(finalText)
           ? finalText
           : undefined;
       const spokenReply = result || lastReply;
@@ -2235,7 +2335,9 @@ export function createAgentRuntime(dependencies: {
         context.taskContext && status === 'succeeded'
           ? finalDelivered
             ? lastReply
-            : finalText
+            : isSilent(finalText)
+              ? ''
+              : finalText
           : '';
       waitingForUser = status !== 'succeeded';
       completed = true;
@@ -2260,6 +2362,11 @@ export function createAgentRuntime(dependencies: {
           status: 'failed',
           error: blocked,
           failure: scheduledReadFailure ? 'connection_service' : 'unknown',
+        };
+      if (status === 'succeeded' && unanswered)
+        return {
+          status: 'failed',
+          error: 'The model gave no answer to the owner, even after Nod asked it again.',
         };
       if (status === 'succeeded' && silentSchedule)
         return {

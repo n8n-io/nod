@@ -1801,6 +1801,13 @@ export function nodTools(
               false,
               p.intent === 'update',
             );
+      if (delivery.quiet)
+        return {
+          ...delivery,
+          message: delivery.held
+            ? 'Not sent yet: this message contains NO_REPLY, the signal for nothing to send. If nothing needs sending, finish with no additional text. If the owner needs this message, call send_message again without the signal. Keep NO_REPLY only where it names something real, such as a sender: the next message is sent as written.'
+            : 'Not sent: NO_REPLY is never shown to the owner. In a scheduled run with nothing to send, finish with no additional text. Otherwise call send_message again with a real answer in words.',
+        };
       if (delivery.withheld)
         return {
           ...delivery,
