@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type pg from 'pg';
-import { approvalOrder, type Stack } from './stack.ts';
+import type { Stack } from './stack.ts';
 import type { UserScript } from './scenario.ts';
 import type { Simulator } from './judge.ts';
-import { replyText } from './trace.ts';
+import { approvalOrder, replyText } from './trace.ts';
 
 export interface Interaction {
   kind:

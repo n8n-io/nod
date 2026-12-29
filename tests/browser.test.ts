@@ -11655,7 +11655,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { AccountSettings } = await import('./src/web/pages/account-settings.tsx');
       const { Apps } = await import('./src/web/pages/apps.tsx');
       const { Scheduled } = await import('./src/web/pages/tasks.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
@@ -12055,7 +12055,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { AccountSettings } = await import('./src/web/pages/account-settings.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       const root = createRoot(document.getElementById('root'));
       const account = { user: { id: 'synthetic-owner', email: null, name: 'Synthetic owner', avatarUrl: null },
@@ -12206,7 +12206,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       document.head.innerHTML = '<style>.settings-scroll { overflow-y: auto; }</style>';
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { AccountSettings } = await import('./src/web/pages/account-settings.tsx');
       const { navigate } = await import('./src/web/lib/navigation.ts');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       let preferences = { quietHoursEnabled: true, quietStart: '22:00', quietEnd: '08:00',
