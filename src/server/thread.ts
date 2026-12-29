@@ -62,7 +62,12 @@ import { SpeechLanguageError, type SpeechService } from './speech.ts';
 import type { GeneratedAudio } from '../ports/speech.ts';
 import type { PreviewImage } from '../ports/link-preview.ts';
 import type { Artifact, MessageReaction, SpeechReplyMode } from '../shared/contracts.ts';
-import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
+import type {
+  BrowserStep,
+  IntegrationAdmission,
+  RuntimeContext,
+  RuntimeResult,
+} from '../ports/agent.ts';
 import { integrationResultSucceeded } from '../ports/integrations.ts';
 import {
   appConfirmation,
@@ -429,7 +434,7 @@ export interface ThreadDependencies {
     turn: TurnRef,
     action: string,
     args: Record<string, unknown>,
-    options: { signal: AbortSignal; admit?: (asks: boolean, read?: boolean) => Promise<void> },
+    options: { signal: AbortSignal; admit?: IntegrationAdmission },
   ) => Promise<unknown>;
   connections?: (
     action: 'list' | 'discover' | 'connect' | 'propose',

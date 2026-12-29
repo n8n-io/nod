@@ -161,10 +161,7 @@ export const approvalCases = inParts(
       }
     >();
     const batchErrors: string[] = [];
-    const parts = new Map<string, { action: string; args: Record<string, unknown> }>();
-    let partsWaiting = 0;
-    let partsArrived = () => {};
-    let partsReady = Promise.resolve();
+    const delegated = new AsyncLocalStorage<FixtureCall>();
     let steering:
       { entered(turnId: string): void; wait: Promise<void>; messages: string[] } | undefined;
     const ids: string[] = [];
@@ -539,15 +536,15 @@ export const approvalCases = inParts(
                   await tool('ask_user').execute({ question });
                   return;
                 }
-                const part = parts.get(
-                  /one part of the owner's request: (\S+)/.exec(text)?.[1] ?? '',
-                );
+                const part = options.ephemeral && delegated.getStore();
                 if (part) {
-                  if (--partsWaiting === 0) partsArrived();
-                  await partsReady;
-                  await tool('apps')
-                    .execute(part)
-                    .catch(() => {});
+                  await (
+                    part.tool === 'files'
+                      ? tool('files').execute({ action: part.action, ...part.args })
+                      : tool('apps').execute(part)
+                  )
+                    .then((result) => results.set(options.turnId, result))
+                    .catch((error: Error) => batchErrors.push(error.message));
                   return;
                 }
                 const batchInstruction =
@@ -572,6 +569,13 @@ export const approvalCases = inParts(
                   }
                   await Promise.allSettled(
                     calls.map((call, index) => {
+                      if (planned.subagents)
+                        return delegated.run(call, () =>
+                          tool('delegate').execute({
+                            title: `${options.turnId}-${index}`,
+                            instruction: 'Run this part.',
+                          }),
+                        );
                       if (call.tool)
                         return tool(call.tool)
                           .execute(
@@ -580,10 +584,7 @@ export const approvalCases = inParts(
                               : { action: call.action, ...call.args },
                           )
                           .catch((error: Error) => batchErrors.push(error.message));
-                      if (!planned.subagents) return tool('apps').execute(call);
-                      const title = `${options.turnId}-${index}`;
-                      parts.set(title, call);
-                      return tool('delegate').execute({ title, instruction: 'Run this part.' });
+                      return tool('apps').execute(call);
                     }),
                   );
                   return;
@@ -7604,17 +7605,28 @@ export const approvalCases = inParts(
           assert.equal((await request('GET', '/api/preferences')).json().localFilesEnabled, true);
           assert.match(text(accepted.json().turnId), /Synthetic contract/);
           await request('PATCH', '/api/preferences', { localFilesEnabled: false });
-          const enableText = `Enable local file access and read contract.txt ${randomUUID()}`;
-          asked.add(enableText);
-          plans.set(enableText, {
+          const readContract = {
             tool: 'files',
             action: 'read',
             args: { path: join(folder, 'contract.txt') },
-          });
-          const enabled = await submitUserMessage(enableText);
-          await waitFor(enabled.turnId, 'succeeded');
-          assert.deepEqual(await approvalsFor(enabled.turnId), []);
+          };
+          const requestRead = async (delegate: boolean) => {
+            const instruction = `Enable local file access and read contract.txt ${randomUUID()}`;
+            asked.add(instruction);
+            if (delegate) batches.set(instruction, { subagents: true, calls: [readContract] });
+            else plans.set(instruction, readContract);
+            const { turnId } = await submitUserMessage(instruction);
+            await waitFor(turnId, 'succeeded');
+            assert.deepEqual(await approvalsFor(turnId), []);
+            return turnId;
+          };
+          const errors = batchErrors.length;
+          await requestRead(true);
+          assert.equal((await request('GET', '/api/preferences')).json().localFilesEnabled, false);
+          assert.match(batchErrors.slice(errors).join('\n'), /parent/);
+          await requestRead(false);
           assert.equal((await request('GET', '/api/preferences')).json().localFilesEnabled, true);
+          assert.match(text(await requestRead(true)), /Synthetic contract/);
           const unnamed = await propose(
             'read',
             { path: `${folder}/sorted/../contract.txt` },

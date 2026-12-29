@@ -26,6 +26,7 @@ import type {
   AgentToolResult,
   BrowserStep,
   Documentation,
+  IntegrationAdmission,
   ModelFailure,
   RuntimeContext,
   RuntimeObservation,
@@ -1453,7 +1454,7 @@ export function createAgentRuntime(dependencies: {
             action: string,
             args: Record<string, unknown>,
             callSignal?: AbortSignal,
-            admit?: (asks: boolean, read?: boolean) => Promise<void>,
+            admit?: IntegrationAdmission,
           ) => {
             const gate = admissions.getStore()?.admit;
             let ranAsRead = false;
@@ -1465,9 +1466,9 @@ export function createAgentRuntime(dependencies: {
                 action,
                 args,
                 callSignal,
-                async (asks: boolean, read?: boolean) => {
+                async (asks, read, effectiveAction) => {
                   if (read && !asks && action !== 'SEARCH_TOOLS') ranAsRead = true;
-                  await admit?.(asks, read);
+                  await admit?.(asks, read, effectiveAction);
                   await gate?.(asks, read);
                 },
                 nestedCalls.getStore(),

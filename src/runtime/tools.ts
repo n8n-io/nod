@@ -1996,12 +1996,17 @@ export function nodTools(
     ...(devices.files
       ? [
           bind<typeof tools.files.parameters>(tools.files, async ({ action, ...args }) => {
+            const fileAction = `LOCAL_FILES_${action.toUpperCase()}`;
             const result = await context.integration(
-              `LOCAL_FILES_${action.toUpperCase()}`,
+              fileAction,
               args,
               signal,
               turn.execution.parentRunId
-                ? async (asks) => {
+                ? async (asks, _read, effectiveAction = fileAction) => {
+                    if (effectiveAction !== fileAction)
+                      throw new Error(
+                        'Local file access is off. Return the access request and path to the parent agent.',
+                      );
                     if (asks)
                       throw new Error(
                         "This file action needs the owner's yes, and a subagent cannot ask. Stop and return it to the parent agent with the paths and what it would change.",
