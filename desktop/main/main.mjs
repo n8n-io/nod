@@ -520,20 +520,23 @@ const lifecycle = createDesktopLifecycle({
         dataRoot: profileRoot,
         resourcesPath: engineRoot,
         signal,
-        onEvent: ({ event, error, details }) =>
+        onEvent: ({ event, repair, error, details }) =>
           void writeDiagnostic(
             [
-              event === 'database_restarted'
-                ? 'Database restarted after it stopped.'
-                : 'Database restart failed.',
+              event === 'repair'
+                ? `Database repaired. ${diagnosticFields({ repair })}`
+                : event === 'database_restarted'
+                  ? 'Database restarted after it stopped.'
+                  : 'Database restart failed.',
               details,
             ]
               .filter(Boolean)
               .join('\n'),
-            { event, ...(error ? { error } : {}) },
+            { event, repair, ...(error ? { error } : {}) },
           ).catch(() => {}),
       });
       knownSecrets.add(database.password);
+      if (database.replaced) void showReplacedDatabase(database).catch(() => {});
       await writeDiagnostic(`Database opened. ${diagnosticFields({ ms: Date.now() - started })}`, {
         event: 'database_ready',
         durationMs: Date.now() - started,
@@ -3920,6 +3923,20 @@ async function finishQuit(complete, failure, update = false) {
       }
     }
   }
+}
+
+async function showReplacedDatabase({ replaced, told }) {
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    message: 'Nod started with a new database.',
+    detail: `Your earlier database is missing files that it needs to open. Nod kept it, with your earlier conversations, in this folder:\n\n${replaced}`,
+    buttons: ['Show folder', 'OK'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response === 0) shell.showItemInFolder(replaced);
+  await told();
 }
 
 async function validateStart() {

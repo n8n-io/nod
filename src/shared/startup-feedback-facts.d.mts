@@ -15,7 +15,6 @@ export type StartupErrorFacts = {
   source?: string;
   command?: string;
   wslCode?: string;
-  library?: string;
   nativeCode?: number;
   nativeDomain?: string;
   drive?: string;

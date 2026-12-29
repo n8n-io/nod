@@ -8484,167 +8484,6 @@ function windowsProgram(imports) {
   return Buffer.concat([header, section]);
 }
 
-test('Windows database failures name the library Windows cannot load from the import tables', async (t) => {
-  const { databaseFailure, toolEnvironment, windowsDatabaseLibraries } =
-    await import('../runtime/database.mjs');
-  const { startupErrorFacts } = await import('../../src/shared/startup-feedback-facts.mjs');
-
-  assert.equal(
-    toolEnvironment('C:\\Nod\\resources\\engine\\postgres\\bin', 'win32', {
-      SYSTEMROOT: 'C:\\Windows',
-    }).PATH,
-    'C:\\Nod\\resources\\engine\\postgres\\bin;C:\\Windows\\System32',
-  );
-
-  const root = await mkdtemp(join(tmpdir(), 'nod-pg-bin-private-user-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const tools = join(root, 'bin');
-  const system = join(root, 'System32');
-  await mkdir(tools);
-  await mkdir(system);
-  for (const name of ['KERNEL32.dll', 'ucrtbase.dll', 'msvcp140.dll'])
-    await writeFile(join(system, name), '');
-  const crt = ['VCRUNTIME140.dll', 'api-ms-win-crt-runtime-l1-1-0.dll', 'KERNEL32.dll'];
-  const bundle = {
-    'initdb.exe': ['libpq.dll', 'icuuc67.dll', ...crt],
-    'pg_ctl.exe': ['libpq.dll', ...crt],
-    'postgres.exe': ['liblz4.dll', 'api-ms-win-core-synch-l1-2-0.dll', ...crt],
-    'libpq.dll': ['libintl-9.dll', ...crt],
-    'libintl-9.dll': ['KERNEL32.dll'],
-    'icuuc67.dll': ['MSVCP140.dll', ...crt],
-    'liblz4.dll': crt,
-    'vcruntime140.dll': ['KERNEL32.dll'],
-    'testplug.dll': ['perl540.dll'],
-  };
-  for (const [file, imports] of Object.entries(bundle))
-    await writeFile(join(tools, file), windowsProgram(imports));
-  const windows = new Set(['kernel32.dll', 'ucrtbase.dll', 'msvcp140.dll']);
-  const options = { tools, system, platform: 'win32' };
-  const dllCause = Object.assign(new Error('Nod runtime command failed (3221225781).'), {
-    exitCode: 3221225781,
-  });
-
-  assert.deepEqual(await windowsDatabaseLibraries(tools, windows), {
-    files: [
-      'initdb.exe',
-      'pg_ctl.exe',
-      'postgres.exe',
-      'libpq.dll',
-      'icuuc67.dll',
-      'vcruntime140.dll',
-      'liblz4.dll',
-      'libintl-9.dll',
-    ],
-    missing: [],
-  });
-  const intactError = await databaseFailure(
-    'NOD_DATABASE_SETUP_FAILED',
-    'Nod could not create its database.',
-    dllCause,
-    options,
-  );
-  assert.equal(intactError.code, 'NOD_DATABASE_SETUP_FAILED');
-  assert.match(intactError.message, /0xC0000135/);
-  assert.deepEqual(startupErrorFacts(intactError), {
-    detailsOmitted: true,
-    class: 'Error',
-    code: 'NOD_DATABASE_SETUP_FAILED',
-    exitCode: 3221225781,
-  });
-
-  await rm(join(tools, 'libintl-9.dll'));
-  const missingDllError = await databaseFailure(
-    'NOD_DATABASE_SETUP_FAILED',
-    'Nod could not create its database.',
-    dllCause,
-    options,
-  );
-  assert.equal(missingDllError.code, 'NOD_DATABASE_RUNTIME_MISSING');
-  assert.equal(missingDllError.cause, dllCause);
-  assert.match(missingDllError.message, /\(libintl-9\.dll\)/);
-  assert.equal(missingDllError.message.includes('nod-pg-bin-private-user'), false);
-  assert.deepEqual(startupErrorFacts(missingDllError), {
-    detailsOmitted: true,
-    class: 'Error',
-    code: 'NOD_DATABASE_RUNTIME_MISSING',
-    exitCode: 3221225781,
-    library: 'libintl-9.dll',
-  });
-  await writeFile(join(tools, 'libintl-9.dll'), windowsProgram(['KERNEL32.dll']));
-
-  await rm(join(tools, 'vcruntime140.dll'));
-  assert.deepEqual((await windowsDatabaseLibraries(tools, windows)).missing, ['vcruntime140.dll']);
-  assert.deepEqual(
-    (await windowsDatabaseLibraries(tools, new Set([...windows, 'vcruntime140.dll']))).missing,
-    [],
-  );
-  assert.deepEqual(
-    (await windowsDatabaseLibraries(tools, new Set(['kernel32.dll', 'msvcp140.dll']))).missing,
-    ['vcruntime140.dll', 'ucrtbase.dll'],
-  );
-  await writeFile(join(tools, 'vcruntime140.dll'), windowsProgram(['KERNEL32.dll']));
-
-  await writeFile(join(tools, 'liblz4.dll'), '');
-  const damagedStartError = await databaseFailure(
-    'NOD_DATABASE_START_FAILED',
-    'Nod could not start its database.',
-    Object.assign(new Error('pg_ctl start failed (1).'), { exitCode: 1 }),
-    { ...options, details: 'postgres log tail' },
-  );
-  assert.equal(damagedStartError.code, 'NOD_DATABASE_RUNTIME_MISSING');
-  assert.match(damagedStartError.message, /\(liblz4\.dll\)/);
-  assert.match(damagedStartError.details, /postgres log tail/);
-  assert.equal(startupErrorFacts(damagedStartError).library, 'liblz4.dll');
-  await writeFile(join(tools, 'liblz4.dll'), windowsProgram(crt));
-
-  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
-    await chmod(join(tools, 'libpq.dll'), 0o000);
-    try {
-      await assert.rejects(windowsDatabaseLibraries(tools, windows), { code: 'EACCES' });
-      const lockedError = await databaseFailure(
-        'NOD_DATABASE_SETUP_FAILED',
-        'Nod could not create its database.',
-        dllCause,
-        options,
-      );
-      assert.equal(lockedError.code, 'NOD_DATABASE_SETUP_FAILED');
-      assert.match(lockedError.message, /0xC0000135/);
-    } finally {
-      await chmod(join(tools, 'libpq.dll'), 0o600);
-    }
-  }
-
-  for (const unreadable of [
-    { tools: join(tools, 'initdb.exe') },
-    { system: join(root, 'missing-system') },
-  ]) {
-    const error = await databaseFailure(
-      'NOD_DATABASE_SETUP_FAILED',
-      'Nod could not create its database.',
-      dllCause,
-      { ...options, ...unreadable },
-    );
-    assert.equal(error.code, 'NOD_DATABASE_SETUP_FAILED');
-    assert.match(error.message, /0xC0000135/);
-  }
-
-  assert.deepEqual((await windowsDatabaseLibraries(join(root, 'removed'), windows)).missing, [
-    'initdb.exe',
-    'pg_ctl.exe',
-    'postgres.exe',
-  ]);
-  for (const library of [
-    'C:\\Users\\private-user\\libintl-9.dll',
-    '../libintl-9.dll',
-    'private-user@example.test.dll',
-    'notes.txt',
-  ])
-    assert.equal(
-      startupErrorFacts({ code: 'NOD_DATABASE_RUNTIME_MISSING', library }).library,
-      undefined,
-    );
-});
-
 test('the Windows build finds every library that PostgreSQL loads and its tools look there first', async (t) => {
   const { toolEnvironment } = await import('../runtime/database.mjs');
   const { missingWindowsLibraries } = await import('../scripts/postgres-binaries.mjs');
@@ -8679,4 +8518,44 @@ test('the Windows build finds every library that PostgreSQL loads and its tools 
   assert.deepEqual((await missing(...windows)).sort(), ['libintl-9.dll', 'vcruntime140.dll']);
   await writeFile(join(tools, 'liblz4.dll'), '');
   await assert.rejects(missing(...windows));
+});
+
+test('the Windows database tools get a path they can open', windowsOnly, async (t) => {
+  const { openDatabase } = await import('../runtime/database.mjs');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'nod-path-')));
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const { ProgramData, SYSTEMROOT } = process.env;
+  t.after(async () => {
+    Object.defineProperty(process, 'platform', platform);
+    for (const [name, value] of Object.entries({ ProgramData, SYSTEMROOT }))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    await rm(root, { recursive: true, force: true });
+  });
+  const tools = join(root, 'engine', 'postgres', 'bin');
+  const seen = join(root, 'seen');
+  await mkdir(tools, { recursive: true });
+  await mkdir(join(root, 'links'));
+  await writeFile(
+    join(tools, 'initdb.exe'),
+    `#!/bin/sh\nprintf %s "$2" > '${seen}'\n[ -s "$8" ] && exit 3\nexit 1\n`,
+    { mode: 0o755 },
+  );
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  Object.assign(process.env, { ProgramData: join(root, 'links'), SYSTEMROOT: root });
+  const short = 'profile';
+  const long = join('p'.repeat(100), 'q'.repeat(100));
+  for (const [name, linked] of [
+    [short, false],
+    [long, true],
+    ['профиль', true],
+  ]) {
+    const dataRoot = join(root, name);
+    await assert.rejects(
+      openDatabase({ dataRoot, resourcesPath: join(root, 'engine') }),
+      (error) => error.cause.exitCode === 3,
+    );
+    const used = await readFile(seen, 'utf8');
+    assert.equal(used.startsWith(join(root, 'links')), linked, name);
+  }
 });

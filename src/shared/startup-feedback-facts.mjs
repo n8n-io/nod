@@ -220,7 +220,6 @@ const sqlState = /^(?:0[0-389ABFLPZ]|2[0-8BDF]|3[489BDF]|4[024]|5[34578]|F0|HV|P
 const errnoShape = /^(?:E[A-Z0-9]{1,15}|EAI_[A-Z]{1,12}|(?:UND_)?ERR_[A-Z0-9_]{1,60})$/;
 const codeShape = /^[A-Z][A-Z0-9_]{2,63}$/;
 const wslShape = /^(?:[A-Z][A-Z0-9_]{1,63}|0x[0-9A-Fa-f]{8})$/;
-const libraryShape = /^[a-z0-9][a-z0-9_.-]{0,59}\.(?:dll|exe)$/;
 const sourceShape =
   /^(?:desktop\/(?:main|runtime)|src\/(?:server|shared|providers|ports))(?:\/[a-z0-9-]+){1,3}\.(?:mjs|ts):\d{1,5}$/;
 const domainShape = /^(?:NS|SQRL)[A-Za-z]{3,50}Domain$/;
@@ -310,7 +309,6 @@ function ownErrorFacts(value) {
     ['source', shaped(sourceShape, data(value, 'source')) ?? source(value)],
     ['command', command(data(value, 'command'))],
     ['wslCode', startupWslCode(data(value, 'wslCode'))],
-    ['library', shaped(libraryShape, data(value, 'library'))],
     ['nativeCode', integer(data(value, 'nativeCode') ?? data(value, 'code'), -1e9, 1e9)],
     ['nativeDomain', shaped(domainShape, data(value, 'nativeDomain') ?? data(value, 'domain'))],
     ['drive', choice(drives, data(value, 'drive'))],

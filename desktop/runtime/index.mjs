@@ -748,6 +748,10 @@ export function computerNames(dataRoot) {
   };
 }
 
+const openPassword = `rule='host all all all scram-sha-256'
+grep -qxF "$rule" "$PGDATA/pg_hba.conf" || echo "$rule" >> "$PGDATA/pg_hba.conf"
+psql -q -v ON_ERROR_STOP=1 -U nod -d nod`;
+
 async function containerRuns(runDocker, names, name) {
   const { reason, ...facts } = await containerFacts(runDocker, names[name], name);
   if (facts.containerState !== 'running')
@@ -821,6 +825,9 @@ async function moveComputerDatabase({
       },
       { signal },
     );
+    await runDocker(['exec', '--interactive', names.postgres, 'sh', '-c', openPassword], {
+      input: `ALTER ROLE nod PASSWORD '${saved.password}';\nSELECT pg_reload_conf();\n`,
+    });
     const { default: pg } = await import('pg');
     await waitFor(
       async () => {
