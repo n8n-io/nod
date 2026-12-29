@@ -136,7 +136,6 @@
   --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-reveal: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-travel: cubic-bezier(0.65, 0, 0.35, 1);
-  --glass: color-mix(in srgb, var(--surface-raised) 78%, transparent);
 }
 
 [data-size='sm'] {
@@ -188,7 +187,6 @@
   --input-background: var(--surface-base);
   --switch-off: var(--gray-60);
   --switch-on-shift: 0;
-  --switch-thumb: var(--black);
   --ring: var(--brand-pink);
   --selection: var(--pink-80);
   --dot-grid: var(--gray-80);

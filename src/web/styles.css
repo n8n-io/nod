@@ -48,10 +48,13 @@
   box-shadow: var(--edge), var(--shadow-menu);
 }
 @media (forced-colors: active) {
+  .action-card,
   .menu,
   .avatar-menu,
+  .booking-summary,
   .bot-toast,
   .chat-emoji-popover,
+  .chat-notice,
   .chat-pill,
   .composer,
   .desktop-update-card,
@@ -62,6 +65,8 @@
   .editor-style-menu,
   .feedback-comment-editor,
   .feedback-toast,
+  .flight-option,
+  .message-presentation,
   .microphone-setup,
   .survey-card,
   .tooltip-card {

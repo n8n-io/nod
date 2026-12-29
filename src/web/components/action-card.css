@@ -5,15 +5,12 @@
   min-width: 0;
   max-width: 680px;
   margin-top: 8px;
+  padding: 1px;
   overflow: hidden;
-  border: 1px solid var(--border-light);
   border-radius: var(--chat-radius);
+  box-shadow: var(--edge), var(--shadow-card);
   color: var(--color-text);
   background: var(--surface-raised);
-}
-.choice-card {
-  border: 0;
-  box-shadow: var(--edge), var(--shadow-card);
 }
 .action-card-header {
   display: flex;

@@ -136,9 +136,6 @@
 .messages > .thinking:not([hidden]):last-child {
   margin-bottom: -24px;
 }
-.chat-page:has(.messages > .thinking:not([hidden]):last-child) .chat-bottom-fade {
-  height: 16px;
-}
 .task-suggestions {
   display: flex;
   flex: 1;
