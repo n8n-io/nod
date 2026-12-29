@@ -47,6 +47,9 @@ export type DesktopStatus = {
     error?: string;
     progress?: number;
     secondsLeft?: number;
+    reason?: string;
+    failure?: { code?: string; wslCode?: string };
+    notice?: string;
     needsWsl?: boolean;
     needsStorage?: boolean;
     needsComputerReset?: boolean;

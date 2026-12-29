@@ -5,6 +5,7 @@ import type { ConnectedCli, Workspace } from '../../ports/computer.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
 import {
   botAccount,
+  neverStarted,
   pruneWorkspaceToolOutputs,
   retireWorkspaceBot,
   runWorkspaceCommand,
@@ -139,6 +140,7 @@ export function createDockerWorkspace(options: {
   workspaceRoot: string;
   spawn?: WorkspaceCommandLauncher;
   ready?(signal?: AbortSignal): Promise<void>;
+  lost?(): void;
   available?(): boolean;
   recoveryTimeoutMs?: number;
   recoveryIntervalMs?: number;
@@ -147,38 +149,45 @@ export function createDockerWorkspace(options: {
   const recoveryTimeoutMs = options.recoveryTimeoutMs ?? daemonRecoveryTimeoutMs;
   const recoveryIntervalMs = options.recoveryIntervalMs ?? daemonRecoveryIntervalMs;
   const command = async (threadId: string, args: string[], input: CommandInput) => {
+    const { onData } = input;
+    let damaged = false;
     try {
-      return await runWorkspaceCommand({
+      const result = await runWorkspaceCommand({
         container: options.container,
         threadId,
         args,
         ...input,
+        ...(onData && {
+          onData: (chunk: Buffer) => {
+            damaged ||=
+              chunk.includes('Read-only file system') || chunk.includes('Input/output error');
+            onData(chunk);
+          },
+        }),
         spawn: options.spawn,
       });
+      if (result.exitCode && damaged) options.lost?.();
+      return result;
     } catch (error) {
+      if (error instanceof WorkspaceCommandError && error.disconnected) options.lost?.();
       if (error instanceof WorkspaceCommandError && error.uncertain && error.stop) {
         const stop = error.stop;
         error.stop = async (signal) => {
-          const deadline = Date.now() + recoveryTimeoutMs;
-          let waitMs = recoveryIntervalMs;
+          let deadline = Date.now() + recoveryTimeoutMs;
+          let wait = recoveryIntervalMs;
           while (true) {
-            signal?.throwIfAborted();
-            if (ready) await ready(signal);
+            const waiting = Date.now();
+            await ready?.(signal);
+            deadline += Date.now() - waiting;
             try {
-              await stop(signal);
-              return;
+              return await stop(signal);
             } catch (cause) {
-              const remaining = deadline - Date.now();
-              if (
-                signal?.aborted ||
-                remaining <= 0 ||
-                !(cause instanceof WorkspaceCommandError) ||
-                (cause.uncertain && !cause.daemonUnavailable)
-              )
+              if (!(cause instanceof WorkspaceCommandError)) throw cause;
+              if (cause.disconnected) options.lost?.();
+              if ((cause.uncertain && !cause.disconnected) || Date.now() + wait > deadline)
                 throw cause;
-              const wait = Math.min(waitMs, deadline - Date.now());
-              waitMs = Math.min(waitMs * 2, Math.max(recoveryIntervalMs, 1000));
-              if (wait > 0) await delay(wait, undefined, { signal });
+              await delay(wait, undefined, { signal });
+              wait = Math.min(wait * 2, Math.max(recoveryIntervalMs, 1000));
             }
           }
         };
@@ -189,7 +198,13 @@ export function createDockerWorkspace(options: {
   const run = ready
     ? async (threadId: string, args: string[], input: CommandInput) => {
         await ready(input.signal);
-        return command(threadId, args, input);
+        try {
+          return await command(threadId, args, input);
+        } catch (error) {
+          if (!options.lost || !neverStarted(error)) throw error;
+          await ready(input.signal);
+          return command(threadId, args, input);
+        }
       }
     : command;
   return createCommandWorkspace({

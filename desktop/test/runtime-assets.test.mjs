@@ -6291,7 +6291,6 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         outcome.startsWith('low-memory') ? '/tmp:size=256m' : '/tmp:size=1g',
         '/home/node:uid=1000,gid=1000,mode=700,size=256m',
       ]);
-      assert.deepEqual(Object.keys(runtime).sort(), ['close', 'environment']);
       assert.deepEqual(Object.keys(runtime.environment).sort(), [
         'DOCKER_CONFIG',
         'DOCKER_CONTEXT',

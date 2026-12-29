@@ -129,9 +129,11 @@ After the computer wakes from sleep, Nod checks its local service once, and chec
 
 The app includes PostgreSQL 17 for Mac, Windows and Linux. The Windows app also includes the Microsoft Visual C++ runtime that PostgreSQL needs, so nothing has to be installed first. Nod creates the database in the profile's `database` folder on first launch, which takes about a second. It listens only on `127.0.0.1`, on a port Nod picks at each launch, and needs a password that stays in the profile folder. Nod starts it before the server and stops it when you turn Nod off. If Nod quit unexpectedly, the next launch stops the old database process first.
 
-If a profile's data is still inside the private computer, Nod moves it once. It starts the private computer, copies every table into the new database in one transaction, and checks that each table has the same number of rows. Only then does Nod use the new database. Before copying, Nod checks for free disk space of about twice the data's size plus 256 MB. If the copy fails, nothing changes; select **Try again** or open Nod again to retry. The old database stays on the private computer's disk.
+If a profile's data is still inside the private computer, Nod moves it once. It starts the private computer, copies every table into the new database in one transaction, and checks that each table has the same number of rows. Only then does Nod use the new database. Before copying, Nod checks for free disk space of about twice the data's size plus 256 MB. If the copy fails, nothing changes and Nod [tries again by itself](/deploy/troubleshooting/#nod-keeps-trying-to-start). The old database stays on the private computer's disk.
 
-When the private computer can't start, Nod keeps running. A tool that needs the workspace or browser waits while the computer starts, or reports why it can't. Nod shows the cause with **Try again**, or **Install WSL** on Windows.
+When the private computer can't start, Nod keeps running and [tries again by itself](/deploy/troubleshooting/#nod-keeps-trying-to-start). A tool that needs the workspace or browser asks for another start and waits for it. If the last start failed, the tool waits up to 30 seconds, then reports why. Nod shows the cause with **Try again**. Next to it is any step that only you can take, such as **Install WSL** on Windows.
+
+If the private computer stops while Nod runs, Nod checks that it's gone and starts it again. Nod also checks it when your computer wakes from sleep. The firewall rules are in place before the workspace or browser starts.
 
 ## Onboarding during startup
 

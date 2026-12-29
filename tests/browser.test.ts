@@ -48,6 +48,7 @@ import { RuntimeTimeLimitError, runProcess } from '../src/providers/process.ts';
 import { containerBrowserOptions } from '../src/providers/container-browser/config.ts';
 import { openDevtools } from '../src/providers/agent-browser/devtools.ts';
 import { createBridgeComputer } from '../src/providers/container-browser/client.ts';
+import { createComputerReadiness } from '../src/server/computer-readiness.ts';
 import { browserNamespace } from '../src/providers/container-browser/index.ts';
 import {
   browserResponse,
@@ -2435,6 +2436,83 @@ for (const successful of [true, false])
     child.stdout.destroy();
     child.stderr.destroy();
   });
+
+test('a lost browser runs an unsent action once the computer is back and never repeats a sent one', async () => {
+  const requests: string[] = [];
+  const readiness = createComputerReadiness((need) => requests.push(need));
+  const actions: string[] = [];
+  let alive = false;
+  let crash = false;
+  const bridge = (multiplex: boolean) => {
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      kill: () => true,
+    });
+    child.stdin.on('data', (chunk: Buffer) => {
+      for (const line of String(chunk).trim().split('\n')) {
+        const { request } = JSON.parse(line);
+        if (!request) continue;
+        actions.push(request.method === 'act' ? request.input.selector : request.method);
+        if (crash) {
+          child.emit('close', 137, null);
+          continue;
+        }
+        child.stdout.write(
+          JSON.stringify({
+            id: request.id,
+            ok: true,
+            result: { text: 'Done', url: 'https://example.com' },
+            metadata: { status: 'succeeded' },
+          }) + '\n',
+        );
+        if (!multiplex) setImmediate(() => child.emit('close', 0, null));
+      }
+    });
+    if (!alive) setImmediate(() => child.emit('close', 1, null));
+    else if (multiplex) setImmediate(() => child.stdout.write('{"type":"ready"}\n'));
+    return child as never;
+  };
+  const computer = createBridgeComputer({
+    namespace: 'sk-000000000000000000000003',
+    launch: () => bridge(false),
+    launchPersistent: () => bridge(true),
+    ready: readiness.ready,
+    lost: readiness.lost,
+  });
+  const settle = async () => {
+    for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  try {
+    readiness.update({ ready: true });
+    const unsent = computer.act('task', { action: 'click', selector: '#first' });
+    await settle();
+    assert.deepEqual(requests, ['check']);
+    assert.deepEqual(actions, []);
+    alive = true;
+    readiness.update({ ready: true });
+    await unsent;
+    assert.deepEqual(actions, ['#first']);
+
+    await computer.act('task', { action: 'click', selector: '#second' });
+    crash = true;
+    await assert.rejects(
+      computer.act('task', { action: 'click', selector: '#third' }),
+      /did not finish safely/,
+    );
+    crash = false;
+    assert.deepEqual(requests, ['check', 'check']);
+    readiness.update({ ready: true });
+    await assert.rejects(
+      computer.act('task', { action: 'click', selector: '#third' }),
+      /Explicitly reopen the website/,
+    );
+    assert.deepEqual(actions, ['#first', '#second', '#third']);
+  } finally {
+    await computer.dispose();
+  }
+});
 
 test('read-only cancellation preserves an existing mutation fence', async () => {
   const entered: string[] = [];

@@ -432,7 +432,7 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
           >
             Show startup log
           </button>
-          {(failure.needsWsl || runtime?.needsWsl) && (
+          {runtime?.needsWsl && (
             <button
               type="button"
               disabled={working}
@@ -441,7 +441,7 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
               Install WSL
             </button>
           )}
-          {(failure.needsStorage || runtime?.needsStorage) && (
+          {runtime?.needsStorage && (
             <button
               type="button"
               disabled={working}
@@ -459,7 +459,7 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
               Reset private computer…
             </button>
           )}
-          {(failure.needsRuntimeArchive || runtime?.needsRuntimeArchive) && (
+          {runtime?.needsRuntimeArchive && (
             <button
               type="button"
               disabled={working}

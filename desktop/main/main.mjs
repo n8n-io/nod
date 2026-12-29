@@ -63,7 +63,6 @@ import { chromiumFetch } from './chromium-fetch.mjs';
 import { registerArtifactFileHandlers } from './artifact-file-handlers.mjs';
 import { saveArtifactDownload } from './downloads.mjs';
 import {
-  computerNeedsReset,
   createDesktopLifecycle,
   startRuntimeWakeMonitor,
   startupErrorDetails,
@@ -368,7 +367,6 @@ let status = {
     phase: 'idle',
     stage: 'computer',
     message: 'Your computer will prepare in the background.',
-    needsRuntimeArchive: false,
   },
 };
 const { environmentSecrets } = await import(
@@ -379,6 +377,9 @@ const { createLiteralMasker } = await import(
 );
 const { startupStatusFacts, startupEventFacts, startupErrorFacts } = await import(
   pathToFileURL(join(engineRoot, 'src/shared/startup-feedback-facts.mjs')).href
+);
+const { failureReason, ownerAction } = await import(
+  pathToFileURL(join(engineRoot, 'src/shared/failures.mjs')).href
 );
 const knownSecrets = new Set(environmentSecrets(process.env));
 const startupFeedback = createStartupFeedbackClient({
@@ -417,6 +418,14 @@ let chatReadCursors = createChatReadCursorStore(join(profileRoot, 'chat-read-cur
 });
 
 const lifecycle = createDesktopLifecycle({
+  resume: async (options) => {
+    await preparing;
+    return prepare(options);
+  },
+  active: () => !quitting && !remoteConnection && !status.remote,
+  online: () => net.isOnline(),
+  failureReason,
+  ownerAction,
   openDatabase: async ({ signal }) => {
     await mkdir(profileRoot, { recursive: true, mode: 0o700 });
     const started = Date.now();
@@ -455,9 +464,12 @@ const lifecycle = createDesktopLifecycle({
       throw error;
     }
   },
-  prepareRuntime: async ({ signal, onStatus, database, onMoved }) => {
+  prepareRuntime: async ({ signal, automatic, onStatus, database, onMoved, onLost }) => {
     await mkdir(profileRoot, { recursive: true, mode: 0o700 });
-    await writeDiagnostic('Preparing local runtime.', { event: 'runtime_prepare' }).catch(() => {});
+    if (!automatic)
+      await writeDiagnostic('Preparing local runtime.', { event: 'runtime_prepare' }).catch(
+        () => {},
+      );
     const started = Date.now();
     let phase = 'runtime';
     let step;
@@ -477,6 +489,7 @@ const lifecycle = createDesktopLifecycle({
           step = typeof value === 'string' ? value : value?.message;
           onStatus(value);
         },
+        onLost,
         database,
         onMoved: async () => {
           phase = 'engine';
@@ -542,11 +555,19 @@ const lifecycle = createDesktopLifecycle({
         message: runtime.message,
         progress: value.progress,
         secondsLeft: value.secondsLeft,
-        needsRuntimeArchive: false,
       });
     else update({ runtime });
   },
   onRuntime: (value) => {
+    if (value.lost)
+      void writeDiagnostic(
+        `Private computer stopped. ${diagnosticFields({ seen: value.lost, reason: failureReason(value.cause) })}\n${startupErrorDetails(value.cause)}`,
+        { event: 'runtime_lost', lost: value.lost, error: value.cause },
+      ).catch(() => {});
+    if (value.preparing) {
+      computerState = { preparing: true };
+      return sendComputerState();
+    }
     computerState = value.error
       ? {
           error: {
@@ -599,15 +620,8 @@ function showWslStep(message, needsWsl = false) {
     computerState = { error: { ...computerState.error, message } };
     sendComputerState();
   }
-  if (engineReady) update({ runtime: { ...status.runtime, phase: 'error', message, needsWsl } });
-  else
-    update({
-      phase: 'error',
-      message,
-      error: message,
-      needsWsl,
-      runtime: { ...status.runtime, needsWsl },
-    });
+  const runtime = { ...status.runtime, phase: 'error', message, needsWsl };
+  update(engineReady ? { runtime } : { phase: 'error', message, error: message, runtime });
 }
 
 function showWslInstallFailed(exitCode) {
@@ -762,8 +776,7 @@ function reportWslReady() {
     process.platform !== 'win32' ||
     remoteConnection ||
     !engineReady ||
-    !computerState ||
-    computerState.error ||
+    !computerState?.environment ||
     wslReadyReport
   )
     return;
@@ -3719,7 +3732,6 @@ async function startEngine({ database, signal }) {
   update({
     phase: 'starting',
     message: 'Starting Nod.',
-    needsRuntimeArchive: false,
     unlockingKeys: false,
   });
   let step;
@@ -3749,6 +3761,11 @@ async function startEngine({ database, signal }) {
     if (engine === child && message?.type === 'nod-trash') void moveToTrash(child, message);
     if (engine === child && message?.type === 'nod-computer') void answerComputer(child, message);
     if (engine === child && message?.type === 'nod-chrome') void answerChrome(child, message);
+    if (engine === child && message?.type === 'nod-runtime-request') {
+      if (message.need === 'check') lifecycle.computerLost('engine');
+      else lifecycle.needed();
+      sendComputerState();
+    }
     if (
       engine === child &&
       !closingEngine &&
@@ -3897,8 +3914,28 @@ function restartEngine(shown) {
   return true;
 }
 
+let quietPrepare = false;
+
+function showPreparing() {
+  update({
+    phase: 'preparing',
+    windowError: undefined,
+    needsServerConnection: false,
+    message: status.runtime.message,
+    progress: status.runtime.progress,
+    secondsLeft: status.runtime.secondsLeft,
+  });
+}
+
 async function prepare(options = {}) {
+  const automatic = options?.automatic === true;
   if (engineFailure && options?.retry !== true) return status;
+  if (preparing && quietPrepare && !automatic) {
+    quietPrepare = false;
+    showPreparing();
+    void lifecycle.warmup({ retry: options?.retry === true }).catch(() => {});
+    return preparing;
+  }
   if (preparing) {
     const retryAfterFailure = options?.retry === true && status.phase === 'error';
     await preparing;
@@ -3906,6 +3943,7 @@ async function prepare(options = {}) {
   }
   if (options?.retry === true) engineFailure = undefined;
   const started = Date.now();
+  quietPrepare = automatic && !status.remote;
   preparing = (async () => {
     if (status.remote)
       update({
@@ -3917,18 +3955,8 @@ async function prepare(options = {}) {
     if (quitting) return status;
     if (status.unlockingKeys) update({ unlockingKeys: false });
     if (connection) return startRemote(connection);
-    update({
-      phase: 'preparing',
-      windowError: undefined,
-      needsServerConnection: false,
-      message: status.runtime.message,
-      progress: status.runtime.progress,
-      secondsLeft: status.runtime.secondsLeft,
-      needsRuntimeArchive: false,
-      needsStorage: false,
-      needsComputerReset: false,
-    });
-    await lifecycle.start({ retry: options?.retry === true });
+    if (!automatic) showPreparing();
+    await lifecycle.start({ retry: options?.retry === true, automatic });
     return status;
   })()
     .catch((error) => {
@@ -3955,16 +3983,13 @@ async function prepare(options = {}) {
         error: bounded(error.message),
         failure: startupErrorFacts(error),
         details: startupErrorDetails(error),
-        needsRuntimeArchive: error.code === 'RUNTIME_ARCHIVE_REQUIRED',
-        needsWsl: error.code === 'NOD_WSL_REQUIRED',
-        needsStorage: error.code === 'NOD_COMPUTER_STORAGE_FULL',
-        needsComputerReset: computerNeedsReset(error) && lifecycle.savedDataOutsideComputer,
         needsServerConnection: error.code === 'NOD_SERVER_TOKEN_UNAVAILABLE',
       });
       return status;
     })
     .finally(() => {
       preparing = undefined;
+      quietPrepare = false;
     });
   return preparing;
 }
@@ -3999,6 +4024,8 @@ async function chooseComputerDirectory(parent = setupWindow) {
   )
     throw new Error('Choose a folder outside Nod’s own data.');
   await settings.save({ computerDirectory: directory });
+  await lifecycle.interrupt();
+  await preparing;
   return prepare({ retry: true });
 }
 
@@ -4074,11 +4101,7 @@ async function importRuntime(parent = setupWindow) {
   } catch (error) {
     void writeDiagnostic(error.message).catch(() => {});
     if (onboardingCompleted && !engineReady)
-      update({
-        phase: 'error',
-        message: bounded(error.message),
-        needsRuntimeArchive: status.runtime.needsRuntimeArchive,
-      });
+      update({ phase: 'error', message: bounded(error.message) });
   }
   return status;
 }
@@ -4294,7 +4317,10 @@ else {
       }
       nativeTheme.on('updated', publishPreferences);
       for (const name of ['on-ac', 'on-battery']) powerMonitor.on(name, holdAwake);
-      powerMonitor.on('resume', () => void checkWaiting());
+      powerMonitor.on('resume', () => {
+        void checkWaiting();
+        lifecycle.wake();
+      });
       powerMonitor.on('lock-screen', () => {
         screenLocked = true;
         void checkWaiting()
@@ -4687,7 +4713,7 @@ else {
           return status;
         }
         if (engineReady || (!options?.retry && enginePreferencesReady && preparing)) return status;
-        return prepare(options);
+        return prepare({ retry: options?.retry === true });
       });
       ipcMain.handle('nod:warmup', async (event) => {
         allowSetup(event);

@@ -572,18 +572,22 @@ async function prepareWindows(options, onComputerStart, progress) {
   }
   progress.step = 'start';
   status({ phase: 'starting', message: 'Starting your private computer…' });
-  const runGuest = (input) => guest(['/bin/bash', '-s'], { input });
+  const runGuest = (input, extra) => guest(['/bin/bash', '-s'], { input, ...extra });
   await guest(['/usr/bin/python3', '/usr/local/lib/nod/windows-guest.py', 'start'], {
     input: JSON.stringify({ identity: distribution.slice(4) }),
     timeout: 900_000,
   });
-  if (!holders.has(distribution)) {
+  const hold = () => {
+    if (holders.has(distribution)) return;
     const holder = spawnDistributionHolder(wsl, guestArgs, hostEnvironment);
     holder.on('exit', () => {
-      if (holders.get(distribution) === holder) holders.delete(distribution);
+      if (holders.get(distribution) !== holder) return;
+      holders.delete(distribution);
+      options.onLost?.('holder-exit');
     });
     holders.set(distribution, holder);
-  }
+  };
+  hold();
   const docker = join(assets, 'bin/docker.exe');
   await access(docker);
   const dockerEnvironment = {
@@ -613,6 +617,7 @@ async function prepareWindows(options, onComputerStart, progress) {
     runDocker: (args, extra = {}) =>
       execute(docker, args, { env: dockerEnvironment, signal, ...extra }),
     runGuest,
+    hold,
     signal,
     status: (phase, message, stage) => {
       if (stage) progress.step = stage;

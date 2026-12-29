@@ -165,3 +165,12 @@ if systemctl is-failed --quiet nod-docker; then
   systemctl restart nod-docker
 fi
 `;
+
+export const checkNetworks = `#!/bin/bash
+set -euo pipefail
+for interface in nod-workspace nod-browser; do
+  iptables -w 10 -C DOCKER-USER -i "$interface" -j NOD-WORKLOADS
+  iptables -w 10 -C INPUT -i "$interface" -j DROP
+done
+iptables -w 10 -C NOD-WORKLOADS -d 10.0.0.0/8 -j REJECT
+`;

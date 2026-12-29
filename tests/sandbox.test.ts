@@ -728,6 +728,135 @@ test('workspace commands wait for the private computer and fail with its reason'
   }
 });
 
+test('a command asks for a failed computer once, waits for it and runs once, and keeps the reason when it stays down', async (t) => {
+  const { createComputerReadiness } = await import('../src/server/computer-readiness.ts');
+  const requests: string[] = [];
+  const computer = createComputerReadiness((need) => requests.push(need));
+  const docker = fakeDocker(async () => ({ code: 0 }), computer.ready);
+  const error = { code: 'NOD_CONTAINER_STOPPED', message: 'The browser stopped during setup.' };
+  try {
+    computer.update({ error });
+    const commands = [execute(docker.session, 'ok'), execute(docker.session, 'ok')];
+    await new Promise(setImmediate);
+    assert.deepEqual(requests, ['start']);
+    computer.update({ preparing: true });
+    await new Promise(setImmediate);
+    assert.equal(docker.launches.length, 0);
+    computer.update({ ready: true });
+    await Promise.all(commands);
+    assert.equal(docker.launches.length, 2);
+
+    computer.update({ error });
+    const failing = assert.rejects(
+      execute(docker.session, 'ok'),
+      /The browser stopped during setup/,
+    );
+    await new Promise(setImmediate);
+    computer.update({ error });
+    await failing;
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const waiting = assert.rejects(computer.ready(), { code: 'NOD_CONTAINER_STOPPED' });
+    computer.update({ preparing: true });
+    t.mock.timers.tick(30_000);
+    await waiting;
+    assert.deepEqual(requests, ['start', 'start', 'start']);
+    assert.equal(docker.launches.length, 2);
+  } finally {
+    t.mock.timers.reset();
+    await docker.workspace.dispose();
+  }
+});
+
+test('a lost computer runs a command that never started once it is back, and never repeats one that did', async () => {
+  const { createComputerReadiness } = await import('../src/server/computer-readiness.ts');
+  const requests: string[] = [];
+  const computer = createComputerReadiness((need) => requests.push(need));
+  let alive = true;
+  const started: string[] = [];
+  const children: EventEmitter[] = [];
+  const workspace = createDockerWorkspace({
+    container: 'nod-workspace-fixture',
+    workspaceRoot: '/synthetic',
+    ready: computer.ready,
+    lost: computer.lost,
+    spawn: () => {
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: () => true,
+      });
+      children.push(child);
+      child.stdin.once('data', (chunk: Buffer) => {
+        const { args } = JSON.parse(chunk.toString()) as { args: string[] };
+        const name = args.at(-1)!.split('\n').at(-1)!;
+        started.push(name);
+        if (name === 'long') return;
+        if (name.startsWith('fail: ')) {
+          child.stdout.emit(
+            'data',
+            `${JSON.stringify({ type: 'stderr', data: Buffer.from(name).toString('base64') })}\n{"type":"exit","code":1,"reason":null}\n`,
+          );
+          return child.emit('close', 0);
+        }
+        child.stdout.emit('data', '{"type":"exit","code":0,"reason":null}\n');
+        child.emit('close', 0);
+      });
+      setImmediate(() => {
+        if (alive) return child.stdout.emit('data', '{"type":"ready"}\n');
+        child.stderr.emit('data', 'Cannot connect to the Docker daemon at unix:///fixture.sock.');
+        child.emit('close', 1);
+      });
+      return child as unknown as ReturnType<WorkspaceCommandLauncher>;
+    },
+  });
+  const session = workspace.open({
+    threadId: 'fixture',
+    workspacePath: '/synthetic/fixture',
+    signal: new AbortController().signal,
+  });
+  const settle = async () => {
+    for (let turn = 0; turn < 10; turn++) await new Promise(setImmediate);
+  };
+  try {
+    computer.update({ ready: true });
+    alive = false;
+    const waiting = session.exec('first');
+    await settle();
+    assert.deepEqual(requests, ['check']);
+    assert.equal(children.length, 1);
+    alive = true;
+    computer.update({ ready: true });
+    assert.equal((await waiting).exitCode, 0);
+    assert.deepEqual(started, ['first']);
+
+    const running = session.exec('long');
+    await settle();
+    alive = false;
+    children.at(-1)!.emit('close', 1);
+    const uncertain = assert.rejects(running, /its result is unknown/);
+    await settle();
+    assert.deepEqual(requests, ['check', 'check']);
+    const next = session.exec('next');
+    await settle();
+    assert.deepEqual(started, ['first', 'long']);
+    alive = true;
+    computer.update({ ready: true });
+    await uncertain;
+    assert.equal((await next).exitCode, 0);
+    assert.deepEqual(started, ['first', 'long', '/proc', 'next']);
+
+    for (const damage of ['Read-only file system', 'Input/output error']) {
+      requests.length = 0;
+      assert.equal((await session.exec(`fail: ${damage}`)).exitCode, 1);
+      assert.deepEqual(requests, ['check'], damage);
+      computer.update({ ready: true });
+    }
+  } finally {
+    await workspace.dispose();
+  }
+});
+
 test('an uncertain command is stopped once and the workspace keeps working', async () => {
   const docker = fakeDocker(async () => ({ code: 0 }));
   const first = execute(docker.session, 'first');
@@ -876,7 +1005,12 @@ test('workspace command failures keep supervisor reasons, transport stderr and g
 });
 
 test('workspace command failures before the supervisor starts never write the request', async () => {
-  const run = (frames: string[], timeoutMs?: number) => {
+  const run = (
+    frames: Array<string | Buffer>,
+    timeoutMs?: number,
+    stderr?: string,
+    exitCode = 1,
+  ) => {
     let written = '';
     const result = runWorkspaceCommand({
       container: 'nod-workspace-fixture',
@@ -893,10 +1027,15 @@ test('workspace command failures before the supervisor starts never write the re
         child.stdout = new PassThrough() as never;
         child.stderr = new PassThrough() as never;
         child.kill = () => true;
-        if (frames.length)
+        if (frames.length || stderr)
           setImmediate(() => {
-            for (const frame of frames) child.stdout!.emit('data', `${frame}\n`);
-            child.emit('close', 1);
+            for (const frame of frames)
+              child.stdout!.emit(
+                'data',
+                Buffer.from(typeof frame === 'string' ? `${frame}\n` : frame),
+              );
+            if (stderr) child.stderr!.emit('data', Buffer.from(stderr));
+            child.emit('close', exitCode);
           });
         return child;
       },
@@ -927,6 +1066,30 @@ test('workspace command failures before the supervisor starts never write the re
   });
   assert.equal(silent.written(), '');
 
+  const refused = 'OCI runtime exec failed: exec failed: unable to start container process: ';
+  for (const { stdout, stderr, message } of [
+    {
+      stdout: `${refused}error setting up user: setuid to unmapped uid\r`,
+      message: `its supervisor sent an invalid response (${refused}error setting up user: setuid to unmapped uid)`,
+    },
+    {
+      stderr: `${refused}no space left on device\n`,
+      message: `its command stream closed before the supervisor started (exit code 126: ${refused}no space left on device)`,
+    },
+    {
+      stdout: Buffer.from('Wsl/Service/E_UNEXPECTED: Le système ne répond pas.\r\n', 'utf16le'),
+      message:
+        'its supervisor sent an invalid response (Wsl/Service/E_UNEXPECTED: Le système ne répond pas.)',
+    },
+  ] as Array<{ stdout?: string | Buffer; stderr?: string; message: string }>) {
+    const start = run(stdout === undefined ? [] : [stdout], undefined, stderr, 126);
+    await assert.rejects(start.result, {
+      uncertain: false,
+      disconnected: true,
+      message: `The workspace command did not run: ${message}.`,
+    });
+    assert.equal(start.written(), '');
+  }
   const notReady = run([JSON.stringify({ type: 'exit', code: 0, reason: null })]);
   await assert.rejects(notReady.result, {
     uncertain: false,

@@ -75,7 +75,17 @@ If an older build reported `copy_file_range failed: invalid argument`, install t
 
 On a Mac or Linux, Nod can find an old private computer after a reinstall. If the settings file is missing and the local database is ready, Nod creates a separate private computer. The old disk stays on your device. Nod does not copy the old workspace files or browser profiles. Sign in to websites again in the new browser.
 
-If Nod still needs to move your saved data, setup stops. Keep the old disk and [report a bug](#report-a-bug-with-a-diagnostic-report).
+### Nod keeps trying to start
+
+When the private computer or the background service can't start, the database can't open, or the data move fails, Nod shows the error and tries again by itself. You can wait, or select **Try again** to start right away.
+
+- Nod tries again after 5 seconds, 15 seconds, 1 minute and 5 minutes. After that, it tries every 15 minutes.
+- If the error needs you, such as a full drive or missing WSL, Nod checks every 2 minutes whether you fixed it. These checks never open an administrator request.
+- Nod tries at once when your computer wakes, when your network comes back, or when a task needs the private computer.
+
+Chat, apps and schedules keep working while only the private computer is down. If the computer stops during a command, that command isn't run again, because it may have already changed something. Nod reports its result as uncertain. A command that hadn't started waits for the computer and runs once.
+
+**Not now** hides the notice for that problem only. The notice comes back if the computer fails for another reason.
 
 ### Nod's private computer did not finish booting
 
@@ -131,7 +141,7 @@ On Windows, allow at least 20 GB, then select **Try again**. For a new private c
 
 ### Setup fails or stops partway
 
-Retry first. Do not delete the profile, VM, database, or runtime cache by hand to fix it. If it still fails, [report a bug](#report-a-bug-with-a-diagnostic-report). If the chat cannot open, select **Show startup log** on the error screen. Send that log with a screenshot of the error. When a setup command fails, the message includes the last lines of its output.
+Nod [tries again by itself](#nod-keeps-trying-to-start). To try right away, select **Try again**. Do not delete the profile, VM, database, or runtime cache by hand to fix it. If it still fails, [report a bug](#report-a-bug-with-a-diagnostic-report). If the chat cannot open, select **Show startup log** on the error screen. Send that log with a screenshot of the error. When a setup command fails, the message includes the last lines of its output.
 
 On Mac and Linux, Nod records new first setups and marks them complete after the computer passes its startup checks. If a recorded setup fails or is interrupted, the next attempt replaces the unfinished computer. A failed replacement reports its own error and stops the attempt. Computers that completed setup are kept. Missing configuration for an existing computer also stops setup and keeps its files.
 

@@ -58,6 +58,7 @@ export function createBridgeComputer(options: {
   launchPersistent?(): CommandProcess;
   available?(input: BrowserCall): boolean;
   ready?(signal?: AbortSignal): Promise<void>;
+  lost?(): void;
   timeoutMs?: number;
   drainTimeoutMs?: number;
   readyTimeoutMs?: number;
@@ -90,6 +91,10 @@ export function createBridgeComputer(options: {
       exit?: { exitCode: number | null; signal: string | null },
     ): void;
   };
+  const disconnected = (reason?: string) => {
+    if (['launch', 'exit', 'stream_error', 'ready_timeout'].includes(reason ?? ''))
+      options.lost?.();
+  };
   let persistentDisabled = false;
   let persistent:
     | {
@@ -114,6 +119,7 @@ export function createBridgeComputer(options: {
     const channel = persistent;
     if (!channel || channel.closed) return;
     channel.closed = true;
+    disconnected(reason);
     clearTimeout(channel.readyTimer);
     persistent = undefined;
     if (!channel.isReady) {
@@ -518,6 +524,7 @@ export function createBridgeComputer(options: {
         child = options.launch(input);
       } catch (error) {
         failed('launch', error);
+        disconnected('launch');
         uncertain = true;
         return reject(
           new Error(`The workspace browser is unavailable. Start its container. ${reopenNotice}`),
@@ -561,6 +568,7 @@ export function createBridgeComputer(options: {
         if (settled) return;
         settled = true;
         uncertain = true;
+        disconnected(reason);
         failed(reason, error, exit);
         cleanup();
         child.stdin.destroy();

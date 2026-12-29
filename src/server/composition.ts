@@ -567,7 +567,7 @@ function lazyComposio(
 
 export function createDefaultAdapters(
   env: Record<string, string | undefined> = process.env,
-  computer?: { ready(signal?: AbortSignal): Promise<void>; available(): boolean },
+  computer?: { ready(signal?: AbortSignal): Promise<void>; lost(): void; available(): boolean },
 ): ApplicationAdapters {
   const bootstrap = modelEnvironment(env);
   const { provider } = bootstrap;
@@ -755,6 +755,7 @@ export function createDefaultAdapters(
       dataRoot,
       container: env.BROWSER_CONTAINER,
       ready: computer?.ready,
+      lost: computer?.lost,
     }),
     trash: desktopMode ? desktopTrash() : undefined,
     desktop: desktopMode ? desktopControl() : undefined,
@@ -764,6 +765,7 @@ export function createDefaultAdapters(
       container: env.WORKSPACE_CONTAINER || 'nod-workspace',
       workspaceRoot: join(dataRoot, 'workspaces'),
       ready: computer?.ready,
+      lost: computer?.lost,
       available: computer?.available,
     }),
     localSpeech,

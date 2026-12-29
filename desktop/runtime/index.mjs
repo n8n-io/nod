@@ -24,6 +24,7 @@ import {
   protectGuest,
   protectNetworks,
   restartFailedEngine,
+  checkNetworks,
 } from './guest-config.mjs';
 import {
   assetHash,
@@ -518,7 +519,7 @@ async function prepare(options, onComputerStart, progress = {}) {
     path,
     dockerEnvironment,
     runDocker,
-    runGuest: (input) => runLima(['shell', vm, 'sudo', 'bash', '-s'], { input }),
+    runGuest: (input, extra) => runLima(['shell', vm, 'sudo', 'bash', '-s'], { input, ...extra }),
     signal,
     status,
     prepareImage,
@@ -896,6 +897,7 @@ export async function finishRuntime({
   dockerEnvironment,
   runDocker,
   runGuest,
+  hold,
   signal,
   status,
   prepareImage,
@@ -999,6 +1001,19 @@ exec "$docker" "$@"
       DOCKER_HOST: dockerEnvironment.DOCKER_HOST,
       DOCKER_CONFIG: dockerEnvironment.DOCKER_CONFIG,
       DOCKER_CONTEXT: '',
+    },
+    check: async (checking) => {
+      hold?.();
+      const options = { signal: checking, timeout: 30_000 };
+      await runGuest('touch /var/lib/docker/.nod-check\n', options);
+      const containers = [names.workspace, names.browser];
+      const running = await runDocker(
+        ['inspect', '--format', '{{.State.Running}}', ...containers],
+        options,
+      );
+      if (!running.includes('false')) return;
+      await runGuest(checkNetworks, options);
+      await runDocker(['start', ...containers], options);
     },
     close: () => stopRuntime({ dataRoot, resourcesPath }),
   };
