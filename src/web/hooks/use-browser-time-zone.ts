@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
-import { preferencesSchema } from '../../shared/preferences';
+import type { AccountPreferences } from '../../shared/account';
 import { savePreferences } from '../lib/preferences';
 import { usePageData } from './use-page-data';
 
 export function useBrowserTimeZone() {
-  const { data } = usePageData('/api/preferences', preferencesSchema);
+  const { data } = usePageData<AccountPreferences>('/api/preferences');
   const unset = data?.timeZone === null;
   useEffect(() => {
     if (unset)
