@@ -2035,7 +2035,7 @@ export function createAgentRuntime(dependencies: {
             modelIncomplete = undefined;
             finalText = context.taskContext ? stripToolMarkup(event.text) : event.text.trim();
             answered ||= Boolean(finalText) && !isSilent(finalText);
-            if (context.scheduledRun && isSilent(finalText)) lastNote = '';
+            if ((context.scheduledRun || context.automatic) && isSilent(finalText)) lastNote = '';
           }
           if (stopped || !speaks) return;
           if (event.type === 'text_delta') {

@@ -6376,6 +6376,12 @@ test('a scheduled task that ends with NO_REPLY sends nothing, and one naming a n
   const progress = await task([{ note, final: 'NO_REPLY' }]);
   assertQuiet(progress, 'progress note');
   assert.equal(progress.requests.length, 1);
+  const watched = await task([{ note, final: 'NO_REPLY' }], {
+    scheduledRun: false,
+    automatic: true,
+  });
+  assertQuiet(watched, 'automatic progress note');
+  assert.equal(watched.requests.length, 1);
   for (const steered of [false, true])
     assertQuiet(
       await task([{ note: 'Nothing new. NO_REPLY' }, { note, final: '' }], { steered }),
