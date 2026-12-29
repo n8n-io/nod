@@ -31,7 +31,7 @@ import {
   validatePreferences,
   type createPreferencesStore,
 } from '../src/server/preferences.ts';
-import { speechVoices } from '../src/shared/speech.ts';
+import { speechSettingsSchema, speechVoices } from '../src/shared/speech.ts';
 import { previewSkill, skillMessage } from '../src/server/added-skills.ts';
 import { runProcess, serviceEnvironment } from '../src/providers/process.ts';
 
@@ -81,7 +81,10 @@ test('speech settings explicitly refresh account voices and keep other voices us
   const first = await app.inject('/api/speech');
   assert.equal(first.statusCode, 200);
   assert.equal(first.headers['cache-control'], 'no-store');
-  assert.equal(first.json().voices[1].id, 'elevenlabs-direct:fixture_voice_1');
+  assert.equal(
+    speechSettingsSchema.parse(first.json()).voices[1]?.id,
+    'elevenlabs-direct:fixture_voice_1',
+  );
   assert.doesNotMatch(first.body, /fixture-private-elevenlabs-key/);
   version = 2;
   await app.inject('/api/speech');

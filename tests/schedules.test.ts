@@ -18,6 +18,7 @@ import type {
   TaskDetail,
 } from '../src/shared/contracts.ts';
 import { modelPricingSignature, type ModelPricing } from '../src/shared/models.ts';
+import { scheduleListSchema } from '../src/shared/schedule-entries.ts';
 import { recentOwnerWords, validateOwnerInstructions } from '../src/server/owner-instructions.ts';
 import {
   readSchedule,
@@ -1028,9 +1029,9 @@ test(
         'schedule editor changes retain the intended recurrence and exact run time',
         async () => {
           const edited = await create({ cron: '0 9 * * *' });
-          const beforePreview = (await request('GET', '/api/schedules'))
-            .json()
-            .find((row: { id: string }) => row.id === edited.id);
+          const listed = (await request('GET', '/api/schedules')).json();
+          assert.ok(scheduleListSchema.parse(listed).some((row) => row.id === edited.id));
+          const beforePreview = listed.find((row: { id: string }) => row.id === edited.id);
           const preview = await request('POST', `/api/schedules/${edited.id}/preview`, {
             cron: '30 10 * * 1-5',
             timeZone: 'Europe/Lisbon',

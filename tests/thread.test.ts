@@ -1,3 +1,4 @@
+import { configurationSchema } from '../src/shared/configuration.ts';
 import type { Presentation } from '../src/shared/presentation.ts';
 import {
   choiceAnswerText,
@@ -1002,10 +1003,9 @@ test(
           for (let attempt = 0; attempt < 120; attempt++)
             assert.equal((await audioAttempt()).statusCode, 406);
           assert.equal((await audioAttempt()).statusCode, 429);
-          assert.equal(
-            (await isolated.inject({ url: '/api/configuration', headers })).statusCode,
-            200,
-          );
+          const configuration = await isolated.inject({ url: '/api/configuration', headers });
+          assert.equal(configuration.statusCode, 200);
+          configurationSchema.parse(configuration.json());
           assert.equal(
             (
               await isolated.inject({

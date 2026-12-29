@@ -36,6 +36,8 @@ import { transaction } from '../src/server/transaction.ts';
 import { createChannels } from '../src/server/channels.ts';
 import type { AppState, Task } from '../src/shared/contracts.ts';
 import { modelPricingSignature, type WorkUsageResponse } from '../src/shared/models.ts';
+import { preferencesSchema } from '../src/shared/preferences.ts';
+import { taskListSchema } from '../src/shared/task-entries.ts';
 import { mergeMessages } from '../src/web/features/chat/chat-messages.ts';
 import { ApprovalCard, ApprovalChoiceCard } from '../src/web/components/action-card.tsx';
 
@@ -1433,8 +1435,8 @@ export const approvalCases = inParts(
           ).rows[0]!;
           await waitFor(taskTurn.id, 'succeeded|waiting');
           assert.deepEqual(modelsOf(taskTurn.id), ['gpt-6-luna']);
-          const listed = (await request('GET', '/api/tasks'))
-            .json<Task[]>()
+          const listed = taskListSchema
+            .parse((await request('GET', '/api/tasks')).json())
             .find((item) => item.id === task.id)!;
           assert.equal(listed.work, 'chat');
 
@@ -7424,7 +7426,11 @@ export const approvalCases = inParts(
           });
           assert.equal(accepted.statusCode, 200, accepted.body);
           await waitFor(accepted.json().turnId, 'succeeded');
-          assert.equal((await request('GET', '/api/preferences')).json().localFilesEnabled, true);
+          assert.equal(
+            preferencesSchema.parse((await request('GET', '/api/preferences')).json())
+              .localFilesEnabled,
+            true,
+          );
           assert.match(text(accepted.json().turnId), /Synthetic contract/);
           await request('PATCH', '/api/preferences', { localFilesEnabled: false });
           const enableText = `Enable local file access and read contract.txt ${randomUUID()}`;
