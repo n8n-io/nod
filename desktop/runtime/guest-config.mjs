@@ -120,6 +120,7 @@ mkdir -p /etc/docker
 cat > /etc/docker/daemon.json <<'JSON'
 {"storage-driver":"overlay2","userland-proxy":false,"iptables":true,"ip6tables":false,"ipv6":false,"log-driver":"local","log-opts":{"max-size":"10m","max-file":"2"}}
 JSON
+rm -f /etc/systemd/system/nod-docker.service
 cat > /etc/systemd/system/nod-docker.service <<'UNIT'
 [Unit]
 Description=nod private container runtime
@@ -138,15 +139,9 @@ KillMode=process
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
+systemctl reset-failed nod-docker.service 2>/dev/null || true
 systemctl enable --now nod-docker.service
 `,
-      },
-    ],
-    probes: [
-      {
-        mode: 'readiness',
-        description: 'Nod container runtime',
-        script: '#!/bin/bash\nset -e\nsudo /usr/local/bin/docker info >/dev/null\n',
       },
     ],
   };
@@ -164,14 +159,6 @@ if [ "$(cat /sys/block/zram0/disksize)" = 0 ]; then
 fi
 mkswap /dev/zram0 >/dev/null
 swapon --priority 100 /dev/zram0
-`;
-
-export const restartFailedEngine = `#!/bin/bash
-set -eu
-if systemctl is-failed --quiet nod-docker; then
-  systemctl reset-failed nod-docker
-  systemctl restart nod-docker
-fi
 `;
 
 export const checkNetworks = `#!/bin/bash
@@ -225,4 +212,11 @@ export const rebuildStore = `#!/bin/bash
 set -euo pipefail
 ${rebuildEngine}
 rebuild
+`;
+
+export const startEngine = `#!/bin/bash
+set -euo pipefail
+${rebuildEngine}
+for attempt in $(seq 1 300); do [ ! -e /run/lima-boot-done ] || break; sleep 1; done
+engine || exit 65
 `;

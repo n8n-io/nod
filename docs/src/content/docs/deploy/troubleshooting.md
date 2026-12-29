@@ -79,13 +79,13 @@ If Windows reports a native error during launch, Nod [starts the service again b
 
 ### Linux cannot start its private computer
 
-A local Linux desktop assistant requires hardware virtualization and access to `/dev/kvm`. Check that virtualization is enabled in your firmware and that your Linux account can use KVM. On distributions with a `kvm` group, your account must belong to it. Sign out and back in after a group change, then reopen Nod. Nod does not use software emulation as a fallback.
+A local Linux desktop assistant requires hardware virtualization and access to `/dev/kvm`. Check that virtualization is enabled in your firmware and that your Linux account can use KVM. On distributions with a `kvm` group, your account must belong to it. Sign out and back in after a group change, then reopen Nod. The message says whether `/dev/kvm` is missing or your account may not use it. Nod does not use software emulation as a fallback.
 
-If an older build reported `copy_file_range failed: invalid argument`, install the latest Nod bundle and retry. Nod now uses normal reads and writes to copy its first guest image. It verifies the complete copy before Lima can use it. An older empty disk is replaced only after Nod checks that every byte is zero and stops the computer. Disks with other data are kept.
+Nod copies the first guest image with normal reads and writes, so it also works in home folders that refuse `copy_file_range`, such as encrypted ones.
 
-### Nod cannot find the settings for an existing private computer
+### The settings of an existing private computer are missing or damaged
 
-On a Mac or Linux, Nod can find an old private computer after a reinstall. If the settings file is missing and the local database is ready, Nod creates a separate private computer. The old disk stays on your device. Nod does not copy the old workspace files or browser profiles. Sign in to websites again in the new browser.
+On a Mac or Linux, Nod finds the private computer that belongs to your profile and writes its settings again, so your workspace files and browser profiles stay. This also works after you rename your home folder or move your data to a new computer.
 
 ### Nod keeps trying to start
 

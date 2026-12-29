@@ -214,7 +214,7 @@ To remove Nod completely, choose **Remove all data** first, then run `flatpak un
 
 **Remove all data** in **Settings → Privacy & data**, or in the **Nod** menu when setup cannot finish, stops Nod and its private computer. It deletes the private computer, the profile and the app's browser storage, then restarts and opens setup. The app stays installed. On a Mac and Linux it keeps the runtime packs and the key store entry. See [Remove Nod](/get-started/install-desktop/#remove-nod).
 
-The profile holds the only key to the private computer's database. When Nod starts and finds a private computer but no profile, it deletes that private computer and sets up a new one.
+If the profile is gone but its private computer is still there, Nod uses the computer it finds, so the workspace files and browser profiles come back.
 
 Your installation is the VM disks, database, workspace files, browser profiles, Nod sessions and encrypted settings together. Copying only the database isn't a backup.
 
@@ -269,13 +269,11 @@ If Nod can't start on Windows because its own files are missing or damaged, it d
 
 Nod keeps its profile, credentials and container volumes. A runtime update replaces tools and images without resetting the database.
 
-On a Mac, startup stops the private computer before it changes the mounted runtime pack. Nod confirms that the computer stopped before it updates the mount and starts it again. If the stop command fails or Nod cannot confirm that the computer stopped, it keeps the existing mount and offers a retry.
+On a Mac and Linux, Nod writes the private computer's settings again on every start. If they changed, for example because an update brought a new runtime pack, Nod stops a running computer first. A computer that doesn't stop within 90 seconds is ended. Nod ends only processes that belong to this computer.
 
 On a Mac, Nod removes temporary file copies before it asks the native updater to quit and install. File cleanup does not cancel the updater's quit request.
 
 The [Terminal installer](/get-started/install-desktop/#install-nod) stops an old ShipIt update job before it replaces the app. It removes that job's cache only after the new app passes its checks. It keeps the previous app copy if the new app cannot open. For a manual DMG install after an update failure, see [update recovery](/get-started/install-desktop/#a-failed-mac-update-blocks-a-new-install).
-
-On a Mac, Nod keeps a verified copy of the stop program in its private profile before it starts the private computer. Shutdown can use that copy while the runtime pack downloads, or after an interrupted download removes the pack. Nod checks the saved program's hash and the computer's profile before it runs the stop command.
 
 If startup fails and the private computer cannot stop, the technical details keep both failures. The quit prompt offers **Try again** and **Quit anyway**. **Quit anyway** closes Nod even if its private computer has not stopped.
 
