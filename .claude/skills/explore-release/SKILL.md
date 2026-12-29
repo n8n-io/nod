@@ -23,17 +23,21 @@ Say this in every result. Don't extend the scripted model during a release. Neve
 
 Read `version` in `desktop/release.json` on the draft `release/desktop` branch. Check out that branch's head commit in a separate detached worktree. Install the root and `desktop` dependencies from their lockfiles. Write down the version and the full commit.
 
+To explore a commit that is not a release, check out that commit the same way. Write down `git rev-parse HEAD` and the `version` in its `desktop/release.json`, and say in the result that it was not the release branch.
+
 ## 2. Run every flow's tests
 
-Run `pnpm verify --all`. It needs Docker and uses a disposable database. Under each flow, the `Tests` line says `tests passed`, `failed` or `not proven`, with the cases behind it. A skipped case proves nothing. Keep the whole result. Don't run other heavy work during the run, because a slow computer makes timing cases fail.
+Run `pnpm verify --all`. It needs Docker and uses a disposable database. Under each flow, the `Tests` line says `tests passed`, `failed` or `not proven`, with the cases behind it. A skipped case proves nothing. Keep the whole result. It takes about five minutes on a computer that stays awake.
+
+You can run it in a second terminal while you do steps 3 and 4. Don't run builds or other tests beside it, because a slow computer makes timing cases fail. If a case fails while the app was open, run its flow again by itself with `pnpm verify <flow>` and keep both results.
 
 ## 3. Start the same version unpackaged
 
 Packaged builds block remote debugging, so you test the same commit unpackaged. Run `pnpm run desktop:dev --agent --scripted-model`. It prints a debugging port, a throwaway profile and the scripted model's address. Connect with `pnpm exec agent-browser connect <port>`. Use `snapshot` to read a screen and `screenshot <file>` to save it. Never point the app at a normal Nod profile.
 
-Go through onboarding. On the first step, press "Not now" on the "Private computer" panel if it covers the buttons. In "Connect an AI provider" select "More providers", then "Your own server", enter the printed address and select "Connect". A message with the word "slowly" gets a reply that takes about 20 seconds, which leaves time to press "Stop all work". A message with the word "remind" creates the schedule: select "See schedule" under the reply to open it.
+Go through onboarding. On the first step, press "Not now" on the "Private computer" panel if it covers the buttons. In "About you", press each choice by its name: an answered question gets an "Edit answer" button that comes before the next choices, and some questions need "Continue" after a choice. In "Connect an AI provider" select "More providers", then "Your own server", enter the printed address and select "Connect". A message with the word "slowly" gets a reply that takes about 20 seconds, which leaves time to press "Stop all work". A message with the word "remind" creates the schedule: select "See schedule" under the reply to open it.
 
-Onboarding turns on the macOS login item for the unpackaged app. Turn it off in Settings, under General, before you stop.
+Onboarding turns on the macOS login item for the unpackaged app. Step 5 turns it off.
 
 ## 4. Walk each flow
 
@@ -43,7 +47,26 @@ Also try what the steps don't say: go back, reload, resize the window, leave a f
 
 ## 5. Stop what you started
 
-Stop `desktop:dev`, run `pnpm exec agent-browser close --all`, and check `docker ps` for a `nod-verify` container. Leave apps and containers you did not start alone.
+Run `pnpm exec agent-browser close --all`. Stop `desktop:dev` with Ctrl+C or a `TERM` signal, never `KILL`: it then quits the app and deletes the throwaway profile. Check `docker ps` for a `nod-verify` container.
+
+Check that nothing still runs from the profile with `ps -axo pid,command | grep nod-agent-`. If the profile's Postgres is still there, stop that process with `kill -INT <pid>`, then delete the profile folder. Never stop a Postgres whose data folder is outside the throwaway profile: a normal Nod on the same computer runs its own. Leave apps and containers you did not start alone.
+
+On a Mac, turn the login item off after the app has stopped. It belongs to the Electron binary, so use the same one. Save this as `login-item-off.js` outside the repository:
+
+```js
+const { app } = require('electron');
+const { mkdtempSync, rmSync } = require('node:fs');
+const data = mkdtempSync('/tmp/nod-login-item-');
+app.setPath('userData', data);
+app.whenReady().then(() => {
+  app.setLoginItemSettings({ openAtLogin: false });
+  console.log(app.getLoginItemSettings().status);
+  rmSync(data, { recursive: true, force: true });
+  app.exit(0);
+});
+```
+
+Run `pnpm --dir desktop exec electron <path>/login-item-off.js --use-mock-keychain`. It must print `not-registered`.
 
 ## 6. Write the Exploration section
 

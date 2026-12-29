@@ -64,7 +64,7 @@ The order is the reported version first, then the latest `main`, in case the bug
 
 ## 6. Stop what you started
 
-Onboarding turns on the macOS login item for the unpackaged app. Turn it off in Settings, under General. Then follow step 5 of the `explore-release` skill. Check that no process still runs from the throwaway profile, its database included, and leave every other process alone: a normal Nod on the same computer runs its own database.
+Follow step 5 of the `explore-release` skill. It stops the app and turns off the macOS login item that onboarding turned on. Check that no process still runs from the throwaway profile, its database included, and leave every other process alone: a normal Nod on the same computer runs its own database.
 
 ## 7. Write the result
 
