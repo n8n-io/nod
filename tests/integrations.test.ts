@@ -86,6 +86,11 @@ import { createActivityLog } from '../src/server/activity-log.ts';
 import { createVaultAccess } from '../src/server/vault-access.ts';
 import { usagePdf } from '../src/server/usage-report.ts';
 import type { TrustEntry, TrustPage, TrustStep } from '../src/shared/trust.ts';
+import {
+  trustPageSchema,
+  trustStepPageSchema,
+  trustViewSchema,
+} from '../src/shared/trust-entries.ts';
 import { createAppGrantVault } from '../src/server/vault-app-grants.ts';
 import { createWorkAdmission } from '../src/server/work-admission.ts';
 import { integrationServiceIds, integrationServices } from '../src/shared/integrations.ts';
@@ -14528,7 +14533,7 @@ test(
           { action: 'GMAIL_SEND_EMAIL' },
         ],
       );
-      const view = (await app.inject('/api/trust')).json();
+      const view = trustViewSchema.parse((await app.inject('/api/trust')).json());
       assert.deepEqual(
         { ...view.week, spentUsd: Math.round(view.week.spentUsd * 100) / 100 },
         { things: 3, actions: 3, spentUsd: 0.65, planUsd: 0 },
@@ -14660,9 +14665,9 @@ test(
         ],
       );
       assert.deepEqual(
-        (await app.inject(`/api/trust/entries?session=${scheduled}`))
-          .json()
-          .entries.map((entry: TrustEntry) => entry.id),
+        trustPageSchema
+          .parse((await app.inject(`/api/trust/entries?session=${scheduled}`)).json())
+          .entries.map((entry) => entry.id),
         [scheduled],
       );
       const scheduleSignIn = randomUUID();
@@ -14728,9 +14733,9 @@ test(
       }
       await pool.query("UPDATE turns SET status='running' WHERE id=$1", [chat]);
       await pool.query("UPDATE turns SET status='cancelled' WHERE id=$1", [scheduled]);
-      const commandSteps = (await app.inject(`/api/trust/entries/${chat}/steps`))
-        .json()
-        .steps.filter((step: TrustStep) => step.command);
+      const commandSteps = trustStepPageSchema
+        .parse((await app.inject(`/api/trust/entries/${chat}/steps`)).json())
+        .steps.filter((step) => step.command);
       assert.equal(commandSteps.length, 3);
       assert.deepEqual(
         commandSteps.map((step: TrustStep) => [

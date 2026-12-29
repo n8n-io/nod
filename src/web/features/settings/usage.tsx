@@ -17,6 +17,12 @@ import {
   type TrustView,
   trustStepPage as stepPage,
 } from '../../../shared/trust';
+import {
+  trustPageSchema,
+  trustStepPageSchema,
+  trustViewSchema,
+  type TrustStepPage as StepPage,
+} from '../../../shared/trust-entries';
 import { modelSource, type ModelsResponse } from '../../../shared/models';
 import type { VaultActivity, VaultActivityEntry } from '../../../shared/contracts';
 import { vaultListSchema } from '../../../shared/vault-entries';
@@ -387,7 +393,6 @@ function UsageOverview({
   );
 }
 
-type StepPage = { steps: TrustStep[]; total: number };
 const stepHeight = 26;
 const stepOverscan = 30;
 
@@ -434,7 +439,7 @@ function TrustLog({
   format: DateFormat;
 }) {
   const path = `/api/trust/entries/${entry.id}/steps`;
-  const first = usePageData<StepPage>(path);
+  const first = usePageData(path, trustStepPageSchema);
   const total = first.data?.total ?? 0;
   const [pages, setPages] = useState<Map<number, TrustStep[]>>(() => new Map());
   const [range, setRange] = useState<[number, number]>([0, stepOverscan * 2]);
@@ -815,7 +820,7 @@ function SessionStatement({
   showCosts: boolean;
   hidden: boolean;
 }) {
-  const page = usePageData<TrustPage>(`/api/trust/entries?session=${session}`);
+  const page = usePageData(`/api/trust/entries?session=${session}`, trustPageSchema);
   const none = useMemo(() => ({ ...vault, entries: [], next: undefined }), [vault]);
   if (page.error) return <Notice>{page.error}</Notice>;
   if (!page.data) return <Loading label="Opening usage…" />;
@@ -865,7 +870,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
       : page.current?.querySelector<HTMLElement>('.usage-history-open');
     target?.focus({ preventScroll: true });
   }, [history, hidden]);
-  const trust = usePageData<TrustView>('/api/trust');
+  const trust = usePageData('/api/trust', trustViewSchema);
   const models = usePageData<ModelsResponse>('/api/models');
   const vault = usePageData<VaultActivity>('/api/vault/activity');
   const entries = usePageData('/api/vault', vaultListSchema);
