@@ -6,7 +6,6 @@ import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { relative, resolve, sep } from 'node:path';
 import type {
   Agent,
   AgentEvent,
@@ -56,7 +55,6 @@ import {
   systemPrompt,
   type SentMemoryStore,
 } from './prompt.ts';
-import { untrustedBlock } from '../shared/untrusted.ts';
 import { currentUserTime, localResultTimes } from './time-context.ts';
 import { connectedTools, mcpToolNames } from './tools.ts';
 import type { ReplyDelivery, Turn } from './turn.ts';
@@ -64,14 +62,12 @@ import type { ExecutionScope, WorkspaceCommandRecord } from '../shared/execution
 import type { MemoryBrief } from '../ports/memory-recall.ts';
 import { delimit } from './untrusted.ts';
 import {
-  imageBytes,
   classifyToolFailure,
   toolProgress,
   maxChildSteps,
   childTimeoutMs,
   inlineChars,
   imageBudget,
-  imageTypes,
   browserTools,
   confirmationNotice,
   fallbackTools,
@@ -89,6 +85,8 @@ import {
   untilAborted,
 } from './turn-tools.ts';
 import { bindTools, runHelper } from './tool-binding.ts';
+import { appNames } from './app-names.ts';
+import { turnAttachments } from './turn-attachments.ts';
 
 export { classifyToolFailure, webTarget };
 
@@ -412,50 +410,7 @@ export function createAgentRuntime(dependencies: {
       if (finalDelivered) throw new Error('The final answer is already delivered.');
     };
     const catalog = mcpToolNames(context.mcpServers ?? []);
-    const servers = new Map(catalog.map(({ server, namespace }) => [namespace, server.name]));
-    const computerApps = new Map<string, string>();
-    const refSnapshot = (ref: unknown) => /^@?([^:\s]+):/.exec(String(ref ?? ''))?.[1];
-    const learnComputerApps = (params: unknown, output: unknown) => {
-      const { action, pid } = (params ?? {}) as { action?: unknown; pid?: unknown };
-      const found = (output ?? {}) as {
-        apps?: { pid?: unknown; bundle?: unknown; name?: unknown }[];
-        pid?: unknown;
-        bundle?: unknown;
-        name?: unknown;
-      };
-      for (const app of action === 'apps' ? (found.apps ?? []) : action === 'open' ? [found] : [])
-        if (typeof app.name === 'string') {
-          computerApps.set(`pid:${app.pid}`, app.name);
-          computerApps.set(`bundle:${app.bundle}`, app.name);
-        }
-      const app = computerApps.get(`pid:${pid}`);
-      if (app && (action === 'snapshot' || action === 'find'))
-        for (const [, snapshot] of JSON.stringify(output ?? '').matchAll(/@([a-z0-9]+):e\d/gi))
-          computerApps.set(`ref:${snapshot}`, app);
-    };
-    const appName = (name: string, params: unknown) => {
-      if (name.startsWith('mcp__')) return servers.get(name.split('__')[1]);
-      if (name === 'files') return 'local files';
-      if (name === 'computer') {
-        const { pid, bundle, ref } = (params ?? {}) as Record<string, unknown>;
-        return (
-          computerApps.get(`ref:${refSnapshot(ref)}`) ??
-          computerApps.get(`pid:${pid}`) ??
-          computerApps.get(`bundle:${bundle}`)
-        );
-      }
-      if (name !== 'apps') return undefined;
-      const { action, args } = (params ?? {}) as {
-        action?: unknown;
-        args?: { connectionId?: unknown };
-      };
-      if (typeof action !== 'string' || action === 'SEARCH_TOOLS') return undefined;
-      const apps = context.connectedApps ?? [];
-      return (
-        apps.find((app) => app.connectionId && app.connectionId === args?.connectionId) ??
-        apps.find((app) => action.startsWith(`${app.slug.toUpperCase()}_`))
-      )?.name;
-    };
+    const { learnComputerApps, appName } = appNames({ context, catalog });
     const guard = (
       name: string,
       params: unknown,
@@ -1131,95 +1086,16 @@ export function createAgentRuntime(dependencies: {
       const instruct = (instruction: string) =>
         `${currentUserTime(context.timeZone)}\n${instruction}`;
       const { takeMessages } = context;
-      const root = resolve(context.workspacePath);
-      const inline = async (
-        attachments: RuntimeContext['attachments'],
-        request: string,
-        budget = { left: imageBudget },
-      ) => {
-        const images: AgentImage[] = [];
-        const paths: string[] = [];
-        const omitted = new Set<string>();
-        for (const attachment of attachments) {
-          if (!imageTypes.has(attachment.mimeType)) continue;
-          const path = resolve(attachment.path);
-          if (!path.startsWith(root + sep)) continue;
-          const limit = Math.min(imageBytes, budget.left);
-          try {
-            const bytes =
-              (session?.readsImages !== false || dependencies.analyzeImages) && limit > 0
-                ? Buffer.from(
-                    attachment.id && context.readAttachment
-                      ? await context.readAttachment(
-                          { id: attachment.id, mimeType: attachment.mimeType },
-                          limit,
-                          signal,
-                        )
-                      : await dependencies.workspace.readArtifact(
-                          threadId,
-                          relative(root, path),
-                          limit,
-                          'attachment',
-                        ),
-                  )
-                : undefined;
-            signal.throwIfAborted();
-            if (!bytes || bytes.length > limit) omitted.add(attachment.path);
-            else {
-              budget.left -= bytes.length;
-              paths.push(attachment.path);
-              images.push({
-                type: 'image',
-                data: bytes.toString('base64'),
-                mimeType: attachment.mimeType,
-              });
-            }
-          } catch {
-            signal.throwIfAborted();
-            omitted.add(attachment.path);
-          }
-        }
-        if (session?.readsImages === false) {
-          let description: string | undefined;
-          if (
-            images.length &&
-            dependencies.analyzeImages &&
-            !overBudget() &&
-            !context.spendingLimitReached
-          ) {
-            try {
-              description = await untilAborted(
-                dependencies.analyzeImages(images, request, signal, {
-                  ...execution,
-                  onEvent: countUsage,
-                }),
-                signal,
-              );
-            } catch {
-              signal.throwIfAborted();
-            }
-          }
-          for (const path of paths) omitted.add(path);
-          return {
-            images: [],
-            omitted,
-            analysis: description
-              ? untrustedBlock(
-                  'image analysis',
-                  JSON.stringify({ files: paths.map((path) => relative(root, path)), description }),
-                )
-              : undefined,
-          };
-        }
-        return { images, omitted };
-      };
-      const nativeAudio = (attachments: RuntimeContext['attachments'], fallback: string) => {
-        if (!session?.readsAudio || !context.readAudio) return;
-        const files = attachments.flatMap(({ id, mimeType, input }) =>
-          input && id && mimeType.startsWith('audio/') ? [{ id, mimeType }] : [],
-        );
-        return files.length ? { files, fallback } : undefined;
-      };
+      const { inline, nativeAudio } = turnAttachments({
+        context,
+        dependencies,
+        session: () => session,
+        threadId,
+        signal,
+        execution,
+        overBudget,
+        countUsage,
+      });
       await context.emit('agent_start', 'Main agent', { execution });
       let compactedDuringTurn = false;
       const opening = agent.open({
