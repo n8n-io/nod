@@ -162,8 +162,9 @@ export async function initializeDatabase() {
       id uuid PRIMARY KEY, owner_id text NOT NULL, name text NOT NULL, job text NOT NULL DEFAULT '',
       instructions text NOT NULL DEFAULT '', avatar text NOT NULL DEFAULT '', model jsonb NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
-      uid integer NOT NULL CHECK (uid>=100000), archived_at timestamptz, retired_at timestamptz
+      uid integer NOT NULL, archived_at timestamptz, retired_at timestamptz
     );
+    ALTER TABLE bots DROP CONSTRAINT IF EXISTS bots_uid_check;
     CREATE UNIQUE INDEX IF NOT EXISTS bots_name ON bots(owner_id,lower(name)) WHERE archived_at IS NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS bots_uid ON bots(owner_id,uid);
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS bot_id uuid;

@@ -8244,6 +8244,47 @@ test(
         },
       );
       await t.test(
+        'new bots get a user ID that earlier versions accept, and an ID the host does not map is replaced once',
+        async () => {
+          const { createBots, replaceBotUser } = await import('../src/server/bots.ts');
+          const bots = createBots({ pool: db.pool, ownerId });
+          const old = randomUUID();
+          const created: string[] = [];
+          const uidOf = async (id: string) =>
+            (await db.pool.query<{ uid: number }>('SELECT uid FROM bots WHERE id=$1', [id]))
+              .rows[0]!.uid;
+          const create = async (name: string) => {
+            const id = await db.cancellationTransaction((client) =>
+              bots.create(client, {
+                name,
+                job: 'Synthetic job',
+                model: { connectionId: 'openai', modelId: 'synthetic', effort: 'low' },
+              }),
+            );
+            created.push(id);
+            return uidOf(id);
+          };
+          try {
+            await db.pool.query(
+              `INSERT INTO bots(id,owner_id,name,job,model,uid) VALUES($1,$2,'WideHost','Job','{}',100151)`,
+              [old, ownerId],
+            );
+            const first = await create('NewBot');
+            assert.ok(first > 100_151);
+            const replaced = await Promise.all(
+              [1, 2].map(() => replaceBotUser(db.pool, ownerId, { id: old, uid: 100_151 })),
+            );
+            assert.equal(replaced[0], replaced[1]);
+            assert.ok(replaced[0]! >= 60_000 && replaced[0]! <= 65_533);
+            assert.equal(await uidOf(old), replaced[0]);
+            assert.ok((await create('NextBot')) > first);
+          } finally {
+            await db.pool.query('DELETE FROM messages WHERE bot_id=ANY($1::uuid[])', [created]);
+            await db.pool.query('DELETE FROM bots WHERE id=ANY($1::uuid[])', [[old, ...created]]);
+          }
+        },
+      );
+      await t.test(
         'chaos 5: seeded deterministic server chaos runner preserves all global SQL invariants',
         async () => {
           await waitFor(settledThread);

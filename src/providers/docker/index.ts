@@ -10,6 +10,7 @@ import {
   pruneWorkspaceToolOutputs,
   retireWorkspaceBot,
   runWorkspaceCommand,
+  unmappedBotUser,
   WorkspaceCommandError,
   type BotAccount,
   type WorkspaceCommandLauncher,
@@ -145,6 +146,7 @@ export function createDockerWorkspace(options: {
   ready?(signal?: AbortSignal): Promise<void>;
   lost?(): void;
   available?(): boolean;
+  replaceBotUser?(bot: BotAccount): Promise<number>;
   recoveryTimeoutMs?: number;
   recoveryIntervalMs?: number;
 }): Workspace {
@@ -223,6 +225,10 @@ export function createDockerWorkspace(options: {
         bot,
         spawn: options.spawn,
       }),
+    replaceBotUser: async (id, bot) =>
+      options.replaceBotUser && (await unmappedBotUser({ ...options, threadId: id }, bot.uid))
+        ? options.replaceBotUser(bot)
+        : undefined,
     pruneToolOutputs: async (maxAgeMs, pruneOptions) => {
       if (ready) await ready(pruneOptions?.signal);
       pruneOptions?.signal?.throwIfAborted();
@@ -262,6 +268,7 @@ export function createCommandWorkspace(options: {
     input: CommandInput & { environment: Record<string, string>; cli: ConnectedCli },
   ): Promise<CommandResult>;
   retireBot?(id: string, bot: BotAccount): Promise<void>;
+  replaceBotUser?(id: string, bot: BotAccount): Promise<number | undefined>;
   pruneToolOutputs?(
     maxAgeMs: number | (() => Promise<number> | number),
     options?: { signal?: AbortSignal; keep?: ReadonlySet<string> },
@@ -500,7 +507,7 @@ export function createCommandWorkspace(options: {
       const id = threadIdentity(input.threadId);
       if (resolve(input.workspacePath) !== resolve(options.workspaceRoot, id))
         throw new Error('The task workspace does not match its configured root.');
-      const bot = input.bot && botAccount(input.bot);
+      let bot = input.bot && botAccount(input.bot);
       const root = `/workspace/${id}`;
       const path = bot ? `${root}/bots/${bot.id}` : root;
       const step = async (script: string, owner?: BotAccount) => {
@@ -531,7 +538,12 @@ export function createCommandWorkspace(options: {
           await step(
             `chmod 755 ${root} && mkdir -p ${root}/team ${root}/bots && chmod 1777 ${root}/team ${root}/bots`,
           );
-          const taken = await settle();
+          const taken = await settle().catch(async (error) => {
+            const uid = neverStarted(error) && (await options.replaceBotUser?.(id, bot!));
+            if (!uid) throw error;
+            bot = botAccount({ id: bot!.id, uid });
+            return settle();
+          });
           if (!taken.length) return;
           await step(
             `cd ${root} && for p in ${taken.join(' ')}; do mv -- "$p" "$(dirname "$p")/.taken-$(date +%s%N)-$(basename "$p")"; done`,

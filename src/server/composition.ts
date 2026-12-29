@@ -251,7 +251,7 @@ import {
 import type { VaultActivityReason } from '../shared/contracts.ts';
 import { createTriage, getPreferences } from './triage.ts';
 import { createTasks } from './tasks.ts';
-import { botAction, botChange, botCreate, botDelete, createBots } from './bots.ts';
+import { botAction, botChange, botCreate, botDelete, createBots, replaceBotUser } from './bots.ts';
 import { createActivity, createActivityLine } from './activity.ts';
 import {
   checkedKeyStore,
@@ -775,6 +775,7 @@ export function createDefaultAdapters(
       ready: computer?.ready,
       lost: computer?.lost,
       available: computer?.available,
+      replaceBotUser: (bot) => replaceBotUser(pool, ownerId, bot),
     }),
     localSpeech,
     speechInputFormat: (voice) => {

@@ -490,6 +490,87 @@ test('a bot session runs every command as its own user in its own folder', async
   );
 });
 
+function mappedDocker(ids: number) {
+  const started: Array<{ user: string; script: string }> = [];
+  const spawnDocker: WorkspaceCommandLauncher = (_command, args) => {
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      kill: () => true,
+    });
+    const user = args[args.indexOf('--user') + 1]!;
+    child.stdin.once('data', (chunk: Buffer) => {
+      const request = JSON.parse(chunk.toString()) as { args: string[] };
+      started.push({ user, script: request.args.at(-1)! });
+      if (request.args.includes('/proc/self/uid_map'))
+        child.stdout.emit(
+          'data',
+          `${JSON.stringify({ type: 'stdout', data: Buffer.from(`         0     100000 ${String(ids).padStart(10)}\n`).toString('base64') })}\n`,
+        );
+      child.stdout.emit('data', '{"type":"exit","code":0,"reason":null}\n');
+      child.emit('close', 0);
+    });
+    setImmediate(() => {
+      if (user === 'node' || Number(user.split(':')[0]) < ids)
+        return child.stdout.emit('data', '{"type":"ready"}\n');
+      child.stdout.emit(
+        'data',
+        'OCI runtime exec failed: exec failed: unable to start container process: unable to setup user: chown /dev/stdin: invalid argument\r\n',
+      );
+      child.emit('close', 128);
+    });
+    return child as unknown as ReturnType<WorkspaceCommandLauncher>;
+  };
+  return { started, spawnDocker };
+}
+
+test('a bot whose user ID the host does not map gets one that works, and every other bot keeps its ID', async () => {
+  const bot = { id: randomUUID(), uid: 100_007 };
+  const replaced: number[] = [];
+  const open = (ids: number) => {
+    const docker = mappedDocker(ids);
+    const workspace = createDockerWorkspace({
+      container: 'nod-workspace-fixture',
+      workspaceRoot: '/synthetic',
+      spawn: docker.spawnDocker,
+      replaceBotUser: async ({ uid }) => {
+        replaced.push(uid);
+        return 60_004;
+      },
+    });
+    const session = workspace.open({
+      threadId: 'fixture',
+      workspacePath: '/synthetic/fixture',
+      signal: new AbortController().signal,
+      bot,
+    });
+    return { ...docker, workspace, session };
+  };
+  const wide = open(1_000_000_000);
+  assert.equal((await wide.session.exec('echo wide')).exitCode, 0);
+  assert.deepEqual(replaced, []);
+  assert.equal(wide.started.at(-1)!.user, '100007:1003');
+
+  const narrow = open(65_536);
+  assert.equal((await narrow.session.exec('echo narrow')).exitCode, 0);
+  assert.equal((await narrow.session.exec('echo again')).exitCode, 0);
+  assert.deepEqual(replaced, [100_007]);
+  assert.deepEqual(
+    narrow.started
+      .filter(({ script }) => /echo (?:narrow|again)$/.test(script))
+      .map((run) => run.user),
+    ['60004:1003', '60004:1003'],
+  );
+  await narrow.workspace.retireBot!('fixture', bot);
+  assert.match(narrow.started.at(-1)!.script, new RegExp(`team/${bot.id}\\.md$`));
+
+  const tiny = open(1100);
+  await assert.rejects(tiny.session.exec('echo tiny'), /did not run: .*unable to setup user/);
+  assert.deepEqual(replaced, [100_007]);
+  for (const { workspace } of [wide, narrow, tiny]) await workspace.dispose();
+});
+
 test('connected CLIs run only their sealed install with a clean environment', async () => {
   const root = await mkdtemp('/tmp/nod-connected-');
   const home = join(root, 'home');
@@ -1821,9 +1902,9 @@ if (process.env.NOD_TEST_WORKSPACE_IMAGE)
         return text;
       };
       const bot = { id: randomUUID(), uid: 100_011 };
-      const other = { id: randomUUID(), uid: 100_012 };
+      const other = { id: randomUUID(), uid: 60_001 };
       const otherHome = `/workspace/${threadId}/bots/${other.id}/.home`;
-      assert.equal(await run(other, 'id -u'), String(other.uid));
+      assert.equal(await run(other, 'id -u; whoami'), `${other.uid}\nbot-${other.uid}`);
       assert.equal(
         await run(
           bot,

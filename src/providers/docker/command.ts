@@ -7,7 +7,12 @@ import {
 import { createHash } from 'node:crypto';
 import { serviceEnvironment } from '../process.ts';
 import type { ConnectedCli } from '../../ports/computer.ts';
-import { botIdentity, threadIdentity } from '../../ports/thread-identity.ts';
+import {
+  botIdentity,
+  firstBotUser,
+  isBotUser,
+  threadIdentity,
+} from '../../ports/thread-identity.ts';
 import {
   appEnvironmentNamePattern,
   appEnvironmentNameMaxLength,
@@ -82,8 +87,7 @@ export interface BotAccount {
 }
 
 export function botAccount(bot: BotAccount): BotAccount {
-  if (!Number.isInteger(bot.uid) || bot.uid < 100_000 || bot.uid > 1_000_000_000)
-    throw new Error('Invalid bot user.');
+  if (!isBotUser(bot.uid)) throw new Error('Invalid bot user.');
   return { id: botIdentity(bot.id), uid: bot.uid };
 }
 
@@ -126,7 +130,7 @@ def sealed(path):
 def account():
  uid=os.getuid()
  home=os.environ.get('HOME','')
- if not 100000<=uid<=1000000000 or not home.startswith('/') or ':' in home or '\\n' in home or not glob.glob('/usr/lib/*/libnss_wrapper.so'): return {}
+ if not ${firstBotUser}<=uid<=1000000000 or not home.startswith('/') or ':' in home or '\\n' in home or not glob.glob('/usr/lib/*/libnss_wrapper.so'): return {}
  try: fd=os.open(home,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
  except OSError: return {}
  try:
@@ -634,7 +638,7 @@ else:
          try:
           uid=os.fstat(b_fd).st_uid
           if uid==os.geteuid(): prune_workspace(b_fd)
-          elif 100000<=uid<=1000000000: bots.append([thread,bot,uid])
+          elif ${firstBotUser}<=uid<=1000000000: bots.append([thread,bot,uid])
          finally: os.close(b_fd)
       finally: os.close(bots_fd)
     finally: os.close(t_fd)
@@ -689,7 +693,7 @@ export async function pruneWorkspaceToolOutputs(options: {
   };
   let removed = typeof parsed.removed === 'number' ? parsed.removed : 0;
   for (const [thread, bot, uid] of parsed.bots ?? []) {
-    if (!Number.isInteger(uid) || uid < 100_000 || uid > 1_000_000_000) continue;
+    if (!isBotUser(uid)) continue;
     try {
       const id = threadIdentity(thread);
       const botId = botIdentity(bot);
@@ -712,6 +716,28 @@ export async function pruneWorkspaceToolOutputs(options: {
   return removed;
 }
 
+type WorkspaceTarget = {
+  container: string;
+  threadId: string;
+  spawn?: WorkspaceCommandLauncher;
+};
+
+export async function unmappedBotUser(options: WorkspaceTarget, uid: number) {
+  const { stdout } = await runSupervisedCommand({
+    args: ['/bin/cat', '/proc/self/uid_map'],
+    timeoutMs: 30_000,
+    maxBytes: 65_536,
+    launch: launcher({ ...options, bot: undefined })('/var/tmp'),
+  });
+  const ranges = stdout
+    .toString()
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/).map(Number));
+  const mapped = (id: number) =>
+    ranges.some(([first, , count]) => id >= first! && id < first! + count!);
+  return !mapped(uid) && mapped(firstBotUser);
+}
+
 export async function retireWorkspaceBot(options: {
   container: string;
   threadId: string;
@@ -719,7 +745,9 @@ export async function retireWorkspaceBot(options: {
   spawn?: WorkspaceCommandLauncher;
 }) {
   const bot = botAccount(options.bot);
-  await stopUser(launcher(options)('/var/tmp'));
+  await stopUser(launcher(options)('/var/tmp')).catch(async (error) => {
+    if (!neverStarted(error) || !(await unmappedBotUser(options, bot.uid))) throw error;
+  });
   const removed = await runSupervisedCommand({
     args: [
       '/bin/rm',
