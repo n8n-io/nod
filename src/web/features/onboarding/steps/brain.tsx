@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useFocusWhen } from '../../../hooks/use-focus-when';
+import { useTimeout } from '../../../hooks/use-timeout';
 import {
   CheckIcon,
   CaretDownIcon,
@@ -140,11 +141,7 @@ function useConnect() {
   const verifying = Boolean(current && data?.selectionChecking && !issue);
   const [waited, setWaited] = useState('');
 
-  useEffect(() => {
-    if (!verifying) return;
-    const timer = setTimeout(() => setWaited(choice), checkWaitMs);
-    return () => clearTimeout(timer);
-  }, [verifying, choice]);
+  useTimeout(() => setWaited(choice), verifying ? checkWaitMs : null, choice);
 
   useEffect(() => {
     if (!shown || !recommendation || ready || models.busy || models.error || signingIn || checking)
