@@ -16,8 +16,9 @@ import { replyFileReferences } from './artifacts.ts';
 import { refresh } from './events.ts';
 import { logFailure } from './failure-log.ts';
 import { afterRollback } from './transaction.ts';
-import { insertAssistantMessage } from './turn-records.ts';
+import { insertAssistantMessage, type TurnRef } from './turn-records.ts';
 import type { TurnRun } from './turn-run.ts';
+import { withTurnLock } from './turn-state.ts';
 
 async function cardPictures(
   presentation: Presentation | undefined,
@@ -271,4 +272,26 @@ export function createTurnPost(run: TurnRun) {
     return posted!;
   };
   return { fetchPresentationAssets, storePresentationAssets, post };
+}
+
+export async function reply(
+  turn: TurnRef,
+  text: string,
+  attachments: Artifact[] = [],
+  streamId?: string,
+  replyToMessageId?: string,
+  presentation?: Presentation,
+) {
+  await withTurnLock(turn.turnId, (client) =>
+    insertAssistantMessage(
+      client,
+      turn,
+      text,
+      attachments,
+      streamId,
+      replyToMessageId,
+      presentation,
+    ),
+  );
+  refresh();
 }

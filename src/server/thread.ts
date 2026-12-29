@@ -1,12 +1,7 @@
 import { resolveMentions } from '../shared/bot-mentions.ts';
 import type { BotMention, TaskCancelReason } from '../shared/contracts.ts';
 
-import {
-  presentationImages,
-  presentationSchema,
-  scheduleRunText,
-  type Presentation,
-} from '../shared/presentation.ts';
+import { presentationImages, presentationSchema, scheduleRunText } from '../shared/presentation.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,
@@ -35,6 +30,8 @@ import {
 } from './turn-chain.ts';
 import { dataRoot, ownerId } from './config.ts';
 import { delta, refresh, working } from './events.ts';
+import { createTurnBurst } from './turn-burst.ts';
+import { recordIntent, showIntent } from './turn-intent.ts';
 import { localArtifacts } from './artifacts.ts';
 import { SpeechLanguageError } from './speech.ts';
 import type { GeneratedAudio } from '../ports/speech.ts';
@@ -125,7 +122,7 @@ import {
 } from './turn-state.ts';
 import type { TurnRun } from './turn-run.ts';
 import { createTurnAttachments, createTurnStaging, stagedUploadName } from './turn-attachments.ts';
-import { createTurnPost } from './turn-post.ts';
+import { createTurnPost, reply } from './turn-post.ts';
 import { startTurnWatch } from './turn-watch.ts';
 
 export {
@@ -241,74 +238,7 @@ const sameQuestionAnswer = (
   return leftIds.every((id, index) => id === rightIds[index]);
 };
 
-export async function recordIntent(client: PoolClient, turnId: string, line: string, steers = 0) {
-  await client.query(
-    `WITH s AS (SELECT COALESCE(max(created_at),'-infinity') AS at,count(*)::int AS n FROM turn_events
-       WHERE turn_id=$2 AND type='steered')
-     INSERT INTO turn_events(id,turn_id,type,summary) SELECT $1,$2,'intent',$3 FROM s
-     WHERE s.n=$4
-       AND NOT EXISTS (SELECT 1 FROM turn_events e WHERE e.turn_id=$2
-         AND e.type IN ('intent','step','thought','retry','final') AND e.created_at>=s.at)
-       AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.turn_id=$2 AND m.role='assistant'
-         AND m.created_at>=s.at)`,
-    [randomUUID(), turnId, line, steers],
-  );
-}
-
-async function showIntent(
-  turn: { id: string; owner_id: string; parent_turn_id: string | null },
-  text: string,
-  steers: number,
-  write: NonNullable<ThreadDependencies['activityLine']>,
-  signal: AbortSignal,
-  current: <T>(operation: (client: PoolClient) => Promise<T>) => Promise<T>,
-) {
-  let question: string | undefined;
-  if (turn.parent_turn_id && !steers) {
-    const asked = (
-      await pool.query<{ text: string }>(
-        `SELECT m.text FROM turns p JOIN messages m ON m.turn_id=p.id AND m.owner_id=p.owner_id
-         WHERE p.id=$1 AND p.owner_id=$2 AND p.waiting_reason='question' AND m.role='assistant'
-         ORDER BY m.created_at DESC,m.id DESC LIMIT 1`,
-        [turn.parent_turn_id, turn.owner_id],
-      )
-    ).rows[0];
-    if (!asked) return;
-    question = asked.text;
-  }
-  const line = await write(
-    turn.id,
-    { text, ...(question ? { question } : {}) },
-    AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
-  );
-  if (!line) return;
-  await current((client) => recordIntent(client, turn.id, line, steers));
-  working();
-}
-
-export { pendingAnswerChoicesSql };
-
-export async function reply(
-  turn: TurnRef,
-  text: string,
-  attachments: Artifact[] = [],
-  streamId?: string,
-  replyToMessageId?: string,
-  presentation?: Presentation,
-) {
-  await withTurnLock(turn.turnId, (client) =>
-    insertAssistantMessage(
-      client,
-      turn,
-      text,
-      attachments,
-      streamId,
-      replyToMessageId,
-      presentation,
-    ),
-  );
-  refresh();
-}
+export { pendingAnswerChoicesSql, recordIntent, reply };
 
 function validateSource(sourceId?: string, channel?: string) {
   if (sourceId !== undefined && (!sourceId.trim() || sourceId.length > 500))
@@ -1447,6 +1377,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   };
   const ensureCurrent = () => current(async () => {});
   const run: TurnRun = {
+    ownerMessageIds: [],
+    burst: [],
     turn,
     dependencies,
     ref,
@@ -1500,23 +1432,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   let taskStarted = false;
   let assignmentResult: string | undefined;
   let explicitAudio = false;
-  const ownerMessageIds: string[] = [];
-  const burst: string[] = [];
-  const merged = (id: string) => (burst.includes(id) ? burst.at(-1)! : id);
-  const ownerRequest = (request: unknown) => {
-    if (request !== undefined) {
-      if (typeof request !== 'string' || !ownerMessageIds.includes(request))
-        throw new Error(
-          'request must be currentMessageId or the messageId of an owner message sent while you worked.',
-        );
-      return merged(request);
-    }
-    if (new Set(ownerMessageIds.map(merged)).size > 1)
-      throw new Error(
-        'The owner sent several messages during this turn. Set request to the messageId of the one this work serves.',
-      );
-    return run.sourceMessageId;
-  };
+  const { ownerRequest, mergeBurst } = createTurnBurst(run);
   const { fetchPresentationAssets, storePresentationAssets, post } = createTurnPost(run);
   try {
     if (
@@ -1565,8 +1481,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     const proactivity = await dependencies.proactivity?.(ref, signal);
     run.sourceMessageId = loaded.sourceMessageId;
     if (run.sourceMessageId) {
-      ownerMessageIds.push(run.sourceMessageId);
-      burst.push(run.sourceMessageId);
+      run.ownerMessageIds.push(run.sourceMessageId);
+      run.burst.push(run.sourceMessageId);
     }
     let initialPrompt = String(turn.prompt ?? '');
     if (
@@ -1574,28 +1490,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       turn.source === 'user' &&
       !turn.background &&
       turn.session_id === (turn.bot_id ?? threadId)
-    ) {
-      const extra = await takeQueuedMessages(turnId, turn.session_id, turn.channel);
-      if (extra.length) {
-        run.sourceMessageId = extra.at(-1)!.id;
-        ownerMessageIds.push(...extra.map((message) => message.id));
-        burst.push(...extra.map((message) => message.id));
-        const parts = [{ text: initialPrompt, audioCaption: loaded.audioCaption }];
-        for (const message of extra) {
-          const loadedExtra = await loadMessage(message.id);
-          loaded.uploads.push(...loadedExtra.uploads);
-          loaded.inputAttachments.push(...loadedExtra.inputAttachments);
-          loaded.voice ||= loadedExtra.voice;
-          loaded.replyTo ??= loadedExtra.replyTo;
-          parts.push({ text: message.text, audioCaption: loadedExtra.audioCaption });
-        }
-        const join = (lines: string[]) => lines.filter((part) => part.trim()).join('\n');
-        initialPrompt = join(parts.map((part) => part.text));
-        if (parts.some((part) => part.audioCaption !== undefined))
-          loaded.audioCaption = join(parts.map((part) => part.audioCaption ?? part.text));
-        refresh();
-      }
-    }
+    )
+      initialPrompt = await mergeBurst(loaded, initialPrompt);
     let voice = loaded.voice;
     let ownerMessage = turn.source === 'user';
     const attachments = await stageUploads(loaded.uploads, loaded.inputAttachments);
@@ -1658,7 +1554,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       tasks,
       ...(checkIn ? { checkIn } : {}),
       ...(limit ? { spendingLimitReached: { monthlyUsd: limit.monthlyUsd } } : {}),
-      currentMessageId: burst.at(-1),
+      currentMessageId: run.burst.at(-1),
       automatic:
         !loaded.sourceMessageId &&
         (turn.source !== 'resume' || String(turn.source_id).startsWith('task-check:')),
@@ -1815,7 +1711,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
                 )
               : undefined;
           const sourcePrompt =
-            bound && burst.length > 1 && bound === burst.at(-1) ? initialPrompt : undefined;
+            bound && run.burst.length > 1 && bound === run.burst.at(-1) ? initialPrompt : undefined;
           return dependencies.task!(
             scheduledRun ? { ...ref, scheduledRun } : ref,
             input,
@@ -1843,7 +1739,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
               const taken = await takeQueuedMessages(turnId, turn.session_id, turn.channel);
               if (taken.length) {
                 run.sourceMessageId = taken.at(-1)!.id;
-                ownerMessageIds.push(...taken.map((message) => message.id));
+                run.ownerMessageIds.push(...taken.map((message) => message.id));
                 refresh();
                 if (intentLine && taken.at(-1)!.text.trim()) {
                   const steers = (
@@ -2287,7 +2183,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
             ['rate_limited', 'timeout', 'unavailable'].includes(modelFailure.kind))) &&
         !run.replyCommitted &&
         !taskStarted &&
-        ownerMessageIds.length <= 1 &&
+        run.ownerMessageIds.length <= 1 &&
         !(error instanceof ContextLimitError) &&
         !(error instanceof OutputLimitError) &&
         !modelOutput &&

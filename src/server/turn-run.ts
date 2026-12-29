@@ -26,6 +26,8 @@ export type TurnRun = {
   published: Map<string, Artifact>;
   filed: Array<{ id: string; name: string }>;
   shared: Artifact[];
+  ownerMessageIds: string[];
+  burst: string[];
   settledTurn: boolean;
   leaseLost: boolean;
   timeoutKind: 'inactivity' | 'ceiling' | undefined;
