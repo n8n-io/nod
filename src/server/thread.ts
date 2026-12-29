@@ -86,7 +86,6 @@ import {
   finishTurn,
   hostFailure,
   httpError,
-  inactivityLimitCause,
   insertAssistantMessage,
   insertBugReportDraft,
   insertEvent,
@@ -97,7 +96,6 @@ import {
   offlineHint,
   ownerStarted,
   rasterTypes,
-  runtimeLimitCause,
   scheduleRunNotice,
   tookOutsideAction,
   turnChat,
@@ -135,6 +133,8 @@ import {
   wakeThreadAt,
   withTurnLock,
 } from './turn-state.ts';
+import type { TurnRun } from './turn-run.ts';
+import { startTurnWatch } from './turn-watch.ts';
 
 export {
   activeThread,
@@ -155,9 +155,6 @@ export {
 };
 export type { TurnRef };
 const cardInteractions = createCardInteractions(pool, ownerId);
-const turnHeartbeatMs = 20_000;
-const turnInactivityMs = 30 * 60_000;
-const turnMaxWallClockMs = 4 * 60 * 60_000;
 const maxReadOnlyRetries = 1;
 const readOnlyRetryDelayMs = 2_000;
 async function cardPictures(
@@ -1511,7 +1508,6 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       kind: 'unknown',
     };
   let modelOutput = false;
-  let settledTurn = false;
   if (work)
     dependencies.analytics?.({
       event: 'turn_started',
@@ -1526,90 +1522,20 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   const { signal } = controller;
   running.set(turnId, controller);
   if (turnState.stopping) controller.abort();
-  let leaseLost = false;
-  if (fenceToken !== undefined)
-    runningFences.set(turnId, {
-      fenceToken,
-      markLeaseLost: () => {
-        leaseLost = true;
-      },
-    });
-  const renewLease = () => {
-    if (settledTurn || signal.aborted || turnState.stopping) return;
-    void pool
-      .query(
-        `UPDATE turns SET lease_expires_at=now()+($3::bigint * interval '1 millisecond')
-         WHERE id=$1 AND owner_id=$2 AND status='running'
-           AND (($4::integer IS NOT NULL AND fence_token=$4)
-             OR ($4::integer IS NULL AND (lease_expires_at IS NULL OR lease_expires_at>now())))`,
-        [turnId, ownerId, turnLeaseMs, fenceToken ?? null],
-      )
-      .then(({ rowCount }) => {
-        if (
-          !rowCount &&
-          !settledTurn &&
-          !signal.aborted &&
-          !turnState.stopping &&
-          running.get(turnId) === controller
-        ) {
-          leaseLost = true;
-          abortTurns([turnId]);
-        }
-      })
-      .catch(() => {});
+  const run: TurnRun = {
+    dependencies,
+    ref,
+    turnId,
+    threadId,
+    fenceToken,
+    controller,
+    signal,
+    settledTurn: false,
+    leaseLost: false,
+    timeoutKind: undefined,
   };
-  const leaseTimer = setInterval(renewLease, turnHeartbeatMs);
-  leaseTimer.unref();
-  const inactivityTimeoutMs = dependencies.turnInactivityMs ?? turnInactivityMs;
-  const maxWallClockMs = dependencies.turnMaxWallClockMs ?? turnMaxWallClockMs;
-  let timeoutKind: 'inactivity' | 'ceiling' | undefined;
-  let lastProgressAt = performance.now();
-  let activeBoundedCalls = 0;
-  let inactivityTimer: ReturnType<typeof setTimeout> | undefined;
-  const touchProgress = () => {
-    lastProgressAt = performance.now();
-  };
-  const scheduleInactivityCheck = () => {
-    clearTimeout(inactivityTimer);
-    inactivityTimer = undefined;
-    if (settledTurn || signal.aborted || turnState.stopping || activeBoundedCalls > 0) return;
-    const remaining = inactivityTimeoutMs - (performance.now() - lastProgressAt);
-    if (remaining <= 0) {
-      timeoutKind ??= 'inactivity';
-      abortTurns([turnId]);
-      return;
-    }
-    inactivityTimer = setTimeout(scheduleInactivityCheck, remaining);
-    inactivityTimer.unref();
-  };
-  const holdProgress = async <T>(work: () => Promise<T>) => {
-    activeBoundedCalls++;
-    clearTimeout(inactivityTimer);
-    inactivityTimer = undefined;
-    try {
-      return await work();
-    } finally {
-      activeBoundedCalls = Math.max(0, activeBoundedCalls - 1);
-      touchProgress();
-      scheduleInactivityCheck();
-    }
-  };
-  const timeoutFailure = () =>
-    timeoutKind === 'ceiling'
-      ? {
-          message: 'This turn reached its 4-hour runtime limit and was stopped.',
-          cause: runtimeLimitCause,
-        }
-      : {
-          message: 'This turn made no progress for 30 minutes and was stopped.',
-          cause: inactivityLimitCause,
-        };
-  scheduleInactivityCheck();
-  const wallClockTimer = setTimeout(() => {
-    timeoutKind ??= 'ceiling';
-    abortTurns([turnId]);
-  }, maxWallClockMs);
-  wallClockTimer.unref();
+  const watch = startTurnWatch(run);
+  const { touchProgress, holdProgress, timeoutFailure } = watch;
   const current = async <T>(operation: (client: PoolClient) => Promise<T>) => {
     if (signal.aborted) throw turnStopped();
     return withTurnLock({ turnId, signal, fenceToken }, operation);
@@ -2676,9 +2602,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       }
     }).catch(async (error) => {
       if (questionRolledBack) await Promise.allSettled(questionCleanup.map((remove) => remove()));
-      if (!signal.aborted || timeoutKind) throw error;
+      if (!signal.aborted || run.timeoutKind) throw error;
     });
-    if (timeoutKind) {
+    if (run.timeoutKind) {
       outcome = 'failed';
       const limit = timeoutFailure();
       await failTurn(turnId, dependencies.present, limit.message, {
@@ -2688,7 +2614,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       });
       return;
     }
-    settledTurn = true;
+    run.settledTurn = true;
     if (result.status === 'failed' && !signal.aborted) {
       outcome = 'failed';
       failure = result.failure === 'connection_service' ? 'connection_service' : 'unknown';
@@ -2710,7 +2636,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     }
     if (shared.length) await post('', shared.splice(0)).catch(() => {});
     if (signal.aborted) {
-      if (timeoutKind) {
+      if (run.timeoutKind) {
         outcome = 'failed';
         const limit = timeoutFailure();
         await failTurn(turnId, dependencies.present, limit.message, {
@@ -2720,7 +2646,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         });
         return;
       }
-      if (leaseLost) {
+      if (run.leaseLost) {
         outcome = 'interrupted';
         await failTurn(turnId, dependencies.present, interrupted, {
           cause: interruption(true, dependencies.desktopRuntime),
@@ -2748,7 +2674,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       });
     } else if (error instanceof ModelRequestError && error.failure?.kind === 'preparation_limit') {
       failure = 'preparation_limit';
-      settledTurn = true;
+      run.settledTurn = true;
       const text = failureText(error);
       await failTurn(turnId, dependencies.present, text, {
         failure,
@@ -2842,13 +2768,13 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           return true;
         }, pool).catch(() => false);
         if (requeued) {
-          settledTurn = true;
+          run.settledTurn = true;
           outcome = 'retried';
           refresh();
           return;
         }
       }
-      settledTurn = true;
+      run.settledTurn = true;
       await failTurn(turnId, dependencies.present, text, {
         failure,
         expected:
@@ -2864,11 +2790,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       });
     }
   } finally {
-    settledTurn = true;
-    clearInterval(leaseTimer);
-    clearTimeout(inactivityTimer);
-    clearTimeout(wallClockTimer);
-    if (signal.aborted && !turnState.stopping && !timeoutKind && !leaseLost)
+    run.settledTurn = true;
+    watch.stop();
+    if (signal.aborted && !turnState.stopping && !run.timeoutKind && !run.leaseLost)
       await cancellationTransaction((client) =>
         client.query(
           "UPDATE turns SET status='cancelled',lease_expires_at=NULL,fence_token=fence_token+1,finished_at=now() WHERE id=$1 AND owner_id=$2 AND status='running'",
