@@ -60,10 +60,15 @@ import posthogHost from '../../src/shared/posthog-host.json' with { type: 'json'
 import { environmentSecrets } from '../../src/shared/environment-secrets.mjs';
 import { createLiteralMasker } from '../../src/shared/literal-masks.mjs';
 import {
+  createStartupRecord,
+  startupCommand,
   startupStatusFacts,
   startupEventFacts,
   startupErrorFacts,
   startupFailureMessage,
+  startupLine,
+  startupLineFacts,
+  startupLogFacts,
   StartupFeedbackError,
 } from '../../src/shared/startup-feedback-facts.mjs';
 
@@ -901,9 +906,11 @@ async function runningDesktop(
     createStartupFeedbackClient,
     environmentSecrets,
     createLiteralMasker,
+    createStartupRecord,
     startupStatusFacts,
     startupEventFacts,
     startupErrorFacts,
+    startupLine,
     failureReason,
     ownerAction,
     computerNames,
@@ -1310,11 +1317,8 @@ async function runningDesktop(
     .replace(/^import[\s\S]*?;\n/gm, '')
     .replace(/^const \{ environmentSecrets \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^const \{ createLiteralMasker \} = await import\([\s\S]*?\);\n/m, '')
+    .replace(/^const \{\s+createStartupRecord,[^}]*\} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^const \{ failureReason, ownerAction \} = await import\([\s\S]*?\);\n/m, '')
-    .replace(
-      /^const \{ startupStatusFacts, startupEventFacts, startupErrorFacts \} = await import\([\s\S]*?\);\n/m,
-      '',
-    )
     .replace(/^  const \{ computerNames \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^  const \{ installWsl \} = await import\([\s\S]*?\);\n/m, '')
     .replaceAll(
@@ -2225,7 +2229,9 @@ test('Windows prerequisite recovery keeps the WSL cause and installer failures i
     assert.ok(log.startsWith('Synthetic earlier line\n'));
     assert.ok(log.length < 64 * 1024);
     assert.ok(log.includes(cause));
-    assert.ok(log.includes(details.replaceAll(homedir(), '<home>')));
+    assert.ok(log.includes(`${join('<home>', 'synthetic-folder')}\nSynthetic WSL output`));
+    assert.ok(log.includes('End of native error'));
+    assert.ok(log.split('Synthetic WSL output').length < 10);
     assert.equal(log.includes(homedir()), false);
     assert.equal(f.status().runtime.message, cause);
     assert.ok(f.status().runtime.details.includes(details));
@@ -11273,7 +11279,7 @@ test('native update installation failures show the reason and retry or open the 
         if (installs === 1)
           throw Object.assign(
             new Error('The update installer failed at /Users/Synthetic Owner/archive.zip'),
-            { code: 'EACCES' },
+            { code: 'EACCES', exitCode: 13 },
           );
       };
       const f = await runningDesktop(
@@ -11306,6 +11312,12 @@ test('native update installation failures show the reason and retry or open the 
         false,
       );
       await f.restartForUpdate();
+      const log = await readFile(join(f.profileRoot, 'logs/startup.log'), 'utf8');
+      const { update, error } = log
+        .split('\n')
+        .map(startupLineFacts)
+        .find((facts) => facts?.error && facts.event === 'update');
+      assert.deepEqual([update, error.errno, error.exitCode], ['error', 'EACCES', 13]);
       assert.equal(installs, choice === 0 ? 2 : 1);
       assert.equal(prompts.length, 1);
       assert.match(prompts[0].message, /could not install/);
@@ -14564,7 +14576,9 @@ test('startup report facts survive retry and disk failure without keeping diagno
   assert.equal(f.children.length, 0);
   f.knownSecrets.add('/');
   f.knownSecrets.add('@');
-  for (let index = 0; index < 105; index++) await f.writeDiagnostic(privateText + index);
+  for (let index = 0; index < 30; index++) await f.writeDiagnostic(privateText + index);
+  for (let exitCode = 0; exitCode < 105; exitCode++)
+    await f.writeDiagnostic(privateText, { event: 'engine_exit', exitCode });
   await f.writeDiagnostic(privateText, {
     event: 'runtime_failed',
     error: Object.assign(new TypeError(privateText), { code: 'EIO' }),
@@ -14630,6 +14644,278 @@ test('startup report facts survive retry and disk failure without keeping diagno
   const snapshot = calls.findLast((call) => call.action === 'snapshot').input;
   assert.ok(snapshot.startupLog.entries.some((row) => row.error?.errno === 'ENOSPC'));
   assert.ok(!JSON.stringify(snapshot.startupLog).includes(privateText));
+});
+
+test('the startup log keeps the text of one failure once, however often it comes back', async (t) => {
+  let cause = 'Synthetic first cause 1';
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    initialState: 'fresh',
+    openDatabase: async () => {
+      throw Object.assign(new Error(cause), { code: 'NOD_DATABASE_START_FAILED' });
+    },
+  });
+  t.after(() => f.quit(() => {}));
+  const count = async (text) => {
+    await f.writeDiagnostic('Synthetic flush.');
+    const log = await readFile(join(f.profileRoot, 'logs', 'startup.log'), 'utf8');
+    return log.split(text).length - 1;
+  };
+  await f.prepare();
+  assert.equal(await count('Synthetic first cause'), 1);
+  const failed = await count('NOD_DATABASE_START_FAILED');
+  for (cause of ['Synthetic first cause 2', 'Synthetic first cause 3'])
+    await f.prepare({ retry: true, automatic: true });
+  assert.equal(await count('Synthetic first cause'), 1);
+  assert.equal(await count('NOD_DATABASE_START_FAILED'), failed);
+  cause = 'Synthetic second cause';
+  await f.prepare({ retry: true, automatic: true });
+  assert.equal(await count('Synthetic second cause'), 1);
+  await f.prepare({ retry: true });
+  assert.equal(await count('Synthetic second cause'), 1);
+  assert.ok((await count('NOD_DATABASE_START_FAILED')) > failed + 1);
+});
+
+const privateValues = [
+  'Synthetic Owner',
+  'synthetic-owner',
+  'owner@example.test',
+  '/Users/synthetic-owner/private-contract',
+  'D:\\synthetic-owner\\private-contract',
+  'https://private.example.test/account',
+  '192.0.2.44',
+  'Synthetic private sentence.',
+];
+
+test('startup facts name the database code, reason, command, space and container behind a failure', () => {
+  const login = Object.assign(new Error('Nod could not open its database.'), {
+    code: 'NOD_DATABASE_CONNECTION_FAILED',
+    cause: Object.assign(new Error('password authentication failed for user "nod"'), {
+      name: 'error',
+      code: '28P01',
+    }),
+  });
+  const update = Object.assign(new Error('Synthetic'), {
+    code: -9,
+    domain: 'SQRLInstallerErrorDomain',
+  });
+  assert.deepEqual(startupErrorFacts(update), {
+    detailsOmitted: true,
+    class: 'Error',
+    nativeCode: -9,
+    nativeDomain: 'SQRLInstallerErrorDomain',
+  });
+  const facts = startupErrorFacts(login);
+  assert.equal(facts.code, 'NOD_DATABASE_CONNECTION_FAILED');
+  assert.equal(facts.sqlState, '28P01');
+  assert.equal(startupErrorFacts(login.cause).class, 'error');
+  for (const code of ['53200', '3D000', '57P03', '53100', '0A000', 'XX001', '28000'])
+    assert.equal(startupErrorFacts({ code }).sqlState, code);
+  const measured = startupErrorFacts({
+    command: startupCommand(
+      '/Users/synthetic-owner/lima/bin/limactl',
+      'shell',
+      'nod',
+      'sudo',
+      '/usr/local/bin/docker',
+      'load',
+      '--input',
+      '/opt/nod-assets/images/synthetic-owner.tar.zst',
+    ),
+    drive: 'computer',
+    freeBytes: 3 * 1024 ** 3 + 17,
+    neededBytes: 21 * 1024 ** 3,
+    bootStage: 'filesystem-error',
+    container: 'browser',
+    containerState: 'restarting',
+    containerExitCode: 137,
+    outOfMemory: true,
+  });
+  assert.deepEqual(startupErrorFacts(measured), measured);
+  assert.deepEqual(measured, {
+    detailsOmitted: true,
+    command: 'limactl shell sudo docker load',
+    drive: 'computer',
+    freeMb: 3072,
+    neededMb: 21_504,
+    bootStage: 'filesystem-error',
+    container: 'browser',
+    containerState: 'restarting',
+    containerExitCode: 137,
+    outOfMemory: true,
+  });
+  assert.equal(
+    startupCommand(
+      'C:\\Windows\\System32\\wsl.exe',
+      '--import-in-place',
+      'nod-0a1b2c3d4e5f',
+      'D:\\Synthetic Owner\\ext4.vhdx',
+    ),
+    'wsl import-in-place',
+  );
+});
+
+test('startup facts name the Nod source line behind an error without a code, and no other path', () => {
+  const thrown = (frames) =>
+    startupErrorFacts(
+      Object.assign(new Error('Synthetic'), {
+        stack: ['Error: Synthetic', ...frames.map((frame) => `    at ${frame}`)].join('\n'),
+      }),
+    ).source;
+  const mac = '/Users/synthetic-owner/Applications/Nod.app/Contents/Resources';
+  assert.equal(
+    thrown([
+      'node:internal/fs/promises:639:25',
+      `open (file://${mac}/engine/node_modules/pg/lib/client.js:10:3)`,
+      `async readState (file://${mac}/engine/desktop/runtime/index.mjs:556:11)`,
+      `async start (file://${mac}/app/main/main.mjs:900:5)`,
+    ]),
+    'desktop/runtime/index.mjs:556',
+  );
+  assert.equal(
+    thrown(['C:\\Users\\Synthetic Owner\\Programs\\nod\\resources\\app\\main\\main.mjs:900:5']),
+    'desktop/main/main.mjs:900',
+  );
+  let real;
+  try {
+    startupLine(undefined, {});
+  } catch (error) {
+    real = error;
+  }
+  assert.match(startupErrorFacts(real).source, /^src\/shared\/startup-feedback-facts\.mjs:\d+$/);
+  for (const frame of [
+    `run (${mac}/engine/src/private/Synthetic Owner.ts:1:2)`,
+    '/Users/synthetic-owner/src/private-contract.ts:1:2',
+    '/Users/synthetic-owner/desktop/private-contract/plan.mjs:1:2',
+  ])
+    assert.equal(thrown([frame]), undefined);
+});
+
+test('no startup fact, record entry or log line facts can carry a private value', () => {
+  const fields = [
+    ...['class', 'name', 'errno', 'code', 'sqlState', 'syscall', 'signal', 'reason', 'step'],
+    'source',
+    ...[
+      'command',
+      'wslCode',
+      'nativeCode',
+      'nativeDomain',
+      'domain',
+      'drive',
+      'freeMb',
+      'freeBytes',
+    ],
+    ...['neededMb', 'neededBytes', 'bootStage', 'container', 'containerState'],
+    ...[
+      'containerExitCode',
+      'outOfMemory',
+      'exitCode',
+      'httpStatus',
+      'message',
+      'details',
+      'stack',
+    ],
+    ...['event', 'phase', 'stage', 'repair', 'worked', 'automatic', 'pageLoaded', 'lost', 'update'],
+    ...['applied', 'durationMs', 'firstDurationMs', 'firstAgeMs', 'count', 'dataInComputer'],
+  ];
+  for (const value of privateValues) {
+    const everywhere = Object.fromEntries(fields.map((field) => [field, value]));
+    const record = createStartupRecord();
+    everywhere.steps = { [value]: 1, start: value };
+    everywhere.host = Object.fromEntries(
+      [
+        ...['computer', 'osVersion', 'wslVersion', 'wslKernelVersion', 'computerDisk', 'remote'],
+        ...['otherDrive', 'memoryBytes', 'profileFreeBytes', 'computerFreeBytes', value],
+      ].map((field) => [field, value]),
+    );
+    const facts = record.add({ ...everywhere, error: { ...everywhere, cause: everywhere } });
+    record.add({ ...everywhere, event: 'repair', error: everywhere });
+    const parsed = startupLineFacts(
+      `Synthetic line facts=${JSON.stringify({ ...everywhere, event: 'runtime_failed', error: everywhere })}`,
+    );
+    const encoded = JSON.stringify([
+      facts,
+      parsed,
+      record.snapshot(),
+      startupLogFacts({ entries: [{ ...everywhere, ageMs: 1, error: everywhere }] }),
+      startupStatusFacts({ ...everywhere, failure: everywhere }),
+      startupCommand('docker', value, `--name=${value}`, `${value}/data`),
+    ]);
+    assert.ok(!encoded.includes(JSON.stringify(value).slice(1, -1)), encoded);
+    assert.equal(parsed.event, 'runtime_failed');
+  }
+});
+
+test('the startup record keeps the first failure, counts repeats and says which repairs worked', () => {
+  let time = 0;
+  const record = createStartupRecord({ now: () => time });
+  const failed = (durationMs, code) =>
+    record.add({
+      event: 'runtime_failed',
+      durationMs,
+      error: { code, exitCode: 1 },
+    });
+  failed(90_000, 'NOD_COMPUTER_BOOT_STALLED');
+  for (let attempt = 1; attempt <= 400; attempt++) {
+    time += 1000;
+    record.add({ event: 'repair', repair: 'guest-restart', worked: false });
+    failed(attempt, 'NOD_COMPUTER_LOST');
+    record.add({ event: 'runtime_steps', steps: { assets: attempt, start: 90 } });
+    record.add();
+  }
+  time += 1000;
+  record.add({ event: 'repair', repair: 'image-reload', worked: true });
+  record.add({ event: 'repair', repair: 'a-repair-nobody-listed', worked: true });
+  const { entries, truncated } = startupLogFacts(record.snapshot());
+  assert.equal(truncated, false);
+  assert.deepEqual(entries[0], {
+    ageMs: 401_000,
+    event: 'runtime_failed',
+    textOmitted: true,
+    durationMs: 90_000,
+    error: {
+      detailsOmitted: true,
+      code: 'NOD_COMPUTER_BOOT_STALLED',
+      exitCode: 1,
+    },
+  });
+  const lost = entries.find((entry) => entry.error?.code === 'NOD_COMPUTER_LOST');
+  assert.deepEqual(
+    [lost.count, lost.ageMs, lost.firstAgeMs, lost.durationMs, lost.firstDurationMs],
+    [400, 1000, 400_000, 400, 1],
+  );
+  const steps = entries.find((entry) => entry.event === 'runtime_steps');
+  assert.deepEqual([steps.count, steps.steps], [400, { assets: 400, start: 90 }]);
+  assert.deepEqual(
+    entries
+      .filter((entry) => entry.event === 'repair')
+      .map(({ repair, worked, count = 1 }) => [repair, worked, count]),
+    [
+      ['guest-restart', false, 400],
+      ['image-reload', true, 1],
+      ['other', true, 1],
+    ],
+  );
+});
+
+test('a startup log entry collapses a flood of one line and keeps the lines around it', () => {
+  const flood = Array.from(
+    { length: 5000 },
+    (_, index) =>
+      `level=debug msg="Accepting vsock connection ${index} failed at 0x${index.toString(16)}"`,
+  );
+  const line = startupLine(
+    ['Local runtime failed.', 'before', ...flood, 'after'].join('\n'),
+    startupEventFacts(undefined, { event: 'runtime_failed', error: { code: 'EIO' } }),
+  );
+  assert.equal(line.split('\n').length, 4);
+  assert.match(line, /\nbefore\n.*\(repeated 5000 times\)\nafter$/);
+  assert.equal(startupLineFacts(line.split('\n')[0]).error.errno, 'EIO');
+  const long = startupLine(
+    Array.from({ length: 4000 }, () => randomUUID().replace(/\d/g, 'g')).join('\n'),
+    startupEventFacts(undefined, { event: 'runtime_failed' }),
+  );
+  assert.ok(long.length < 25_000);
+  assert.equal(startupLineFacts(long.split('\n')[0]).event, 'runtime_failed');
 });
 
 test('startup reports do not wait for a stalled disk log write', async (t) => {

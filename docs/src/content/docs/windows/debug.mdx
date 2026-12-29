@@ -27,7 +27,7 @@ flowchart TD
 
 1. **Get the startup log and the bug report.**
 
-   When setup fails, the error screen offers **Show startup log** and **Report bug**. Ask the user for both. The log is `%APPDATA%\nod\profiles\local\logs\startup.log`. The bug report carries the failed step, the error code, the exit code, the WSL code, and the name of a database library Windows can't load, but not the log itself.
+   When setup fails, the error screen offers **Show startup log** and **Report bug**. Ask the user for both. The log is `%APPDATA%\nod\profiles\local\logs\startup.log`. The bug report carries the failed step and command, the error code, the reason, the exit code, the WSL code, each automatic repair, and facts about the PC such as free space, but not the log itself.
 
    In the log, these lines show how far Nod got:
 

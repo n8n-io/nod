@@ -375,12 +375,20 @@ const { environmentSecrets } = await import(
 const { createLiteralMasker } = await import(
   pathToFileURL(join(engineRoot, 'src/shared/literal-masks.mjs')).href
 );
-const { startupStatusFacts, startupEventFacts, startupErrorFacts } = await import(
-  pathToFileURL(join(engineRoot, 'src/shared/startup-feedback-facts.mjs')).href
-);
+const {
+  createStartupRecord,
+  startupStatusFacts,
+  startupEventFacts,
+  startupErrorFacts,
+  startupLine,
+} = await import(pathToFileURL(join(engineRoot, 'src/shared/startup-feedback-facts.mjs')).href);
 const { failureReason, ownerAction } = await import(
   pathToFileURL(join(engineRoot, 'src/shared/failures.mjs')).href
 );
+const failureFacts = (error) => ({ ...startupErrorFacts(error), reason: failureReason(error) });
+const startupRecord = createStartupRecord();
+const recordEvent = (details) =>
+  startupRecord.add(details?.error ? { ...details, error: failureFacts(details.error) } : details);
 const knownSecrets = new Set(environmentSecrets(process.env));
 const startupFeedback = createStartupFeedbackClient({
   fork: (...args) => utilityProcess.fork(...args),
@@ -395,7 +403,7 @@ const startupFeedback = createStartupFeedbackClient({
       dataRoot: profileRoot,
       context: await feedbackContext(),
       status: startupStatusFacts(status),
-      startupLog: startupLogSnapshot(),
+      startupLog: startupRecord.snapshot(),
     };
   },
 });
@@ -417,6 +425,24 @@ let chatReadCursors = createChatReadCursorStore(join(profileRoot, 'chat-read-cur
   owner: async () => JSON.parse(await readFile(join(profileRoot, 'profile.json'), 'utf8')).ownerId,
 });
 
+const loggedFailures = new Set();
+
+function failureLogged(error) {
+  const text = `${error.code} ${error.message}`.replace(/\d+/g, '0');
+  return loggedFailures.has(text) || !loggedFailures.add(text);
+}
+
+async function logFailure(title, fields, { started, ...facts }) {
+  const { error, automatic } = facts;
+  const details = { ...facts, durationMs: Date.now() - started };
+  const logged = failureLogged(error);
+  if (logged && automatic) return void recordEvent(details);
+  const line = `${title} ${diagnosticFields({ ...fields, code: error.code, reason: failureReason(error), ms: details.durationMs })}`;
+  await writeDiagnostic(logged ? line : `${line}\n${startupErrorDetails(error)}`, details).catch(
+    () => {},
+  );
+}
+
 const lifecycle = createDesktopLifecycle({
   resume: async (options) => {
     await preparing;
@@ -426,7 +452,7 @@ const lifecycle = createDesktopLifecycle({
   online: () => net.isOnline(),
   failureReason,
   ownerAction,
-  openDatabase: async ({ signal }) => {
+  openDatabase: async ({ signal, automatic }) => {
     await mkdir(profileRoot, { recursive: true, mode: 0o700 });
     const started = Date.now();
     const { openDatabase } = await import(
@@ -454,13 +480,12 @@ const lifecycle = createDesktopLifecycle({
       await writeDiagnostic(`Database opened. ${diagnosticFields({ ms: Date.now() - started })}`, {
         event: 'database_ready',
         durationMs: Date.now() - started,
+        dataInComputer: database.pendingMove,
       }).catch(() => {});
       return database;
     } catch (error) {
-      await writeDiagnostic(
-        `Database failed. ${diagnosticFields({ code: error.code, ms: Date.now() - started })}`,
-        { event: 'database_failed', error, durationMs: Date.now() - started },
-      ).catch(() => {});
+      const facts = { event: 'database_failed', automatic, error, started };
+      await logFailure('Database failed.', {}, facts);
       throw error;
     }
   },
@@ -490,6 +515,22 @@ const lifecycle = createDesktopLifecycle({
           onStatus(value);
         },
         onLost,
+        onEvent: ({ event, ...details }) => {
+          const { repair, worked, error, steps } = details;
+          const facts = { event, automatic, ...details };
+          if (automatic && !repair) return void recordEvent(facts);
+          void writeDiagnostic(
+            [
+              repair
+                ? `Private computer repair ${worked ? 'worked' : 'failed'}. ${diagnosticFields({ repair })}`
+                : `Private computer steps. ${diagnosticFields({ ...steps })}`,
+              startupErrorDetails(error),
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            facts,
+          ).catch(() => {});
+        },
         database,
         onMoved: async () => {
           phase = 'engine';
@@ -507,10 +548,8 @@ const lifecycle = createDesktopLifecycle({
       ).catch(() => {});
       return prepared;
     } catch (error) {
-      await writeDiagnostic(
-        `Local runtime failed. ${diagnosticFields({ phase, step, code: error.code, signal: error.signal, ms: Date.now() - started })}`,
-        { event: 'runtime_failed', stage: phase, error, durationMs: Date.now() - started },
-      ).catch(() => {});
+      const facts = { event: 'runtime_failed', stage: phase, automatic, error, started };
+      await logFailure('Local runtime failed.', { phase, step, signal: error.signal }, facts);
       throw error;
     }
   },
@@ -534,12 +573,10 @@ const lifecycle = createDesktopLifecycle({
       ...value,
       message: bounded(value.message),
       details: value.details ? bounded(value.details, 256 * 1024) : undefined,
-      failure: value.failure ? startupErrorFacts(value.failure) : undefined,
+      failure: value.failure ? failureFacts(value.failure) : undefined,
     };
-    if (value.phase === 'error')
-      void writeDiagnostic([runtime.message, runtime.details].filter(Boolean).join('\n')).catch(
-        () => {},
-      );
+    if (value.failure && !failureLogged(value.failure))
+      void writeDiagnostic(runtime.details).catch(() => {});
     if (
       !engineReady &&
       preparing &&
@@ -576,11 +613,7 @@ const lifecycle = createDesktopLifecycle({
           },
         }
       : { environment: value.environment };
-    runtimeFailureFacts = value.error ? startupErrorFacts(value.error) : undefined;
-    wslStartFailure =
-      value.error?.code === 'NOD_WSL_REQUIRED'
-        ? bounded(value.error.wslReason || value.error.message)
-        : undefined;
+    runtimeFailureFacts = value.error ? failureFacts(value.error) : undefined;
     sendComputerState();
     captureWslFailure();
     preloadPendingUpdate();
@@ -934,6 +967,8 @@ function bounded(value, limit = 2000) {
 }
 
 function update(value) {
+  if (value.runtime?.needsComputerReset && !status.runtime.needsComputerReset)
+    void writeDiagnostic('Reset offered.', { event: 'reset_offered' }).catch(() => {});
   status = {
     ...status,
     ...value,
@@ -1223,30 +1258,9 @@ function showNotificationConfirmation() {
 }
 
 let diagnosticWrites = Promise.resolve();
-const startupEvents = [];
-let startupEventBytes = 0;
-let startupEventsTruncated = false;
-
-function startupLogSnapshot() {
-  const now = Date.now();
-  return {
-    entries: startupEvents.map(({ at, facts }) => ({
-      ageMs: Math.min(31_536_000_000, Math.max(0, Math.round(now - at))),
-      ...facts,
-    })),
-    truncated: startupEventsTruncated,
-  };
-}
 
 function writeDiagnostic(value, details) {
-  const facts = startupEventFacts(undefined, details);
-  const bytes = Buffer.byteLength(JSON.stringify(facts));
-  startupEvents.push({ at: Date.now(), facts });
-  startupEventBytes += bytes;
-  while (startupEvents.length > 100 || startupEventBytes > 48_000) {
-    startupEventBytes -= Buffer.byteLength(JSON.stringify(startupEvents.shift().facts));
-    startupEventsTruncated = true;
-  }
+  const text = startupLine(bounded(value, 256 * 1024), recordEvent(details));
   const written = diagnosticWrites.then(async () => {
     const directory = join(profileRoot, 'logs');
     const path = join(directory, 'startup.log');
@@ -1256,7 +1270,7 @@ function writeDiagnostic(value, details) {
       await writeFile(path, newest.subarray(newest.indexOf(10) + 1), { mode: 0o600 });
     }
     const home = homedir() || '<home>';
-    const line = bounded(value, 256 * 1024)
+    const line = text
       .replaceAll(home, '<home>')
       .replaceAll(home.replaceAll('\\', '/'), '<home>')
       .replace(/https?:\/\/\S+/g, '<url>')
@@ -1277,9 +1291,13 @@ function diagnosticFields(details) {
     .join(' ');
 }
 
-function updateEvent(stage, details = {}) {
+function updateEvent(stage, { error, ...details } = {}) {
   return writeDiagnostic(`update ${stage} ${diagnosticFields(details)}`.trimEnd(), {
+    ...details,
+    ...(error && { error }),
+    exitCode: details.exitCode ?? details.exit_code,
     event: 'update',
+    update: stage,
   }).catch(() => {});
 }
 
@@ -3042,7 +3060,7 @@ async function openUpdateDownload() {
       return true;
     } catch (error) {
       const detail = updateFailureDetails(error);
-      await updateEvent('download-page-failed', { message: detail });
+      await updateEvent('download-page-failed', { message: detail, error });
       const { response } = await dialog.showMessageBox({
         type: 'info',
         message: 'Nod could not open the download page.',
@@ -3236,7 +3254,11 @@ async function checkForUpdates(
         });
         const candidate = await updates.check().catch((error) => {
           if (!restartReady || !updates.ready || quitting) throw error;
-          void updateEvent('error', { phase: updateStep, message: updateFailureDetails(error) });
+          void updateEvent('error', {
+            phase: updateStep,
+            message: updateFailureDetails(error),
+            error,
+          });
           return updates.ready;
         });
         void updateEvent('check-finished', { ready: candidate?.version ?? 'none' });
@@ -3285,6 +3307,7 @@ async function checkForUpdates(
         await updateEvent('error', {
           phase,
           message,
+          error,
         });
         if (quitting) return;
         if (!updateRequestedManually && !restarting) throw error;
@@ -3522,7 +3545,7 @@ async function installUpdate({ relaunch = true } = {}) {
     const failed = (error) => {
       cleanup();
       installingUpdate = false;
-      void updateEvent('error', { phase: 'install', message: updateFailureDetails(error) });
+      void updateEvent('error', { phase: 'install', message: updateFailureDetails(error), error });
       reject(error);
     };
     const accepted = () => {
@@ -3624,7 +3647,10 @@ async function finishQuit(complete, failure, update = false) {
       return;
     } catch (error) {
       const detail = updateFailureDetails(error);
-      await writeDiagnostic(detail).catch(() => {});
+      await writeDiagnostic(detail, {
+        ...(installing && { event: 'update', update: 'error', phase: 'install' }),
+        error,
+      }).catch(() => {});
       const { response } = await dialog.showMessageBox({
         type: 'warning',
         message: installing ? 'Nod could not install the update.' : failure,
@@ -3755,6 +3781,7 @@ async function startEngine({ database, signal }) {
         if (step !== 'loading') deadline = Date.now() + 120_000;
         void writeDiagnostic(
           `Background service step: ${step} after ${((Date.now() - started) / 1000).toFixed(1)}s.`,
+          { event: 'engine_step', step, durationMs: Date.now() - started },
         ).catch(() => {});
       }
     }
@@ -3961,16 +3988,9 @@ async function prepare(options = {}) {
   })()
     .catch((error) => {
       if (engineFailure) return status;
-      void writeDiagnostic(
-        `Startup failed. ${diagnosticFields({ phase: status.phase, stage: status.stage, code: error.code, ms: Date.now() - started })}\n${startupErrorDetails(error)}`,
-        {
-          event: 'startup_failed',
-          phase: status.phase,
-          stage: status.stage,
-          error,
-          durationMs: Date.now() - started,
-        },
-      ).catch(() => {});
+      const { phase, stage } = status;
+      const facts = { event: 'startup_failed', phase, stage, automatic, error, started };
+      void logFailure('Startup failed.', { phase, stage }, facts);
       const deferred =
         error.code === 'NOD_RESTART_DEFERRED' &&
         engine &&
@@ -3981,7 +4001,7 @@ async function prepare(options = {}) {
         phase: deferred ? 'ready' : 'error',
         message: bounded(error.message),
         error: bounded(error.message),
-        failure: startupErrorFacts(error),
+        failure: failureFacts(error),
         details: startupErrorDetails(error),
         needsServerConnection: error.code === 'NOD_SERVER_TOKEN_UNAVAILABLE',
       });
@@ -4270,6 +4290,7 @@ else {
             (error) =>
               void updateEvent('native-error', {
                 message: updateFailureDetails(error),
+                error,
               }),
           );
         }
@@ -4587,7 +4608,7 @@ else {
           if (action === 'review') {
             await startupFeedback.request('snapshot', {
               status: startupStatusFacts(status),
-              startupLog: startupLogSnapshot(),
+              startupLog: startupRecord.snapshot(),
             });
           }
           return startupFeedback.request(action, input);

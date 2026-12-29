@@ -323,8 +323,8 @@ export async function stageWindowsUpdate(
   return target;
 }
 
-export async function prepareWindowsRuntime(options, onComputerStart) {
-  const progress = { step: 'wsl' };
+export async function prepareWindowsRuntime(options, onComputerStart, progress = {}) {
+  progress.step = 'wsl';
   try {
     return await prepareWindows(options, onComputerStart, progress);
   } catch (error) {

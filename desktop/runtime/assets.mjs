@@ -559,7 +559,7 @@ function unpackRuntime(
   source,
   {
     message,
-    failure,
+    failed,
     onStatus,
     onBytes = () => {},
     verifySource,
@@ -687,18 +687,18 @@ function unpackRuntime(
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
         if (['ENOSPC', 'EDQUOT'].includes(error.code)) throw error;
-        throw new Error(failure, { cause: error });
+        throw failed(error);
       } finally {
         await current?.handle?.close().catch(() => {});
       }
       if (received !== release.archive.bytes || archive.digest('hex') !== release.archive.sha256)
-        throw new Error(failure, {
-          cause: new Error(
+        throw failed(
+          new Error(
             received !== release.archive.bytes
               ? 'The runtime archive size does not match its release.'
               : 'The runtime archive failed its SHA-256 check.',
           ),
-        });
+        );
       if (invalid || expected.size) throw new Error('The runtime pack contains unexpected files.');
       await writeFile(join(root, '.ready.json'), JSON.stringify({ id: release.id }), {
         mode: 0o600,
@@ -747,7 +747,7 @@ export async function installRuntimeArchive({
   if (!metadata.isFile() || metadata.size !== release.archive.bytes) throw new Error(failure);
   return unpackRuntime(release, () => createReadStream(archivePath), {
     message: setupMessage,
-    failure,
+    failed: (cause) => new Error(failure, { cause }),
     onStatus,
     signal,
     cacheRoot,
@@ -879,6 +879,16 @@ export async function resumableDownload(
   };
 }
 
+function downloadFailed(cause) {
+  const reason = /^(?:fetch failed$|net::)/.test(cause.message)
+    ? `Check your internet connection (${cause.cause?.code ?? cause.message}).`
+    : cause.message;
+  return Object.assign(
+    new Error(`The Nod runtime download did not complete. ${reason}`, { cause }),
+    { code: 'NOD_RUNTIME_DOWNLOAD_FAILED' },
+  );
+}
+
 function downloadRuntime(release, options) {
   const {
     onStatus = () => {},
@@ -896,9 +906,7 @@ function downloadRuntime(release, options) {
     timer = setTimeout(
       () =>
         stalled.abort(
-          new Error(
-            'The Nod runtime download stopped receiving data. Check your connection, then try again.',
-          ),
+          downloadFailed(new Error('It stopped receiving data. Check your internet connection.')),
         ),
       stallTimeout,
     );
@@ -931,7 +939,7 @@ function downloadRuntime(release, options) {
     },
     {
       message: setupMessage,
-      failure: 'The Nod runtime download did not complete. Try again.',
+      failed: downloadFailed,
       onStatus: (value) => {
         if (!download || !Number.isFinite(value.progress)) return onStatus(value);
         onStatus({ ...value, secondsLeft: download.secondsLeft(value.progress * total) });
@@ -976,7 +984,7 @@ export async function openRuntimeAssets(options) {
     if (metadata?.isFile() && metadata.size >= release.archive.bytes) {
       return unpackRuntime(release, () => createReadStream(archivePath), {
         message: setupMessage,
-        failure: 'The Nod runtime download did not complete. Try again.',
+        failed: downloadFailed,
         onStatus: options.onStatus || (() => {}),
         signal: options.signal,
         cacheRoot: options.cacheRoot,

@@ -18556,14 +18556,16 @@ test(
       );
       assert.equal(fallback.coverage.contentIncluded, false);
       assert.equal(fallback.coverage.redaction, 'unavailable');
-      assert.equal(fallback.coverage.sections.clientErrors.status, 'unavailable');
       assert.equal(fallback.coverage.sections.logs.status, 'unavailable');
-      assert.equal(fallback.coverage.sections.failures.status, 'unavailable');
-      assert.equal(fallback.coverage.sections.startupLog.status, 'unavailable');
-      assert.deepEqual(fallback.failures, []);
-      assert.deepEqual(fallback.startupLog, []);
+      assert.ok(fallback.failures.every((row: any) => row.data.textOmitted));
+      assert.ok(fallback.startupLog.every((row: any) => !('line' in row)));
       assert.equal(readLogs, false);
-      assert.deepEqual(fallback.clientErrors, []);
+      assert.deepEqual(
+        fallback.clientErrors.map(({ data }: any) =>
+          Object.keys(data).filter((key) => key !== 'class'),
+        ),
+        [['type', 'detailsOmitted']],
+      );
       assert.deepEqual(fallback.logs, []);
       assert.ok(fallback.messages.every((row: any) => !('text' in row)));
       assert.ok(fallback.turns.every((row: any) => !('error' in row)));
@@ -18801,6 +18803,121 @@ test(
     assert.ok(badChat.statusCode >= 400);
   },
 );
+
+test('a report from a self-hosted server names the source revision it runs', async () => {
+  const { feedbackContext } = await import('../src/server/feedback-context.ts');
+  const revision = 'a1'.repeat(20);
+  const context = (version: string) =>
+    feedbackContext({ environment: { NODE_ENV: 'production', NOD_APP_VERSION: version } });
+  assert.deepEqual(
+    [(await context(revision)).appVersion, (await context(revision)).appRelease],
+    [null, revision],
+  );
+  assert.equal((await context('0.11.4')).appVersion, '0.11.4');
+});
+
+test('a diagnostic report without redaction still names codes, reasons and counts, and no text', async (t) => {
+  const { buildFeedbackReport, failureFacts } = await import('../src/server/bug-report.ts');
+  const { createFeedbackLog } = await import('../src/server/feedback-log.ts');
+  const { startupEventFacts, startupLine } =
+    await import('../src/shared/startup-feedback-facts.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'feedback-unredacted-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const privateText = 'Synthetic Owner owner@example.test /Users/synthetic-owner/private-plan';
+  let redaction = true;
+  const failures = await createFeedbackLog({
+    dataRoot: root,
+    ownerId: 'synthetic-owner-id',
+    name: 'failures',
+    sanitize: (value) => {
+      if (redaction) return value;
+      throw new Error('Diagnostic redaction unavailable.');
+    },
+    facts: failureFacts,
+  });
+  t.after(() => failures.close());
+  const failure = Object.assign(new TypeError(privateText), { code: 'ECONNREFUSED', status: 503 });
+  for (const [ready, event] of [
+    [true, 'workspace_command_failed'],
+    [false, 'workspace_command_failed'],
+    [false, privateText],
+  ] as const) {
+    redaction = ready;
+    failures.record('failure', {
+      event,
+      error: failure,
+      context: { reason: privateText, exitCode: 137, count: 2 },
+    });
+    await failures.snapshot();
+  }
+  await mkdir(join(root, 'logs'));
+  const stamp = new Date(Date.now() - 5000).toISOString();
+  const line = startupLine(
+    `Local runtime failed. ${privateText}`,
+    startupEventFacts(undefined, {
+      event: 'runtime_failed',
+      durationMs: 1234567,
+      error: { code: 'NOD_WSL_REQUIRED', exitCode: 4294967295, reason: 'no-space' },
+    }),
+  );
+  await writeFile(
+    join(root, 'logs', 'startup.log'),
+    `${`${stamp} ${line}\n`.repeat(6)}${privateText}\n${stamp} Preparing local runtime.\n`,
+  );
+  const options = {
+    pool: {
+      options: {},
+      query: async () => {
+        throw new Error('Synthetic pool timeout');
+      },
+    } as unknown as pg.Pool,
+    ownerId: 'synthetic-owner-id',
+    failures: () => failures.snapshot(),
+    dataRoot: root,
+    errors: [
+      {
+        type: 'render' as const,
+        ageMs: 5,
+        message: privateText,
+        stack: `RangeError: ${privateText}`,
+      },
+    ],
+  };
+  const encoded = await buildFeedbackReport({
+    ...options,
+    profile: async () => {
+      throw new Error('Synthetic profile timeout');
+    },
+  });
+  for (const value of ['Synthetic Owner', 'example.test', 'synthetic-owner', 'private-plan'])
+    assert.ok(!encoded.includes(value), value);
+  const report = JSON.parse(encoded);
+  assert.equal(report.coverage.redaction, 'unavailable');
+  const [unnamed, known] = [...report.failures].sort((a: any, b: any) => a.count - b.count);
+  assert.equal(unnamed.data.event, 'unknown');
+  assert.deepEqual(
+    [known.data.event, known.count, known.data.error.errno, known.data.error.httpStatus],
+    ['workspace_command_failed', 4, 'ECONNREFUSED', 503],
+  );
+  assert.equal(known.data.context.exitCode, 137);
+  assert.equal(report.clientErrors[0].data.class, 'RangeError');
+  assert.equal(report.startupLog.length, 1);
+  const [startup] = report.startupLog;
+  assert.equal(startup.count, 6);
+  assert.equal(startup.line, undefined);
+  assert.deepEqual(
+    [startup.facts.durationMs, startup.facts.error.exitCode, startup.facts.error.reason],
+    [1234567, 4294967295, 'no-space'],
+  );
+  const redacted = JSON.parse(
+    await buildFeedbackReport({
+      ...options,
+      profile: async () => ({ names: ['Synthetic Owner'] }),
+    }),
+  );
+  assert.match(redacted.startupLog[0].line, /^Local runtime failed\. \[owner\]/);
+  assert.deepEqual(redacted.startupLog[0].facts, startup.facts);
+});
 
 test('feedback original spans remove private data before journal persistence and reload', async (t) => {
   const { createFeedbackLog } = await import('../src/server/feedback-log.ts');

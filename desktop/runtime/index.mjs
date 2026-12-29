@@ -128,7 +128,7 @@ export async function waitFor(operation, { signal, attempts = 240, interval = 25
 async function prepare(options, onComputerStart, progress = {}) {
   if (process.platform === 'win32' && process.arch === 'x64') {
     const { prepareWindowsRuntime } = await import('./windows.mjs');
-    return prepareWindowsRuntime({ ...options, finishRuntime }, onComputerStart);
+    return prepareWindowsRuntime({ ...options, finishRuntime }, onComputerStart, progress);
   }
   if (!['darwin', 'linux'].includes(process.platform) || !['arm64', 'x64'].includes(process.arch))
     throw new Error('This Nod build requires a Mac or a 64-bit Linux computer.');
@@ -1126,10 +1126,10 @@ exec "$docker" "$@"
 }
 
 export function prepareRuntime(options) {
-  const key = resolve(options.dataRoot || options.root);
+  const key = resolve(options.dataRoot);
   if (!preparing.has(key)) {
     let computerMayBeRunning = false;
-    const progress = {};
+    const progress = timedProgress();
     preparing.set(
       key,
       prepare(
@@ -1141,9 +1141,13 @@ export function prepareRuntime(options) {
       )
         .catch(async (error) => {
           if (error && typeof error === 'object') error.step ??= progress.step;
+          progress.step = undefined;
           if (computerMayBeRunning) {
             try {
-              await stopRuntime(options);
+              await stopRuntime({
+                ...options,
+                force: !progress.answered && !options.signal?.aborted,
+              });
             } catch (cleanupError) {
               throw Object.assign(
                 new AggregateError(
@@ -1168,10 +1172,32 @@ export function prepareRuntime(options) {
           }
           throw error;
         })
-        .finally(() => preparing.delete(key)),
+        .finally(() => {
+          preparing.delete(key);
+          progress.step = undefined;
+          options.onEvent?.({ event: 'runtime_steps', steps: progress.steps });
+        }),
     );
   }
   return preparing.get(key);
+}
+
+function timedProgress() {
+  const steps = {};
+  let step;
+  let since = Date.now();
+  return {
+    get step() {
+      return step;
+    },
+    set step(value) {
+      const now = Date.now();
+      if (step) steps[step] = (steps[step] ?? 0) + Math.max(0, now - since);
+      since = now;
+      step = value;
+    },
+    steps,
+  };
 }
 
 export async function replaceComputer({ dataRoot }) {

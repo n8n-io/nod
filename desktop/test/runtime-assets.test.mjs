@@ -2953,6 +2953,51 @@ test('runtime download rejects an insecure redirect without fetching it or leavi
     });
 });
 
+test('a runtime download that failed names the reason and its code', async (t) => {
+  const { startupErrorFacts } = await import('../../src/shared/startup-feedback-facts.mjs');
+  for (const [request, reason, status, shown] of [
+    [
+      async () => {
+        throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } });
+      },
+      'network',
+      undefined,
+      'connection',
+    ],
+    [
+      async () => {
+        throw Object.assign(new Error('net::ERR_INTERNET_DISCONNECTED'), {
+          code: 'ERR_INTERNET_DISCONNECTED',
+        });
+      },
+      'network',
+      undefined,
+      'connection',
+    ],
+    [async () => new Response('refused', { status: 403 }), 'unknown', 403, 'HTTP 403'],
+    [async () => new Response('damaged'), 'unknown', undefined, 'incorrect header check'],
+  ]) {
+    const options = await fixture(t);
+    await assert.rejects(
+      ensureRuntimeAssets({
+        ...options,
+        downloadUrl: 'https://runtime.example.invalid/fixture.tar.gz',
+        fetch: request,
+      }),
+      (error) => {
+        const facts = startupErrorFacts(error);
+        assert.deepEqual(
+          [error.code, failureReason(error), facts.code, facts.httpStatus],
+          ['NOD_RUNTIME_DOWNLOAD_FAILED', reason, 'NOD_RUNTIME_DOWNLOAD_FAILED', status],
+        );
+        assert.ok(error.message.includes(shown), error.message);
+        assert.equal(ownerAction(error), undefined);
+        return true;
+      },
+    );
+  }
+});
+
 test('runtime files become ready only after their own bytes verify, and a mismatched file never does', async (t) => {
   const options = await fixture(t);
   const bytes = await readFile(options.archivePath);
@@ -3671,6 +3716,8 @@ finally:
     });
   },
 );
+
+const windowsOnly = { skip: process.platform === 'win32' };
 
 async function macRuntimePrepare(home, assets, overrides = {}) {
   const {
@@ -5331,6 +5378,31 @@ test('native runtime can stop after the streaming runtime pack is removed', asyn
   });
 });
 
+test('a failed start on Windows reports the time of its steps', windowsOnly, async (t) => {
+  const { prepareRuntime } = await import('../runtime/index.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'nod-windows-steps-'));
+  const { arch, platform } = process;
+  const systemRoot = process.env.SYSTEMROOT;
+  t.after(async () => {
+    Object.defineProperties(process, { arch: { value: arch }, platform: { value: platform } });
+    if (systemRoot === undefined) delete process.env.SYSTEMROOT;
+    else process.env.SYSTEMROOT = systemRoot;
+    await rm(root, { recursive: true, force: true });
+  });
+  Object.defineProperties(process, { arch: { value: 'x64' }, platform: { value: 'win32' } });
+  process.env.SYSTEMROOT = root;
+  const events = [];
+  await assert.rejects(
+    prepareRuntime({
+      dataRoot: join(root, 'profile'),
+      resourcesPath: root,
+      onEvent: ({ event, steps }) => events.push([event, ...Object.keys(steps)]),
+    }),
+    { step: 'wsl' },
+  );
+  assert.deepEqual(events, [['runtime_steps', 'wsl']]);
+});
+
 test('a failed computer start stops a computer that may be running, and quit retries a failed stop', async () => {
   const source = await readFile(new URL('../runtime/index.mjs', import.meta.url), 'utf8');
   const wrapper = source
@@ -5367,6 +5439,7 @@ test('a failed computer start stops a computer that may be running, and quit ret
       },
     });
     const failures = [];
+    const events = [];
     const lifecycle = createDesktopLifecycle({
       openDatabase: async () => ({
         url: 'postgresql://nod:synthetic@127.0.0.1:1/nod',
@@ -5378,7 +5451,11 @@ test('a failed computer start stops a computer that may be running, and quit ret
         },
       }),
       prepareRuntime: (options) =>
-        runtime.prepareRuntime({ ...options, dataRoot: resolve('synthetic-profile') }),
+        runtime.prepareRuntime({
+          ...options,
+          dataRoot: resolve('synthetic-profile'),
+          onEvent: ({ event, steps }) => events.push([event, ...Object.keys(steps)]),
+        }),
       validateStart: async () => {},
       startEngine: async () => {},
       stopEngine: async () => {
@@ -5389,6 +5466,7 @@ test('a failed computer start stops a computer that may be running, and quit ret
       onRuntime: ({ error }) => failures.push(error),
     });
     await assert.rejects(lifecycle.warmup(), (error) => {
+      assert.deepEqual(events, [['runtime_steps', 'assets', 'start']]);
       assert.equal(error.step, 'start');
       if (terminal !== 'cleanup-failed') {
         assert.equal(error, startupError);

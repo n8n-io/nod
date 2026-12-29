@@ -211,7 +211,7 @@ import { createLedger, limitsInput, spendingLimitReached } from './ledger.ts';
 import { createActivityLog } from './activity-log.ts';
 import { actionTarget, objectIds } from './action-presentation.ts';
 import { usageFileName, usagePdf } from './usage-report.ts';
-import { buildFeedbackReport, type FeedbackReportOptions } from './bug-report.ts';
+import { buildFeedbackReport, failureFacts, type FeedbackReportOptions } from './bug-report.ts';
 import { registerFeedback } from './feedback.ts';
 import { feedbackContext } from './feedback-context.ts';
 import { createPersonalService } from './personal.ts';
@@ -2378,6 +2378,7 @@ async function initializeApplication(
     ownerId,
     name: 'failures',
     sanitize: sanitizeDiagnostics,
+    facts: failureFacts,
   });
   if (traceKeyFailure !== undefined)
     logFailure('trace_conversation_key_unavailable', traceKeyFailure);

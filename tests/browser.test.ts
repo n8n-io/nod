@@ -5638,6 +5638,67 @@ test('feedback redaction checks original text and structure before masking', asy
   for (const name of ['GITHUB_TOKEN', 'password']) assert.deepEqual(redactor.value([name]), [name]);
 });
 
+test('feedback redaction keeps why a command failed and hides where', async () => {
+  const { createFeedbackRedactor } = await import('../src/server/feedback-redaction.ts');
+  const redactor = createFeedbackRedactor({
+    secrets: ['synthetic-held-secret'],
+    profile: { names: ['Synthetic Owner'], region: 'US' },
+  });
+  const home = '/Users/synthetic-owner/private plans';
+  for (const [input, ...kept] of [
+    [
+      'Cannot connect to the Docker daemon at tcp://private-runtime:2375. Is the docker daemon running?',
+      'Is the docker daemon running',
+    ],
+    [
+      'error during connect: Get "http://private-runtime:2375/v1.51/info": dial tcp 192.0.2.44:2375: connect: connection refused',
+      'connection refused',
+    ],
+    ['dial tcp://192.0.2.44:2375: i/o timeout', 'i/o timeout'],
+    [
+      'Get http://private-runtime:2375/info: dial tcp: lookup private-runtime: no such host',
+      'no such host',
+    ],
+    [`dial unix ${home}/docker.sock: connect: permission denied`, 'permission denied'],
+    [`Failed at unix://${home}/docker.sock: connect: connection refused`, 'connection refused'],
+    [`write ${home}/disk: no space left on device`, 'no space left on device'],
+    ['open D:\\private plans\\a.txt: input/output error', 'input/output error'],
+    [`${home}/tool.exe: exit status 125`, 'exit status 125'],
+    ['Nod runtime command failed (4294967295): private-runtime://a', '4294967295'],
+    ['The installer stopped with exit code 3221225781.', '3221225781'],
+    ['Local runtime failed. ms=1234567 exitCode=4155552671', 'ms=1234567', 'exitCode=4155552671'],
+    ['start os=10.0.19045.3803 WSL version: 2.3.26.0', '10.0.19045.3803', '2.3.26.0'],
+  ]) {
+    const output = redactor.text(input);
+    for (const value of kept) assert.ok(output.includes(value), `${input} -> ${output}`);
+    for (const value of ['private', 'synthetic-owner', '192.0.2.44', '2375/', 'a.txt'])
+      assert.ok(!output.includes(value), `${input} -> ${output}`);
+    assert.equal(redactor.text(output), output);
+  }
+  for (const input of [
+    '--tcp://private-runtime/a',
+    '1tcp://private-runtime/a',
+    `${'x'.repeat(60)}://private-runtime/a`,
+    '\\nC:\\private plans\\a.txt',
+    'C:/private plans/a.txt',
+    'C://private plans/a.txt',
+    'Call (415) 555-2671, items: 4155552671, your code is 482913, exit through 192.0.2.44',
+    'tcp://private-runtime permission denied by synthetic-held-secret for private-runtime',
+  ]) {
+    const output = redactor.text(input);
+    for (const value of [
+      'private',
+      'a.txt',
+      '4155552671',
+      '555-2671',
+      '482913',
+      '192.0.2.44',
+      'held',
+    ])
+      assert.ok(!output.includes(value), `${input} -> ${output}`);
+  }
+});
+
 test('feedback redaction advances Unicode overlaps and resets recursive checks between calls', async () => {
   const { execFileSync } = await import('node:child_process');
   execFileSync(
