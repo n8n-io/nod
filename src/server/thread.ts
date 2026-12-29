@@ -28,9 +28,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join, posix } from 'node:path';
-import { PgBoss } from 'pg-boss';
 import type { Pool, PoolClient } from 'pg';
-import { cancellationTransaction, pool, poolSize } from './db.ts';
+import { cancellationTransaction, pool } from './db.ts';
 import { afterCommit, afterRollback, transaction } from './transaction.ts';
 import { fileBytes } from '../shared/files.ts';
 import {
@@ -40,7 +39,7 @@ import {
   workOriginSql,
   taskMessageSql,
 } from './turn-chain.ts';
-import { dataRoot, databaseUrl, ownerId } from './config.ts';
+import { dataRoot, ownerId } from './config.ts';
 import { delta, refresh, working } from './events.ts';
 import { localArtifacts, replyFileReferences } from './artifacts.ts';
 import { SpeechLanguageError } from './speech.ts';
@@ -117,6 +116,25 @@ import {
   type TurnSource,
   turnStopped,
 } from './turn-context.ts';
+import {
+  abortTurns,
+  boss,
+  delayedDrains,
+  inflight,
+  intakeSignals,
+  queue,
+  running,
+  runningFences,
+  runningTurnFence,
+  sendDrain,
+  stopSignal,
+  streamedTurns,
+  turnLeaseMs,
+  turnState,
+  turnStreamedReply,
+  wakeThreadAt,
+  withTurnLock,
+} from './turn-state.ts';
 
 export {
   activeThread,
@@ -126,21 +144,22 @@ export {
   ownerStarted,
   turnChat,
 };
+export {
+  abortTurns,
+  boss,
+  runningTurnFence,
+  stopSignal,
+  turnStreamedReply,
+  wakeThreadAt,
+  withTurnLock,
+};
 export type { TurnRef };
-
-const queue = 'thread-drain';
 const cardInteractions = createCardInteractions(pool, ownerId);
-const turnLeaseMs = 60_000;
 const turnHeartbeatMs = 20_000;
 const turnInactivityMs = 30 * 60_000;
 const turnMaxWallClockMs = 4 * 60 * 60_000;
 const maxReadOnlyRetries = 1;
 const readOnlyRetryDelayMs = 2_000;
-export const boss = new PgBoss({
-  connectionString: databaseUrl,
-  schema: process.env.PGBOSS_SCHEMA || 'pgboss',
-  max: Math.min(4, Math.max(2, poolSize(process.env.DATABASE_POOL_MAX, 6))),
-});
 async function cardPictures(
   presentation: Presentation | undefined,
   fetchImage: ((url: string, signal: AbortSignal) => Promise<PreviewImage | null>) | undefined,
@@ -195,27 +214,6 @@ async function cardMap(
   return tiles.every((tile) => tile) ? { frame, tiles: tiles as PreviewImage[] } : null;
 }
 
-const running = new Map<string, AbortController>();
-const runningFences = new Map<string, { fenceToken: number; markLeaseLost: () => void }>();
-const streamedTurns = new Set<string>();
-export function turnStreamedReply(turnId: string): boolean {
-  return streamedTurns.has(turnId);
-}
-export function runningTurnFence(turnId: string): number | undefined {
-  return runningFences.get(turnId)?.fenceToken;
-}
-const inflight = new Set<Promise<void>>();
-let stopping = false;
-let nextStop = new AbortController();
-let chatStop = new AbortController();
-const intakeSignals = new WeakMap<AbortSignal, { stop: AbortSignal; chat: AbortSignal }>();
-export const stopSignal = () => {
-  const signals = { stop: nextStop.signal, chat: chatStop.signal };
-  const arrival = AbortSignal.any([signals.stop]);
-  intakeSignals.set(arrival, signals);
-  return arrival;
-};
-
 const burstCoalesceMs = (() => {
   const raw = process.env.NOD_BURST_COALESCE_MS;
   if (raw !== undefined) {
@@ -229,21 +227,6 @@ const burstCoalesceMs = (() => {
     ? 0
     : 900;
 })();
-
-const delayedDrains = new Map<string, ReturnType<typeof setTimeout>>();
-
-function scheduleDelayedWake(threadId: string, startAfter: Date) {
-  const delay = Math.max(0, startAfter.getTime() - Date.now()) + 15;
-  if (delay > 10_000) return;
-  const previous = delayedDrains.get(threadId);
-  if (previous) clearTimeout(previous);
-  const timer = setTimeout(() => {
-    if (delayedDrains.get(threadId) === timer) delayedDrains.delete(threadId);
-    if (drainWorker && !stopping) boss.notifyWorker(drainWorker);
-  }, delay);
-  timer.unref();
-  delayedDrains.set(threadId, timer);
-}
 
 export function turnWorkspaceDir(
   threadId: string,
@@ -320,64 +303,6 @@ const sameQuestionAnswer = (
   if (!leftIds || !rightIds || leftIds.length !== rightIds.length) return false;
   return leftIds.every((id, index) => id === rightIds[index]);
 };
-
-export async function withTurnLock<T>(
-  turn: string | { turnId: string; signal: AbortSignal; fenceToken?: number },
-  operation: (client: PoolClient) => Promise<T>,
-  database?: PoolClient,
-) {
-  const turnId = typeof turn === 'string' ? turn : turn.turnId;
-  const signal = typeof turn === 'string' ? running.get(turn)?.signal : turn.signal;
-  const expectedFence = typeof turn === 'string' ? undefined : turn.fenceToken;
-  const execute = async (client: PoolClient) => {
-    signal?.throwIfAborted();
-    const { rows } = await client.query<{ status: string; fence_token: number; expired: boolean }>(
-      `SELECT u.status,u.fence_token,(u.lease_expires_at IS NOT NULL AND u.lease_expires_at<=now()) AS expired
-       FROM turns u JOIN threads th ON th.id=u.thread_id
-       WHERE u.id=$1 AND u.owner_id=$2 AND th.archived_at IS NULL FOR NO KEY UPDATE OF u`,
-      [turnId, ownerId],
-    );
-    signal?.throwIfAborted();
-    if (rows[0]?.status !== 'running') throw turnStopped();
-    if (expectedFence !== undefined && rows[0].fence_token !== expectedFence) throw turnStopped();
-    if (rows[0].expired) {
-      if (expectedFence !== undefined && !stopping && running.get(turnId)?.signal === signal) {
-        await client.query(
-          `UPDATE turns SET lease_expires_at=now()+($3::bigint * interval '1 millisecond')
-           WHERE id=$1 AND owner_id=$2 AND status='running' AND fence_token=$4`,
-          [turnId, ownerId, turnLeaseMs, expectedFence],
-        );
-      } else {
-        throw turnStopped();
-      }
-    }
-    return operation(client);
-  };
-  return database ? execute(database) : transaction(execute, pool, signal);
-}
-
-let drainWorker: string | undefined;
-
-export async function wakeThreadAt(client: PoolClient, at: Date) {
-  await sendDrain(client, (await lockThread(client)).id, at);
-}
-
-async function sendDrain(client: PoolClient | undefined, threadId: string, startAfter?: Date) {
-  if (!client && stopping) return;
-  await boss.send(
-    queue,
-    { threadId },
-    {
-      ...(client
-        ? { db: { executeSql: (sql: string, values: unknown[]) => client.query(sql, values) } }
-        : {}),
-      ...(startAfter ? { startAfter } : {}),
-      retryLimit: 2,
-    },
-  );
-  if (!startAfter) afterCommit(client ?? {}, () => drainWorker && boss.notifyWorker(drainWorker));
-  else afterCommit(client ?? {}, () => scheduleDelayedWake(threadId, startAfter));
-}
 
 export async function recordIntent(client: PoolClient, turnId: string, line: string, steers = 0) {
   await client.query(
@@ -935,8 +860,8 @@ export async function cancelTurns(
 ) {
   const capture = snapshotAnalytics(analytics);
   if (scope.all || (!scope.sessionId && !scope.background && !scope.botId)) {
-    nextStop.abort();
-    nextStop = new AbortController();
+    turnState.nextStop.abort();
+    turnState.nextStop = new AbortController();
   }
   const values = [
     threadId,
@@ -1019,11 +944,6 @@ export async function cancelTurns(
       ]),
     ],
   };
-}
-
-export function abortTurns(ids: string[]) {
-  cancelTurnOperations(ids);
-  for (const id of ids) running.get(id)?.abort();
 }
 
 export async function stopThread(
@@ -1138,8 +1058,8 @@ export async function clearChatContext(
       return { threadId: thread.id, turnId: previous.turn_id as string, messageId };
     }
     afterCommit(client, () => {
-      const previous = chatStop;
-      chatStop = new AbortController();
+      const previous = turnState.chatStop;
+      turnState.chatStop = new AbortController();
       previous.abort(clearedIntakeError());
     });
     await cancelTurns(client, thread.id, {
@@ -1378,7 +1298,7 @@ export function resumeAfterConnection(turnId: string, service: string) {
 }
 
 export async function initializeThreads() {
-  stopping = false;
+  turnState.stopping = false;
   boss.on('error', (error) => logFailure('thread_queue_failed', error));
   await boss.start();
   await boss.createQueue(queue);
@@ -1394,7 +1314,7 @@ export async function startThreadWorkers(dependencies: ThreadDependencies) {
     });
   await sendDrain(undefined, (await activeThread()).id);
   const start = async () =>
-    (drainWorker = await boss.work<{ threadId: string }>(
+    (turnState.drainWorker = await boss.work<{ threadId: string }>(
       queue,
       { localConcurrency: 1, pollingIntervalSeconds: 0.5, batchSize: 20, burstWhenBatchFull: true },
       async (jobs) => {
@@ -1461,7 +1381,7 @@ export async function sweepExpiredTurns({
   for (const row of rows) {
     const active = running.get(row.id);
     const fenced = runningFences.get(row.id);
-    if (active && fenced && !stopping && !active.signal.aborted) {
+    if (active && fenced && !turnState.stopping && !active.signal.aborted) {
       const renewed = await pool.query(
         `UPDATE turns SET lease_expires_at=now()+($3::bigint * interval '1 millisecond')
          WHERE id=$1 AND owner_id=$2 AND status='running' AND fence_token=$4`,
@@ -1482,7 +1402,7 @@ export async function sweepExpiredTurns({
 }
 
 async function reconcileQueuedTurns() {
-  if (stopping) return;
+  if (turnState.stopping) return;
   const { rows } = await pool.query<{ thread_id: string }>(
     `SELECT DISTINCT u.thread_id FROM turns u JOIN threads th ON th.id=u.thread_id
      WHERE u.owner_id=$1 AND th.archived_at IS NULL AND u.status='queued'
@@ -1511,7 +1431,7 @@ export async function sweepTurns({
 }
 
 async function drainThread(threadId: string, dependencies: ThreadDependencies) {
-  if (stopping) return;
+  if (turnState.stopping) return;
   await dependencies.taskChecks?.(threadId).catch(async (error) => {
     logFailure('task_check_failed', error, { threadId });
     await sendDrain(undefined, threadId, new Date(Date.now() + 60_000)).catch(() => {});
@@ -1605,7 +1525,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   const controller = new AbortController();
   const { signal } = controller;
   running.set(turnId, controller);
-  if (stopping) controller.abort();
+  if (turnState.stopping) controller.abort();
   let leaseLost = false;
   if (fenceToken !== undefined)
     runningFences.set(turnId, {
@@ -1615,7 +1535,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       },
     });
   const renewLease = () => {
-    if (settledTurn || signal.aborted || stopping) return;
+    if (settledTurn || signal.aborted || turnState.stopping) return;
     void pool
       .query(
         `UPDATE turns SET lease_expires_at=now()+($3::bigint * interval '1 millisecond')
@@ -1629,7 +1549,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           !rowCount &&
           !settledTurn &&
           !signal.aborted &&
-          !stopping &&
+          !turnState.stopping &&
           running.get(turnId) === controller
         ) {
           leaseLost = true;
@@ -1652,7 +1572,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   const scheduleInactivityCheck = () => {
     clearTimeout(inactivityTimer);
     inactivityTimer = undefined;
-    if (settledTurn || signal.aborted || stopping || activeBoundedCalls > 0) return;
+    if (settledTurn || signal.aborted || turnState.stopping || activeBoundedCalls > 0) return;
     const remaining = inactivityTimeoutMs - (performance.now() - lastProgressAt);
     if (remaining <= 0) {
       timeoutKind ??= 'inactivity';
@@ -2784,7 +2704,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     if (outcome === 'waiting_credentials') waitingReason = 'credentials';
     else if (outcome === 'waiting_user') waitingReason = result.waitingFor ?? 'question';
   } catch (error) {
-    if (stopping) {
+    if (turnState.stopping) {
       outcome = 'interrupted';
       return;
     }
@@ -2948,7 +2868,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     clearInterval(leaseTimer);
     clearTimeout(inactivityTimer);
     clearTimeout(wallClockTimer);
-    if (signal.aborted && !stopping && !timeoutKind && !leaseLost)
+    if (signal.aborted && !turnState.stopping && !timeoutKind && !leaseLost)
       await cancellationTransaction((client) =>
         client.query(
           "UPDATE turns SET status='cancelled',lease_expires_at=NULL,fence_token=fence_token+1,finished_at=now() WHERE id=$1 AND owner_id=$2 AND status='running'",
@@ -3003,7 +2923,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
 }
 
 export async function stopThreadWorkers() {
-  stopping = true;
+  turnState.stopping = true;
   for (const timer of delayedDrains.values()) clearTimeout(timer);
   delayedDrains.clear();
   cancelTurnOperations();
