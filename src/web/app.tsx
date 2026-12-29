@@ -32,6 +32,7 @@ import { isSettingsPage, settingsSections } from './lib/settings-sections';
 import { capturePageview } from './lib/analytics';
 import type { AccountControls, AccountTab } from './components/account-menu';
 import { finishOnboarding } from './lib/onboarding';
+import { setPaymentEntry } from './lib/payment-entry';
 import {
   desktopRuntimeAvailable,
   desktopSettingsAvailable,
@@ -58,6 +59,7 @@ const WorkspaceView = lazy(loadWorkspace);
 const Payment = lazy(() =>
   import('./features/payment/payment').then((m) => ({ default: m.Payment })),
 );
+setPaymentEntry(Payment);
 const BrowserWindow = lazy(() =>
   import('./features/browser/browser').then((m) => ({ default: m.BrowserWindow })),
 );

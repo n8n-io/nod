@@ -72,9 +72,7 @@ const knownEvalsVendorImports = [
   'evals/src/longmemeval-attempt.ts -> @earendil-works/pi-coding-agent',
   'evals/src/spend.ts -> @earendil-works/pi-ai',
 ];
-const knownUpwardWebImports = [
-  'src/web/components/private-entry.tsx -> src/web/features/payment/payment.tsx',
-];
+const knownUpwardWebImports = [];
 const knownOneUserComponents = [];
 const exceptions = new Set([
   ...bridges,

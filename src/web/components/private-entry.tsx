@@ -1,17 +1,28 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  createElement,
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { CheckIcon, XIcon } from '../ui/common-icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { pageDataCache } from '../lib/page-data-cache';
 import { Button } from '../ui/button';
 import { useResizeObserver } from '../hooks/use-resize-observer';
+import { paymentEntry, type PaymentEntryProps } from '../lib/payment-entry';
 import './private-entry.css';
 
 const VaultItemForm = lazy(() =>
   import('./vault-item-form').then((m) => ({ default: m.VaultItemForm })),
 );
-const Payment = lazy(() =>
-  import('../features/payment/payment').then((m) => ({ default: m.Payment })),
-);
+
+function Payment(props: PaymentEntryProps) {
+  return createElement(paymentEntry(), props);
+}
 
 type Entry = { kind: 'payment' | 'card'; id: string; path: string; serial: number };
 type PrivateEntry = { open(href: string, trigger?: HTMLElement): boolean };
