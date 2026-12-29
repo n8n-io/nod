@@ -32,6 +32,7 @@ import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { FilterChips } from '../../ui/filter-chips';
 import { usePageData } from '../../hooks/use-page-data';
+import { useWindowEvent } from '../../hooks/use-window-event';
 import { api, apiRead, errorMessage } from '../../lib/api';
 import { artifactListSchema, artifactVersionsSchema } from '../../../shared/artifact-entries';
 import { attachmentKind } from '../../lib/attachment-kind';
@@ -248,12 +249,7 @@ export function Artifacts({
       setBusy(false);
     }
   };
-  useEffect(() => {
-    if (onAttach) return;
-    const attached = () => navigate('/');
-    window.addEventListener('nod:attach-artifact', attached);
-    return () => window.removeEventListener('nod:attach-artifact', attached);
-  }, [onAttach]);
+  useWindowEvent('nod:attach-artifact', () => navigate('/'), !onAttach);
   const files: ImagePreview[] = (opened?.versions ?? []).map(({ version, artifact }, index) => ({
     id: artifact.id,
     url: artifact.url,
