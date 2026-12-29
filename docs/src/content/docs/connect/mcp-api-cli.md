@@ -39,6 +39,8 @@ Search **Apps** by service name. If it isn’t listed, select **Ask Nod** on the
 
 To connect an MCP server yourself, open **Apps** and select **Connect MCP**. Enter a name of up to 80 characters, such as `Work email (n8n)`, and the server URL, then choose browser sign-in, an access token or an API key. Select **Continue** to finish authentication in the private setup dialog. For any MCP server, including the custom apps, the dialog shows the service's reason if sign-in can't start. When the server ends sign-in with an error, the dialog shows that error, with secrets removed. Only a sign-in you decline counts as cancelled. **Connection details** shows any extra setup instructions. Tokens stay outside the chat.
 
+In the desktop app, an external `nod://mcp/install?url=<server-url>&name=<label>` link opens **Apps** with **Connect MCP** prefilled (`name` is optional, up to 80 characters, and defaults to the server hostname). The link must use `http://` or `https://` without embedded credentials and stays under 2,048 characters. Opening the link only prefills the form; Nod does not save or connect the server until you review the fields and select **Continue**.
+
 ### Register a client for browser sign-in
 
 Leave **Client ID** empty to let Nod register with the service. If the service refuses registration, keep the setup dialog open.
