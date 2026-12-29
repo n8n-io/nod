@@ -73,7 +73,10 @@ The checker counts these patterns:
 | `css-var`          | `var(--name)` in a stylesheet or an Astro component when nothing in the repository sets `--name` and no fallback is given                                                     | Use a custom property that exists, declare the new one in `src/web/theme.css` or `docs/src/styles/theme.css`, or give a fallback.         |
 
 `effect-set-state` and `effect-deps` come from Oxlint. Both rules stay off in `.oxlintrc.json` because the normal Oxlint pass would fail on the hits that already exist, and Oxlint has no baseline of its own. The checker runs Oxlint once more with only these two rules over `src/web` and holds each file to its count, so a new hit fails `pnpm run lint` and an old one can be removed at any time. When both counts reach zero, the rules move to the normal Oxlint pass and these two rows go. To see the lines behind a count:
+
+```sh title="Terminal"
 pnpm exec oxlint -A all -D react/set-state-in-effect -D react/exhaustive-deps src/web
+```
 
 The baseline is also the list of timers that stay, such as the zero-delay fallback for `requestIdleCallback` in `src/web/workspace.tsx`. A new one needs the comment from a person described below. `timer` leaves out `src/web/hooks`, the home for a shared timer hook, as `effect` does: the effect that holds the timer is counted as `effect-home`. `timer-instant` still counts a zero-delay timer there.
 
