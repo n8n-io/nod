@@ -1,5 +1,7 @@
 import type { PoolClient } from 'pg';
+import type { ModelFailure } from '../ports/agent.ts';
 import type { Artifact } from '../shared/contracts.ts';
+import type { AnalyticsEvent } from './analytics.ts';
 import type { ArtifactService } from './artifacts.ts';
 import type { ThreadDependencies } from './turn-context.ts';
 import type { TurnRef } from './turn-records.ts';
@@ -38,4 +40,10 @@ export type TurnRun = {
   explicitAudio: boolean;
   voice: boolean;
   ownerMessage: boolean;
+  outcome: Extract<AnalyticsEvent, { event: 'turn_completed' }>['properties']['outcome'];
+  waitingReason: 'question' | 'approval' | 'credentials' | undefined;
+  limited: boolean;
+  failure: 'model' | 'offline' | 'connection_service' | 'preparation_limit' | 'unknown';
+  modelFailure: { kind: Exclude<ModelFailure['kind'], 'preparation_limit'>; status?: number };
+  modelOutput: boolean;
 };

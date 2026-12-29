@@ -1,25 +1,22 @@
 import { resolveMentions } from '../shared/bot-mentions.ts';
 import type { BotMention, TaskCancelReason } from '../shared/contracts.ts';
 
-import { scheduleRunText } from '../shared/presentation.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,
   writtenAnswer,
   questionAnswerSchema,
-  questionWithChoices,
   type QuestionAnswer,
 } from '../shared/answer-choices.ts';
 import { logFailure } from './failure-log.ts';
 import { cancelTurnOperations } from './turn-cancellation.ts';
-import { isQuietReply } from '../shared/quiet-reply.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { cancellationTransaction, pool } from './db.ts';
-import { afterCommit, afterRollback, transaction } from './transaction.ts';
+import { afterCommit, transaction } from './transaction.ts';
 import {
   laterSupersedingTurnSql,
   turnChainSql,
@@ -32,17 +29,14 @@ import { refresh, working } from './events.ts';
 import { createTurnBurst } from './turn-burst.ts';
 import { recordIntent, showIntent } from './turn-intent.ts';
 import { localArtifacts } from './artifacts.ts';
-import { SpeechLanguageError } from './speech.ts';
-import type { GeneratedAudio } from '../ports/speech.ts';
 import type { Artifact, MessageReaction } from '../shared/contracts.ts';
-import type { RuntimeContext, RuntimeResult } from '../ports/agent.ts';
+import type { RuntimeContext } from '../ports/agent.ts';
 import {
   ContextLimitError,
   ModelRequestError,
   modelOutputFailure,
   OutputLimitError,
   ToolFailureError,
-  type ModelFailure,
 } from '../ports/agent.ts';
 import { isMessageReaction, reactionEmoji } from '../shared/emoji.ts';
 import { defaultPreferences } from './preferences.ts';
@@ -52,7 +46,6 @@ import {
   snapshotAnalytics,
   turnAnalyticsSession,
   turnEvents,
-  type AnalyticsEvent,
   type CaptureAnalytics,
 } from './analytics.ts';
 import { spendingLimitReached } from './ledger.ts';
@@ -79,8 +72,6 @@ import {
   offlineFailure,
   offlineHint,
   ownerStarted,
-  scheduleRunNotice,
-  tookOutsideAction,
   turnChat,
   type TurnRef,
   withdraw,
@@ -116,6 +107,7 @@ import type { TurnRun } from './turn-run.ts';
 import { createTurnAttachments, createTurnStaging, stagedUploadName } from './turn-attachments.ts';
 import { createTurnPost, reply } from './turn-post.ts';
 import { startTurnWatch } from './turn-watch.ts';
+import { settleTurn } from './turn-settle.ts';
 
 export {
   activeThread,
@@ -1338,17 +1330,6 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     chat: (turn.bot_id ? 'bot' : 'nod') as 'nod' | 'bot',
     ...model,
   };
-  let outcome: Extract<AnalyticsEvent, { event: 'turn_completed' }>['properties']['outcome'] =
-    'failed';
-  let waitingReason: 'question' | 'approval' | 'credentials' | undefined;
-  let limited = false;
-  let failure: 'model' | 'offline' | 'connection_service' | 'preparation_limit' | 'unknown' =
-    'unknown';
-  let modelFailure: { kind: Exclude<ModelFailure['kind'], 'preparation_limit'>; status?: number } =
-    {
-      kind: 'unknown',
-    };
-  let modelOutput = false;
   if (work)
     dependencies.analytics?.({
       event: 'turn_started',
@@ -1397,10 +1378,16 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     explicitAudio: false,
     voice: false,
     ownerMessage: false,
+    outcome: 'failed',
+    waitingReason: undefined,
+    limited: false,
+    failure: 'unknown',
+    modelFailure: { kind: 'unknown' },
+    modelOutput: false,
   };
   const watch = startTurnWatch(run);
   const { touchProgress, holdProgress, timeoutFailure } = watch;
-  const { replies, filed, shared } = run;
+  const { shared } = run;
   const intentLine =
     dependencies.activityLine && !turn.background && providerChannel === 'web'
       ? dependencies.activityLine
@@ -1430,7 +1417,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         ).rowCount)
     ) {
       await current((client) => finishTurn(client, turnId, 'cancelled'));
-      outcome = 'skipped';
+      run.outcome = 'skipped';
       return;
     }
     await dependencies.startTurn?.(ref);
@@ -1487,7 +1474,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     const { reactToMessage, connections } = dependencies;
     const limit = await dependencies.spendingLimit?.();
     if (limit && turn.source !== 'user') {
-      limited = true;
+      run.limited = true;
       await failAtLimit(turnId, limit.monthlyUsd);
       return;
     }
@@ -1577,246 +1564,26 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         initialPrompt,
       }),
     });
-    const result: RuntimeResult =
-      ran.failure === 'no_message' && (await tookOutsideAction(turnId, threadId))
-        ? { status: 'succeeded' }
-        : ran;
-    if (
-      result.status === 'failed' &&
-      result.failure === 'no_message' &&
-      result.cause !== undefined &&
-      (result.cause instanceof ModelRequestError ||
-        (result.cause instanceof Error && result.cause.message === spendingLimitReached) ||
-        Boolean(offlineFailure(result.cause, selectedModel?.provider)))
-    )
-      throw result.cause;
-    if (!['succeeded', 'failed', 'waiting_credentials', 'waiting_user'].includes(result.status))
-      throw new Error('Invalid turn result.');
-    if (taskContext && result.status === 'succeeded' && result.result)
-      await post(result.result, shared.splice(0));
-    if (
-      taskContext?.assigned &&
-      result.status === 'succeeded' &&
-      !replies.length &&
-      (run.assignmentResult || result.completed)
-    )
-      await post(run.assignmentResult || result.completed!, shared.splice(0));
-    if (shared.length && (result.status === 'succeeded' || !result.message)) {
-      const files = shared.splice(0);
-      filed.push({ id: await post('', files), name: files.map(({ name }) => name).join(', ') });
-    }
-    const finish = replies.findLast(({ text }) => !isQuietReply(text));
-    const finishMessageId = finish?.id ?? filed.at(-1)?.id;
-    const delivered =
-      [result.completed, finish?.text]
-        .map((text) => text?.trim())
-        .find((text) => text && !isQuietReply(text)) ??
-      filed.at(-1)?.name ??
-      '';
-    if (
-      taskContext
-        ? result.completed || result.status === 'succeeded'
-        : result.status === 'succeeded' && (await dependencies.taskContext?.(ref))
-    )
-      await dependencies.settleTask?.(ref, delivered, finishMessageId);
-    const finalReply = result.spokenReply
-      ? replies.findLast(({ source }) => source.trim() === result.spokenReply!.trim())
-      : replies.at(-1);
-    const questionText =
-      result.status === 'waiting_user' &&
-      (result.waitingFor ?? 'question') === 'question' &&
-      !result.handoffBrowserId
-        ? result.message
-        : undefined;
-    const answerChoices =
-      questionText && result.answerChoices
-        ? answerChoicesSchema.parse(result.answerChoices)
-        : undefined;
-    const questionPresentation =
-      questionText && result.presentation ? result.presentation : undefined;
-    const questionPresentationAssets = questionPresentation
-      ? await fetchPresentationAssets(questionPresentation)
-      : undefined;
-    let questionAudio: GeneratedAudio | undefined;
-    const speechText = (
-      questionText && answerChoices
-        ? questionWithChoices(questionText, answerChoices)
-        : (questionText ?? finalReply?.text)
-    )
-      ?.replace(/```[\s\S]*?```/g, '')
-      .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/https?:\/\/\S+/g, '')
-      .replace(/:[ \t]*$/gm, '')
-      .replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+\.)[ \t]+/gm, '')
-      .replace(/(\*\*|__|`)(.*?)\1/g, '$2')
-      .trim();
-    if (
-      (result.status === 'succeeded' || questionText) &&
-      run.ownerMessage &&
-      speechText &&
-      speechText.length <= 4096 &&
-      !run.explicitAudio &&
-      dependencies.speech.configured
-    ) {
-      try {
-        const mode = await dependencies.audioReplies?.();
-        if (mode === 'always' || (mode === 'voice' && run.voice)) {
-          const audio = await fenced(() => dependencies.speech.synthesize(speechText, signal))();
-          if (questionText) questionAudio = audio;
-          else if (finalReply) {
-            await current(async (client) => {
-              const artifact = await artifacts.storeArtifact(
-                audio.bytes,
-                audio.fileName,
-                audio.mimeType,
-                threadId,
-                client,
-              );
-              await insertAssistantMessage(
-                client,
-                ref,
-                '',
-                [artifact],
-                undefined,
-                finalReply.id,
-                undefined,
-                undefined,
-                dependencies.analytics,
-              );
-            });
-            refresh();
-          }
-        }
-      } catch (error) {
-        signal.throwIfAborted();
-        if (!(error instanceof SpeechLanguageError))
-          logFailure('speech_reply_failed', error, { threadId, turnId });
-      }
-    }
-    const questionCleanup: Array<() => Promise<void>> = [];
-    let questionRolledBack = false;
-    await current(async (client) => {
-      afterRollback(client, () => {
-        questionRolledBack = true;
-      });
-      if (result.status === 'failed') return;
-      if (result.status === 'succeeded') {
-        await cardInteractions.fulfillSession(client, turn.session_id);
-        if (!(await finishTurn(client, turnId, 'succeeded', { error: result.error }))) return;
-        const notice = await scheduleRunNotice(client, turnId, { outcome: 'ran' });
-        if (notice?.type === 'schedule-run')
-          await insertAssistantMessage(
-            client,
-            ref,
-            scheduleRunText(notice),
-            [],
-            undefined,
-            undefined,
-            notice,
-          );
-        if (
-          (turn.source === 'user' || turn.source === 'resume') &&
-          !turn.background &&
-          !turn.bot_id &&
-          providerChannel === 'web'
-        )
-          await dependencies.phoneOfferAnswered?.(client, turnId);
-        return;
-      }
-      const waiting = await finishTurn(client, turnId, 'waiting', {
-        waitingReason:
-          result.status === 'waiting_credentials'
-            ? 'credentials'
-            : (result.waitingFor ?? 'question'),
-        handoffBrowserId: result.handoffBrowserId,
-      });
-      if (waiting && result.message) {
-        if (questionAudio)
-          shared.push(
-            await artifacts.storeArtifact(
-              questionAudio.bytes,
-              questionAudio.fileName,
-              questionAudio.mimeType,
-              threadId,
-              client,
-            ),
-          );
-        const storedPresentation = questionPresentationAssets
-          ? await storePresentationAssets(
-              client,
-              questionPresentation,
-              questionPresentationAssets,
-              questionCleanup,
-            )
-          : undefined;
-        const messageId = await insertAssistantMessage(
-          client,
-          ref,
-          result.message,
-          shared.splice(0),
-          undefined,
-          result.replyToMessageId,
-          storedPresentation,
-          answerChoices,
-          dependencies.analytics,
-        );
-        if (answerChoices) {
-          await cardInteractions.openInteraction(client, {
-            threadId,
-            messageId,
-            turnId,
-            sessionId: turn.session_id,
-            taskId: taskContext?.id ?? null,
-            taskRevision: taskContext?.revision ?? null,
-            options: answerChoices.options.map((opt) => ({
-              id: opt.id,
-              label: opt.label,
-              ...(opt.description ? { description: opt.description } : {}),
-            })),
-            multiple: answerChoices.multiple,
-          });
-        }
-        if (result.status === 'waiting_credentials' || result.waitingFor === 'credentials')
-          await dependencies.bindVerificationQuestion?.(turnId, messageId, client);
-      }
-    }).catch(async (error) => {
-      if (questionRolledBack) await Promise.allSettled(questionCleanup.map((remove) => remove()));
-      if (!signal.aborted || run.timeoutKind) throw error;
+    await settleTurn(run, ran, {
+      post,
+      fenced,
+      fetchPresentationAssets,
+      storePresentationAssets,
+      timeoutFailure,
+      cardInteractions,
+      taskContext,
+      selectedModel,
+      providerChannel,
     });
-    if (run.timeoutKind) {
-      outcome = 'failed';
-      const limit = timeoutFailure();
-      await failTurn(turnId, dependencies.present, limit.message, {
-        expected: true,
-        failure: 'unknown',
-        cause: limit.cause,
-      });
-      return;
-    }
-    run.settledTurn = true;
-    if (result.status === 'failed' && !signal.aborted) {
-      outcome = 'failed';
-      failure = result.failure === 'connection_service' ? 'connection_service' : 'unknown';
-      const error = result.error ?? 'A scheduled app read failed.';
-      await failTurn(turnId, dependencies.present, error, {
-        expected: true,
-        failure,
-        cause: { reason: error.slice(0, 2_000) },
-      });
-      return;
-    }
-    outcome = signal.aborted ? 'cancelled' : result.status;
-    if (outcome === 'waiting_credentials') waitingReason = 'credentials';
-    else if (outcome === 'waiting_user') waitingReason = result.waitingFor ?? 'question';
   } catch (error) {
     if (turnState.stopping) {
-      outcome = 'interrupted';
+      run.outcome = 'interrupted';
       return;
     }
     if (shared.length) await post('', shared.splice(0)).catch(() => {});
     if (signal.aborted) {
       if (run.timeoutKind) {
-        outcome = 'failed';
+        run.outcome = 'failed';
         const limit = timeoutFailure();
         await failTurn(turnId, dependencies.present, limit.message, {
           expected: true,
@@ -1826,17 +1593,17 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         return;
       }
       if (run.leaseLost) {
-        outcome = 'interrupted';
+        run.outcome = 'interrupted';
         await failTurn(turnId, dependencies.present, interrupted, {
           cause: interruption(true, dependencies.desktopRuntime),
         });
         return;
       }
-      outcome = 'cancelled';
+      run.outcome = 'cancelled';
       return;
     }
     if (error instanceof Error && error.message === spendingLimitReached) {
-      limited = true;
+      run.limited = true;
       const limit = await dependencies.spendingLimit?.().catch(() => null);
       await failAtLimit(turnId, limit?.monthlyUsd);
     } else if (
@@ -1852,21 +1619,21 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         cause: { reason, code: error.code },
       });
     } else if (error instanceof ModelRequestError && error.failure?.kind === 'preparation_limit') {
-      failure = 'preparation_limit';
+      run.failure = 'preparation_limit';
       run.settledTurn = true;
       const text = failureText(error);
       await failTurn(turnId, dependencies.present, text, {
-        failure,
+        failure: run.failure,
         expected: true,
         cause: { reason: text, link: 'usage' },
       });
     } else {
       const offline = offlineFailure(error, selectedModel?.provider);
-      failure = offline ? 'offline' : error instanceof ModelRequestError ? 'model' : 'unknown';
+      run.failure = offline ? 'offline' : error instanceof ModelRequestError ? 'model' : 'unknown';
       if (error instanceof ModelRequestError) {
         const status = Number(error.failure?.status);
         const kind = error.failure?.kind;
-        modelFailure = {
+        run.modelFailure = {
           kind:
             error instanceof ContextLimitError
               ? 'context_too_large'
@@ -1878,15 +1645,15 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       }
       const output = modelOutputFailure(error);
       if (output) {
-        modelOutput = true;
-        modelFailure = { kind: output };
+        run.modelOutput = true;
+        run.modelFailure = { kind: output };
       }
-      const host = failure === 'unknown' ? hostFailure(error) : undefined;
+      const host = run.failure === 'unknown' ? hostFailure(error) : undefined;
       const text = offline
         ? `${offline.reason} (${offline.code}).`
         : (host?.text ?? failureText(error));
       const alternative =
-        failure === 'model' || output ? dependencies.modelAlternative?.() : undefined;
+        run.failure === 'model' || output ? dependencies.modelAlternative?.() : undefined;
       const server = Boolean(offline && dependencies.desktopRuntime);
       logFailure('turn_failed', error, {
         threadId,
@@ -1900,15 +1667,15 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         },
       });
       const retryableReadOnly =
-        (failure === 'offline' ||
-          (failure === 'model' &&
-            ['rate_limited', 'timeout', 'unavailable'].includes(modelFailure.kind))) &&
+        (run.failure === 'offline' ||
+          (run.failure === 'model' &&
+            ['rate_limited', 'timeout', 'unavailable'].includes(run.modelFailure.kind))) &&
         !run.replyCommitted &&
         !run.taskStarted &&
         run.ownerMessageIds.length <= 1 &&
         !(error instanceof ContextLimitError) &&
         !(error instanceof OutputLimitError) &&
-        !modelOutput &&
+        !run.modelOutput &&
         Number(turn.retry_count ?? 0) < maxReadOnlyRetries;
       if (
         retryableReadOnly &&
@@ -1948,14 +1715,14 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         }, pool).catch(() => false);
         if (requeued) {
           run.settledTurn = true;
-          outcome = 'retried';
+          run.outcome = 'retried';
           refresh();
           return;
         }
       }
       run.settledTurn = true;
       await failTurn(turnId, dependencies.present, text, {
-        failure,
+        failure: run.failure,
         expected:
           error instanceof ToolFailureError || error instanceof OutputLimitError || host?.expected,
         type: errorType(error),
@@ -1963,7 +1730,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         contextExhausted: error instanceof ContextLimitError,
         cause: offline
           ? { ...offline, ...(server ? { link: 'server' as const } : {}) }
-          : failure === 'model'
+          : run.failure === 'model'
             ? { reason: [text, alternative].filter(Boolean).join(' '), link: 'models' }
             : undefined,
       });
@@ -1986,32 +1753,34 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       for (const event of turnEvents({
         ...analyticsProperties,
         ...work,
-        outcome,
+        outcome: run.outcome,
         result:
-          outcome === 'succeeded'
+          run.outcome === 'succeeded'
             ? run.replyCommitted
               ? 'reply'
               : run.taskStarted
                 ? 'task_started'
                 : 'no_reply'
-            : outcome === 'waiting_user' || outcome === 'waiting_credentials'
+            : run.outcome === 'waiting_user' || run.outcome === 'waiting_credentials'
               ? 'needs_owner'
-              : outcome,
+              : run.outcome,
         duration_ms: Math.max(0, Date.now() - startedAt),
         queue_duration_ms: Math.max(0, startedAt - new Date(turn.created_at).getTime()),
         ...(scheduleDefault ? { schedule_default: scheduleDefault } : {}),
-        ...(waitingReason ? { waiting_reason: waitingReason } : {}),
-        ...(outcome === 'failed'
+        ...(run.waitingReason ? { waiting_reason: run.waitingReason } : {}),
+        ...(run.outcome === 'failed'
           ? {
-              failure_reason: limited
+              failure_reason: run.limited
                 ? ('spending_limit' as const)
-                : modelOutput
+                : run.modelOutput
                   ? ('model' as const)
-                  : failure,
-              ...(failure === 'model' || modelOutput
+                  : run.failure,
+              ...(run.failure === 'model' || run.modelOutput
                 ? {
-                    failure_class: modelFailure.kind,
-                    ...(modelFailure.status ? { provider_status: modelFailure.status } : {}),
+                    failure_class: run.modelFailure.kind,
+                    ...(run.modelFailure.status
+                      ? { provider_status: run.modelFailure.status }
+                      : {}),
                   }
                 : {}),
             }
