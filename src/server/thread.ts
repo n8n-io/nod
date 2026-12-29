@@ -2,15 +2,11 @@ import { resolveMentions } from '../shared/bot-mentions.ts';
 import type { BotMention, TaskCancelReason } from '../shared/contracts.ts';
 
 import {
-  mapFrame,
-  pictureAlt,
-  pictureSlots,
   presentationImages,
   presentationSchema,
   presentationText,
   scheduleRunText,
   type Presentation,
-  withPictures,
 } from '../shared/presentation.ts';
 import {
   answerChoicesSchema,
@@ -24,7 +20,7 @@ import { logFailure } from './failure-log.ts';
 import { cancelTurnOperations } from './turn-cancellation.ts';
 import { isQuietReply } from '../shared/quiet-reply.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join, posix } from 'node:path';
@@ -41,10 +37,9 @@ import {
 } from './turn-chain.ts';
 import { dataRoot, ownerId } from './config.ts';
 import { delta, refresh, working } from './events.ts';
-import { localArtifacts, replyFileReferences } from './artifacts.ts';
+import { localArtifacts } from './artifacts.ts';
 import { SpeechLanguageError } from './speech.ts';
 import type { GeneratedAudio } from '../ports/speech.ts';
-import type { PreviewImage } from '../ports/link-preview.ts';
 import type { Artifact, MessageReaction } from '../shared/contracts.ts';
 import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
 import { integrationResultSucceeded } from '../ports/integrations.ts';
@@ -134,6 +129,7 @@ import {
   withTurnLock,
 } from './turn-state.ts';
 import type { TurnRun } from './turn-run.ts';
+import { createTurnPost } from './turn-post.ts';
 import { startTurnWatch } from './turn-watch.ts';
 
 export {
@@ -157,59 +153,6 @@ export type { TurnRef };
 const cardInteractions = createCardInteractions(pool, ownerId);
 const maxReadOnlyRetries = 1;
 const readOnlyRetryDelayMs = 2_000;
-async function cardPictures(
-  presentation: Presentation | undefined,
-  fetchImage: ((url: string, signal: AbortSignal) => Promise<PreviewImage | null>) | undefined,
-  signal: AbortSignal,
-): Promise<Array<PreviewImage | null>> {
-  if (!fetchImage) return [];
-  const wanted = pictureSlots(presentation);
-  if (!wanted.some(Boolean)) return [];
-  const deadline = new Promise<null>((resolve) => setTimeout(resolve, 5000, null).unref());
-  const stop = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-  const fetched = await Promise.all(
-    wanted.map((want) =>
-      want ? Promise.race([fetchImage(want.url, stop).catch(() => null), deadline]) : null,
-    ),
-  );
-  const keys = fetched.map((picture) =>
-    picture ? createHash('sha256').update(picture.bytes).digest('hex') : '',
-  );
-  const repeated = (key: string) => keys.filter((other) => other === key).length > 1;
-  return fetched.map((picture, index) =>
-    picture && !(wanted[index]?.fallback && repeated(keys[index]!)) ? picture : null,
-  );
-}
-
-async function cardMap(
-  presentation: Presentation | undefined,
-  fetchTile:
-    | ((zoom: number, x: number, y: number, signal: AbortSignal) => Promise<PreviewImage | null>)
-    | undefined,
-  signal: AbortSignal,
-) {
-  if (presentation?.type !== 'items' || !fetchTile || presentation.items.length < 2) return null;
-  const locations = presentation.items.map((item) => item.location);
-  if (!locations.every((location) => location)) return null;
-  const frame = mapFrame(locations as Array<NonNullable<(typeof locations)[number]>>);
-  if (!frame) return null;
-  const deadline = new Promise<null>((resolve) => setTimeout(resolve, 5000, null).unref());
-  const stop = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-  const tiles = await Promise.all(
-    Array.from({ length: frame.columns * frame.rows }, (_, index) =>
-      Promise.race([
-        fetchTile(
-          frame.zoom,
-          frame.x + (index % frame.columns),
-          frame.y + Math.floor(index / frame.columns),
-          stop,
-        ).catch(() => null),
-        deadline,
-      ]),
-    ),
-  );
-  return tiles.every((tile) => tile) ? { frame, tiles: tiles as PreviewImage[] } : null;
-}
 
 const burstCoalesceMs = (() => {
   const raw = process.env.NOD_BURST_COALESCE_MS;
@@ -1522,25 +1465,34 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   const { signal } = controller;
   running.set(turnId, controller);
   if (turnState.stopping) controller.abort();
+  const current = async <T>(operation: (client: PoolClient) => Promise<T>) => {
+    if (signal.aborted) throw turnStopped();
+    return withTurnLock({ turnId, signal, fenceToken }, operation);
+  };
+  const ensureCurrent = () => current(async () => {});
   const run: TurnRun = {
     dependencies,
     ref,
     turnId,
     threadId,
     fenceToken,
+    artifacts,
     controller,
     signal,
+    current,
+    ensureCurrent,
+    replies: [],
+    plainReplies: [],
+    published: new Map(),
     settledTurn: false,
     leaseLost: false,
     timeoutKind: undefined,
+    replyCommitted: false,
+    sourceMessageId: null,
   };
   const watch = startTurnWatch(run);
   const { touchProgress, holdProgress, timeoutFailure } = watch;
-  const current = async <T>(operation: (client: PoolClient) => Promise<T>) => {
-    if (signal.aborted) throw turnStopped();
-    return withTurnLock({ turnId, signal, fenceToken }, operation);
-  };
-  const ensureCurrent = () => current(async () => {});
+  const { replies, plainReplies, published } = run;
   const intentLine =
     dependencies.activityLine && !turn.background && providerChannel === 'web'
       ? dependencies.activityLine
@@ -1566,14 +1518,10 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         touchProgress();
       }
     };
-  const replies: Array<{ id: string; text: string; source: string }> = [];
   const filed: Array<{ id: string; name: string }> = [];
-  let replyCommitted = false;
   let taskStarted = false;
   let assignmentResult: string | undefined;
   let explicitAudio = false;
-  const published = new Map<string, Artifact>();
-  let sourceMessageId: string | null = null;
   const ownerMessageIds: string[] = [];
   const burst: string[] = [];
   const merged = (id: string) => (burst.includes(id) ? burst.at(-1)! : id);
@@ -1589,195 +1537,9 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       throw new Error(
         'The owner sent several messages during this turn. Set request to the messageId of the one this work serves.',
       );
-    return sourceMessageId;
+    return run.sourceMessageId;
   };
-  const plainReplies: Array<{
-    id: string;
-    text: string;
-    sourceMessageId: string | null;
-    handoff: boolean;
-  }> = [];
-  const fetchPresentationAssets = async (presentation?: Presentation) => {
-    const [pictures, map] = await Promise.all([
-      cardPictures(presentation, dependencies.cardImage, signal),
-      cardMap(presentation, dependencies.mapTile, signal),
-    ]);
-    return { pictures, map };
-  };
-  const storePresentationAssets = async (
-    client: PoolClient,
-    presentation: Presentation | undefined,
-    assets: Awaited<ReturnType<typeof fetchPresentationAssets>>,
-    cleanup: Array<() => Promise<void>>,
-  ) => {
-    if (!presentation) return undefined;
-    const stored = [];
-    for (const [index, picture] of assets.pictures.entries()) {
-      if (!picture) {
-        stored.push(null);
-        continue;
-      }
-      const alt = pictureAlt(presentation, index);
-      const artifact = await artifacts.storeArtifact(
-        Buffer.from(picture.bytes),
-        `${alt}.${picture.mimeType.split('/')[1]}`,
-        picture.mimeType,
-        threadId,
-        client,
-        (remove) => cleanup.push(remove),
-      );
-      stored.push({ artifactId: artifact.id, alt });
-    }
-    let next = withPictures(presentation, stored);
-    if (next.type === 'items') {
-      const { map: _map, ...card } = next;
-      const tiles = [];
-      for (const [index, tile] of (assets.map?.tiles ?? []).entries()) {
-        const storedTile = await artifacts.storeArtifact(
-          Buffer.from(tile.bytes),
-          `map-tile-${index + 1}.${tile.mimeType.split('/')[1]}`,
-          tile.mimeType,
-          threadId,
-          client,
-          (remove) => cleanup.push(remove),
-        );
-        tiles.push({ artifactId: storedTile.id, alt: 'Map tile' });
-      }
-      next = {
-        ...card,
-        ...(assets.map && {
-          map: {
-            zoom: assets.map.frame.zoom,
-            x: assets.map.frame.x,
-            y: assets.map.frame.y,
-            columns: assets.map.frame.columns,
-            tiles,
-          },
-        }),
-      };
-    }
-    return next;
-  };
-  const post = async (
-    text: string,
-    attachments: Artifact[] = [],
-    streamId?: string,
-    replyToMessageId?: string | null,
-    presentation?: Presentation,
-    handoff = false,
-  ) => {
-    const source = text;
-    const postedFor = sourceMessageId;
-    let plain = !attachments.length && !presentation;
-    const created = new Map<string, Artifact>();
-    const cleanup: Array<() => Promise<void>> = [];
-    let rolledBack = false;
-    let posted: string | undefined;
-    const assets = await fetchPresentationAssets(presentation);
-    const references = replyFileReferences(text);
-    const stagedFiles = new Map<
-      string,
-      { bytes: Buffer; resolved: ReturnType<typeof artifacts.resolvePublication> }
-    >();
-    const skippedPaths = new Set<string>();
-    for (const reference of references) {
-      const path = posix.resolve(`/workspace/${threadId}`, reference.path);
-      if (published.has(path) || stagedFiles.has(path) || skippedPaths.has(path)) continue;
-      const read = dependencies.readArtifact;
-      if (!read) throw new Error('Workspace file delivery is unavailable.');
-      await ensureCurrent();
-      try {
-        const resolved = artifacts.resolvePublication(threadId, path);
-        const bytes = Buffer.from(
-          await read(threadId, resolved.relativePath, fileBytes, 'publication'),
-        );
-        stagedFiles.set(path, { bytes, resolved });
-      } catch (error) {
-        if (signal.aborted) throw error;
-        skippedPaths.add(path);
-        logFailure('reply_file_skipped', error, { threadId, turnId });
-      }
-    }
-    try {
-      const id = await current(async (client) => {
-        afterRollback(client, () => {
-          rolledBack = true;
-        });
-        presentation = await storePresentationAssets(client, presentation, assets, cleanup);
-        const files = new Map(attachments.map((file) => [file.id, file]));
-        const replacements: Array<{ start: number; end: number; artifact: Artifact }> = [];
-        for (const reference of references) {
-          const path = posix.resolve(`/workspace/${threadId}`, reference.path);
-          if (skippedPaths.has(path)) continue;
-          let artifact = created.get(path) ?? published.get(path);
-          if (!artifact) {
-            const staged = stagedFiles.get(path);
-            if (!staged) continue;
-            await client.query('SAVEPOINT reply_file');
-            try {
-              const plan = await artifacts.planArtifact(
-                threadId,
-                staged.resolved,
-                staged.bytes,
-                client,
-              );
-              artifact =
-                plan.existing ??
-                (await artifacts.storeArtifact(
-                  staged.bytes,
-                  staged.resolved.fileName,
-                  staged.resolved.mimeType,
-                  threadId,
-                  client,
-                  (remove) => cleanup.push(remove),
-                  false,
-                  plan.version,
-                ));
-              await client.query('RELEASE SAVEPOINT reply_file');
-            } catch (error) {
-              if (signal.aborted) throw error;
-              await client.query('ROLLBACK TO SAVEPOINT reply_file');
-              await client.query('RELEASE SAVEPOINT reply_file');
-              logFailure('reply_file_skipped', error, { threadId, turnId });
-              continue;
-            }
-            created.set(path, artifact);
-          }
-          files.set(artifact.id, artifact);
-          replacements.push({ ...reference, artifact });
-        }
-        if (files.size) plain = false;
-        for (const { start, end, artifact } of replacements.reverse()) {
-          const label = artifact.name.replace(/([\\`*_<>\[\]])/g, '\\$1');
-          text = `${text.slice(0, start)}[${label}](${artifact.url})${text.slice(end)}`;
-        }
-        signal.throwIfAborted();
-        return insertAssistantMessage(
-          client,
-          ref,
-          text,
-          [...files.values()],
-          streamId,
-          replyToMessageId,
-          presentation,
-          undefined,
-          dependencies.analytics,
-        );
-      });
-      const spoken = presentation && !text.trim() ? presentationText(presentation) : text;
-      replyCommitted ||= Boolean(text.trim() || attachments.length || created.size || presentation);
-      if (spoken.trim()) replies.push({ id, text: spoken, source });
-      if (plain && spoken.trim())
-        plainReplies.push({ id, text: spoken, sourceMessageId: postedFor, handoff });
-      posted = id;
-    } catch (error) {
-      if (rolledBack) await Promise.allSettled(cleanup.map((remove) => remove()));
-      throw error;
-    }
-    for (const [path, artifact] of created) published.set(path, artifact);
-    refresh();
-    return posted!;
-  };
+  const { fetchPresentationAssets, storePresentationAssets, post } = createTurnPost(run);
   const shared: Artifact[] = [];
   try {
     if (
@@ -1856,10 +1618,10 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     await ensureCurrent();
     const loaded = await loadTurnContext(turn, dependencies);
     const proactivity = await dependencies.proactivity?.(ref, signal);
-    sourceMessageId = loaded.sourceMessageId;
-    if (sourceMessageId) {
-      ownerMessageIds.push(sourceMessageId);
-      burst.push(sourceMessageId);
+    run.sourceMessageId = loaded.sourceMessageId;
+    if (run.sourceMessageId) {
+      ownerMessageIds.push(run.sourceMessageId);
+      burst.push(run.sourceMessageId);
     }
     let initialPrompt = String(turn.prompt ?? '');
     if (
@@ -1870,7 +1632,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     ) {
       const extra = await takeQueuedMessages(turnId, turn.session_id, turn.channel);
       if (extra.length) {
-        sourceMessageId = extra.at(-1)!.id;
+        run.sourceMessageId = extra.at(-1)!.id;
         ownerMessageIds.push(...extra.map((message) => message.id));
         burst.push(...extra.map((message) => message.id));
         const parts = [{ text: initialPrompt, audioCaption: loaded.audioCaption }];
@@ -2021,7 +1783,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         return { artifact, messageId };
       });
       if (messageId && !source) filed.push({ id: messageId, name });
-      if (publish) replyCommitted = true;
+      if (publish) run.replyCommitted = true;
       refresh();
       return artifact;
     };
@@ -2219,7 +1981,11 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         },
       ),
       manage: fenced((action, args, admit) =>
-        dependencies.manage(ref, action, args, { sourceMessageId, signal, admit }),
+        dependencies.manage(ref, action, args, {
+          sourceMessageId: run.sourceMessageId,
+          signal,
+          admit,
+        }),
       ),
       saveOffers: fenced((kind, offers) =>
         cardInteractions.saveOffers(pool, threadId, kind, offers),
@@ -2240,7 +2006,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
           const bound =
             input.action === 'start' || input.action === 'reply'
               ? ownerRequest(request)
-              : sourceMessageId;
+              : run.sourceMessageId;
           const prior =
             input.action === 'start' && bound
               ? plainReplies.findLast(
@@ -2281,7 +2047,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
               }
               const taken = await takeQueuedMessages(turnId, turn.session_id, turn.channel);
               if (taken.length) {
-                sourceMessageId = taken.at(-1)!.id;
+                run.sourceMessageId = taken.at(-1)!.id;
                 ownerMessageIds.push(...taken.map((message) => message.id));
                 refresh();
                 if (intentLine && taken.at(-1)!.text.trim()) {
@@ -2724,7 +2490,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         (failure === 'offline' ||
           (failure === 'model' &&
             ['rate_limited', 'timeout', 'unavailable'].includes(modelFailure.kind))) &&
-        !replyCommitted &&
+        !run.replyCommitted &&
         !taskStarted &&
         ownerMessageIds.length <= 1 &&
         !(error instanceof ContextLimitError) &&
@@ -2810,7 +2576,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         outcome,
         result:
           outcome === 'succeeded'
-            ? replyCommitted
+            ? run.replyCommitted
               ? 'reply'
               : taskStarted
                 ? 'task_started'
