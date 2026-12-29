@@ -32,11 +32,8 @@ import {
   toolEvents,
   type CaptureAnalytics,
 } from './analytics.ts';
-import { clearConversationAnalytics } from './conversation-analytics.ts';
 import { createTaskClassification } from './task-classification.ts';
-import { captureConnectionInventory } from './analytics-connections.ts';
 import { type Computer, type Workspace } from '../ports/computer.ts';
-import { localeRegion, timeZoneRegion } from '../shared/date-locale.ts';
 import type { ObservationProvider, ObservationSource } from '../ports/proactivity.ts';
 import type { IntegrationProvider } from '../ports/integrations.ts';
 import { createMailCheck } from './mail-check.ts';
@@ -97,8 +94,6 @@ import { createModelService, endpointAddress, modelKeyCredential } from './model
 import { createIntegrationBrowser } from './integration-browser.ts';
 import { createIntegrationIdentityCheckpoint } from './integration-identity.ts';
 import { createFeedbackActivity, parseFeedbackActivity } from '../shared/feedback-activity.ts';
-import { createFeedbackLog } from './feedback-log.ts';
-import { createFeedbackRedactor } from './feedback-redaction.ts';
 import { withFailureLog } from './failure-log.ts';
 import { createPublicLinkPreviewProvider } from '../providers/public-web/link-preview.ts';
 import { createGoogleFlights } from '../providers/google-flights.ts';
@@ -123,18 +118,14 @@ import { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
 import { createWritingStyleLearning } from './writing-style.ts';
 import { createChatVerification } from './chat-verification.ts';
 import { createAgentReactionService } from './agent-reactions.ts';
+import { createAccountWiring } from './account-wiring.ts';
 import { browserStepArgs, createApprovalWiring } from './approval-wiring.ts';
 import { createWorkServices } from './work-wiring.ts';
 import { createCommunication, publicText } from './communication.ts';
 import { logFailure } from './failure-log.ts';
 import { createTrust } from './trust.ts';
 import { createProactivity } from './proactivity.ts';
-import {
-  connectionSources,
-  createConnectionSources,
-  type AppAccount,
-  type AppTool,
-} from './app-reads.ts';
+import { connectionSources, createConnectionSources } from './app-reads.ts';
 import { lockProactivity } from './locks.ts';
 import { createObservationSources } from './observation-sources.ts';
 import { createTaskObservations } from './task-observations.ts';
@@ -154,12 +145,9 @@ import {
   ownerId,
   publicOrigin,
 } from './config.ts';
-import { createAccountStore } from './account-store.ts';
 import { createModelTraces, type ModelTraceGate } from './traces.ts';
 import { createTurnTraces } from './turn-traces.ts';
-import { runtimeAccount } from './account-profile.ts';
 import { createAccountSession } from './account.ts';
-import { connectedGmail } from '../shared/onboarding.ts';
 import { createPostgresObjectStore } from './object-storage.ts';
 import { loadPrivacyNoticeFile, registerPrivacyNotice } from './privacy.ts';
 import { createDocumentation } from './documentation.ts';
@@ -179,7 +167,6 @@ import { createActivityLog } from './activity-log.ts';
 import { buildFeedbackReport, type FeedbackReportOptions } from './bug-report.ts';
 import { registerFeedback } from './feedback.ts';
 import { feedbackContext } from './feedback-context.ts';
-import { createOnboardingSuggestions } from './onboarding-suggestions.ts';
 import { createOnboardingProfile } from './onboarding-profile.ts';
 import { createMemoryLearning, initializeMemoryLearning } from './memory-learning.ts';
 import { createProcedureCurator } from './procedure-curator.ts';
@@ -204,7 +191,7 @@ import {
   type TurnRef,
 } from './thread.ts';
 import type { VaultActivityReason } from '../shared/contracts.ts';
-import { createTriage, getPreferences } from './triage.ts';
+import { createTriage } from './triage.ts';
 import { checkedKeyStore, createVault, sealedDataExists } from './vault.ts';
 import { createVaultAccess } from './vault-access.ts';
 import { createPayments } from './payments.ts';
@@ -1501,236 +1488,39 @@ async function initializeApplication(
     deliver: async (messageId, reaction, signal) =>
       channels ? channels.react(messageId, reaction, signal) : 'absent',
   });
-  const localAccounts = createAccountStore(pool, { onboard: ledger.onboard });
-  const ownerNames = async () =>
-    (await integrations.list(ownerId, { refresh: false }))
-      .filter(connectedGmail)
-      .flatMap((connection) => (connection.accountName ? [connection.accountName] : []));
-  await localAccounts.initialize();
-  const appReads = {
-    accounts: async (client?: import('pg').PoolClient) => {
-      const connected = (await integrations.list(ownerId, { refresh: false, client })).filter(
-        (account) =>
-          account.status === 'connected' &&
-          !account.savedLogin &&
-          !account.disconnectPending &&
-          account.connectionId,
-      );
-      const accounts = await Promise.all(
-        connected.map(async (account) => {
-          const binding = await integrations.binding(account.connectionId!, client);
-          return binding
-            ? {
-                connectionId: account.connectionId!,
-                binding,
-                slug: account.slug,
-                name: account.name,
-                ...(account.accountEmail ? { email: account.accountEmail } : {}),
-              }
-            : undefined;
-        }),
-      );
-      return accounts.filter((account) => account !== undefined);
+  const {
+    localAccounts,
+    ownerNames,
+    appReads,
+    onboardingSuggestions,
+    ownerProfile,
+    stopConnectionInventory,
+    accountProfile,
+  } = await createAccountWiring(
+    {
+      ledger,
+      integrations,
+      analytics,
+      captureAnalytics,
+      mailCheck,
+      memory,
+      adapters,
+      secrets,
+      diagnostics,
+      discovered,
+      onboardingCurator,
+      closing,
+      traceKeyFailure,
+      getTrust: () => trust,
+      getChannelSettings: () => channelSettings,
+      getObserveChannels: () => observeChannels,
     },
-    search: async (account: AppAccount, query: string, signal: AbortSignal, discovery = false) => {
-      signal.throwIfAborted();
-      if ((await integrations.binding(account.connectionId)) !== account.binding)
-        throw new Error('This connected account changed.');
-      return integrations.execute(
-        ownerId,
-        'SEARCH_TOOLS',
-        { connectionId: account.connectionId, query },
-        undefined,
-        signal,
-        undefined,
-        'background',
-        discovery,
-      );
+    {
+      observeConnections: (value) => {
+        observeConnections = value;
+      },
     },
-    read: async (
-      account: AppAccount,
-      tool: AppTool,
-      args: Record<string, unknown>,
-      signal: AbortSignal,
-    ) => {
-      signal.throwIfAborted();
-      integrations.serviceWait('background', tool.action);
-      if (
-        (await integrations.binding(account.connectionId)) !== account.binding ||
-        !(await trust.readOnly(
-          tool.action,
-          args,
-          { description: tool.description, inputSchema: tool.schema },
-          signal,
-        ))
-      )
-        throw Object.assign(new Error('This action is not a read, so nothing ran.'), {
-          refused: true,
-        });
-      signal.throwIfAborted();
-      if ((await integrations.binding(account.connectionId)) !== account.binding)
-        throw new Error('This connected account changed.');
-      return integrations.execute(
-        ownerId,
-        tool.action,
-        args,
-        undefined,
-        signal,
-        account.binding,
-        'background',
-      );
-    },
-    current: async (accounts: AppAccount[], client?: import('pg').PoolClient) => {
-      for (const account of accounts)
-        if ((await integrations.binding(account.connectionId, client)) !== account.binding)
-          return false;
-      return true;
-    },
-  };
-  const onboardingSuggestions = createOnboardingSuggestions({
-    ownerId,
-    observe: (run) => analytics.withSystemWork(ownerId, 'onboarding', run),
-    curator: onboardingCurator,
-    timeZone: async () => (await getPreferences()).timeZone,
-    quiet: async () => isQuietTime(await getPreferences()),
-    paused: async () => Boolean(await ledger.reachedLimit()),
-    analytics: captureAnalytics,
-    mailCheck,
-    connectable: async () => (await integrations.catalog()).map((service) => service.slug),
-    answers: async () =>
-      (await memory.load()).entries
-        .filter((entry) => entry.origin === 'stated' && entry.slug === 'onboarding')
-        .map((entry) => entry.text),
-    signal: closing.signal,
-    discovery: {
-      ...appReads,
-      search: (account, signal) =>
-        appReads.search(
-          account,
-          `${account.name} recent activity messages events tasks projects documents`,
-          signal,
-          true,
-        ),
-    },
-    telegram: async () =>
-      Boolean(
-        (await channelSettings?.status())?.channels.some(
-          (channel) => channel.provider === 'telegram' && channel.enabled && channel.allowedUserId,
-        ),
-      ),
-  });
-  const localConsent = await localAccounts.readConsent(ownerId);
-  analytics.setUsageData(ownerId, localConsent?.enabled ?? false, localConsent?.revision);
-  void adapters.models?.setSelectionCheck(
-    (model) =>
-      onboardingCurator.curate({
-        task: 'check',
-        instructions: 'Return only {"ok":true}.',
-        input: {},
-        automatic: false,
-        ...(model ? { model } : {}),
-      }),
-    captureAnalytics,
   );
-  const ownerProfile = async () => {
-    const [connections, preferences] = await Promise.all([
-      integrations.list(ownerId, { refresh: false }),
-      getPreferences(),
-    ]);
-    return {
-      names: connections.flatMap((connection) =>
-        connection.status === 'connected' &&
-        connection.accountId &&
-        connection.accountName &&
-        !connection.accessPaths?.length
-          ? [connection.accountName]
-          : [],
-      ),
-      region:
-        localeRegion(preferences.locale) ??
-        timeZoneRegion(preferences.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone) ??
-        undefined,
-    };
-  };
-  let feedbackProfileRead: ReturnType<typeof ownerProfile> | undefined;
-  let feedbackRedaction:
-    | {
-        profile: Awaited<ReturnType<typeof ownerProfile>>;
-        redact: ReturnType<typeof createFeedbackRedactor>;
-      }
-    | undefined;
-  const feedbackSecrets = [ownerId, ...secrets];
-  const sanitizeDiagnostics = async (value: unknown) => {
-    const profile = await (feedbackProfileRead ??= ownerProfile().finally(() => {
-      feedbackProfileRead = undefined;
-    }));
-    for (let index = feedbackSecrets.length - 1; index < secrets.length; index++)
-      feedbackSecrets.push(secrets[index]);
-    if (
-      !feedbackRedaction ||
-      feedbackRedaction.profile.region !== profile.region ||
-      feedbackRedaction.profile.names.length !== profile.names.length ||
-      feedbackRedaction.profile.names.some((name, index) => name !== profile.names[index])
-    )
-      feedbackRedaction = {
-        profile,
-        redact: createFeedbackRedactor({ secrets: feedbackSecrets, profile }),
-      };
-    const { redact } = feedbackRedaction;
-    if (!redact.isReady()) throw new Error('Diagnostic redaction unavailable.');
-    return redact.value(value);
-  };
-  diagnostics.log = await createFeedbackLog({ dataRoot, ownerId, sanitize: sanitizeDiagnostics });
-  diagnostics.failures = await createFeedbackLog({
-    dataRoot,
-    ownerId,
-    name: 'failures',
-    sanitize: sanitizeDiagnostics,
-  });
-  if (traceKeyFailure !== undefined)
-    logFailure('trace_conversation_key_unavailable', traceKeyFailure);
-  adapters.traces?.configure({
-    enabled: (await localAccounts.read(ownerId)).traces,
-    userId: analytics.distinctId,
-    secrets,
-    profile: ownerProfile,
-  });
-  let pendingInventory = Promise.resolve();
-  observeConnections = (only) =>
-    (pendingInventory = pendingInventory
-      .then(() =>
-        captureConnectionInventory(
-          analytics,
-          ownerId,
-          async () =>
-            only === 'models'
-              ? []
-              : (
-                  await Promise.all([
-                    integrations.analyticsConnections(),
-                    discovered.analyticsConnections(),
-                  ])
-                ).flat(),
-          () => (only === 'apps' ? [] : (adapters.models?.analyticsConnections() ?? [])),
-          only !== 'models',
-        ),
-      )
-      .catch(() => {}));
-  const stopConnectionInventory = analytics.subscribe(ownerId, (enabled) => {
-    if (enabled) {
-      void observeConnections?.();
-      void observeChannels?.();
-    }
-  });
-  void observeConnections();
-  await clearConversationAnalytics(pool, ownerId);
-  const accountProfile = async () =>
-    runtimeAccount({
-      name: null,
-      givenName: null,
-      email: null,
-      preferredName: (await ownerNames())[0] ?? null,
-    });
   async function permitVault(
     turn: TurnRef,
     target: {
