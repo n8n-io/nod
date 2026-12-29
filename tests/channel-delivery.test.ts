@@ -4959,11 +4959,14 @@ test(
 );
 
 test(
-  'channel acknowledgements clear on the first reply without replacing real reactions or clearing queued follow-ups',
+  'channel acknowledgements clear on reply or restart without replacing real reactions or replaying queued ones',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
-    for (const provider of ['telegram', 'whatsapp'])
-      await t.test(provider, async (t) => {
+    const cases = ['telegram', 'whatsapp'].flatMap((provider) =>
+      [false, true].map((restart) => ({ provider, restart })),
+    );
+    for (const { provider, restart } of cases)
+      await t.test(provider + (restart ? ' restart' : ' reply'), async (t) => {
         const { pool, transport, receive, turnOf, reply, create } = await outboxFixture(
           t,
           undefined,
@@ -4976,13 +4979,15 @@ test(
           return 'sent';
         };
         let changed!: () => void;
-        const channels = await create({
-          activity: activity.read,
-          subscribe: (_, onActivity) => {
-            changed = onActivity;
-            return () => {};
-          },
-        });
+        const start = () =>
+          create({
+            activity: activity.read,
+            subscribe: (_, onActivity) => {
+              changed = onActivity;
+              return () => {};
+            },
+          });
+        let channels = await start();
         try {
           for (const id of ['first', 'existing', 'replaced', 'queued']) receive('111', id, 'chat');
           await channels.drain();
@@ -5004,16 +5009,33 @@ test(
             ['replaced', '👀'],
             ['queued', '👀'],
           ]);
-          await reply(first.turn_id, 'A reply.', randomUUID(), 0);
-          changed();
-          await until(() => reactions.some(([id, emoji]) => id === 'first' && !emoji));
           await pool.query(
             "UPDATE messages SET assistant_reaction='❤️',assistant_reacted_at=now() WHERE turn_id=$1",
             [(await turnOf('replaced')).turn_id],
           );
+          if (restart) {
+            await channels.close();
+            await pool.query("UPDATE turns SET status='failed' WHERE id=$1", [first.turn_id]);
+            await pool.query(
+              "UPDATE turns SET status='running',created_at=now()-interval '5 seconds',started_at=now()-interval '5 seconds' WHERE id=$1",
+              [(await turnOf('queued')).turn_id],
+            );
+            channels = await start();
+            await channels.drain();
+          } else {
+            await reply(first.turn_id, 'A reply.', randomUUID(), 0);
+            changed();
+          }
+          await until(() => reactions.some(([id, emoji]) => id === 'first' && !emoji));
+          assert.deepEqual(reactions.slice(3), [['first', null]]);
           await pool.query("UPDATE turns SET status='cancelled'");
           changed();
           await until(() => reactions.some(([id, emoji]) => id === 'queued' && !emoji));
+          await until(
+            async () =>
+              (await pool.query('SELECT 1 FROM channel_inbox WHERE working_reaction')).rowCount ===
+              0,
+          );
           assert.deepEqual(reactions.slice(3), [
             ['first', null],
             ['queued', null],

@@ -413,6 +413,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
   );
   ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS provider_reply_id text;
+  ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS working_reaction boolean NOT NULL DEFAULT false;
+  CREATE INDEX IF NOT EXISTS channel_inbox_working ON channel_inbox(owner_id,message_id) WHERE working_reaction;
   ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS attachments jsonb NOT NULL DEFAULT '[]';
   ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS conversation_thread_id uuid;
   ALTER TABLE channel_inbox ADD COLUMN IF NOT EXISTS media_usage_ids text[] NOT NULL DEFAULT '{}';
@@ -573,6 +575,16 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       (replyWindowMs !== undefined && Date.now() - row.at.getTime() >= replyWindowMs)
     )
       return 'unsupported' as const;
+    if (acknowledgement && reaction) {
+      const claimed = await pool.query(
+        `UPDATE channel_inbox SET working_reaction=true
+         WHERE source_id=$1 AND owner_id=$2 AND message_id=$3 AND NOT working_reaction`,
+        [row.source_id, ownerId, messageId],
+      );
+      acknowledged.set(messageId, true);
+      if (!claimed.rowCount) return 'sent' as const;
+      if (closed || replacing || !permitted(row)) return 'unsupported' as const;
+    }
     if (signal?.aborted) return 'cancelled' as const;
     return transport.react({
       channelId: row.provider,
@@ -1992,6 +2004,11 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   const presence = new Map<string, { at: number; status: string }>();
   const confirmedProgress = new Map<string, string>();
   const acknowledged = new Map<string, boolean>();
+  const outstanding = await pool.query<{ message_id: string }>(
+    'SELECT message_id FROM channel_inbox WHERE owner_id=$1 AND working_reaction AND message_id IS NOT NULL',
+    [ownerId],
+  );
+  for (const row of outstanding.rows) acknowledged.set(row.message_id, true);
   const withReaction = options.withReaction ?? ((_id, run) => run());
   let presenceRunning: Promise<void> | undefined;
   let nextPresence: LiveWork[] | undefined;
@@ -2196,11 +2213,21 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
          AND assistant_reaction IS NULL AND assistant_reacted_at IS NULL`,
       [messageId, ownerId],
     );
+    if (presenceUnavailable()) return;
     const sent =
       Boolean(free.rowCount) &&
       (await sendReaction(messageId, reaction, AbortSignal.timeout(5000), { channel })) === 'sent';
-    if (reaction) acknowledged.set(messageId, sent);
-    else acknowledged.delete(messageId);
+    if (reaction) {
+      acknowledged.set(messageId, sent);
+      if (sent) return;
+    } else {
+      if (!sent && presenceUnavailable()) return;
+      acknowledged.delete(messageId);
+    }
+    await pool.query(
+      'UPDATE channel_inbox SET working_reaction=false WHERE message_id=$1 AND owner_id=$2 AND working_reaction',
+      [messageId, ownerId],
+    );
   }
 
   async function acknowledgeStep(work: LiveWork[]) {
