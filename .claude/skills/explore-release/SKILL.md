@@ -35,13 +35,19 @@ You can run it in a second terminal while you do steps 3 and 4. Don't run builds
 
 Packaged builds block remote debugging, so you test the same commit unpackaged. Run `pnpm run desktop:dev --agent --scripted-model`. It prints a debugging port, a throwaway profile and the scripted model's address. Connect with `pnpm exec agent-browser connect <port>`. Use `snapshot` to read a screen and `screenshot <file>` to save it. Never point the app at a normal Nod profile.
 
-Go through onboarding. On the first step, press "Not now" on the "Private computer" panel if it covers the buttons. In "About you", press each choice by its name: an answered question gets an "Edit answer" button that comes before the next choices, and some questions need "Continue" after a choice. In "Connect an AI provider" select "More providers", then "Your own server", enter the printed address and select "Connect". A message with the word "slowly" gets a reply that takes about 20 seconds, which leaves time to press "Stop all work". A message with the word "remind" creates the schedule: select "See schedule" under the reply to open it.
+Go through onboarding. On the first step, press "Not now" on the "Private computer" panel if it covers the buttons. In "About you", press each choice by its name: an answered question gets an "Edit answer" button that comes before the next choices, and some questions need "Continue" after a choice. In "Connect an AI provider" select "More providers", then "Your own server", enter the printed address and select "Connect". A message with the word "slowly" gets a reply that takes about 20 seconds, which leaves time to press "Stop all work". A message with the word "remind" creates the schedule. The reply has a "See schedule" button. The schedule is also in the nod panel: press the button with the nod's name at the top of the chat, open the "Tasks" tab and look under "Scheduled".
 
 Onboarding turns on the macOS login item for the unpackaged app. Step 5 turns it off.
 
 ## 4. Walk each flow
 
 For every flow you can reach, open `verify.open`, perform `verify.steps` and compare what you see with `verify.expect`. Take a screenshot after each step. Use made-up data only. Save screenshots outside the repository.
+
+Settings is one dialog over the chat. `/usage` and `/settings/memory` open it with the chat still behind it in `main`, so read the dialog (`[role=dialog]`), not `main`. Three names differ from what a flow's steps may say:
+
+- `usage`: the requests are behind "Spending history" on the "Usage" page. There is no "Activity".
+- `memory`: the notes are behind "Open" on the "Memory" page. A reload goes back to that page, so press "Open" again.
+- `schedules`: "Scheduled" is not in the sidebar. It is in the nod panel under the "Tasks" tab (step 3). "See schedule" is a button, not a link.
 
 Also try what the steps don't say: go back, reload, resize the window, leave a field empty, repeat an action. Read the app's log and the page console for errors.
 
@@ -55,18 +61,23 @@ On a Mac, turn the login item off after the app has stopped. It belongs to the E
 
 ```js
 const { app } = require('electron');
-const { mkdtempSync, rmSync } = require('node:fs');
-const data = mkdtempSync('/tmp/nod-login-item-');
-app.setPath('userData', data);
+app.setPath('userData', process.env.NOD_LOGIN_ITEM_DATA);
 app.whenReady().then(() => {
   app.setLoginItemSettings({ openAtLogin: false });
   console.log(app.getLoginItemSettings().status);
-  rmSync(data, { recursive: true, force: true });
   app.exit(0);
 });
 ```
 
-Run `pnpm --dir desktop exec electron <path>/login-item-off.js --use-mock-keychain`. It must print `not-registered`.
+Electron writes to its data folder until it exits, so make the folder before the script and delete it afterwards:
+
+```sh
+data=$(mktemp -d /tmp/nod-login-item-XXXXXX)
+NOD_LOGIN_ITEM_DATA=$data pnpm --dir desktop exec electron <path>/login-item-off.js --use-mock-keychain
+rm -rf "$data"
+```
+
+It must print `not-registered`, and `ls -d /tmp/nod-login-item-*` must find nothing afterwards.
 
 ## 6. Write the Exploration section
 
@@ -83,6 +94,8 @@ The release pull request's description ends with an empty "Exploration" section.
 
 `pnpm verify --all`: <the result, flow by flow>
 ```
+
+The check reads the heading and the commit as written. Keep the heading exactly `## Exploration` and give the full 40-character commit, not a short one. If you did not walk every flow you can reach, write `PARTIAL` as a line of its own under the heading and name the missing flows in "Flows not walked, and why". Don't add it to the heading.
 
 Write "No bugs found" only when you found nothing. Otherwise leave "Findings:" empty and add one finding per problem under the list:
 
