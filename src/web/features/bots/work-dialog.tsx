@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Activity, Schedule, Task } from '../../../shared/contracts';
+import type { Activity, Task } from '../../../shared/contracts';
 import { taskHeadline } from '../../../shared/task-status';
-import { usePageData } from '../../hooks/use-page-data';
-import { schedulesPath } from '../../lib/schedule-reconciliation';
+import { useSchedules } from '../../hooks/use-scheduled-work';
 import { ScheduleDetail, ScheduleRow } from '../../components/schedule-row';
 import { TaskCard } from '../../components/task-card';
 import { NewPlan } from '../../components/plan-controls';
@@ -53,7 +52,7 @@ export default function WorkDialog({
   onClose(): void;
 }) {
   const dateFormat = useDateFormat();
-  const schedules = usePageData<Schedule[]>(schedulesPath);
+  const schedules = useSchedules();
   const [finishedOpen, setFinishedOpen] = useState(false);
   useEffect(() => {
     window.addEventListener('nod:focus-message', onClose);

@@ -2,12 +2,13 @@ import type { Presentation } from './presentation';
 import type { TaskSuggestions } from './onboarding';
 import type { AskReason, TrustBecause, TrustCheck } from './trust';
 import type { AnswerChoices } from './answer-choices';
-import type { ModelSelection, WorkKind } from './models';
 import type { Bot } from './bots';
 import type { VaultCardEntry, VaultLoginEntry } from './vault-entries';
 import type { Artifact } from './artifact-entries';
 import type { Configuration } from './configuration';
 import type { Preferences } from './preferences';
+import type { ScheduleRun } from './schedule-entries';
+import type { Task } from './task-entries';
 export type TurnStatus = 'queued' | 'running' | 'succeeded' | 'waiting' | 'failed' | 'cancelled';
 export type { Artifact, ArtifactEntry, ArtifactVersion } from './artifact-entries';
 export type MessageReaction = string;
@@ -265,57 +266,8 @@ export interface CurrentBrowser {
   status: string;
   lastActivityAt: string;
 }
-export type TaskStatus =
-  'queued' | 'working' | 'needs_you' | 'waiting' | 'scheduled' | 'failed' | 'done' | 'cancelled';
-export type TaskCancelReason =
-  | 'owner_stopped'
-  | 'owner_stopped_all'
-  | 'owner_stopped_bot'
-  | 'question_dismissed'
-  | 'nod_stopped'
-  | 'nod_stopped_all'
-  | 'nod_closed'
-  | 'chat_cleared'
-  | 'bot_removed'
-  | 'schedule_changed';
-export interface TaskWait {
-  who: string;
-  via: string;
-}
+export type { Task, TaskCancelReason, TaskStatus, TaskWait } from './task-entries';
 export type BotMention = { botId: string; name: string; offset: number; displayOffset?: number };
-export interface Task {
-  delegation?: {
-    messageId: string;
-    resultId: string | null;
-    name: string;
-    parentId: string | null;
-  };
-  id: string;
-  title: string;
-  doneWhen: string;
-  now: string;
-  result: string;
-  status: TaskStatus;
-  question: string | null;
-  questionMessageId?: string | null;
-  finishMessageId?: string | null;
-  browserHandoff?: boolean;
-  waitingFor: TaskWait[];
-  nextCheck: string | null;
-  createdAt: string;
-  updatedAt: string;
-  closedAt: string | null;
-  cancelReason?: TaskCancelReason | null;
-  messageId?: string | null;
-  steps?: string[];
-  stepIndex?: number;
-  revision?: number;
-  appliedRevision?: number;
-  model?: ModelSelection | null;
-  botId?: string | null;
-  work?: WorkKind;
-  scheduleModel?: ModelSelection;
-}
 export interface TaskDetail {
   task: Task;
   events: Array<{
@@ -338,71 +290,13 @@ export interface WorkspaceCommand {
   startedAt: string;
   finishedAt: string | null;
 }
-export interface Schedule {
-  id: string;
-  title: string;
-  prompt: string;
-  kind: 'once' | 'recurring';
-  cron: string | null;
-  runAt: string | null;
-  timeZone: string;
-  enabled: boolean;
-  needsInstruction?: boolean;
-  revision: number;
-  nextRun: string | null;
-  lastRun: ScheduleRun | null;
-  activeRun: {
-    runId: string;
-    turnId: string;
-    status: 'queued' | 'running' | 'waiting';
-    questionMessageId: string | null;
-  } | null;
-  baselineObservation: ScheduleObservation | null;
-  watch: string[] | null;
-  model: ModelSelection | null;
-  monthlyUsd: number | null;
-  runUsd: number | null;
-  botId?: string | null;
-}
-export type ScheduleObservation = {
-  sourceUrl: string;
-  summary: string;
-  checkedAt: string;
-} & ({ status: 'verified'; value: string } | { status: 'unavailable'; value: null });
-export interface ScheduleRun {
-  id: string;
-  scheduleId: string;
-  title: string;
-  turnId: string;
-  scheduledFor: string;
-  timeZone: string;
-  createdAt: string;
-  status: TurnStatus;
-  error: string | null;
-  modelFailed?: boolean;
-  observation: ScheduleObservation | null;
-  messageId: string | null;
-  messagePreview: string | null;
-  messageText: string | null;
-  attachmentMessageId: string | null;
-  quiet?: boolean;
-  costUsd?: number | null;
-  delivery?: ScheduleRunDelivery | null;
-}
-export type ChannelBlockReason =
-  | 'message_owner_changed'
-  | 'question_closed'
-  | 'channel_access_changed'
-  | 'reply_window_closed'
-  | 'message_changed'
-  | 'presentation_unavailable'
-  | 'thread_changed'
-  | 'service_refused';
-export interface ScheduleRunDelivery {
-  target: 'web' | ChannelProvider;
-  result: 'sent' | 'blocked' | 'not_routed' | 'waiting' | 'not_confirmed' | 'nothing_sent';
-  reason: ChannelBlockReason | null;
-}
+export type {
+  ChannelBlockReason,
+  Schedule,
+  ScheduleObservation,
+  ScheduleRun,
+  ScheduleRunDelivery,
+} from './schedule-entries';
 export interface ScheduleHistory {
   runs: ScheduleRun[];
   nextCursor: string | null;

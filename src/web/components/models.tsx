@@ -61,8 +61,7 @@ import {
   workUsagePath,
 } from './model-targets';
 import { routeModel } from '../../shared/models';
-import { schedulesPath } from '../lib/schedule-reconciliation';
-import type { Schedule, Task } from '../../shared/contracts';
+import { useSchedules, useTasks } from '../hooks/use-scheduled-work';
 import {
   keyConnection,
   keySettingsReady,
@@ -683,8 +682,8 @@ function ModelChoices() {
 
 function ModelOverrides() {
   const models = useModels();
-  const schedules = usePageData<Schedule[]>(schedulesPath);
-  const tasks = usePageData<Task[]>('/api/tasks');
+  const schedules = useSchedules();
+  const tasks = useTasks();
   const bots = useContext(ChatBots);
   const data = models.data;
   if (!data) return null;

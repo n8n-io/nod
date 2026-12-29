@@ -10,7 +10,15 @@ export const statusLabels: Record<TurnStatus, string> = {
   cancelled: 'Stopped',
 };
 
-export function StatusIcon({ status }: { status: TurnStatus | 'check' }) {
+function isTurnStatus(status: string): status is TurnStatus {
+  return Object.hasOwn(statusLabels, status);
+}
+
+export function statusLabel(status: string) {
+  return isTurnStatus(status) ? statusLabels[status] : status;
+}
+
+export function StatusIcon({ status }: { status: string }) {
   if (status === 'waiting') return <ChatCircleIcon aria-hidden="true" />;
   if (status === 'failed' || status === 'check') return <WarningCircleIcon aria-hidden="true" />;
   return null;

@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { CalendarDotsIcon, CaretDownIcon } from '../../ui/icons';
-import type { Activity, Schedule, Task } from '../../../shared/contracts';
+import type { Activity } from '../../../shared/contracts';
 import { NewPlan, PlanToast } from '../../components/plan-controls';
 import { Button } from '../../ui/button';
 import { Loading } from '../../ui/loading';
 import { Notice } from '../../ui/notice';
-import { usePageData } from '../../hooks/use-page-data';
+import { useSchedules, useTasks } from '../../hooks/use-scheduled-work';
 import { desktopRuntimeAvailable } from '../../lib/desktop';
 import { ScheduleRow } from '../../components/schedule-row';
 import { ScheduleIdeas } from '../../components/schedule-ideas';
@@ -48,8 +48,8 @@ export function Scheduled({
   onAsk(text: string): void;
   activity?: Activity[];
 }) {
-  const schedules = usePageData<Schedule[]>('/api/schedules');
-  const tasks = usePageData<Task[]>('/api/tasks');
+  const schedules = useSchedules();
+  const tasks = useTasks();
   const finished = (tasks.data ?? []).filter(closed);
   const running = new Set(activity.flatMap((item) => (item.taskId ? [item.taskId] : [])));
   const open = (tasks.data ?? []).filter(

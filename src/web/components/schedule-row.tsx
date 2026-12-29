@@ -13,7 +13,7 @@ import type {
   ScheduleHistory,
   ScheduleRun,
 } from '../../shared/contracts';
-import { StatusIcon, statusLabels } from './turn-status';
+import { StatusIcon, statusLabel, statusLabels } from './turn-status';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage, requestAccountVersion } from '../lib/api';
 import { pageDataCache } from '../lib/page-data-cache';
@@ -559,7 +559,7 @@ function runState(run: ScheduleRun) {
   if (result === 'not_confirmed') return { status: 'failed', label: 'Not confirmed' } as const;
   if (run.status === 'succeeded' && run.error)
     return { status: 'check', label: 'Check result' } as const;
-  return { status: run.status, label: statusLabels[run.status] };
+  return { status: run.status, label: statusLabel(run.status) };
 }
 
 function deliveryText(delivery: ScheduleRun['delivery']) {
@@ -659,7 +659,7 @@ function ScheduleRunDetail({
             onClick={() => focusMessage(questionMessageId)}
           >
             <StatusIcon status={run.status} />
-            {statusLabels[run.status]}
+            {statusLabel(run.status)}
           </button>
         ) : (
           <span className="task-status" data-status={state.status}>
