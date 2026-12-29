@@ -14,6 +14,7 @@ import { TelegramLink, TelegramSetup } from './telegram-setup';
 import { WhatsAppSetup, whatsappSetupHeading, type WhatsAppSetupStep } from './whatsapp-setup';
 import type { ChannelProvider, ChannelSetupSummary } from '../../../shared/contracts';
 import { telegramState, useChannelSettings } from '../../hooks/use-channel-settings';
+import { useFocusWhen } from '../../hooks/use-focus-when';
 import { channelSetupBody, telegramBotUrl } from '../../lib/secondary-pages';
 import { formatDateTime } from '../../lib/date-format';
 import { PageHeader } from '../../components/page-title';
@@ -441,12 +442,12 @@ export function Channels() {
           telegramWaiting,
           pairingUrl,
         ].join(':');
-  useEffect(() => {
-    if (telegramStage)
-      document
-        .querySelector<HTMLElement>('[role="dialog"] [data-telegram-primary]')
-        ?.focus({ preventScroll: true });
-  }, [telegramStage]);
+  useFocusWhen(
+    () => document.querySelector<HTMLElement>('[role="dialog"] [data-telegram-primary]'),
+    Boolean(telegramStage),
+    true,
+    telegramStage,
+  );
   function close() {
     returnToDisconnect.current = false;
     setEditing(null);
