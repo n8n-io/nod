@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -142,6 +142,50 @@ const effectHome = (path) => effectHomes.some((folder) => path.startsWith(folder
 const webCode = (path) => path.startsWith('src/web/') && code.test(path);
 const effect = /(?<![\w$])use(?:Layout)?Effect\s*(?:\(|as\s)/g;
 const countEffects = ({ text }) => codeOnly(text).match(effect)?.length ?? 0;
+
+const effectLintRules = {
+  'effect-set-state': 'set-state-in-effect',
+  'effect-deps': 'exhaustive-deps',
+};
+const effectLintCommand = (name) => `pnpm exec oxlint -A all -D react/${name} src/web`;
+const effectLintIn = new WeakMap();
+
+function effectLint(tree) {
+  if (!effectLintIn.has(tree)) {
+    const names = Object.values(effectLintRules);
+    const result = spawnSync(
+      process.execPath,
+      [
+        resolve(repository, 'node_modules/oxlint/bin/oxlint'),
+        '--react-plugin',
+        '-A',
+        'all',
+        ...names.flatMap((name) => ['-D', `react/${name}`]),
+        '--format',
+        'json',
+        'src/web',
+      ],
+      { cwd: tree.root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    );
+    if (result.error || !result.stdout.trimStart().startsWith('{'))
+      throw new Error(
+        `Oxlint could not check ${names.join(' and ')} under src/web (exit ${result.status}): ${result.error?.message ?? result.stderr.trim()}`,
+      );
+    const found = Object.fromEntries(names.map((name) => [name, {}]));
+    for (const { code = '', filename = '' } of JSON.parse(result.stdout).diagnostics) {
+      const counts = found[/\(([\w-]+)\)$/.exec(code)?.[1]];
+      const path = filename.replaceAll('\\', '/');
+      if (counts) counts[path] = (counts[path] ?? 0) + 1;
+    }
+    effectLintIn.set(tree, found);
+  }
+  return effectLintIn.get(tree);
+}
+
+const countEffectLint =
+  (id) =>
+  ({ path, tree }) =>
+    effectLint(tree)[effectLintRules[id]][path] ?? 0;
 
 const testCode = (path) => /(?:^|\/)tests?\//.test(path) || /\.test\.[cm]?[jt]sx?$/.test(path);
 const timerCall = /(?:(?<![\w$.])|(?<=(?:window|globalThis|self)\.))set(?:Timeout|Interval)\s*\(/g;
@@ -433,6 +477,18 @@ export const rules = [
     measure: countEffects,
   },
   {
+    id: 'effect-set-state',
+    fix: `Do not call a state setter directly in an effect: the component renders twice and the copy can go stale. Derive the value from props or state while rendering, pass the first value to useState, or set the state in the event handler that caused the change. To start again when an identity changes, give the component a key. When the effect follows something outside React, move it into a named hook in src/web/hooks that sets state from the subscription callback. Oxlint's react/set-state-in-effect counts these; see each line with: ${effectLintCommand('set-state-in-effect')}`,
+    files: (path) => webCode(path) && linted(path),
+    measure: countEffectLint('effect-set-state'),
+  },
+  {
+    id: 'effect-deps',
+    fix: `List every prop, state value and function the effect, memo or callback reads in its dependency array, and do not leave one out to stop a re-run. When the full list runs too often, fix the cause: declare the function inside the effect, compute the value while rendering, or move the effect into a shared hook in src/web/hooks, such as useWindowEvent, useFocusWhen, useTimeout or useResizeObserver, which keeps the latest callback itself. Oxlint's react/exhaustive-deps counts these; see each line with: ${effectLintCommand('exhaustive-deps')}`,
+    files: (path) => webCode(path) && linted(path),
+    measure: countEffectLint('effect-deps'),
+  },
+  {
     id: 'timer-instant',
     fix: 'A timer with no delay, or with 0 or 1 ms, hides an ordering problem, and the next change copies it. Run the work where its cause is known: in the event handler, in the effect of the hook that owns the element, or after awaiting the promise that finishes first. Pass a value to the page that renders next through state, as setBotFocus does in src/web/workspace.tsx, instead of sending an event one tick later. Focus with autoFocus or a ref callback. Do not swap the timer for queueMicrotask, requestAnimationFrame or a longer delay.',
     files: (path) => linted(path) && !testCode(path),
@@ -550,7 +606,7 @@ export function measure(root = repository, ruleList = rules) {
   const has = (path) => existsSync(resolve(root, path));
   const read = (path) => (has(path) ? readFileSync(resolve(root, path), 'utf8') : '');
   const paths = listFiles(root);
-  const tree = { paths, has, read };
+  const tree = { root, paths, has, read };
   for (const path of paths) {
     const active = ruleList.filter((rule) => rule.files(path));
     if (!active.length) continue;
