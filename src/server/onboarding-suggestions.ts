@@ -1109,7 +1109,7 @@ export function createOnboardingSuggestions(options: {
               [
                 prepared.intro,
                 ...tasks.map((task) => `- ${task.title}`),
-                moreIdeasLine(apps, (key, options) => (options ? t(key, options) : t(key))),
+                moreIdeasLine(apps, t),
               ].join('\n'),
               {
                 intro: prepared.intro,

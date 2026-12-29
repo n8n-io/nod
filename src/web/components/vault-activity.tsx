@@ -6,18 +6,19 @@ import { formatDayLabel, formatTime, useDateFormat, type DateFormat } from '../l
 import { Button } from '../ui/button';
 import { Notice } from '../ui/notice';
 import { becauseText } from '../../shared/trust';
-import { vaultActivityTitle, vaultReasons as reasons } from '../../shared/vault-activity';
+import { vaultActivityTitle, vaultReasonText } from '../../shared/vault-activity';
 import './vault-details.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
+import type { TFunction } from 'i18next';
 
-function pill(entry: VaultActivityEntry): [string, string] {
-  if (entry.action === 'asked') return [i18n.t('common:vaultActivity.notUsed'), 'is-held'];
-  if (entry.action === 'held') return [`Held: ${reasons[entry.reason].toLowerCase()}`, 'is-held'];
+function pill(entry: VaultActivityEntry, t: TFunction<'common'>): [string, string] {
+  const reason = vaultReasonText(entry.reason, t);
+  if (entry.action === 'asked') return [t('common:vaultActivity.notUsed'), 'is-held'];
+  if (entry.action === 'held') return [t('common:vaultActivity.pillHeld', { reason }), 'is-held'];
   if (['always', 'allowed', 'code_typed', 'said_yes'].includes(entry.reason))
-    return [reasons[entry.reason], 'is-approved'];
-  if (entry.reason === 'schedule') return [reasons.schedule, 'is-schedule'];
-  return [reasons[entry.reason], ''];
+    return [reason, 'is-approved'];
+  if (entry.reason === 'schedule') return [reason, 'is-schedule'];
+  return [reason, ''];
 }
 
 export function VaultUse({
@@ -31,15 +32,16 @@ export function VaultUse({
 }) {
   const savedFormat = useDateFormat();
   const displayFormat = format ?? savedFormat;
-  const [text, tone] = pill(entry);
+  const { t } = useTranslation('common');
+  const [text, tone] = pill(entry, t);
   const content = (
     <>
       <span className="vault-use-text">
-        <b>{vaultActivityTitle(entry, displayFormat.locale)}</b>
+        <b>{vaultActivityTitle(entry, displayFormat.locale, t)}</b>
         <span>{[formatTime(entry.at, displayFormat), entry.task].filter(Boolean).join(' · ')}</span>
         {entry.because && entry.because.kind !== 'approved' && (
-          <Tooltip content={becauseText(entry.because)}>
-            <small className="usage-because">{becauseText(entry.because)}</small>
+          <Tooltip content={becauseText(entry.because, t)}>
+            <small className="usage-because">{becauseText(entry.because, t)}</small>
           </Tooltip>
         )}
       </span>

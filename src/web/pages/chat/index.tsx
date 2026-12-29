@@ -41,7 +41,7 @@ import { appPages } from '../../../shared/app-links';
 import { choiceAnswerText } from '../../../shared/answer-text';
 import type { QuestionAnswer } from '../../../shared/answer-choices';
 import { integrationMetadata, integrationServices } from '../../../shared/integrations';
-import { moreIdeasLead, senderApps, senderOfferClose } from '../../../shared/sender-apps';
+import { senderApps, senderOfferClose } from '../../../shared/sender-apps';
 import { reconnectable } from '../../../shared/onboarding';
 import { SignInActions, signInIssue } from '../../components/connect-row';
 import { useAppSignIn } from '../../hooks/use-app-sign-in';
@@ -172,6 +172,7 @@ function Welcome() {
 }
 
 function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolean }) {
+  const { t } = useTranslation('common');
   const connections = usePageData<Connection[]>('/api/apps');
   const catalog = usePageData<Connection[]>('/api/apps/catalog');
   const signIn = useAppSignIn({
@@ -194,7 +195,8 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
         )
         .slice(0, 3)
     : [];
-  if (!offered.length) return standalone ? null : <p className="task-bubble">{moreIdeasLead}</p>;
+  if (!offered.length)
+    return standalone ? null : <p className="task-bubble">{t('common:senderApps.moreIdeas')}</p>;
   const start = (slug: string) =>
     void signIn.connect({
       service: slug,
@@ -205,14 +207,20 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
   const content = (
     <>
       <p className="task-bubble">
-        {!standalone && `${moreIdeasLead} `}You also get email from{' '}
+        {!standalone && `${t('common:senderApps.moreIdeas')} `}
+        {t('common:senderApps.emailFromLead')}{' '}
         {offered.map((slug, index) => (
           <Fragment key={slug}>
-            {index > 0 && (index === offered.length - 1 ? ' and ' : ', ')}
+            {index > 0 &&
+              t(
+                index === offered.length - 1
+                  ? 'common:senderApps.joinAnd'
+                  : 'common:senderApps.joinComma',
+              )}
             <button
               type="button"
               className="sender-app"
-              aria-label={`Connect ${senderApps[slug]!.name}`}
+              aria-label={t('settings:channels.connectAria', { name: senderApps[slug]!.name })}
               disabled={Boolean(signIn.pending)}
               onClick={() => start(slug)}
             >
@@ -225,7 +233,7 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
             </button>
           </Fragment>
         ))}
-        . {senderOfferClose(offered.length)}
+        . {senderOfferClose(offered.length, t)}
       </p>
       {signIn.pending && signIn.service && (
         <SignInActions signIn={signIn} onRestart={() => start(signIn.service!)} />
@@ -246,8 +254,6 @@ function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolea
   );
 }
 
-const helperQuestion = i18n.t('common:chat.helperQuestion');
-
 function HelperChoices({
   id,
   grouped,
@@ -265,6 +271,8 @@ function HelperChoices({
   disabled: boolean;
   onPick(text: string, position: number): Promise<boolean>;
 }) {
+  const { t } = useTranslation('common');
+  const helperQuestion = t('common:chat.helperQuestion');
   const choices = {
     multiple: false,
     options: suggestions.tasks.map((task) => ({ id: task.id, label: task.title })),
@@ -317,6 +325,7 @@ function TaskCards({
   disabled: boolean;
   onStart(task: SuggestedTask, position: number): void;
 }) {
+  const { t } = useTranslation('common');
   const [shown, setShown] = useState(false);
   useEffect(() => {
     const frame = requestAnimationFrame(() => setShown(true));
@@ -327,16 +336,16 @@ function TaskCards({
     const connection = connections.find((entry) => entry.slug === task.source);
     const label =
       state === 'working'
-        ? i18n.t('common:chat.statusOnIt')
+        ? t('common:chat.statusOnIt')
         : state === 'needs_you'
-          ? i18n.t('common:chat.statusWaitingForYou')
+          ? t('common:chat.statusWaitingForYou')
           : state === 'waiting'
-            ? 'Waiting'
+            ? t('common:chat.statusWaiting')
             : state === 'sent'
-              ? i18n.t('common:chat.statusRequestSent')
+              ? t('common:chat.statusRequestSent')
               : task.kind === 'ongoing'
-                ? i18n.t('common:chat.statusSetUp')
-                : 'Done';
+                ? t('common:chat.statusSetUp')
+                : t('common:chat.statusDone');
     return (
       <Rise key={task.id} show={shown} index={index} className="task-card-rise">
         <button
@@ -377,7 +386,7 @@ function TaskCards({
               {task.source !== 'web' && task.kind === 'ongoing' && (
                 <span className="task-dot" aria-hidden="true" />
               )}
-              {task.kind === 'ongoing' && 'Repeats'}
+              {task.kind === 'ongoing' && t('common:chat.repeats')}
               {state !== 'idle' && (
                 <>
                   {(task.source !== 'web' || task.kind === 'ongoing') && (
@@ -414,7 +423,7 @@ function TaskCards({
           {suggestions.apps?.length ? (
             <SenderOffer apps={suggestions.apps} />
           ) : (
-            <p className="task-bubble">{moreIdeasLead}</p>
+            <p className="task-bubble">{t('common:senderApps.moreIdeas')}</p>
           )}
         </Rise>
       </div>

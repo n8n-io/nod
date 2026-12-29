@@ -46,16 +46,15 @@ import '../components/account-region.css';
 import './usage.css';
 import '../components/vault-details.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 const day = 86_400_000;
-const sources: Record<TrustSource, string> = {
+const sourceKeys: Record<TrustSource, string> = {
   chat: '',
-  task: i18n.t('common:usage.sourceTask'),
-  started: i18n.t('common:usage.sourceStarted'),
-  schedule: i18n.t('common:usage.sourceSchedule'),
+  task: 'common:usage.sourceTask',
+  started: 'common:usage.sourceStarted',
+  schedule: 'common:usage.sourceSchedule',
   event: '',
-  check: i18n.t('common:usage.sourceCheck'),
+  check: 'common:usage.sourceCheck',
   resume: '',
 };
 
@@ -138,7 +137,9 @@ function Month({ view, children }: { view: TrustView; children: ReactNode }) {
       : undefined;
   const notes = [
     month.planUsd > 0
-      ? `Your ChatGPT plan covered about ${money(month.planUsd)}${month.spentUsd > 0 ? ' more' : ''} at API prices.`
+      ? t(month.spentUsd > 0 ? 'common:usage.planCoveredMore' : 'common:usage.planCovered', {
+          cost: money(month.planUsd),
+        })
       : month.planUsage && t('common:usage.planUsageSeparate'),
     month.unpriced && t('common:usage.providerMayCharge'),
   ].filter((note): note is string => Boolean(note));
@@ -153,12 +154,17 @@ function Month({ view, children }: { view: TrustView; children: ReactNode }) {
         <div className="usage-summary">
           <p className="usage-total">
             <strong>{money(month.spentUsd)}</strong>{' '}
-            {limit ? `of ${money(limit.monthlyUsd)}` : 'spent'}
+            {limit
+              ? `${t('common:usage.ofWord')} ${money(limit.monthlyUsd)}`
+              : t('common:usage.spent')}
           </p>
           {month.spentUsd > 0 && (
             <p className={crossing ? 'usage-forecast is-over' : 'usage-forecast'}>
-              {money(month.forecastUsd)} projected by {lastDay}
-              {crossing && `, reaching your limit around ${crossing}`}
+              {t(crossing ? 'common:usage.forecastCrossing' : 'common:usage.forecast', {
+                cost: money(month.forecastUsd),
+                date: lastDay,
+                crossing,
+              })}
             </p>
           )}
         </div>
@@ -216,7 +222,7 @@ function LimitForm({
     }
   }
   function submit() {
-    if (draft === null || draft < 1) setError(i18n.t('common:usage.limitMin'));
+    if (draft === null || draft < 1) setError(t('common:usage.limitMin'));
     else void save(draft);
   }
   return (
@@ -248,7 +254,7 @@ function LimitForm({
             <NumberField.Input
               className="input"
               inputMode="decimal"
-              aria-label={`${label} in US dollars`}
+              aria-label={t('common:usage.amountAria', { label })}
               aria-invalid={error ? true : undefined}
             />
           </NumberField.Root>
@@ -264,7 +270,7 @@ function LimitForm({
             {t('common:cancel')}
           </Button>
           <Button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
+            {busy ? t('common:saving') : t('common:save')}
           </Button>
         </DialogActions>
       </form>
@@ -289,7 +295,7 @@ function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown
       >
         <DialogTrigger
           render={<Button type="button" variant="ghost" className="usage-limit-value" />}
-          aria-label={`Edit ${label.toLowerCase()}: ${amount}`}
+          aria-label={t('common:usage.editLimit', { label: label.toLowerCase(), amount })}
         >
           {amount}
           <PencilSimpleIcon size="nav" aria-hidden="true" />
@@ -337,7 +343,7 @@ function UsageOverview({
         <Notice kind="info">
           {plan
             ? t('common:usage.planLimitNotice')
-            : `Limit reached. New chat and background requests pause until ${resets}. Running turns can finish. Raise your limit to resume.`}
+            : t('common:usage.limitReached', { when: resets })}
         </Notice>
       )}
       {plan ? (
@@ -356,7 +362,7 @@ function UsageOverview({
               limit={{
                 setting: 'monthlyUsd',
                 label: t('common:usage.monthlyLimitLabel'),
-                description: `Covers all paid usage. New requests pause at this limit until ${resets}.`,
+                description: t('common:usage.monthlyLimitDescription', { when: resets }),
                 saved: limit?.monthlyUsd ?? null,
                 optional: true,
               }}
@@ -372,13 +378,12 @@ function UsageOverview({
                   t('common:usage.preparationDescription'),
                   !plan && limit && t('common:usage.partOfMonthlyLimit'),
                   (plan || Math.abs(preparation.spentUsd - month.proactiveUsd) >= 0.005) &&
-                    `${money(preparation.spentUsd)} used this month, counting plan usage at API prices.`,
+                    t('common:usage.preparationUsed', { cost: money(preparation.spentUsd) }),
                   preparation.exhausted
-                    ? `Paused until ${resets}.`
-                    : preparation.reached &&
-                      `Some work is paused until ${resets} because it doesn’t fit what’s left.`,
+                    ? t('common:usage.pausedUntil', { when: resets })
+                    : preparation.reached && t('common:usage.somePaused', { when: resets }),
                   preparation.reservedUsd &&
-                    `${money(preparation.reservedUsd)} is held for requests without a final cost.`,
+                    t('common:usage.prepHeld', { cost: money(preparation.reservedUsd) }),
                 ]
                   .filter(Boolean)
                   .join(' '),
@@ -408,7 +413,8 @@ function StepLine({
   format: DateFormat;
   onCommand(id: string): void;
 }) {
-  const text = [step.title, step.detail, step.because && becauseText(step.because)]
+  const { t } = useTranslation('common');
+  const text = [step.title, step.detail, step.because && becauseText(step.because, t)]
     .filter(Boolean)
     .join(' · ');
   return (
@@ -420,7 +426,7 @@ function StepLine({
         <span className="usage-log-text" title={text}>
           <b>{step.title}</b>
           {step.detail && <span> · {step.detail}</span>}
-          {step.because && <small> · {becauseText(step.because)}</small>}
+          {step.because && <small> · {becauseText(step.because, t)}</small>}
         </span>
       )}
       {showCosts && step.costUsd !== undefined && (
@@ -551,7 +557,7 @@ function TrustLog({
                       onCommand={setCommandId}
                     />
                   ) : (
-                    <span className="usage-log-pending" aria-label="Loading" />
+                    <span className="usage-log-pending" aria-label={t('common:loading')} />
                   )}
                 </li>
               );
@@ -607,7 +613,7 @@ function TrustRow({
           <span className={entry.error ? 'is-error' : undefined}>
             {[
               formatTime(entry.at, format),
-              sources[entry.source],
+              sourceKeys[entry.source] ? t(sourceKeys[entry.source]) : '',
               entry.error ?? changes.join(', '),
             ]
               .filter(Boolean)

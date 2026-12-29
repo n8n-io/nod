@@ -61,6 +61,7 @@ import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
 import { suggestedTaskStatus } from '../src/web/pages/chat/chat-messages.ts';
 import { moreIdeasLine } from '../src/shared/sender-apps.ts';
+import { serverTexts } from '../src/server/texts.ts';
 
 test(
   'one thread runs every turn in order on the same session and workspace',
@@ -10380,7 +10381,10 @@ test(
               assert.doesNotMatch(JSON.stringify(posted), /binding-|connectionId|observations/);
               const offered = mode === 'unavailable' ? undefined : ['linear'];
               assert.deepEqual(posted[0]!.suggestions.apps, offered);
-              assert.equal(posted[0]!.text.split('\n').at(-1), moreIdeasLine(offered ?? []));
+              assert.equal(
+                posted[0]!.text.split('\n').at(-1),
+                moreIdeasLine(offered ?? [], serverTexts('en')),
+              );
               assert.match(posted[0]!.suggestions.intro, /slack.*fixture-mcp|fixture-mcp.*slack/);
               assert.doesNotMatch(
                 JSON.stringify(posted),
