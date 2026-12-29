@@ -6272,49 +6272,6 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   assert.equal(stoppedTask.result.status, 'failed');
   assert.match(stoppedTask.result.error ?? '', /even after Nod asked it again/);
 
-  let sharing = 0;
-  const sharedFile = await fixture(
-    async (tools, emit) => {
-      sharing++;
-      await call(tools, 'share_file', { path: 'synthetic-brief.md' });
-      emit({ type: 'message_start' });
-      emit({ type: 'final', text: 'NO_REPLY' });
-      emit({ type: 'message_end', status: 'succeeded' });
-    },
-    {
-      publish: async () => ({
-        id: randomUUID(),
-        name: 'synthetic-brief.md',
-        mimeType: 'text/markdown',
-        size: 32,
-        url: '/api/artifacts/synthetic-brief',
-      }),
-    },
-  );
-  assert.equal(sharing, 1);
-  assert.equal(sharedFile.result.status, 'succeeded');
-
-  for (const [outcome, requests, status] of [
-    [{ status: 'updated' }, 1, 'succeeded'],
-    [{ status: 'skipped', reason: 'delivery_failed' }, 2, 'failed'],
-  ] as const) {
-    let reacting = 0;
-    const reacted = await fixture(
-      async (tools, emit) => {
-        reacting++;
-        if (reacting === 1)
-          await call(tools, 'react_to_message', { messageId: randomUUID(), reaction: '👍' });
-        emit({ type: 'message_start' });
-        emit({ type: 'final', text: 'NO_REPLY' });
-        emit({ type: 'message_end', status: 'succeeded' });
-      },
-      { reactToMessage: async () => outcome },
-    );
-    assert.equal(reacting, requests);
-    assert.deepEqual(reacted.replies, []);
-    assert.equal(reacted.result.status, status);
-  }
-
   const unprompted = await chat([{ final: 'NO_REPLY' }], { automatic: true });
   assert.equal(unprompted.requests.length, 1);
   assert.deepEqual(unprompted.replies, []);
@@ -6329,6 +6286,46 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
   const discussed = await chat([{ final: explained }]);
   assert.equal(discussed.requests.length, 1);
   assert.deepEqual(discussed.replies, [explained]);
+});
+
+test('files and reactions can answer an owner before or after a NO_REPLY retry', async (t) => {
+  for (const onPrompt of [1, 2]) {
+    for (const delivery of ['file', 'reaction', 'skipped reaction']) {
+      await t.test(`${delivery} on prompt ${onPrompt}`, async () => {
+        let prompts = 0;
+        const run = await fixture(
+          async (tools, emit) => {
+            if (++prompts === onPrompt) {
+              if (delivery === 'file')
+                await call(tools, 'share_file', { path: 'synthetic-brief.md' });
+              else
+                await call(tools, 'react_to_message', { messageId: randomUUID(), reaction: '👍' });
+            }
+            emit({ type: 'message_start' });
+            emit({ type: 'final', text: 'NO_REPLY' });
+            emit({ type: 'message_end', status: 'succeeded' });
+          },
+          {
+            publish: async () => ({
+              id: randomUUID(),
+              name: 'synthetic-brief.md',
+              mimeType: 'text/markdown',
+              size: 32,
+              url: '/api/artifacts/synthetic-brief',
+            }),
+            reactToMessage: async () =>
+              delivery === 'skipped reaction'
+                ? { status: 'skipped', reason: 'delivery_failed' }
+                : { status: 'updated' },
+          },
+        );
+        const skipped = delivery === 'skipped reaction';
+        assert.equal(prompts, skipped ? 2 : onPrompt);
+        assert.deepEqual(run.replies, []);
+        assert.equal(run.result.status, skipped ? 'failed' : 'succeeded');
+      });
+    }
+  }
 });
 
 test('a scheduled task that ends with NO_REPLY sends nothing, and one naming a no_reply sender still reaches the owner', async () => {

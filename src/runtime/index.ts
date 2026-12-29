@@ -2220,6 +2220,7 @@ export function createAgentRuntime(dependencies: {
           }
         }
       }
+      const ownerUnanswered = () => !reported && !acknowledged && !lastReply && !lastPresentation;
       let askedAgain = false;
       if (
         coordinator &&
@@ -2227,10 +2228,7 @@ export function createAgentRuntime(dependencies: {
         silenced &&
         status === 'succeeded' &&
         !stopped &&
-        !reported &&
-        !acknowledged &&
-        !lastReply &&
-        !lastPresentation
+        ownerUnanswered()
       ) {
         askedAgain = true;
         speakNext = true;
@@ -2302,7 +2300,6 @@ export function createAgentRuntime(dependencies: {
         lastNote
       )
         await deliverReply(lastNote);
-      const unanswered = askedAgain && !reported && !lastReply && !lastPresentation;
       const result =
         context.taskContext &&
         finalText &&
@@ -2345,7 +2342,7 @@ export function createAgentRuntime(dependencies: {
           error: blocked,
           failure: scheduledReadFailure ? 'connection_service' : 'unknown',
         };
-      if (status === 'succeeded' && unanswered)
+      if (status === 'succeeded' && askedAgain && ownerUnanswered())
         return {
           status: 'failed',
           error: 'The model gave no answer to the owner, even after Nod asked it again.',
