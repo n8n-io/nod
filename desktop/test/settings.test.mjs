@@ -13909,6 +13909,13 @@ test('the built startup report form requires exact review and keeps uncertain se
     pretendToBeVisual: true,
   });
   t.after(() => page.window.close());
+  const dialogs = page.window.HTMLDialogElement.prototype;
+  dialogs.showModal = function () {
+    this.open = true;
+  };
+  dialogs.close = function () {
+    this.open = false;
+  };
   const requests = [];
   let open;
   let send;
@@ -13999,8 +14006,7 @@ test('the built startup report form requires exact review and keeps uncertain se
   assert.ok(!page.window.document.body.textContent.includes('Trying again'));
   button('Report bug').click();
   await settle(
-    () =>
-      button('Review') && !page.window.document.querySelector('[role="dialog"] [aria-busy="true"]'),
+    () => button('Review') && !page.window.document.querySelector('dialog [aria-busy="true"]'),
   );
   assert.equal(retries, 0);
   assert.ok(!page.window.document.body.textContent.includes('Trying again'));
@@ -14026,7 +14032,7 @@ test('the built startup report form requires exact review and keeps uncertain se
   send({ submissionId: reportId, status: 'unknown', httpStatus: 403, messageOmitted: true });
   await settle(() => button('Check status') && !button('Check status').disabled);
   assert.match(
-    page.window.document.querySelector('[role=\"dialog\"] [role=\"status\"]').textContent,
+    page.window.document.querySelector('dialog [role="status"]').textContent,
     /HTTP 403/,
   );
   assert.equal(button('Send report'), undefined);
@@ -14037,7 +14043,7 @@ test('the built startup report form requires exact review and keeps uncertain se
   await settle(
     () =>
       page.window.document
-        .querySelector('[role="dialog"] [role="status"]')
+        .querySelector('dialog [role="status"]')
         .textContent.includes('HTTP 200') && !button('Check status').disabled,
   );
   assert.ok(page.window.document.body.textContent.includes('The send result is unknown'));
@@ -14136,7 +14142,7 @@ test('the built startup report form requires exact review and keeps uncertain se
   button('Check status').click();
   await settle(() => page.window.document.body.textContent.includes('Your report was sent.'));
   button('Close').click();
-  await settle(() => closes === 1 && !page.window.document.querySelector('[role="dialog"]'));
+  await settle(() => closes === 1 && !page.window.document.querySelector('dialog'));
   contextValue = {
     enabled: true,
     recipient: 'n8n',
@@ -14232,16 +14238,14 @@ test('the built startup report form requires exact review and keeps uncertain se
     message: 'Please try again in a minute.',
   });
   await settle(() => button('Edit report') && !button('Edit report').disabled);
-  const rejection = page.window.document.querySelector(
-    '[role="dialog"] [role="status"]',
-  ).textContent;
+  const rejection = page.window.document.querySelector('dialog [role="status"]').textContent;
   assert.match(rejection, /rejected.*HTTP 429/);
   assert.match(rejection, /Please try again in a minute/);
   assert.equal(button('Check status'), undefined);
   assert.equal(button('Send report'), undefined);
   assert.equal(requests.filter(([action]) => action === 'send').length, beforeReconcile + 1);
   button('Close').click();
-  await settle(() => closes === 2 && !page.window.document.querySelector('[role="dialog"]'));
+  await settle(() => closes === 2 && !page.window.document.querySelector('dialog'));
   assert.equal(retries, 0);
 });
 

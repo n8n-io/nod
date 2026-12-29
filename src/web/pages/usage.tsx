@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '../ui/collapsible';
-import { NumberField } from '@base-ui/react/number-field';
 import { CaretRightIcon, DownloadSimpleIcon, CircleNotchIcon, PencilSimpleIcon } from '../ui/icons';
 import {
   becauseText,
@@ -11,7 +10,8 @@ import {
   type TrustView,
   trustStepPage as stepPage,
 } from '../../shared/trust';
-import { modelSource, type ModelsResponse } from '../../shared/models';
+import { planName } from '../../shared/model-accounts';
+import type { ModelsResponse } from '../../shared/models';
 import type { VaultActivity, VaultActivityEntry, VaultListEntry } from '../../shared/contracts';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage } from '../lib/api';
@@ -28,16 +28,10 @@ import {
 } from '../lib/date-format';
 import { SettingRow } from '../ui/setting-row';
 import { Button } from '../ui/button';
-import {
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from '../ui/dialog';
+import { Dialog, DialogContent } from '../ui/dialog';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
+import { OnDemand } from '../components/on-demand';
 import { SubpageHeading } from '../components/settings-subpage';
 import { VaultUse } from '../components/vault-activity';
 import { money } from '../lib/money';
@@ -46,6 +40,7 @@ import '../components/account-region.css';
 import './usage.css';
 import '../components/vault-details.css';
 
+const loadLimitForm = () => import('../components/usage-limit-form');
 const day = 86_400_000;
 const sources: Record<TrustSource, string> = {
   chat: '',
@@ -169,9 +164,7 @@ function Month({ view, children }: { view: TrustView; children: ReactNode }) {
   );
 }
 
-const limitFormat = { maximumFractionDigits: 2, useGrouping: false };
-
-type Limit = {
+export type Limit = {
   setting: 'monthlyUsd' | 'preparationUsd';
   label: string;
   description: string;
@@ -179,122 +172,49 @@ type Limit = {
   optional?: boolean;
 };
 
-function LimitForm({
-  limit: { setting, label, description, saved, optional },
-  busy,
-  onBusy,
-  onSaved,
-  onClose,
-}: {
-  limit: Limit;
-  busy: boolean;
-  onBusy(busy: boolean): void;
-  onSaved(): Promise<unknown>;
-  onClose(): void;
-}) {
-  const [draft, setDraft] = useState(saved);
-  const [error, setError] = useState('');
-  async function save(value: number | null) {
-    if (busy) return;
-    onBusy(true);
-    setError('');
-    try {
-      await api('/api/trust/limit', { method: 'PUT', body: JSON.stringify({ [setting]: value }) });
-      await onSaved();
-      onClose();
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      onBusy(false);
-    }
-  }
-  function submit() {
-    if (draft === null || draft < 1) setError('Enter an amount of at least $1.');
-    else void save(draft);
-  }
-  return (
-    <>
-      <DialogTitle>{label}</DialogTitle>
-      <DialogDescription>{description}</DialogDescription>
-      <form
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <div className="usage-limit">
-          <span aria-hidden="true">$</span>
-          <NumberField.Root
-            className="usage-limit-field"
-            value={draft}
-            onValueChange={(next) => {
-              setDraft(next);
-              setError('');
-            }}
-            min={1}
-            allowOutOfRange
-            step={0.01}
-            format={limitFormat}
-            disabled={busy}
-          >
-            <NumberField.Input
-              className="input"
-              inputMode="decimal"
-              aria-label={`${label} in US dollars`}
-              aria-invalid={error ? true : undefined}
-            />
-          </NumberField.Root>
-        </div>
-        {error && <Notice>{error}</Notice>}
-        <DialogActions className="usage-limit-actions">
-          {optional && saved !== null && (
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => void save(null)}>
-              Remove limit
-            </Button>
-          )}
-          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
-          </Button>
-        </DialogActions>
-      </form>
-    </>
-  );
-}
-
 function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown> }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
   const { label, description, saved } = limit;
   const amount = saved === null ? 'No limit' : money(saved);
   return (
     <SettingRow compact label={label} description={description}>
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          if (!busy) setOpen(next);
-        }}
+      <Button
+        ref={trigger}
+        type="button"
+        variant="ghost"
+        className="usage-limit-value"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={`Edit ${label.toLowerCase()}: ${amount}`}
+        onClick={() => setOpen(true)}
       >
-        <DialogTrigger
-          render={<Button type="button" variant="ghost" className="usage-limit-value" />}
-          aria-label={`Edit ${label.toLowerCase()}: ${amount}`}
-        >
-          {amount}
-          <PencilSimpleIcon size="nav" aria-hidden="true" />
-        </DialogTrigger>
-        <DialogContent className="usage-limit-dialog">
-          <LimitForm
-            limit={limit}
-            busy={busy}
-            onBusy={setBusy}
-            onSaved={onSaved}
-            onClose={() => setOpen(false)}
-          />
-        </DialogContent>
-      </Dialog>
+        {amount}
+        <PencilSimpleIcon size="nav" aria-hidden="true" />
+      </Button>
+      <OnDemand load={loadLimitForm} open={open} onDismiss={() => setOpen(false)}>
+        {({ UsageLimitForm }) => (
+          <Dialog
+            open={open}
+            onOpenChange={(next) => {
+              if (!busy) setOpen(next);
+            }}
+          >
+            <DialogContent id={id} className="usage-limit-dialog" finalFocus={trigger}>
+              <UsageLimitForm
+                limit={limit}
+                busy={busy}
+                onBusy={setBusy}
+                onSaved={onSaved}
+                onClose={() => setOpen(false)}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
+      </OnDemand>
     </SettingRow>
   );
 }
@@ -872,7 +792,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
   const selected = models.data?.connections.find(
     (connection) => connection.id === models.data?.selection?.connectionId,
   );
-  const plan = selected?.method === 'subscription' ? modelSource(selected) : undefined;
+  const plan = selected?.method === 'subscription' ? planName(selected.provider) : undefined;
   function opener(entry: VaultActivityEntry) {
     const item = items.find((value) => value.id === entry.itemId);
     return item

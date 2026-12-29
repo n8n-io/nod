@@ -4,7 +4,7 @@ import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import { usePageData } from '../hooks/use-page-data';
 import { navigate } from '../lib/navigation';
-import { safeMessageLink } from '../lib/message-links';
+import { safeMessageLink } from '../lib/safe-link';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import './prepared.css';
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import Markdown from 'react-markdown';
+import type { PrivacyNotice } from '../components/privacy-notice';
 import type { PrivacyNoticeResponse } from '../../shared/privacy';
 import { BrandMark } from '../components/brand';
 import { Button } from '../ui/button';
@@ -8,7 +8,7 @@ import { Notice } from '../ui/notice';
 import './privacy.css';
 
 export function Privacy() {
-  const [content, setContent] = useState<string | null>(null);
+  const [published, setPublished] = useState<{ content: string; Content: typeof PrivacyNotice }>();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -33,7 +33,11 @@ export function Privacy() {
         const result = (await response.json()) as PrivacyNoticeResponse;
         if (!result || (result.content !== null && typeof result.content !== 'string'))
           throw new Error();
-        if (!controller.signal.aborted) setContent(result.content);
+        const { content } = result;
+        const notice = content
+          ? { content, Content: (await import('../components/privacy-notice')).PrivacyNotice }
+          : undefined;
+        if (!controller.signal.aborted) setPublished(notice);
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
@@ -65,36 +69,9 @@ export function Privacy() {
               Try again
             </Button>
           </div>
-        ) : content ? (
+        ) : published ? (
           <div className="privacy-content">
-            <Markdown
-              skipHtml
-              allowedElements={[
-                'h2',
-                'h3',
-                'h4',
-                'p',
-                'a',
-                'strong',
-                'em',
-                'ul',
-                'ol',
-                'li',
-                'blockquote',
-                'br',
-                'code',
-              ]}
-              unwrapDisallowed
-              components={{
-                a: ({ href, children }) => (
-                  <a href={href} rel="noopener noreferrer">
-                    {children}
-                  </a>
-                ),
-              }}
-            >
-              {content}
-            </Markdown>
+            <published.Content content={published.content} />
           </div>
         ) : (
           <p className="privacy-empty">A privacy notice has not been published here yet.</p>

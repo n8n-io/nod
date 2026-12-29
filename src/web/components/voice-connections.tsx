@@ -3,7 +3,7 @@ import type { SpeechVoice } from '../../shared/speech';
 import { useModelSignIn, useModels } from '../hooks/use-models';
 import { CheckIcon, ArrowSquareOutIcon } from '../ui/icons';
 import { modelProviderNames } from '../../shared/models';
-import { ModelKeyHelp } from './models';
+import { ModelKeyHelp } from './model-provider';
 import { useSettingsDraft } from './settings-drafts';
 import { navigate } from '../lib/navigation';
 import type { ModelConnection } from '../../shared/models';

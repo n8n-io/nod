@@ -10,7 +10,7 @@ import { savePreferences } from '../lib/preferences';
 import Select from '../ui/select';
 import { SettingRow } from '../ui/setting-row';
 import { useSettingsDraft } from './settings-drafts';
-import { VoiceConnections } from './voice-connections';
+import { OnDemand } from './on-demand';
 import {
   VoicePicker,
   VoiceSample,
@@ -23,6 +23,8 @@ import { Button } from '../ui/button';
 import { AlertDialog, Dialog, DialogActions, DialogContent, DialogTitle } from '../ui/dialog';
 import { Notice } from '../ui/notice';
 import './voice-settings.css';
+
+const loadConnections = () => import('./voice-connections');
 
 interface SpeechSettings {
   transcription: boolean;
@@ -477,51 +479,59 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
             )}
           </Notice>
         )}
-      <Dialog
+      <OnDemand
+        load={loadConnections}
         open={connection !== null}
-        onOpenChange={(open) => {
-          if (open || connectionBusy) return;
-          if (connectionDirty) setDiscardConnection(true);
-          else setConnection(null);
-        }}
-        onOpenChangeComplete={(open) => {
-          if (open) return;
-          if (returnToChooser.current) {
-            returnToChooser.current = false;
-            setPickerOpen(true);
-          } else
-            voiceRow.current
-              ?.querySelector<HTMLButtonElement>('.voice-picker-trigger')
-              ?.focus({ preventScroll: true });
-        }}
+        onDismiss={() => setConnection(null)}
       >
-        <DialogContent className="voice-connection-dialog" finalFocus={false}>
-          <DialogTitle>
-            {connection ? voiceProviderNames[connection] : 'Voice connection'}
-          </DialogTitle>
-          {connection && (
-            <VoiceConnections
-              key={connection}
-              provider={connection}
-              voices={voices}
-              disabled={saving}
-              onBusyChange={setConnectionBusy}
-              onDirtyChange={setConnectionDirty}
-              onRefresh={async () => {
-                await refreshVoices();
-              }}
-              onConnected={() => {
-                void refreshVoices(true).then(() => {
-                  if (!mounted.current) return;
-                  returnToChooser.current = true;
-                  setConnectionBusy(false);
-                  setConnection(null);
-                });
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+        {({ VoiceConnections }) => (
+          <Dialog
+            open={connection !== null}
+            onOpenChange={(open) => {
+              if (open || connectionBusy) return;
+              if (connectionDirty) setDiscardConnection(true);
+              else setConnection(null);
+            }}
+            onOpenChangeComplete={(open) => {
+              if (open) return;
+              if (returnToChooser.current) {
+                returnToChooser.current = false;
+                setPickerOpen(true);
+              } else
+                voiceRow.current
+                  ?.querySelector<HTMLButtonElement>('.voice-picker-trigger')
+                  ?.focus({ preventScroll: true });
+            }}
+          >
+            <DialogContent className="voice-connection-dialog" finalFocus={false}>
+              <DialogTitle>
+                {connection ? voiceProviderNames[connection] : 'Voice connection'}
+              </DialogTitle>
+              {connection && (
+                <VoiceConnections
+                  key={connection}
+                  provider={connection}
+                  voices={voices}
+                  disabled={saving}
+                  onBusyChange={setConnectionBusy}
+                  onDirtyChange={setConnectionDirty}
+                  onRefresh={async () => {
+                    await refreshVoices();
+                  }}
+                  onConnected={() => {
+                    void refreshVoices(true).then(() => {
+                      if (!mounted.current) return;
+                      returnToChooser.current = true;
+                      setConnectionBusy(false);
+                      setConnection(null);
+                    });
+                  }}
+                />
+              )}
+            </DialogContent>
+          </Dialog>
+        )}
+      </OnDemand>
       <AlertDialog open={discardConnection} onOpenChange={setDiscardConnection}>
         <DialogContent>
           <DialogTitle>Discard connection details?</DialogTitle>

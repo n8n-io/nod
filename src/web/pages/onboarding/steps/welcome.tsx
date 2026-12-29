@@ -1,5 +1,4 @@
 import { useEffect, type CSSProperties } from 'react';
-import { dataSharingDetailsUrl } from '../../../components/data-sharing';
 import { LockKeyIcon, CursorIcon, ShieldCheckIcon, PaperPlaneTiltIcon } from '../../../ui/icons';
 import { Button } from '../../../ui/button';
 import { appPages } from '../../../../shared/app-links';
@@ -97,7 +96,7 @@ export function WelcomeNote({ actionLabel = 'Get started' }: { actionLabel?: str
         Privacy Policy
       </a>{' '}
       explains{' '}
-      <a className="text-link" href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
+      <a className="text-link" href={legalLinks.data} target="_blank" rel="noreferrer">
         how Nod uses your data
       </a>
       .

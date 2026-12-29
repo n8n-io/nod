@@ -12,7 +12,7 @@ import { api, errorMessage } from '../lib/api';
 import { pageDataCache } from '../lib/page-data-cache';
 import { saveModels } from '../hooks/use-models';
 import { schedulesPath } from '../lib/schedule-reconciliation';
-import type { ModelTarget } from './models';
+import type { ModelTarget } from './model-picker';
 
 export const workUsagePath = '/api/usage/work';
 export const kindNames: Record<WorkKind, string> = {

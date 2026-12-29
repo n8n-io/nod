@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AccountUser } from '../../../shared/account';
 import type { ModelsResponse } from '../../../shared/models';
 import {
@@ -8,6 +8,7 @@ import {
 } from '../../../shared/onboarding';
 import { Button } from '../../ui/button';
 import { Notice } from '../../ui/notice';
+import { OnDemand } from '../../components/on-demand';
 import { SetupProgress } from '../../components/setup-progress';
 import {
   desktopRuntimeAvailable,
@@ -15,7 +16,6 @@ import {
   desktopSettingsAvailable,
   getDesktopSettings,
 } from '../../lib/desktop';
-import { DesktopPreferencesSetup } from './steps/desktop-preferences';
 import { useBrowserTimeZone } from '../../hooks/use-browser-time-zone';
 import { modelReady } from '../../hooks/use-models';
 import { usePageData } from '../../hooks/use-page-data';
@@ -26,12 +26,6 @@ import { analyticsForCurrentSession, captureAnalytics } from '../../lib/analytic
 import { browserNotificationStatus } from '../../lib/browser-notifications';
 import { clearStored, readStep, writeStep } from './storage';
 import { Welcome } from './steps/welcome';
-import { Brain } from './steps/brain';
-import { Email } from './steps/email';
-import { Privacy } from './steps/privacy';
-import { About } from './steps/about';
-import { Join } from './steps/join';
-import { Notifications } from './steps/notifications';
 import { OnboardingFrame } from './frame';
 
 export type StepProps = {
@@ -47,14 +41,15 @@ export type StepProps = {
   traces?: { enabled: boolean; onChange(enabled: boolean): Promise<void> };
 };
 
-const screens: Record<OnboardingStep, ComponentType<StepProps>> = {
-  welcome: Welcome,
-  about: About,
-  email: Email,
-  brain: Brain,
-  notifications: Notifications,
-  privacy: Privacy,
-  join: Join,
+const loadPreferences = () => import('./steps/desktop-preferences');
+const screens = {
+  about: () => import('./steps/about').then((step) => ({ Screen: step.About })),
+  email: () => import('./steps/email').then((step) => ({ Screen: step.Email })),
+  brain: () => import('./steps/brain').then((step) => ({ Screen: step.Brain })),
+  notifications: () =>
+    import('./steps/notifications').then((step) => ({ Screen: step.Notifications })),
+  privacy: () => import('./steps/privacy').then((step) => ({ Screen: step.Privacy })),
+  join: () => import('./steps/join').then((step) => ({ Screen: step.Join })),
 };
 
 function notificationsOff(ownerId: string) {
@@ -353,29 +348,40 @@ export function Onboarding({
     );
   }
 
-  if (step === 'preferences') return <DesktopPreferencesSetup onReady={next} steps={steps} />;
+  if (step === 'preferences')
+    return (
+      <OnboardingFrame step="join" steps={steps}>
+        <OnDemand load={loadPreferences}>
+          {({ DesktopPreferencesSetup }) => <DesktopPreferencesSetup onReady={next} />}
+        </OnDemand>
+      </OnboardingFrame>
+    );
 
-  const Screen = screens[step];
+  const props: StepProps = {
+    ownerId: user.id,
+    arrived,
+    quiet: position.quiet,
+    onNext: next,
+    onBack: () => void go(-1),
+    onSkip: skipped,
+    nextLabel: !desktop && step === 'join' ? 'Start chatting' : undefined,
+    usageShared,
+    updatesEmail,
+    traces:
+      (step === 'privacy' || step === 'welcome') && traces !== undefined && onTraces
+        ? { enabled: traces, onChange: onTraces }
+        : undefined,
+  };
   return (
     <OnboardingFrame step={step} steps={steps} onFeedback={onFeedback} mainRef={main}>
       <div className="ob-screen" inert={Boolean(finishing)} aria-busy={Boolean(finishing)}>
-        <Screen
-          key={step}
-          ownerId={user.id}
-          arrived={arrived}
-          quiet={position.quiet}
-          onNext={next}
-          onBack={() => void go(-1)}
-          onSkip={skipped}
-          nextLabel={!desktop && step === 'join' ? 'Start chatting' : undefined}
-          usageShared={usageShared}
-          updatesEmail={updatesEmail}
-          traces={
-            (step === 'privacy' || step === 'welcome') && traces !== undefined && onTraces
-              ? { enabled: traces, onChange: onTraces }
-              : undefined
-          }
-        />
+        {step === 'welcome' ? (
+          <Welcome {...props} />
+        ) : (
+          <OnDemand key={step} load={screens[step]}>
+            {({ Screen }) => <Screen {...props} />}
+          </OnDemand>
+        )}
       </div>
     </OnboardingFrame>
   );

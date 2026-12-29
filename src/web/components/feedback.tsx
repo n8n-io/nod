@@ -37,7 +37,7 @@ import {
   type FeedbackDraft,
 } from '../lib/feedback-draft';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
-import { FeedbackAttachments } from './feedback-attachments';
+import { FeedbackAttachments } from './feedback-files';
 import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics';
 import { FeedbackEditor, type FeedbackEditorHandle } from './feedback-editor';
 import { Button } from '../ui/button';

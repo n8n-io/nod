@@ -1,3 +1,17 @@
+.startup-feedback-dialog {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  color: inherit;
+}
+
+.startup-feedback-dialog::backdrop {
+  background: none;
+}
+
 .startup-feedback.dialog-content {
   display: flex;
   flex-direction: column;

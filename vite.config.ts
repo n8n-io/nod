@@ -221,6 +221,10 @@ export default defineConfig(({ mode }) => {
                   { name: 'dialog', test: /[\\/]@base-ui[\\/]react[\\/]dialog[\\/]/ },
                   { name: 'popup', test: /[\\/]@base-ui[\\/]react[\\/]utils[\\/]popups[\\/]/ },
                   { name: 'editor', test: chatEditor },
+                  {
+                    name: 'common',
+                    test: /[\\/](?:day-format|preferences|use-browser-time-zone|loading|brand)\.tsx?$/,
+                  },
                   { name: 'workspace', test: /[\\/]web[\\/]workspace\.tsx$/ },
                   {
                     name: 'message',

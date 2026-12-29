@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import Markdown from 'react-markdown';
 import {
   CalendarDotsIcon,
   CaretDownIcon,
@@ -24,11 +23,11 @@ import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../components/work
 import { pageDataCache } from '../lib/page-data-cache';
 import { api } from '../lib/api';
 import { NewPlan, PlanToast, ScheduleTask } from '../components/plan-controls';
-import { TaskNeedsYou } from '../components/task-reply';
+import { OnDemand } from '../components/on-demand';
+import { PlainLine } from '../components/plain-line';
 import { Button, ButtonLink } from '../ui/button';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
-import { MessageText } from '../components/message';
 import { focusMessage, botPath } from '../lib/bots';
 import { usePageData } from '../hooks/use-page-data';
 import { captureAnalytics } from '../lib/analytics';
@@ -39,6 +38,9 @@ import { ScheduleRow } from './schedule';
 import { ScheduleIdeas } from '../components/schedule-ideas';
 import { WorkModel } from '../components/model-choices';
 import './tasks.css';
+
+const loadReply = () => import('../components/task-reply');
+const loadMessageText = () => import('../components/message');
 
 const icons = {
   queued: null,
@@ -79,9 +81,7 @@ function TaskActivity({ id }: { id: string }) {
           data-helper={Boolean(event.parentRunId)}
         >
           {event.type === 'message' || event.type === 'step' ? (
-            <Markdown allowedElements={[]} unwrapDisallowed>
-              {event.summary}
-            </Markdown>
+            <PlainLine text={event.summary} />
           ) : (
             <span>
               {event.type === 'tool_failed' && (
@@ -200,9 +200,7 @@ export function TaskCard({
             {!open && chevron}
           </span>
           <span className="task-preview-line">
-            <Markdown allowedElements={[]} unwrapDisallowed>
-              {line}
-            </Markdown>
+            <PlainLine text={line} />
           </span>
         </button>
       </h2>
@@ -227,21 +225,29 @@ export function TaskCard({
               }}
             />
             {task.status === 'needs_you' && (task.question || task.questionMessageId) && (
-              <TaskNeedsYou
-                task={task}
-                active={expanded}
-                onAnswered={onAnswered}
-                onStopTask={async () => {
-                  captureAnalytics('task_action', { action: 'stop' });
-                  await post(`/api/tasks/${task.id}/stop`);
-                  onAnswered?.();
-                }}
-              />
+              <OnDemand load={loadReply} open={expanded}>
+                {({ TaskNeedsYou }) => (
+                  <TaskNeedsYou
+                    task={task}
+                    active={expanded}
+                    onAnswered={onAnswered}
+                    onStopTask={async () => {
+                      captureAnalytics('task_action', { action: 'stop' });
+                      await post(`/api/tasks/${task.id}/stop`);
+                      onAnswered?.();
+                    }}
+                  />
+                )}
+              </OnDemand>
             )}
             {closed(task) && task.result && (
-              <div className="task-preview-result">
-                <MessageText text={task.result} />
-              </div>
+              <OnDemand load={loadMessageText} open={expanded}>
+                {({ MessageText }) => (
+                  <div className="task-preview-result">
+                    <MessageText text={task.result!} />
+                  </div>
+                )}
+              </OnDemand>
             )}
             {steps.length > 0 && (
               <ol className="task-preview-steps">

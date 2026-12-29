@@ -1,0 +1,46 @@
+.attachment-card-preview {
+  display: block;
+  width: 96px;
+  min-height: 104px;
+  padding: 10px 8px 0;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  background: var(--color-bg-strong);
+}
+
+.attachment-card-preview.is-data {
+  position: relative;
+  padding: 0;
+}
+
+.attachment-card-preview-content {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 640px;
+  height: 694px;
+  overflow: hidden;
+  transform: scale(0.15);
+  transform-origin: top left;
+  background: var(--surface-raised);
+  pointer-events: none;
+}
+
+.attachment-card-preview-content > iframe {
+  width: 100%;
+  height: 100%;
+}
+
+.attachment-card-preview.is-wide {
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 16 / 10;
+  border-right: 0;
+  border-bottom: 1px solid var(--border);
+  container-type: inline-size;
+}
+
+.attachment-card-preview.is-wide .attachment-card-preview-content {
+  width: 250cqw;
+  height: 156.25cqw;
+  transform: scale(0.4);
+}

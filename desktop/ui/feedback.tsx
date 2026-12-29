@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FeedbackReceipt, StartupFeedbackContext } from '../../src/shared/feedback';
 import { feedbackLimits } from '../../src/shared/feedback';
 import { Button } from '../../src/web/ui/button';
-import { Dialog, DialogContent, DialogTitle } from '../../src/web/ui/dialog';
 import { Checkbox } from '../../src/web/ui/checkbox';
+import { XIcon } from '../../src/web/ui/icons';
 import './feedback.css';
 
 export type StartupFeedbackDesktop = {
@@ -37,6 +37,10 @@ export function StartupFeedback({
   const [error, setError] = useState('');
   const pending = useRef(false);
   const active = useRef(true);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const dismiss = useRef(() => {});
+  const pressedOutside = useRef(false);
   const httpStatus = receipt?.httpStatus ? ` (HTTP ${receipt.httpStatus})` : '';
 
   useEffect(() => {
@@ -95,15 +99,45 @@ export function StartupFeedback({
     });
   };
 
+  dismiss.current = close;
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    closeButton.current!.focus();
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing) dismiss.current();
+      if (event.key !== 'Tab') return;
+      const stops = [
+        ...element.querySelectorAll<HTMLElement>(
+          'button:enabled, textarea:enabled, span[tabindex="0"]',
+        ),
+      ];
+      if (document.activeElement !== stops.at(event.shiftKey ? 0 : -1)) return;
+      event.preventDefault();
+      stops.at(event.shiftKey ? -1 : 0)?.focus();
+    };
+    document.addEventListener('keydown', keydown);
+    return () => {
+      document.removeEventListener('keydown', keydown);
+      element.close();
+    };
+  }, []);
+
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
+    <dialog
+      {...{ closedby: 'none' }}
+      ref={dialog}
+      className="startup-feedback-dialog dialog-overlay"
+      aria-labelledby="startup-feedback-title"
+      onPointerDown={(event) => {
+        pressedOutside.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        if (pressedOutside.current && event.target === event.currentTarget) close();
       }}
     >
-      <DialogContent className="startup-feedback" aria-busy={busy}>
-        <DialogTitle>Report a bug</DialogTitle>
+      <div className="startup-feedback dialog-content" aria-busy={busy}>
+        <h2 id="startup-feedback-title">Report a bug</h2>
         <p>You can review the report before sending it, even if chat isn’t responding.</p>
         {context && (
           <p>
@@ -314,7 +348,17 @@ export function StartupFeedback({
             </Button>
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+        <Button
+          ref={closeButton}
+          variant="ghost"
+          square
+          className="dialog-close"
+          aria-label="Close"
+          onClick={close}
+        >
+          <XIcon />
+        </Button>
+      </div>
+    </dialog>
   );
 }

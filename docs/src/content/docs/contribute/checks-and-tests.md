@@ -56,7 +56,7 @@ The build follows static imports and counts each generated script and style once
 - Chat can use 1,790,000 bytes before compression and 485,000 bytes with Brotli.
 - With usage sharing on, chat can use 2,200,000 bytes before compression and 590,000 bytes with Brotli.
 - With surveys enabled, chat can use 2,350,000 bytes before compression and 640,000 bytes with Brotli.
-- A regular desktop start can use 38,000 bytes before compression. Full setup can use 422,000 bytes, including the files for a regular start.
+- A regular desktop start can use 38,000 bytes before compression. Full setup can use 400,000 bytes, including the files for a regular start.
 
 The desktop build uses the React progress screen to make the initial HTML. Test a local start and a remote connection with a saved setup. Check that the progress screen and the server button work before `setup.js` loads. Check first setup, download progress, error recovery and the startup report form separately. These actions load the full controls. A status change during the load must reach the controls.
 

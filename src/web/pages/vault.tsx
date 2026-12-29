@@ -10,12 +10,8 @@ import {
 } from '../ui/icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { usePageData } from '../hooks/use-page-data';
-import { VaultDetails } from '../components/vault-details';
-import { VaultSiteAccess } from '../components/vault-site';
-import { VaultEntryIcon, VaultSurface } from '../components/vault-surface';
-import { formatCardExpiry, VaultItemForm } from '../components/vault-item-form';
-import { VaultCardPayments } from '../components/vault-card';
-import { VaultImportDialog } from '../components/vault-import-dialog';
+import { OnDemand } from '../components/on-demand';
+import { VaultEntryIcon, VaultSurface, formatCardExpiry } from '../components/vault-surface';
 import { originLabel } from '../lib/vault-name';
 import { clsx as cn } from 'clsx';
 import { Button } from '../ui/button';
@@ -26,6 +22,9 @@ import { FilterChips } from '../ui/filter-chips';
 import './usage.css';
 import '../components/vault-details.css';
 
+const loadForm = () => import('../components/vault-item-form');
+const loadEntry = () => import('../components/vault-entry');
+const loadImport = () => import('../components/vault-import-dialog');
 const kinds = [
   { value: 'login', label: 'Logins' },
   { value: 'card', label: 'Payments' },
@@ -208,39 +207,47 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
       autoFocus={false}
       onClose={closeAdd}
     >
-      <VaultItemForm
-        kind={adding}
-        onCancel={closeAdd}
-        onSavingChange={setSavingNew}
-        onSaved={(entry) => {
-          setSavingNew(false);
-          save(entry);
-          setAdding(null);
-          setSelectedId(entry.id);
-        }}
-      />
+      <OnDemand load={loadForm} onDismiss={closeAdd}>
+        {({ VaultItemForm }) => (
+          <VaultItemForm
+            kind={adding}
+            onCancel={closeAdd}
+            onSavingChange={setSavingNew}
+            onSaved={(entry) => {
+              setSavingNew(false);
+              save(entry);
+              setAdding(null);
+              setSelectedId(entry.id);
+            }}
+          />
+        )}
+      </OnDemand>
     </VaultSurface>
   ) : selected ? (
-    <VaultDetails
-      key={selected.id}
-      entry={selected}
-      visible={!hidden}
-      autoFocus={chosen && selectedId === selected.id}
-      backLabel={backToUsage ? 'Usage' : 'Vault'}
-      onClose={closeDetail}
-      onSaved={(entry) => {
-        save(entry);
-        setSelectedId(entry.id);
-      }}
-      onDeleted={removed}
-    >
-      {() => (
-        <>
-          {selected.kind === 'login' && <VaultSiteAccess origin={selected.origin} />}
-          {selected.kind === 'card' && <VaultCardPayments cardId={selected.id} />}
-        </>
+    <OnDemand load={loadEntry} onDismiss={closeDetail}>
+      {({ VaultDetails, VaultSiteAccess, VaultCardPayments }) => (
+        <VaultDetails
+          key={selected.id}
+          entry={selected}
+          visible={!hidden}
+          autoFocus={chosen && selectedId === selected.id}
+          backLabel={backToUsage ? 'Usage' : 'Vault'}
+          onClose={closeDetail}
+          onSaved={(entry) => {
+            save(entry);
+            setSelectedId(entry.id);
+          }}
+          onDeleted={removed}
+        >
+          {() => (
+            <>
+              {selected.kind === 'login' && <VaultSiteAccess origin={selected.origin} />}
+              {selected.kind === 'card' && <VaultCardPayments cardId={selected.id} />}
+            </>
+          )}
+        </VaultDetails>
       )}
-    </VaultDetails>
+    </OnDemand>
   ) : null;
 
   return (
@@ -321,11 +328,15 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
         )}
         {detail && <div className="vault-detail-column">{detail}</div>}
       </div>
-      <VaultImportDialog
-        open={importing}
-        onOpenChange={setImporting}
-        onImported={() => void refresh()}
-      />
+      <OnDemand load={loadImport} open={importing} onDismiss={() => setImporting(false)}>
+        {({ VaultImportDialog }) => (
+          <VaultImportDialog
+            open={importing}
+            onOpenChange={setImporting}
+            onImported={() => void refresh()}
+          />
+        )}
+      </OnDemand>
     </div>
   );
 }

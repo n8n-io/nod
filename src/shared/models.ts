@@ -1,3 +1,5 @@
+import { planName } from './model-accounts.ts';
+
 export const apiKeyModelProviders = [
   'openai',
   'anthropic',
@@ -387,7 +389,6 @@ export const modelProviderInfo: Record<
     env: string;
     common?: boolean;
     catalog: 'account' | 'bundled';
-    speechOnly?: boolean;
   }
 > = {
   openai: {
@@ -424,7 +425,6 @@ export const modelProviderInfo: Record<
     keyUrl: 'elevenlabs.io/app/developers/api-keys',
     env: 'ELEVENLABS_API_KEY',
     catalog: 'account',
-    speechOnly: true,
   },
   'amazon-bedrock': {
     keyUrl: 'console.aws.amazon.com/bedrock',
@@ -540,21 +540,8 @@ export const cloudflareGatewayPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export function modelSource(connection: Pick<ModelConnection, 'provider' | 'method'>) {
   return connection.method === 'subscription'
-    ? connection.provider === 'anthropic'
-      ? 'Claude plan'
-      : 'ChatGPT plan'
+    ? planName(connection.provider)
     : connection.provider === 'openai' || connection.provider === 'anthropic'
       ? `${modelProviderNames[connection.provider]} API`
       : modelProviderNames[connection.provider];
-}
-
-export function connectionNeedsAttention(connection: ModelConnection) {
-  return connection.status !== 'connected' || !!connection.issue;
-}
-
-export function modelsNeedAttention(connections: ModelConnection[]) {
-  return connections.some(
-    (connection) =>
-      !modelProviderInfo[connection.provider].speechOnly && connectionNeedsAttention(connection),
-  );
 }

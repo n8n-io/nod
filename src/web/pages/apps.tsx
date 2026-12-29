@@ -4,15 +4,13 @@ import { WarningCircleIcon, FilterIcon, ChatCircleIcon, PlusIcon, XIcon } from '
 import type { Configuration, Connection } from '../../shared/contracts';
 import { SetupNotice } from '../components/setup-notice';
 import { ServiceLogo } from '../components/service-logo';
-import { AppConnectionDialog, type AppSignIn } from '../components/app-connection-dialog';
-import { AppDiscoveryDialog } from '../components/app-discovery-dialog';
-import { ManualMcpDialog } from '../components/manual-mcp-dialog';
+import type { AppSignIn } from '../components/app-connection-dialog';
 import { IntegrationCard } from '../components/integration-card';
+import { OnDemand } from '../components/on-demand';
 import Select from '../ui/select';
 import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
 import { Tooltip } from '../ui/tooltip';
 import { PageHeader } from '../components/page-title';
-import { AppAccountManager } from '../components/app-account-manager';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { connectionUrl, openSignInWindow, readSetup } from '../lib/connection-url';
 import { searchApps } from '../lib/app-search';
@@ -34,6 +32,8 @@ import { Notice } from '../ui/notice';
 import { SearchField } from '../ui/search-field';
 import './apps.css';
 import '../components/app-connection-dialog.css';
+
+const loadDialogs = () => import('../components/app-dialogs');
 
 function accountLabel(account: Connection) {
   const identity = connectionIdentity(account);
@@ -130,6 +130,15 @@ export function Apps({
     manualMcpAnalytics.current = appConnectionAnalytics('apps');
     manualMcpOrigin.current = trigger;
     setManualMcp(true);
+  }
+  function closeManualMcp() {
+    manualMcpAnalytics.current = null;
+    setManualMcp(false);
+  }
+  function closeDiscovery() {
+    window.history.replaceState(null, '', '/apps');
+    setDiscoveryId(null);
+    void refresh();
   }
   const [manageService, setManageService] = useState<string | null>(null);
   const [pointerRestoredService, setPointerRestoredService] = useState<string | null>(null);
@@ -875,97 +884,110 @@ export function Apps({
             </div>
           </DialogContent>
         </Dialog>
-        <AppConnectionDialog
-          signIn={signIn}
-          opening={Boolean(busy)}
-          error={signIn?.error}
-          onClose={closeSignIn}
-          onRetry={() => {
-            if (!signIn) return;
-            const { connection, entry, addAccount } = signIn;
-            closeSignIn();
-            void connect(connection, entry, addAccount, signIn.outcome ? undefined : signIn);
-          }}
-          onOpened={() =>
-            setSignIn((current) =>
-              current && current === signIn ? { ...current, opened: true } : current,
-            )
-          }
-          finalFocus={false}
-          onClosed={() => {
-            if (!managed?.accounts.length) restoreAppFocus();
-          }}
-        />
-        <AppAccountManager
-          group={managed}
-          suspended={Boolean(signIn) || Boolean(discoveryId)}
-          busy={locked}
-          warnings={
-            managed
-              ? disconnectWarnings.filter((entry) => entry.service === managed.service.slug)
-              : undefined
-          }
-          onDismissWarning={(id) =>
-            setDisconnectWarnings((current) => current.filter((item) => item.id !== id))
-          }
-          titleRef={manageTitle}
-          onDismissError={() => setError('')}
-          onClose={() => setManageService(null)}
-          onConnect={(account, addAccount) => void connect(account, 'manage', addAccount)}
-          onDisconnect={disconnect}
-          onRename={managed?.service.canRename ? rename : undefined}
-          onRestoreFocus={restoreAppFocus}
-          onKeyboard={() => {
-            manageKeyboard.current = true;
-          }}
-        />
+        <OnDemand load={loadDialogs} open={Boolean(signIn)} onDismiss={closeSignIn}>
+          {({ AppConnectionDialog }) => (
+            <AppConnectionDialog
+              signIn={signIn}
+              opening={Boolean(busy)}
+              error={signIn?.error}
+              onClose={closeSignIn}
+              onRetry={() => {
+                if (!signIn) return;
+                const { connection, entry, addAccount } = signIn;
+                closeSignIn();
+                void connect(connection, entry, addAccount, signIn.outcome ? undefined : signIn);
+              }}
+              onOpened={() =>
+                setSignIn((current) =>
+                  current && current === signIn ? { ...current, opened: true } : current,
+                )
+              }
+              finalFocus={false}
+              onClosed={() => {
+                if (!managed?.accounts.length) restoreAppFocus();
+              }}
+            />
+          )}
+        </OnDemand>
+        <OnDemand
+          load={loadDialogs}
+          open={Boolean(managed)}
+          onDismiss={() => setManageService(null)}
+        >
+          {({ AppAccountManager }) => (
+            <AppAccountManager
+              group={managed}
+              suspended={Boolean(signIn) || Boolean(discoveryId)}
+              busy={locked}
+              warnings={
+                managed
+                  ? disconnectWarnings.filter((entry) => entry.service === managed.service.slug)
+                  : undefined
+              }
+              onDismissWarning={(id) =>
+                setDisconnectWarnings((current) => current.filter((item) => item.id !== id))
+              }
+              titleRef={manageTitle}
+              onDismissError={() => setError('')}
+              onClose={() => setManageService(null)}
+              onConnect={(account, addAccount) => void connect(account, 'manage', addAccount)}
+              onDisconnect={disconnect}
+              onRename={managed?.service.canRename ? rename : undefined}
+              onRestoreFocus={restoreAppFocus}
+              onKeyboard={() => {
+                manageKeyboard.current = true;
+              }}
+            />
+          )}
+        </OnDemand>
         {manualMcp && (
-          <ManualMcpDialog
-            onClose={() => {
-              manualMcpAnalytics.current = null;
-              setManualMcp(false);
-            }}
-            onCreated={(id) => {
-              manualMcpAnalytics.current?.transfer(id);
-              manualMcpAnalytics.current = null;
-              window.history.pushState(null, '', `/apps?connect=${id}`);
-              dialogService.current = '';
-              setDiscoveryId(id);
-              setManualMcp(false);
-            }}
-            returnFocus={() => manualMcpOrigin.current ?? manualMcpTrigger.current}
-          />
+          <OnDemand load={loadDialogs} onDismiss={closeManualMcp}>
+            {({ ManualMcpDialog }) => (
+              <ManualMcpDialog
+                onClose={closeManualMcp}
+                onCreated={(id) => {
+                  manualMcpAnalytics.current?.transfer(id);
+                  manualMcpAnalytics.current = null;
+                  window.history.pushState(null, '', `/apps?connect=${id}`);
+                  dialogService.current = '';
+                  setDiscoveryId(id);
+                  setManualMcp(false);
+                }}
+                returnFocus={() => manualMcpOrigin.current ?? manualMcpTrigger.current}
+              />
+            )}
+          </OnDemand>
         )}
         {discoveryId && (
-          <AppDiscoveryDialog
-            key={discoveryId}
-            id={discoveryId}
-            returnFocus={() =>
-              Array.from(
-                page.current?.querySelectorAll<HTMLButtonElement>(
-                  '[data-manage-service],[data-connect-service]',
-                ) ?? [],
-              ).find(
-                (button) =>
-                  button.dataset.manageService === dialogService.current ||
-                  button.dataset.connectService === dialogService.current,
-              ) ??
-              manualMcpOrigin.current ??
-              manualMcpTrigger.current
-            }
-            onClose={() => {
-              window.history.replaceState(null, '', '/apps');
-              setDiscoveryId(null);
-              void refresh();
-            }}
-            onConnected={(name) => {
-              window.history.replaceState(null, '', '/apps');
-              setDiscoveryId(null);
-              setConnectedApp(name);
-              void refresh();
-              void refreshCatalog();
-            }}
-          />
+          <OnDemand load={loadDialogs} onDismiss={closeDiscovery}>
+            {({ AppDiscoveryDialog }) => (
+              <AppDiscoveryDialog
+                key={discoveryId}
+                id={discoveryId}
+                returnFocus={() =>
+                  Array.from(
+                    page.current?.querySelectorAll<HTMLButtonElement>(
+                      '[data-manage-service],[data-connect-service]',
+                    ) ?? [],
+                  ).find(
+                    (button) =>
+                      button.dataset.manageService === dialogService.current ||
+                      button.dataset.connectService === dialogService.current,
+                  ) ??
+                  manualMcpOrigin.current ??
+                  manualMcpTrigger.current
+                }
+                onClose={closeDiscovery}
+                onConnected={(name) => {
+                  window.history.replaceState(null, '', '/apps');
+                  setDiscoveryId(null);
+                  setConnectedApp(name);
+                  void refresh();
+                  void refreshCatalog();
+                }}
+              />
+            )}
+          </OnDemand>
         )}
       </div>
     </div>

@@ -23,7 +23,6 @@ import '../../src/web/ui/button.css';
 import '../../src/web/ui/password-input.css';
 import '../../src/web/ui/text-link.css';
 import '../../src/web/ui/dialog.css';
-import '../../src/web/components/data-sharing.css';
 import '../../src/web/pages/onboarding/onboarding.css';
 import '../../src/web/pages/onboarding/steps/welcome.css';
 import './styles.css';

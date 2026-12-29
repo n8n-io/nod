@@ -2293,10 +2293,13 @@ const {AccountSettings}=await import('./src/web/components/account-settings.tsx'
 window.nodDesktop.onPreferences=()=>()=>{};
 const account={user:session.user,theme:'system',usageData:false,saving:false,onSettings(){},async onTheme(){},async onUsageData(){},async onTraces(){}};
 root=createRoot(document.getElementById('root'));
-await act(async()=>root.render(createElement(AccountSettings,{account,open:true,initialTab:'General',openRequest:0,onOpenChange(){}})));
+const showSettings=(initialTab)=>act(async()=>root.render(createElement(AccountSettings,{account,open:true,initialTab,openRequest:0,onOpenChange(){}})));
+await showSettings('General');
 const login=()=>document.querySelector('[role="switch"][aria-label="Open at login"]');
 const notices=()=>document.querySelector('[role="switch"][aria-label="Notifications"]');
-await waitFor(()=>login()&&notices()&&!login().disabled&&!notices().disabled);
+await waitFor(()=>login()&&!login().disabled);
+await showSettings('Notifications');
+await waitFor(()=>notices()&&!notices().disabled);
 assert.equal(login().getAttribute('aria-checked'),'true');
 assert.equal(notices().getAttribute('aria-checked'),'false');
 await act(async()=>login().click());

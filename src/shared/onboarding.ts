@@ -79,6 +79,7 @@ export const communityLinks = {
 export const legalLinks = {
   terms: 'https://n8n.io/legal/nod-terms-of-use/',
   privacy: 'https://n8n.io/legal/privacy/',
+  data: 'https://nod.n8n.io/docs/trust/privacy/',
 } as const;
 export const updatesEmailConsent = {
   version: 2,

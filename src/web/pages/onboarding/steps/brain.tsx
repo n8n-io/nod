@@ -28,12 +28,9 @@ import { Button } from '../../../ui/button';
 import { Input } from '../../../ui/input';
 import { Notice } from '../../../ui/notice';
 import { SearchField } from '../../../ui/search-field';
-import {
-  CloudKeyFields,
-  ModelKeyHelp,
-  ModelPicker,
-  ModelProviderLogo,
-} from '../../../components/models';
+import { CloudKeyFields } from '../../../components/model-key-fields';
+import { ModelPicker } from '../../../components/model-picker';
+import { ModelKeyHelp, ModelProviderLogo } from '../../../components/model-provider';
 import {
   keyConnection,
   keySettingsReady,

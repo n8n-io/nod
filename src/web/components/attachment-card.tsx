@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { FileActions, fileDrag, prepareFile } from './file-actions';
 import type { Artifact } from '../../shared/contracts';
 import { messageFiles } from './message-files';
 import { attachmentKind, fileSize, fileType } from '../lib/attachment-kind';
 import { FileGlyph } from './attachment-glyph';
+import { DataThumbnail, thumbnailKinds, type DataKind } from './data-thumbnail';
 import { AudioPlayer } from './media-players';
 import { SharedMessageCard } from './shared-message-card';
 import { useArtifactDrawer } from './artifact-context';
@@ -16,66 +17,6 @@ type LoadPdf = typeof loadPreviewPdf;
 const defaultLoadPdf: LoadPdf = async (...args) =>
   (await import('./attachment-pdf')).loadPreviewPdf(...args);
 const LazyPdfPage = lazy(async () => ({ default: (await import('./attachment-pdf')).PdfPage }));
-const AttachmentData = lazy(() => import('./attachment-data'));
-type DataKind = ComponentProps<typeof AttachmentData>['kind'];
-export const thumbnailKinds = new Set([
-  'markdown',
-  'text',
-  'csv',
-  'spreadsheet',
-  'document',
-  'presentation',
-  'html',
-  'archive',
-  'n8n-workflow',
-]);
-
-export function DataThumbnail({
-  item,
-  kind,
-  wide = false,
-}: {
-  item: ImagePreview;
-  kind: DataKind;
-  wide?: boolean;
-}) {
-  const element = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const target = element.current;
-    if (!target) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        setVisible(true);
-        observer.disconnect();
-      },
-      { rootMargin: '100px' },
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <div
-      className={`attachment-card-preview is-data${wide ? ' is-wide' : ''}`}
-      ref={element}
-      aria-hidden="true"
-      inert
-    >
-      {visible && (
-        <div className="attachment-card-preview-content">
-          <Suspense fallback={null}>
-            <AttachmentData item={item} kind={kind} mode="preview" stage="#f1f1f1" thumbnail />
-          </Suspense>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function CardDetails({ name, mimeType, meta }: { name: string; mimeType: string; meta: string }) {
   return (

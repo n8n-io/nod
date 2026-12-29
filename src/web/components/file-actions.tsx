@@ -1,8 +1,7 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { CopyIcon, DownloadSimpleIcon, ListBulletsIcon, PlusIcon } from '../ui/icons';
-import type { Artifact } from '../../shared/contracts';
-import type { Bot } from '../lib/bots';
 import type { ImagePreview } from './attachment-images';
+import { AttachTargets } from './artifact-context';
 import { artifactFromPreview, reuseFile } from './attachment-files';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import { selectedText } from '../lib/clipboard';
@@ -15,11 +14,6 @@ import { attachmentKind, textPreviewBytes } from '../lib/attachment-kind';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { Popover } from '../ui/popover';
 import { exportFile, exportFormats, tabSeparated } from '../lib/convert';
-
-export const AttachTargets = createContext<{
-  bots: Bot[];
-  onAttach(artifact: Artifact, botId?: string): void;
-} | null>(null);
 
 export function fileDrag(event: React.DragEvent, item: ImagePreview) {
   const artifact = artifactFromPreview(item);

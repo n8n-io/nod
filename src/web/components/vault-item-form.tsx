@@ -8,16 +8,12 @@ import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
 import { suggestLoginName } from '../lib/vault-name';
-import { VaultTitle } from './vault-surface';
+import { VaultTitle, formatCardExpiry } from './vault-surface';
 import { useSettingsDraft } from './settings-drafts';
 import './vault-details.css';
 
 function filled(form: HTMLFormElement | null) {
   return Boolean(form && [...new FormData(form).values()].some((value) => String(value).trim()));
-}
-
-export function formatCardExpiry(month: number, year: number) {
-  return `${String(month).padStart(2, '0')} / ${year}`;
 }
 
 export function parseCardExpiry(value: FormDataEntryValue | null) {

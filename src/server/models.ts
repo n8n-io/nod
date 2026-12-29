@@ -33,7 +33,6 @@ import type {
 import {
   apiKeyConnectionProviders,
   boundedPrice,
-  modelProviderInfo,
   modelProviderNames,
   azureDeploymentPattern,
   bedrockRegionPattern,
@@ -48,6 +47,7 @@ import {
 } from '../shared/models.ts';
 import { signInPage } from '../shared/sign-in-page.ts';
 import { appPages } from '../shared/app-links.ts';
+import { speechOnly } from '../shared/model-accounts.ts';
 import { modelKeyError } from '../shared/model-keys.ts';
 import {
   agentModels,
@@ -1081,7 +1081,7 @@ export function createModelService(options: {
       throw new ConnectionError(
         'Configure NOD_VAULT_KEY in server settings before saving a connection.',
       );
-    if (status === 'connected' && !definitions.length && !modelProviderInfo[provider].speechOnly)
+    if (status === 'connected' && !definitions.length && !speechOnly(provider))
       throw new ConnectionError('This connection has no supported models.');
     const saved = await store.change((state) => {
       const previous = state.connections.find((row) =>
@@ -1182,7 +1182,7 @@ export function createModelService(options: {
         snapshot.models,
         automatic ? undefined : () => needsReconnect(id, snapshot),
       );
-      if (!definitions.length && !modelProviderInfo[snapshot.provider].speechOnly)
+      if (!definitions.length && !speechOnly(snapshot.provider))
         throw new ConnectionError('This connection has no supported models.');
     } catch (error) {
       if (snapshot.managed && snapshot.status !== 'connected' && error instanceof ConnectionError) {
@@ -1261,7 +1261,7 @@ export function createModelService(options: {
         status !== 'connected' ||
         provider === 'compatible' ||
         provider === 'bifrost' ||
-        modelProviderInfo[provider].speechOnly
+        speechOnly(provider)
       )
         continue;
       try {
@@ -1771,8 +1771,7 @@ export function createModelService(options: {
         }
         const connected =
           definitions !== undefined &&
-          (definitions.length > 0 ||
-            modelProviderInfo[provider as ModelProvider].speechOnly === true);
+          (definitions.length > 0 || speechOnly(provider as ModelProvider));
         if (connected) managedIssues.delete(provider as ModelProvider);
         else
           managedIssues.set(provider as ModelProvider, {

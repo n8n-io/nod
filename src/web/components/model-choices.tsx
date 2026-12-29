@@ -4,7 +4,7 @@ import type { Bot } from '../../shared/bots';
 import { useModels } from '../hooks/use-models';
 import { usePageData } from '../hooks/use-page-data';
 import { money } from '../lib/money';
-import { ModelPicker } from './models';
+import { ModelPicker } from './model-picker';
 import {
   botTarget,
   kindNames,

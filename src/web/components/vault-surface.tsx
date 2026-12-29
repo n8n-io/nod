@@ -6,6 +6,10 @@ import { Button } from '../ui/button';
 import { apiResponse } from '../lib/api';
 import './vault-details.css';
 
+export function formatCardExpiry(month: number, year: number) {
+  return `${String(month).padStart(2, '0')} / ${year}`;
+}
+
 export function VaultEntryIcon({ entry, size = 'md' }: { entry: VaultEntry; size?: IconSize }) {
   const [loaded, setLoaded] = useState(false);
   const [url, setUrl] = useState<string | null>(null);

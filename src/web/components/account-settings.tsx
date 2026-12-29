@@ -1,42 +1,28 @@
 import { focusMessage } from '../lib/bots';
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
-import { ArrowUpRightIcon, CheckIcon, CopyIcon } from '../ui/icons';
+import { clsx as cn } from 'clsx';
+import { ArrowUpRightIcon } from '../ui/common-icons';
 import type { AccountControls, AccountTab } from './account-menu';
-import { Switch } from '../ui/switch';
 import { Button } from '../ui/button';
 import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { Notice } from '../ui/notice';
-import { DataSharing } from './data-sharing';
-import { SettingRow } from '../ui/setting-row';
-import { ToolOutputRetention } from './tool-output-retention';
-import { LocalFilesSettings } from './local-files-settings';
-import { ComputerUseSettings } from './computer-use-settings';
-import { ModelSettings } from './models';
-import { VoiceSettings } from './voice-settings';
-import { Memory, type MemoryNavigationState } from '../pages/memory';
-import { GeneralPreferences, QuietHours } from './settings-preferences';
+import type { MemoryNavigationState } from '../pages/memory';
+import { OnDemand, isLoaded } from './on-demand';
 import {
   SettingsDraftContext,
   useSettingsDrafts,
   type RegisteredSettingsDraft,
 } from './settings-drafts';
-import { BrowserNotificationSettings } from './browser-notifications';
 import { useDesktopSettings } from './desktop-settings';
-import {
-  clientPlatform,
-  desktopRuntimeAvailable,
-  desktopSettingsAvailable,
-  removeDesktopData,
-} from '../lib/desktop';
+import { clientPlatform, desktopSettingsAvailable } from '../lib/desktop';
 import { guardNavigation, navigate } from '../lib/navigation';
 import { SettingsNav } from './settings-nav';
 import { captureAnalytics, type AnalyticsProperties } from '../lib/analytics';
@@ -47,8 +33,54 @@ import './account-region.css';
 import './account-settings.css';
 import '../pages/usage.css';
 
-const Usage = lazy(() => import('../pages/usage').then((m) => ({ default: m.Usage })));
-const Vault = lazy(() => import('../pages/vault').then((m) => ({ default: m.Vault })));
+type SectionId = (typeof settingsSections)[number]['id'];
+
+const loadGeneral = () => import('./settings-preferences');
+const loadNotifications = () => import('./notification-settings');
+const loadModels = async () => {
+  const [settings, picker] = await Promise.all([import('./models'), import('./model-picker')]);
+  return { ...settings, ...picker };
+};
+const loadVoice = () => import('./voice-settings');
+const loadMemory = () => import('../pages/memory');
+const loadComputer = () => import('./computer-use-settings');
+const loadPrivacy = () => import('./privacy-settings');
+const loadUsage = () => import('../pages/usage');
+const loadVault = () => import('../pages/vault');
+const ownHeading = new Set<SectionId>(['memory', 'computer', 'usage', 'vault']);
+
+function SettingsSections({
+  id,
+  section,
+  panel,
+}: {
+  id: string;
+  section: SectionId;
+  panel(item: SectionId): ReactNode;
+}) {
+  const [visited, setVisited] = useState([section]);
+  if (!visited.includes(section)) setVisited([...visited, section]);
+  return settingsSections.map((item) => (
+    <section
+      key={item.id}
+      className={cn(
+        'settings-category',
+        (item.id === 'memory' || item.id === 'skills') && 'settings-memory',
+        item.id === 'privacy' && 'settings-privacy',
+        (item.id === 'usage' || item.id === 'vault') && 'settings-page',
+      )}
+      aria-labelledby={`${id}-${item.id}`}
+      hidden={section !== item.id}
+    >
+      {!ownHeading.has(item.id) && (
+        <h2 id={`${id}-${item.id}`} tabIndex={-1}>
+          {item.label}
+        </h2>
+      )}
+      {visited.includes(item.id) && panel(item.id)}
+    </section>
+  ));
+}
 
 export function AccountSettings({
   account,
@@ -74,25 +106,17 @@ export function AccountSettings({
   const remoteDesktop = clientPlatform().kind === 'desktop-remote';
   const native = useDesktopSettings(desktop && open);
   const { drafts, register } = useSettingsDrafts();
+  const tab = useRef(initialTab);
+  if (open) tab.current = initialTab;
   const selected =
-    settingsSections.find((section) => section.label === initialTab) ?? settingsSections[0];
+    settingsSections.find((section) => section.label === tab.current) ?? settingsSections[0];
   const section = selected.id;
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [review, setReview] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState('');
-  const [privacyError, setPrivacyError] = useState('');
-  const [analyticsIdCopied, setAnalyticsIdCopied] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const [skillImport, setSkillImport] = useState(0);
-  const [pagesVisited, setPagesVisited] = useState(false);
-  if (!pagesVisited && (section === 'usage' || section === 'vault')) setPagesVisited(true);
-  useEffect(() => {
-    if (!analyticsIdCopied) return;
-    const timer = setTimeout(() => setAnalyticsIdCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [analyticsIdCopied]);
   const content = useRef<HTMLDivElement | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const exitAction = useRef<(() => void) | null>(null);
@@ -101,12 +125,7 @@ export function AccountSettings({
   const active = useRef(true);
   const current = useRef({ drafts, busy: false });
   const busy =
-    saving ||
-    voiceBusy ||
-    native.busy ||
-    account.saving ||
-    removing ||
-    drafts.some((draft) => draft.busy);
+    saving || voiceBusy || native.busy || account.saving || drafts.some((draft) => draft.busy);
   current.current = { drafts, busy };
   const changed = drafts.filter((draft) => draft.changes.length);
   const changes = changed.flatMap((draft) => draft.changes);
@@ -163,6 +182,13 @@ export function AccountSettings({
     window.addEventListener('beforeunload', unload);
     return () => window.removeEventListener('beforeunload', unload);
   }, [open]);
+  function focusSection() {
+    const heading = document.getElementById(`${id}-${selected.id}`);
+    const target = heading?.checkVisibility()
+      ? heading
+      : heading?.parentElement?.querySelector<HTMLElement>('[data-vault-title]');
+    target?.focus({ preventScroll: true });
+  }
   useLayoutEffect(() => {
     if (!open) {
       setReview(false);
@@ -172,13 +198,11 @@ export function AccountSettings({
     }
     setError('');
     memorySourceView.current = null;
+    const page = section === 'usage' ? loadUsage : section === 'vault' ? loadVault : undefined;
+    const arriving = page && !isLoaded(page);
     const frame = requestAnimationFrame(() => {
       content.current?.scrollTo({ top: 0 });
-      const heading = document.getElementById(`${id}-${selected.id}`);
-      const target = heading?.checkVisibility()
-        ? heading
-        : heading?.parentElement?.querySelector<HTMLElement>('[data-vault-title]');
-      target?.focus({ preventScroll: true });
+      if (!arriving) focusSection();
     });
     return () => cancelAnimationFrame(frame);
   }, [open, selected.id, openRequest]);
@@ -245,6 +269,119 @@ export function AccountSettings({
       if (onOpenSource) onOpenSource(messageId, botId);
       else focusMessage(messageId, botId);
     });
+  const popup = () => content.current?.closest<HTMLElement>('[role="dialog"]') ?? null;
+  const focusLoaded = (item: SectionId) =>
+    requestAnimationFrame(() => {
+      const focused = document.activeElement;
+      if (item === section && (focused === popup() || focused?.matches('[aria-current="true"]')))
+        focusSection();
+    });
+  const memoryView =
+    memorySourceView.current?.ownerId === account.user.id
+      ? memorySourceView.current.view
+      : undefined;
+  function panel(item: SectionId) {
+    switch (item) {
+      case 'general':
+        return (
+          <OnDemand load={loadGeneral}>
+            {({ GeneralPreferences }) => (
+              <GeneralPreferences
+                account={account}
+                native={native}
+                desktop={desktop}
+                versionLabel={remoteDesktop ? 'Server version' : 'Version'}
+                onReplayOnboarding={onReplayOnboarding && (() => requestExit(onReplayOnboarding))}
+              />
+            )}
+          </OnDemand>
+        );
+      case 'notifications':
+        return (
+          <OnDemand load={loadNotifications}>
+            {({ NotificationSettings }) => (
+              <NotificationSettings ownerId={account.user.id} native={native} desktop={desktop} />
+            )}
+          </OnDemand>
+        );
+      case 'models':
+        return (
+          <OnDemand load={loadModels}>
+            {({ ModelSettings, ModelPicker }) => <ModelSettings Picker={ModelPicker} />}
+          </OnDemand>
+        );
+      case 'voice':
+        return (
+          <OnDemand load={loadVoice}>
+            {({ VoiceSettings }) => <VoiceSettings onBusyChange={setVoiceBusy} />}
+          </OnDemand>
+        );
+      case 'memory':
+        return (
+          <OnDemand load={loadMemory} onReady={() => focusLoaded('memory')}>
+            {({ Memory }) => (
+              <Memory
+                headingId={`${id}-memory`}
+                onDone={() => requestExit(() => onOpenChange(false))}
+                onOpenSource={source}
+                initialView={memoryView}
+                onOpenSkills={() => {
+                  onSection('Skills');
+                  setSkillImport((count) => count + 1);
+                }}
+              />
+            )}
+          </OnDemand>
+        );
+      case 'skills':
+        return (
+          <OnDemand load={loadMemory}>
+            {({ Memory }) => (
+              <Memory
+                section="skills"
+                importRequest={skillImport}
+                onDone={() => requestExit(() => onOpenChange(false))}
+              />
+            )}
+          </OnDemand>
+        );
+      case 'computer':
+        return (
+          <OnDemand load={loadComputer} onReady={() => focusLoaded('computer')}>
+            {({ ComputerUseSettings }) => (
+              <ComputerUseSettings hidden={section !== 'computer'} titleId={`${id}-computer`} />
+            )}
+          </OnDemand>
+        );
+      case 'privacy':
+        return (
+          <OnDemand load={loadPrivacy}>
+            {({ PrivacySettings }) => (
+              <PrivacySettings account={account} busy={busy} requestExit={requestExit} />
+            )}
+          </OnDemand>
+        );
+      case 'usage':
+        return (
+          <OnDemand load={loadUsage}>
+            {({ Usage }) => <Usage hidden={section !== 'usage'} titleId={`${id}-usage`} />}
+          </OnDemand>
+        );
+      case 'vault':
+        return (
+          <OnDemand load={loadVault}>
+            {({ Vault }) => (
+              <>
+                <h2 id={`${id}-vault`} tabIndex={-1}>
+                  Vault
+                </h2>
+                <Vault hidden={section !== 'vault'} />
+              </>
+            )}
+          </OnDemand>
+        );
+    }
+  }
   return (
     <SettingsDraftContext.Provider value={register}>
       <Dialog
@@ -261,7 +398,10 @@ export function AccountSettings({
         <DialogContent
           bare
           className="account-settings settings-dialog"
-          initialFocus={() => document.getElementById(`${id}-${selected.id}`)}
+          initialFocus={() =>
+            document.getElementById(`${id}-${section}`) ??
+            (section === 'usage' || section === 'vault' ? null : popup())
+          }
           finalFocus={false}
         >
           <DialogTitle className="sr-only">Settings</DialogTitle>
@@ -279,286 +419,7 @@ export function AccountSettings({
                     )}
                   </Notice>
                 )}
-                <section
-                  className="settings-category"
-                  aria-labelledby={`${id}-general`}
-                  hidden={section !== 'general'}
-                >
-                  <h2 id={`${id}-general`} tabIndex={-1}>
-                    General
-                  </h2>
-                  <GeneralPreferences
-                    account={account}
-                    native={native}
-                    desktop={desktop}
-                    versionLabel={remoteDesktop ? 'Server version' : 'Version'}
-                    onReplayOnboarding={
-                      onReplayOnboarding && (() => requestExit(onReplayOnboarding))
-                    }
-                  />
-                </section>
-                <section
-                  className="settings-category"
-                  aria-labelledby={`${id}-notifications`}
-                  hidden={section !== 'notifications'}
-                >
-                  <h2 id={`${id}-notifications`} tabIndex={-1}>
-                    Notifications
-                  </h2>
-                  {desktop ? (
-                    <section className="account-region">
-                      <SettingRow
-                        label="Notifications"
-                        description="If they don’t appear, check your computer’s notification and Focus settings."
-                      >
-                        <Switch
-                          checked={native.settings?.notifications ?? false}
-                          disabled={!native.settings}
-                          readOnly={native.busy}
-                          aria-label="Notifications"
-                          onCheckedChange={(notifications) =>
-                            void native.save({ notifications }).catch(() => {})
-                          }
-                        />
-                      </SettingRow>
-                      <SettingRow label="Play a sound">
-                        <Switch
-                          checked={native.settings?.notificationSound ?? false}
-                          disabled={!native.settings?.notifications}
-                          readOnly={native.busy}
-                          aria-label="Play a sound"
-                          onCheckedChange={(notificationSound) =>
-                            void native.save({ notificationSound }).catch(() => {})
-                          }
-                        />
-                      </SettingRow>
-                    </section>
-                  ) : (
-                    <BrowserNotificationSettings ownerId={account.user.id} />
-                  )}
-                  <QuietHours />
-                </section>
-                <section
-                  className="settings-category"
-                  aria-labelledby={`${id}-models`}
-                  hidden={section !== 'models'}
-                >
-                  <h2 id={`${id}-models`} tabIndex={-1}>
-                    Models
-                  </h2>
-                  <ModelSettings />
-                </section>
-                <section
-                  className="settings-category"
-                  aria-labelledby={`${id}-voice`}
-                  hidden={section !== 'voice'}
-                >
-                  <h2 id={`${id}-voice`} tabIndex={-1}>
-                    Voice & audio
-                  </h2>
-                  <VoiceSettings onBusyChange={setVoiceBusy} />
-                </section>
-                <section
-                  className="settings-category settings-memory"
-                  aria-labelledby={`${id}-memory`}
-                  hidden={section !== 'memory'}
-                >
-                  <Memory
-                    headingId={`${id}-memory`}
-                    onDone={() => requestExit(() => onOpenChange(false))}
-                    onOpenSource={source}
-                    initialView={
-                      memorySourceView.current?.ownerId === account.user.id
-                        ? memorySourceView.current.view
-                        : undefined
-                    }
-                    onOpenSkills={() => {
-                      onSection('Skills');
-                      setSkillImport((count) => count + 1);
-                    }}
-                  />
-                </section>
-                <section
-                  className="settings-category settings-memory"
-                  aria-labelledby={`${id}-skills`}
-                  hidden={section !== 'skills'}
-                >
-                  <h2 id={`${id}-skills`} tabIndex={-1}>
-                    Skills
-                  </h2>
-                  <Memory
-                    section="skills"
-                    importRequest={skillImport}
-                    onDone={() => requestExit(() => onOpenChange(false))}
-                  />
-                </section>
-                <section
-                  className="settings-category"
-                  aria-labelledby={`${id}-computer`}
-                  hidden={section !== 'computer'}
-                >
-                  <ComputerUseSettings hidden={section !== 'computer'} titleId={`${id}-computer`} />
-                </section>
-                {pagesVisited && (
-                  <Suspense fallback={null}>
-                    {(['usage', 'vault'] as const).map((page) => (
-                      <section
-                        key={page}
-                        className="settings-category settings-page"
-                        aria-labelledby={`${id}-${page}`}
-                        hidden={section !== page}
-                      >
-                        {page === 'usage' ? (
-                          <Usage hidden={section !== 'usage'} titleId={`${id}-usage`} />
-                        ) : (
-                          <>
-                            <h2 id={`${id}-vault`} tabIndex={-1}>
-                              Vault
-                            </h2>
-                            <Vault hidden={section !== 'vault'} />
-                          </>
-                        )}
-                      </section>
-                    ))}
-                  </Suspense>
-                )}
-                <section
-                  className="settings-category settings-privacy"
-                  aria-labelledby={`${id}-privacy`}
-                  hidden={section !== 'privacy'}
-                >
-                  <h2 id={`${id}-privacy`} tabIndex={-1}>
-                    Privacy & data
-                  </h2>
-                  <DataSharing
-                    className="text-link settings-data-sharing"
-                    usage={account.usageData}
-                    traces={account.traces}
-                  />
-                  <section className="account-region">
-                    <SettingRow
-                      label="Share usage data"
-                      description="Help improve Nod by sharing how you use the app, your onboarding answers, and your email if you gave it. Chat messages and screen recordings are excluded."
-                    >
-                      <Switch
-                        checked={account.usageData}
-                        readOnly={account.saving}
-                        aria-label="Share usage data"
-                        onCheckedChange={(usageData) => {
-                          setPrivacyError('');
-                          void account.onUsageData(usageData).catch((cause) => {
-                            if (active.current) setPrivacyError(errorMessage(cause));
-                          });
-                        }}
-                      />
-                    </SettingRow>
-                  </section>
-                  {account.traces !== undefined && (
-                    <section className="account-region">
-                      <SettingRow
-                        label="Share conversation traces"
-                        description="Help improve replies. Kept for 14 days. Never used to train AI models."
-                      >
-                        <Switch
-                          checked={account.traces}
-                          readOnly={account.saving}
-                          aria-label="Share conversation traces"
-                          onCheckedChange={(traces) => {
-                            setPrivacyError('');
-                            void account.onTraces(traces).catch((cause) => {
-                              if (active.current) setPrivacyError(errorMessage(cause));
-                            });
-                          }}
-                        />
-                      </SettingRow>
-                    </section>
-                  )}
-                  {account.analyticsId && (
-                    <section className="account-region">
-                      <SettingRow
-                        label={remoteDesktop ? 'Server Analytics ID' : 'Analytics ID'}
-                        description={
-                          <>
-                            To request deletion of your usage data or conversation traces, send this
-                            ID, and your email if you shared it, to{' '}
-                            <a href="mailto:privacy@n8n.io">privacy@n8n.io</a>.{' '}
-                            {remoteDesktop
-                              ? 'Also include your Desktop Analytics ID (from Nod → Copy Desktop Analytics ID in the menu bar) to remove desktop app events.'
-                              : 'Copy your ID before clearing local data. Clearing it also removes your ID.'}
-                          </>
-                        }
-                      >
-                        <Button
-                          variant="secondary"
-                          onClick={() => {
-                            setPrivacyError('');
-                            const id = account.analyticsId!;
-                            const copy = navigator.clipboard?.writeText(id);
-                            if (!copy) {
-                              setPrivacyError(`Copy is not available here. Your ID is ${id}`);
-                              return;
-                            }
-                            void copy.then(
-                              () => {
-                                if (active.current) setAnalyticsIdCopied(true);
-                              },
-                              (cause) => {
-                                if (active.current)
-                                  setPrivacyError(
-                                    `Could not copy your ID: ${errorMessage(cause)} Your ID is ${id}`,
-                                  );
-                              },
-                            );
-                          }}
-                        >
-                          {analyticsIdCopied ? (
-                            <CheckIcon size="sm" aria-hidden="true" />
-                          ) : (
-                            <CopyIcon size="sm" aria-hidden="true" />
-                          )}
-                          {analyticsIdCopied ? 'Copied' : 'Copy ID'}
-                        </Button>
-                      </SettingRow>
-                    </section>
-                  )}
-                  <LocalFilesSettings />
-                  {account.onToolOutputRetention && (
-                    <ToolOutputRetention
-                      days={account.toolOutputRetentionDays ?? 0}
-                      disabled={account.saving}
-                      onSave={account.onToolOutputRetention}
-                    />
-                  )}
-                  {desktopRuntimeAvailable() && (
-                    <section className="account-region">
-                      <SettingRow
-                        label="Remove all data"
-                        description="Erase the data on this computer, including your Analytics ID, and start setup again."
-                      >
-                        <Button
-                          variant="destructive"
-                          disabled={busy}
-                          onClick={() =>
-                            requestExit(() => {
-                              setRemoving(true);
-                              setPrivacyError('');
-                              void removeDesktopData()
-                                .catch((cause) => {
-                                  if (active.current) setPrivacyError(errorMessage(cause));
-                                })
-                                .finally(() => {
-                                  if (active.current) setRemoving(false);
-                                });
-                            })
-                          }
-                        >
-                          Remove all data
-                        </Button>
-                      </SettingRow>
-                    </section>
-                  )}
-                  {privacyError && <Notice>{privacyError}</Notice>}
-                </section>
+                <SettingsSections id={id} section={section} panel={panel} />
               </div>
             </div>
             {(footerChanges.length > 0 || error) && (

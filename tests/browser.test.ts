@@ -11369,7 +11369,8 @@ const { configureAnalytics, capturePageview } = await import('./src/web/lib/anal
       const frames = () => act(async () => new Promise(resolve => setTimeout(resolve, 60)));
       try {
         await show('General');
-        await settle(() => document.querySelector('.memory-panel'));
+        await settle(() => document.querySelector('[aria-labelledby$="-theme"]'));
+        assert.equal(document.querySelector('.memory-panel'), null);
         assert.deepEqual(settings(), ['general']);
         for (const [label, tab] of sections.slice(1)) {
           await show(label);
@@ -11380,6 +11381,7 @@ const { configureAnalytics, capturePageview } = await import('./src/web/lib/anal
         await frames();
         assert.equal(settings().length, 8);
         assert.deepEqual([...document.querySelectorAll('.settings-category:not([hidden]) > h2')].map(heading => heading.textContent), ['Privacy & data']);
+        await settle(() => document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]'));
         const retentionTrigger = document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]');
         assert.ok(retentionTrigger, 'Expected Automatically delete tool outputs dropdown');
         assert.match(retentionTrigger.textContent ?? '', /Never/);
@@ -11771,10 +11773,14 @@ const { configureAnalytics } = await import('./src/web/lib/analytics.ts');
         assert.equal(document.querySelector('.settings-save-bar'), null);
       };
       try {
-        await act(async () => root.render(createElement(AccountSettings, {
-          account, open: true, initialTab: 'General', openRequest: 0, onOpenChange() {},
-        })));
-        await settle();
+        const show = async (initialTab, ready) => {
+          await act(async () => root.render(createElement(AccountSettings, {
+            account, open: true, initialTab, openRequest: 0, onOpenChange() {},
+          })));
+          for (let at = 0; at < 200 && !ready(); at++) await settle();
+          assert.ok(ready());
+        };
+        await show('General', () => document.querySelector('[role="combobox"][aria-labelledby$="-clock"]'));
         const preparation = () => [...document.querySelectorAll('[role="switch"]')]
           .find(element => document.getElementById(element.getAttribute('aria-labelledby'))?.textContent === 'Proactive work');
         assert.equal(preparation().getAttribute('aria-checked'), 'false');
@@ -11782,6 +11788,7 @@ const { configureAnalytics } = await import('./src/web/lib/analytics.ts');
         await save();
         assert.equal(preferences.proactivePaused, false);
         assert.equal(preparation().getAttribute('aria-checked'), 'true');
+        await show('Notifications', () => field('From'));
         assert.equal(time('From'), '22:00');
         await type('From', '21:35', 'Enter');
         await save();
@@ -11937,13 +11944,19 @@ const { configureAnalytics } = await import('./src/web/lib/analytics.ts');
       const save = () => click(button('Save changes', document.querySelector('.settings-save-bar')));
       const discard = () => click(button('Discard', document.querySelector('.settings-save-bar')));
       try {
-        await act(async () => root.render(createElement(AccountSettings, {
-          account, open: true, initialTab: 'General', openRequest: 0, onOpenChange() {},
-          onReplayOnboarding() { replays += 1; },
-        })));
-        await settle();
+        const show = async (initialTab, ready) => {
+          await act(async () => root.render(createElement(AccountSettings, {
+            account, open: true, initialTab, openRequest: 0, onOpenChange() {},
+            onReplayOnboarding() { replays += 1; },
+          })));
+          for (let at = 0; at < 200 && !ready(); at++) await settle();
+          assert.ok(ready());
+        };
+        await show('General', () => button('Replay'));
+        await show('Memory', () => document.querySelector('.memory-panel'));
         await click(button('Open', document.querySelector('.settings-memory')));
         await click(document.querySelector('.memory-row'));
+        for (let at = 0; at < 200 && !document.querySelector('.memory-detail'); at++) await settle();
         await editNote('Synthetic first edit');
         failMemory = true;
         await save();

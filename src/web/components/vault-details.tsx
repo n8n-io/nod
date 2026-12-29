@@ -11,13 +11,18 @@ import { api, ApiError } from '../lib/api';
 import { originLabel, suggestLoginName } from '../lib/vault-name';
 import {
   clearVaultSecret,
-  formatCardExpiry,
   parseCardExpiry,
   VaultFields,
   type VaultSecretName,
 } from './vault-item-form';
 import { useSettingsDraft } from './settings-drafts';
-import { VaultBackButton, VaultEntryIcon, VaultSurface, VaultTitle } from './vault-surface';
+import {
+  VaultBackButton,
+  VaultEntryIcon,
+  VaultSurface,
+  VaultTitle,
+  formatCardExpiry,
+} from './vault-surface';
 import { Button } from '../ui/button';
 import {
   AlertDialog,

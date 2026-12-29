@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   artifactSorts,
   artifactTypes,
@@ -8,10 +8,9 @@ import {
 import type { Artifact, ArtifactEntry, ArtifactVersion } from '../../shared/contracts';
 import type { Bot } from '../lib/bots';
 import { ActionMenu, ActionMenuItem, ActionMenuRadioItem } from '../ui/action-menu';
-import { useArtifactDrawer } from '../components/artifact-context';
+import { AttachTargets, useArtifactDrawer } from '../components/artifact-context';
 import { ArtifactWorkspace } from '../components/artifact-workspace';
-import { AttachTargets } from '../components/file-actions';
-import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
+import { DataThumbnail, thumbnailKinds, type DataKind } from '../components/data-thumbnail';
 import { FileGlyph } from '../components/attachment-glyph';
 import type { ImagePreview } from '../components/attachment-images';
 import { DotsThreeIcon, GridFourIcon, ListBulletsIcon, FilterIcon, TrashIcon } from '../ui/icons';
@@ -31,9 +30,6 @@ import { formatDateTime, useDateFormat } from '../lib/date-format';
 import { navigate } from '../lib/navigation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import './artifacts.css';
-import '../components/artifact-preview.css';
-
-type ThumbnailKind = ComponentProps<typeof DataThumbnail>['kind'];
 
 const typeLabels: Record<ArtifactType, string> = {
   docs: 'Docs',
@@ -118,7 +114,7 @@ function ArtifactCards({
                     <img src={entry.artifact.url} alt="" loading="lazy" decoding="async" />
                   </span>
                 ) : kind && thumbnailKinds.has(kind) ? (
-                  <DataThumbnail item={entry.artifact} kind={kind as ThumbnailKind} wide />
+                  <DataThumbnail item={entry.artifact} kind={kind as DataKind} wide />
                 ) : (
                   <span className="artifacts-card-blank" aria-hidden="true">
                     <FileGlyph
