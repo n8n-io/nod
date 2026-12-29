@@ -9,6 +9,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTimeout } from '../../hooks/use-timeout';
+import { useWindowEvent } from '../../hooks/use-window-event';
 import { ArrowUpRightIcon, CheckIcon, CopyIcon } from '../../ui/icons';
 import type { AccountControls, AccountTab } from '../../components/account-menu';
 import { Switch } from '../../ui/switch';
@@ -94,11 +96,7 @@ export function AccountSettings({
   const [skillImport, setSkillImport] = useState(0);
   const [pagesVisited, setPagesVisited] = useState(false);
   if (!pagesVisited && (section === 'usage' || section === 'vault')) setPagesVisited(true);
-  useEffect(() => {
-    if (!analyticsIdCopied) return;
-    const timer = setTimeout(() => setAnalyticsIdCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [analyticsIdCopied]);
+  useTimeout(() => setAnalyticsIdCopied(false), analyticsIdCopied ? 2000 : null);
   const content = useRef<HTMLDivElement | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const exitAction = useRef<(() => void) | null>(null);
@@ -158,17 +156,13 @@ export function AccountSettings({
       return false;
     });
   }, [open, requestExit]);
-  useEffect(() => {
-    const unload = (event: BeforeUnloadEvent) => {
-      if (
-        open &&
-        (current.current.busy || current.current.drafts.some((draft) => draft.changes.length))
-      )
-        event.preventDefault();
-    };
-    window.addEventListener('beforeunload', unload);
-    return () => window.removeEventListener('beforeunload', unload);
-  }, [open]);
+  useWindowEvent('beforeunload', (event) => {
+    if (
+      open &&
+      (current.current.busy || current.current.drafts.some((draft) => draft.changes.length))
+    )
+      event.preventDefault();
+  });
   useLayoutEffect(() => {
     if (!open) {
       setReview(false);

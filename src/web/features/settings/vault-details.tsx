@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useFocusWhen } from '../../hooks/use-focus-when';
 import { CopyIcon, EyeIcon, EyeSlashIcon } from '../../ui/icons';
 import type {
   VaultEntry,
@@ -186,13 +187,13 @@ export function VaultDetails({
     else deleteTrigger.current?.focus();
   }, [deleting]);
 
-  useEffect(() => {
-    if (editing) editForm.current?.querySelector<HTMLInputElement>('input[name="label"]')?.focus();
-  }, [editing]);
-
-  useEffect(() => {
-    if (formRevision) bar.current?.querySelector<HTMLButtonElement>('[data-vault-edit]')?.focus();
-  }, [formRevision]);
+  useFocusWhen(() => editForm.current?.querySelector<HTMLElement>('input[name="label"]'), editing);
+  useFocusWhen(
+    () => bar.current?.querySelector<HTMLElement>('[data-vault-edit]'),
+    Boolean(formRevision),
+    false,
+    formRevision,
+  );
 
   function discardChanges() {
     hideSecrets();

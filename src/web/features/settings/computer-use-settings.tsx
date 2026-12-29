@@ -12,6 +12,7 @@ import { Button, ButtonLink } from '../../ui/button';
 import { Notice } from '../../ui/notice';
 import { apiWrite, errorMessage } from '../../lib/api';
 import { usePageData } from '../../hooks/use-page-data';
+import { useWindowEvent } from '../../hooks/use-window-event';
 import {
   computerKeptOutNamesSchema,
   computerUseStatusSchema,
@@ -60,13 +61,9 @@ export function ComputerUseSettings({ hidden, titleId }: { hidden: boolean; titl
   const shown = useRef(view);
   const computer = useStatus();
   const chrome = useChromeBrowser();
-  useEffect(() => {
-    const update = () => {
-      if (window.location.pathname === page) setView(currentView());
-    };
-    window.addEventListener('popstate', update);
-    return () => window.removeEventListener('popstate', update);
-  }, []);
+  useWindowEvent('popstate', () => {
+    if (window.location.pathname === page) setView(currentView());
+  });
   useEffect(() => {
     const previous = shown.current;
     if (previous === view) return;

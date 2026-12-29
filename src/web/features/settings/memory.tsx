@@ -63,6 +63,7 @@ import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import Select from '../../ui/select';
 import { SettingRow } from '../../ui/setting-row';
+import { useFocusWhen } from '../../hooks/use-focus-when';
 import { useHistoryEntry } from '../../hooks/use-history-entry';
 import { usePageData } from '../../hooks/use-page-data';
 import { api, ApiError, errorMessage } from '../../lib/api';
@@ -331,9 +332,7 @@ function NoteDetail({
     onDirtyChange?.(dirty || busy);
     return () => onDirtyChange?.(false);
   }, [dirty, busy, onDirtyChange]);
-  useEffect(() => {
-    if (mode === 'edit') form.current?.querySelector('textarea')?.focus();
-  }, [mode]);
+  useFocusWhen(() => form.current?.querySelector('textarea'), mode === 'edit');
   function discard() {
     if (busyRef.current) return;
     setText(latest.current.note.text);
