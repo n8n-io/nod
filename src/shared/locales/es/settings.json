@@ -561,7 +561,8 @@
     "sort": "Ordenar",
     "showOneType": "Mostrar un tipo",
     "emptyBody": "Aquí se guarda cada archivo que Nod comparte, con cada versión: páginas, documentos, presentaciones, hojas de cálculo e imágenes.",
-    "options": "Opciones"
+    "options": "Opciones",
+    "sortTitleAZ": "Título, de la A a la Z"
   },
   "memory": {
     "download": "Descargar",

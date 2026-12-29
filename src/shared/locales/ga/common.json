@@ -957,7 +957,8 @@
     "loadingPreview": "Réamhamharc á lódáil",
     "pages": "{count, plural, one {# leathanach} other {# leathanach} two {# leathanach} few {# leathanach} many {# leathanach}}",
     "page": "Leathanach",
-    "previewUnavailable": "Réamhamharc neamhfháilteach"
+    "previewUnavailable": "Réamhamharc neamhfháilteach",
+    "audio": "Fuaim"
   },
   "chatUnread": {
     "historyStalled": "Níor tháinig an stair teachtaireachtaí ar aghaidh.",

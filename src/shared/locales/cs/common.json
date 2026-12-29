@@ -957,7 +957,8 @@
     "loadingPreview": "Načítání náhledu",
     "pages": "{count, plural, one {# stránka} few {# stránky} other {# stránek}}",
     "page": "Stránka",
-    "previewUnavailable": "Náhled není k dispozici"
+    "previewUnavailable": "Náhled není k dispozici",
+    "audio": "Audio"
   },
   "chatUnread": {
     "historyStalled": "Historie zpráv se neposunula.",

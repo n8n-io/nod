@@ -957,7 +957,8 @@
     "loadingPreview": "Notiek priekšskatījuma ielāde",
     "pages": "{count, plural, one {# lapa} other {# lapas} zero {# lapas}}",
     "page": "Lapa",
-    "previewUnavailable": "Priekšskatījums nav pieejams"
+    "previewUnavailable": "Priekšskatījums nav pieejams",
+    "audio": "Audio"
   },
   "chatUnread": {
     "historyStalled": "Ziņojumu vēsture netika virzīta uz priekšu.",

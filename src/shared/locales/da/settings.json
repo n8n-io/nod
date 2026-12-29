@@ -561,7 +561,8 @@
     "sort": "Sortér",
     "showOneType": "Vis én type",
     "emptyBody": "Hver fil Nod deler, opbevares her, med hver version: sider, dokumenter, præsentationer, regneark og billeder.",
-    "options": "Valgmuligheder"
+    "options": "Valgmuligheder",
+    "sortTitleAZ": "Titel, A til Z"
   },
   "memory": {
     "download": "Download",

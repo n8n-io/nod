@@ -957,7 +957,8 @@
     "loadingPreview": "Eelvaate laadimine",
     "pages": "{count, plural, one {# leht} other {# lehte}}",
     "page": "Leht",
-    "previewUnavailable": "Eelvaade pole saadaval"
+    "previewUnavailable": "Eelvaade pole saadaval",
+    "audio": "Helifail"
   },
   "chatUnread": {
     "historyStalled": "Sõnumite ajalugu ei liikunud edasi.",

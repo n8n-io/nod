@@ -957,7 +957,8 @@
     "loadingPreview": "Voorbeeld laden",
     "pages": "{count, plural, one {# pagina} other {# pagina’s}}",
     "page": "Pagina",
-    "previewUnavailable": "Voorbeeld niet beschikbaar"
+    "previewUnavailable": "Voorbeeld niet beschikbaar",
+    "audio": "Audio"
   },
   "chatUnread": {
     "historyStalled": "De berichtengeschiedenis is niet bijgewerkt.",

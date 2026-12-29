@@ -58,7 +58,7 @@ function EmptyState({ children }: { children: string }) {
 const sortLabels: Record<ArtifactSort, string> = {
   newest: 'settings:artifacts.sortNewest',
   oldest: 'settings:artifacts.sortOldest',
-  title: 'Title, A to Z',
+  title: 'settings:artifacts.sortTitleAZ',
 };
 
 interface ArtifactList {
@@ -90,7 +90,7 @@ function ArtifactCards({
         `/api/artifacts/${entry.id}/versions`,
       );
       if (request !== opening.current) return;
-      if (!versions.length) throw new Error('The artifact has no versions.');
+      if (!versions.length) throw new Error(t('settings:artifacts.openFailed'));
       onVersions(entry, versions);
       drawer.open(versions[0].artifact.id);
     } catch {
@@ -136,11 +136,11 @@ function ArtifactCards({
                   <span className="artifacts-card-title">{entry.title}</span>
                   <span className="artifacts-card-meta">
                     {kind === 'audio'
-                      ? 'Audio'
+                      ? t('common:attachment.audio')
                       : kind === 'video'
-                        ? 'Video'
+                        ? t('common:attachment.video')
                         : t(typeLabelKeys[entry.type])}{' '}
-                    · Version {entry.version} ·{' '}
+                    · {t('settings:artifacts.version', { version: entry.version })} ·{' '}
                     <time dateTime={entry.createdAt}>
                       {formatDateTime(entry.createdAt, format)}
                     </time>
@@ -148,7 +148,7 @@ function ArtifactCards({
                 </span>
               </button>
               <ActionMenu
-                label={`Options for ${entry.title}`}
+                label={t('settings:artifacts.optionsFor', { title: entry.title })}
                 trigger={
                   <Button
                     variant="ghost"
@@ -182,8 +182,7 @@ export function Artifacts({
   onAttach?(artifact: Artifact, botId?: string): void;
 }) {
   const { t } = useTranslation('common');
-  const sortLabel = (value: ArtifactSort) =>
-    value === 'title' ? sortLabels[value] : t(sortLabels[value]);
+  const sortLabel = (value: ArtifactSort) => t(sortLabels[value]);
 
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -258,7 +257,10 @@ export function Artifacts({
   const files: ImagePreview[] = (opened?.versions ?? []).map(({ version, artifact }, index) => ({
     id: artifact.id,
     url: artifact.url,
-    name: `${opened!.entry.title} (version ${version})${/\.(?:n8n\.json|tar\.gz|[a-z0-9]{1,10})$/i.exec(artifact.name)?.[0] ?? ''}`,
+    name: `${t('settings:artifacts.versionedName', {
+      title: opened!.entry.title,
+      version,
+    })}${/\.(?:n8n\.json|tar\.gz|[a-z0-9]{1,10})$/i.exec(artifact.name)?.[0] ?? ''}`,
     size: artifact.size,
     mimeType: artifact.mimeType,
     version: artifact.version,
@@ -347,7 +349,11 @@ export function Artifacts({
             <ActionMenu
               label={t('settings:artifacts.sort')}
               trigger={
-                <Button variant="ghost" square title={`Sort: ${sortLabel(sort)}`}>
+                <Button
+                  variant="ghost"
+                  square
+                  title={t('settings:artifacts.sortTitle', { label: sortLabel(sort) })}
+                >
                   <FilterIcon />
                 </Button>
               }
@@ -408,15 +414,13 @@ export function Artifacts({
                 <Loading label={t('settings:artifacts.loading')} />
               </div>
             ) : !shown.length && search ? (
-              <EmptyState>{`Nothing matches “${search}”.`}</EmptyState>
+              <EmptyState>{t('settings:artifacts.noMatches', { query: search })}</EmptyState>
             ) : !shown.length && type ? (
               <EmptyState>
                 {t('settings:artifacts.noneInType', { type: t(typeLabelKeys[type]) })}
               </EmptyState>
             ) : !shown.length ? (
-              <EmptyState>
-                No artifacts yet. Every file Nod shares is kept here, with every version.
-              </EmptyState>
+              <EmptyState>{`${t('settings:artifacts.emptyTitle')}. ${t('settings:artifacts.emptyBody')}`}</EmptyState>
             ) : (
               <>
                 <ArtifactCards
@@ -450,7 +454,9 @@ export function Artifacts({
         }}
       >
         <DialogContent>
-          <DialogTitle>Delete {deleting?.title}?</DialogTitle>
+          <DialogTitle>
+            {t('settings:artifacts.deleteTitle', { title: deleting?.title })}
+          </DialogTitle>
           <p className="field-hint">{t('settings:artifacts.deleteBody')}</p>
           {deleteError && <Notice>{deleteError}</Notice>}
           <DialogActions>

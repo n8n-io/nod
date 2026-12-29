@@ -957,7 +957,8 @@
     "loadingPreview": "Vorschau wird geladen",
     "pages": "{count, plural, one {# Seite} other {# Seiten}}",
     "page": "Seite",
-    "previewUnavailable": "Vorschau nicht verfügbar"
+    "previewUnavailable": "Vorschau nicht verfügbar",
+    "audio": "Audio"
   },
   "chatUnread": {
     "historyStalled": "Der Nachrichtenverlauf wurde nicht weiter aktualisiert.",

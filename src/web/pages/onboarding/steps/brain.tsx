@@ -316,7 +316,7 @@ function Waiting({ c }: { c: Connect }) {
             <button type="button" className="text-link" onClick={c.flow.reopen}>
               {t('common:onboarding.brain.openAgain')}
             </button>{' '}
-            or paste the address your browser ended up on.
+            {t('common:onboarding.brain.orPasteAddress')}
           </p>
           <form
             className="ob-brain-row"
@@ -570,15 +570,22 @@ function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
   return (
     <div className="ob-brain-alternative" data-analytics-private>
       <p className="ob-brain-note">
-        {model.name} answered with this {source.method === 'api_key' ? 'key' : 'connection'}.
+        {t('common:onboarding.brain.answeredWith', {
+          model: model.name,
+          via: t(
+            source.method === 'api_key'
+              ? 'common:onboarding.brain.viaKey'
+              : 'common:onboarding.brain.viaConnection',
+          ),
+        })}
         {source.provider === 'google' && (
           <>
             {' '}
-            If your project uses Google’s free tier,{' '}
+            {t('common:onboarding.brain.googleFreeTierLead')}{' '}
             <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
               {t('common:onboarding.brain.googleFreeTierLink')}
             </a>{' '}
-            apply.
+            {t('common:onboarding.brain.googleFreeTierTail')}
           </>
         )}
       </p>
@@ -598,7 +605,7 @@ function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
           });
         }}
       >
-        Use {model.name}
+        {t('common:onboarding.brain.useModel', { model: model.name })}
       </Button>
     </div>
   );
@@ -672,7 +679,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
           }
         >
           {c.models.busy && <CircleNotchIcon className="spin" aria-hidden="true" />}
-          Load models
+          {t('common:onboarding.brain.loadModels')}
         </Button>
       )}
       {(source.status === 'loading' || missing) && (
@@ -911,8 +918,9 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
           <>
             {c.expired && (
               <p className="ob-brain-expired">
-                Your {modelSource(c.expired)} connection for{' '}
-                <span data-analytics-private>{c.expired.label}</span> needs attention.{' '}
+                {t('common:onboarding.brain.expiredLead', { source: modelSource(c.expired) })}{' '}
+                <span data-analytics-private>{c.expired.label}</span>{' '}
+                {t('common:onboarding.brain.expiredNeedsAttention')}{' '}
                 {c.expired.issue?.reason ? (
                   <>
                     <span data-analytics-private>{c.expired.issue.reason}</span>{' '}

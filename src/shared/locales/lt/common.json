@@ -957,7 +957,8 @@
     "loadingPreview": "Įkeliama peržiūra",
     "pages": "{count, plural, one {# puslapis} few {# puslapiai} other {# puslapių}}",
     "page": "Puslapis",
-    "previewUnavailable": "Peržiūra nepasiekiama"
+    "previewUnavailable": "Peržiūra nepasiekiama",
+    "audio": "Garsas"
   },
   "chatUnread": {
     "historyStalled": "Žinučių istorija nepasistūmėjo.",

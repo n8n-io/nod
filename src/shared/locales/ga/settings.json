@@ -561,7 +561,8 @@
     "sort": "Socraigh",
     "showOneType": "Taispeáin cineál amháin",
     "emptyBody": "Coimeádtar gach comhad a roinneann Nod anseo, le gach leagan: leathanaigh, doiciméid, taispeántais, bileoga agus íomhánna.",
-    "options": "Roghanna"
+    "options": "Roghanna",
+    "sortTitleAZ": "Teideal, A go Z"
   },
   "memory": {
     "download": "Íoslódáil",

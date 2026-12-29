@@ -957,7 +957,8 @@
     "loadingPreview": "Nalaganje predogleda",
     "pages": "{count, plural, one {# stran} two {# strani} few {# strani} other {# strani}}",
     "page": "Stran",
-    "previewUnavailable": "Predogled ni na voljo"
+    "previewUnavailable": "Predogled ni na voljo",
+    "audio": "Zvok"
   },
   "chatUnread": {
     "historyStalled": "Zgodovina sporočil se ni premaknila naprej.",

@@ -957,7 +957,8 @@
     "loadingPreview": "טוען תצוגה מקדימה",
     "pages": "{count, plural, one {# עמוד} other {# עמודים} two {# עמודים}}",
     "page": "עמוד",
-    "previewUnavailable": "התצוגה המקדימה אינה זמינה"
+    "previewUnavailable": "התצוגה המקדימה אינה זמינה",
+    "audio": "אודיו"
   },
   "chatUnread": {
     "historyStalled": "היסטוריית ההודעות לא התקדמה.",

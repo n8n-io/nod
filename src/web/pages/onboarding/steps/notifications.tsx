@@ -158,7 +158,8 @@ function NotificationsStep({
             {choice.on
               ? t('common:onboarding.notifications.onNote')
               : t('common:onboarding.notifications.noSound')}
-            {choice.tab && ' Keep this tab open.'} Change it anytime in Settings.
+            {choice.tab && t('common:onboarding.notifications.keepTab')}{' '}
+            {t('common:onboarding.notifications.settingsNote')}
           </p>
         )}
       </Rise>

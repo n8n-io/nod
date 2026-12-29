@@ -486,14 +486,13 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
             ? [
                 <Bubble>
                   <strong>{t('common:onboarding.about.intro')}</strong>
-                  {usageShared &&
-                    ' I also share your answers with the Nod team to improve Nod. You can turn that off in Settings.'}
+                  {usageShared && t('common:onboarding.about.introShared')}
                 </Bubble>,
               ]
             : []),
           <Bubble>
             <strong>{t(promptKeys[question])}</strong>
-            {(question === 'roles' || question === 'jobs') && ' Pick as many as you like.'}
+            {(question === 'roles' || question === 'jobs') && t('common:onboarding.about.pickMany')}
           </Bubble>,
         ]}
       />,

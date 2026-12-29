@@ -561,7 +561,8 @@
     "sort": "Zoradiť",
     "showOneType": "Zobraziť jeden typ",
     "emptyBody": "Každý súbor, ktorý Nod zdieľa, sa tu uchováva so všetkými verziami: stránky, dokumenty, prezentácie, tabuľky a obrázky.",
-    "options": "Možnosti"
+    "options": "Možnosti",
+    "sortTitleAZ": "Názov, od A po Z"
   },
   "memory": {
     "download": "Stiahnuť",

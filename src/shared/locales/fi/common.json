@@ -957,7 +957,8 @@
     "loadingPreview": "Ladataan esikatselua",
     "pages": "{count, plural, one {# sivu} other {# sivua}}",
     "page": "Sivu",
-    "previewUnavailable": "Esikatselu ei ole käytettävissä"
+    "previewUnavailable": "Esikatselu ei ole käytettävissä",
+    "audio": "Ääni"
   },
   "chatUnread": {
     "historyStalled": "Viestihistoria ei edennyt.",

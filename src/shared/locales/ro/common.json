@@ -957,7 +957,8 @@
     "loadingPreview": "Se încarcă previzualizarea",
     "pages": "{count, plural, one {# pagină} other {# pagini} few {# pagini}}",
     "page": "Pagină",
-    "previewUnavailable": "Previzualizarea nu este disponibilă"
+    "previewUnavailable": "Previzualizarea nu este disponibilă",
+    "audio": "Audio"
   },
   "chatUnread": {
     "historyStalled": "Istoricul mesajelor nu a avansat.",

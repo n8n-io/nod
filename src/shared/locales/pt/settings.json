@@ -561,7 +561,8 @@
     "sort": "Ordenar",
     "showOneType": "Mostrar um tipo",
     "emptyBody": "Cada ficheiro que o Nod partilha é guardado aqui, com todas as versões: páginas, documentos, apresentações, folhas de cálculo e imagens.",
-    "options": "Opções"
+    "options": "Opções",
+    "sortTitleAZ": "Título, de A a Z"
   },
   "memory": {
     "download": "Descarregar",

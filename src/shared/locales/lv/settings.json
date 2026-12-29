@@ -561,7 +561,8 @@
     "sort": "Kārtot",
     "showOneType": "Rādīt vienu veidu",
     "emptyBody": "Katrs fails, ko Nod kopīgo, tiek glabāts šeit ar katru versiju: lapas, dokumenti, prezentācijas, izklājlapas un attēli.",
-    "options": "Iespējas"
+    "options": "Iespējas",
+    "sortTitleAZ": "Nosaukums, no A līdz Z"
   },
   "memory": {
     "download": "Lejupielādēt",

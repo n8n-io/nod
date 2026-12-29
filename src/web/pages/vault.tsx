@@ -25,7 +25,7 @@ import { SearchField } from '../ui/search-field';
 import { FilterChips } from '../ui/filter-chips';
 import './usage.css';
 import '../components/vault-details.css';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
 
 const kinds = [
@@ -285,7 +285,9 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
         {!pageMode && empty && (
           <div className="vault-empty">
             <VaultIcon size="xl" aria-hidden="true" />
-            <p>No logins or cards yet. Add one so Nod can sign in or pay when a task needs it.</p>
+            <p>
+              <Trans i18nKey="vault:empty" components={{ 0: <span />, 1: <span /> }} />
+            </p>
           </div>
         )}
         {!pageMode && !empty && (
@@ -314,7 +316,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               items.length > 0 && (
                 <p className="vault-no-results">
                   {search
-                    ? `No items match “${query.trim()}”.`
+                    ? t('vault:noMatches', { query: query.trim() })
                     : kind === 'card'
                       ? t('vault:noPaymentCards')
                       : t('vault:noLogins')}

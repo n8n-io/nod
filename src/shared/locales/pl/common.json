@@ -957,7 +957,8 @@
     "loadingPreview": "Wczytywanie podglądu",
     "pages": "{count, plural, one {# strona} few {# strony} many {# stron} other {# strony}}",
     "page": "Strona",
-    "previewUnavailable": "Podgląd niedostępny"
+    "previewUnavailable": "Podgląd niedostępny",
+    "audio": "Audio"
   },
   "chatUnread": {
     "historyStalled": "Historia wiadomości nie posunęła się do przodu.",

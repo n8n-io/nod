@@ -561,7 +561,8 @@
     "sort": "Lajittele",
     "showOneType": "Näytä yksi tyyppi",
     "emptyBody": "Jokainen Nodin jakama tiedosto säilytetään täällä kaikkine versioineen: sivut, dokumentit, esitykset, taulukot ja kuvat.",
-    "options": "Vaihtoehdot"
+    "options": "Vaihtoehdot",
+    "sortTitleAZ": "Otsikko, A–Z"
   },
   "memory": {
     "download": "Lataa",

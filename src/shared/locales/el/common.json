@@ -957,7 +957,8 @@
     "loadingPreview": "Φόρτωση προεπισκόπησης",
     "pages": "{count, plural, one {# σελίδα} other {# σελίδες}}",
     "page": "Σελίδα",
-    "previewUnavailable": "Η προεπισκόπηση δεν είναι διαθέσιμη"
+    "previewUnavailable": "Η προεπισκόπηση δεν είναι διαθέσιμη",
+    "audio": "Ήχος"
   },
   "chatUnread": {
     "historyStalled": "Το ιστορικό μηνυμάτων δεν προχώρησε.",

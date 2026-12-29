@@ -561,7 +561,8 @@
     "sort": "Rūšiuoti",
     "showOneType": "Rodyti vieną tipą",
     "emptyBody": "Kiekvienas Nod bendrinamas failas saugomas čia su visomis versijomis: puslapiai, dokumentai, pateiktys, skaičiuoklės ir paveikslėliai.",
-    "options": "Parinktys"
+    "options": "Parinktys",
+    "sortTitleAZ": "Pavadinimas, nuo A iki Z"
   },
   "memory": {
     "download": "Atsisiųsti",

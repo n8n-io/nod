@@ -561,7 +561,8 @@
     "sort": "Järjesta",
     "showOneType": "Kuva ühte tüüpi",
     "emptyBody": "Iga fail, mida Nod jagab, hoitakse siin koos kõigi versioonidega: leheküljed, dokumendid, esitlused, arvutustabelid ja pildid.",
-    "options": "Valikud"
+    "options": "Valikud",
+    "sortTitleAZ": "Pealkiri, A kuni Z"
   },
   "memory": {
     "download": "Laadi alla",

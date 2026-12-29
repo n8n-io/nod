@@ -561,7 +561,8 @@
     "sort": "Trier",
     "showOneType": "Afficher un seul type",
     "emptyBody": "Chaque fichier partagé par Nod est conservé ici, avec toutes ses versions : pages, documents, présentations, tableurs et images.",
-    "options": "Possibilités"
+    "options": "Possibilités",
+    "sortTitleAZ": "Titre, de A à Z"
   },
   "memory": {
     "download": "Télécharger",

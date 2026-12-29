@@ -957,7 +957,8 @@
     "loadingPreview": "Indlæser forhåndsvisning",
     "pages": "{count, plural, one {# side} other {# sider}}",
     "page": "Side",
-    "previewUnavailable": "Forhåndsvisning ikke tilgængelig"
+    "previewUnavailable": "Forhåndsvisning ikke tilgængelig",
+    "audio": "Lyd"
   },
   "chatUnread": {
     "historyStalled": "Beskedhistorikken rykkede ikke videre.",

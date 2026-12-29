@@ -957,7 +957,8 @@
     "loadingPreview": "Läser in förhandsvisning",
     "pages": "{count, plural, one {# sida} other {# sidor}}",
     "page": "Sida",
-    "previewUnavailable": "Förhandsvisning inte tillgänglig"
+    "previewUnavailable": "Förhandsvisning inte tillgänglig",
+    "audio": "Ljud"
   },
   "chatUnread": {
     "historyStalled": "Meddelandehistoriken avancerade inte.",

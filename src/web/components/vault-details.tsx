@@ -99,7 +99,6 @@ export function VaultDetails({
   const actionGeneration = useRef(0);
   const isCard = entry.kind === 'card';
   const unreadable = 'unreadable' in entry && entry.unreadable === true;
-  const item = isCard ? 'card' : 'login';
   const identityName =
     details?.kind === 'login'
       ? (details.identifierLabel ?? t('vault:usernameOrEmail'))
@@ -340,7 +339,7 @@ export function VaultDetails({
       setDetails(null);
       onDeleted(entry.id);
     } catch {
-      if (current()) setError(`This ${item} could not be deleted. Try again.`);
+      if (current()) setError(isCard ? t('vault:deleteCardError') : t('vault:deleteLoginError'));
     } finally {
       if (current()) {
         saveRequest.current = null;
@@ -360,7 +359,7 @@ export function VaultDetails({
       generation === actionGeneration.current &&
       !request.signal.aborted &&
       !document.hidden;
-    const secretLabel = name === 'cardNumber' ? 'card number' : 'password';
+    const secretLabel = name === 'cardNumber' ? t('vault:cardNumber') : t('vault:password');
     setBusy({ action, name });
     setError('');
     setNotice('');
@@ -387,9 +386,7 @@ export function VaultDetails({
         await copying;
         if (current())
           setNotice(
-            action === 'identity'
-              ? `${identityName} copied.`
-              : `${secretLabel[0].toUpperCase()}${secretLabel.slice(1)} copied.`,
+            t('vault:copiedName', { name: action === 'identity' ? identityName : secretLabel }),
           );
       }
     } catch {
@@ -397,8 +394,10 @@ export function VaultDetails({
         setSecrets({});
         setError(
           action === 'show'
-            ? `The ${secretLabel} could not be shown. Try again.`
-            : i18n.t('vault:copyError'),
+            ? name === 'cardNumber'
+              ? t('vault:showCardNumberError')
+              : t('vault:showPasswordError')
+            : t('vault:copyError'),
         );
       }
     } finally {
@@ -415,7 +414,10 @@ export function VaultDetails({
     return (
       <>
         {value === undefined ? (
-          <span className="vault-password-mask" aria-label={`${label} hidden`}>
+          <span
+            className="vault-password-mask"
+            aria-label={t('vault:secretHidden', { name: label })}
+          >
             {mask}
           </span>
         ) : (
@@ -426,7 +428,9 @@ export function VaultDetails({
             type="button"
             variant="ghost"
             square
-            aria-label={`${value === undefined ? 'Show' : 'Hide'} ${label.toLowerCase()}`}
+            aria-label={t(value === undefined ? 'vault:showName' : 'vault:hideName', {
+              name: label,
+            })}
             aria-pressed={value !== undefined}
             disabled={saving || (value === undefined && busy !== null)}
             onClick={() =>
@@ -439,7 +443,7 @@ export function VaultDetails({
             type="button"
             variant="ghost"
             square
-            aria-label={`Copy ${label.toLowerCase()}`}
+            aria-label={t('vault:copyName', { name: label })}
             disabled={saving || busy !== null}
             onClick={() => void performAction('copy', name)}
           >
@@ -467,13 +471,13 @@ export function VaultDetails({
 
   const host = entry.kind === 'login' ? originLabel(entry.origin) : '';
   const name = details?.label ?? entry.label;
-  const removal = `Nod will remove “${name}”${host ? ` for ${host}` : ''} from your vault. You cannot undo this.`;
+  const removal = host ? t('vault:removalHost', { name, host }) : t('vault:removal', { name });
   const copyButton = (label: string, onClick: () => void) => (
     <Button
       type="button"
       variant="ghost"
       square
-      aria-label={`Copy ${label.toLowerCase()}`}
+      aria-label={t('vault:copyName', { name: label })}
       disabled={saving || busy !== null}
       onClick={onClick}
     >
@@ -553,7 +557,11 @@ export function VaultDetails({
         detailsError ? (
           <div className="vault-inset-note">
             <Notice>
-              {unreadable ? t('vault:unreadable') : `This ${item} could not be opened. Try again.`}
+              {unreadable
+                ? t('vault:unreadable')
+                : isCard
+                  ? t('vault:openCardError')
+                  : t('vault:openLoginError')}
             </Notice>
             {!unreadable && (
               <Button variant="secondary" onClick={() => void loadDetails()}>
@@ -562,7 +570,7 @@ export function VaultDetails({
             )}
           </div>
         ) : (
-          <Loading label={`Opening ${item}…`} />
+          <Loading label={isCard ? t('vault:openCardLabel') : t('vault:openLoginLabel')} />
         )
       ) : editing ? (
         <form
@@ -639,7 +647,9 @@ export function VaultDetails({
           initialFocus={() => footer.current?.querySelector<HTMLButtonElement>('button') ?? true}
           finalFocus={false}
         >
-          <DialogTitle>Delete this {item}?</DialogTitle>
+          <DialogTitle>
+            {isCard ? t('vault:deleteThisCard') : t('vault:deleteThisLogin')}
+          </DialogTitle>
           <DialogDescription>{removal}</DialogDescription>
           {error && <Notice>{error}</Notice>}
           <DialogActions ref={footer}>
@@ -654,7 +664,11 @@ export function VaultDetails({
               {t('vault:cancel')}
             </Button>
             <Button variant="destructive" disabled={saving} onClick={() => void remove()}>
-              {saving ? 'Deleting…' : `Delete ${item}`}
+              {saving
+                ? t('vault:deleteBusy')
+                : isCard
+                  ? t('vault:deleteCard')
+                  : t('vault:deleteLogin')}
             </Button>
           </DialogActions>
         </DialogContent>

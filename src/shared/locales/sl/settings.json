@@ -561,7 +561,8 @@
     "sort": "Razvrsti",
     "showOneType": "Prikaži eno vrsto",
     "emptyBody": "Vsaka datoteka, ki jo Nod deli, je hranjena tukaj z vsemi različicami: strani, dokumenti, predstavitve, preglednice in slike.",
-    "options": "Možnosti"
+    "options": "Možnosti",
+    "sortTitleAZ": "Naslov, od A do Ž"
   },
   "memory": {
     "download": "Prenesi",

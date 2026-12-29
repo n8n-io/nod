@@ -2,12 +2,11 @@ import { useEffect, type CSSProperties } from 'react';
 import { dataSharingDetailsUrl } from '../../../components/data-sharing';
 import { LockKeyIcon, CursorIcon, ShieldCheckIcon, PaperPlaneTiltIcon } from '../../../ui/icons';
 import { Button } from '../../../ui/button';
-import { appPages } from '../../../../shared/app-links';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
 import { legalLinks } from '../../../../shared/onboarding';
 import type { StepProps } from '..';
 import './welcome.css';
-import { useTranslation } from 'react-i18next';
+import { IcuTrans, useTranslation } from 'react-i18next';
 import i18n from '../../../lib/i18n';
 
 function differentiators(local: boolean) {
@@ -20,11 +19,17 @@ function differentiators(local: boolean) {
     {
       icon: PaperPlaneTiltIcon,
       title: i18n.t('common:onboarding.welcome.point2Title'),
-      text: `Turn on proactive work in ${appPages['/settings']} > General and Nod prepares useful work when your apps change, within its own monthly limit.`,
+      text: i18n.t('common:onboarding.welcome.point2Text', {
+        page: `${i18n.t('common:settings')} > ${i18n.t('settings:sections.general')}`,
+      }),
     },
     {
       icon: LockKeyIcon,
-      title: `Runs on your ${local ? 'computer' : 'server'}`,
+      title: i18n.t(
+        local
+          ? 'common:onboarding.welcome.point3TitleComputer'
+          : 'common:onboarding.welcome.point3TitleServer',
+      ),
       text: i18n.t('common:onboarding.welcome.point3Text'),
     },
     {
@@ -94,21 +99,29 @@ export function WelcomeNote({
 }: {
   actionLabel?: string;
 }) {
+  const { t } = useTranslation('common');
   return (
     <p className="ob-welcome-note">
-      By clicking {actionLabel}, you agree to the{' '}
-      <a className="text-link" href={legalLinks.terms} target="_blank" rel="noreferrer">
-        Nod Terms of Use
-      </a>
-      . Our{' '}
-      <a className="text-link" href={legalLinks.privacy} target="_blank" rel="noreferrer">
-        Privacy Policy
-      </a>{' '}
-      explains{' '}
-      <a className="text-link" href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
-        how Nod uses your data
-      </a>
-      .
+      <IcuTrans
+        i18nKey="common:onboarding.welcome.termsLine"
+        t={t}
+        defaultTranslation={t('common:onboarding.welcome.termsLine', { action: actionLabel })}
+        values={{ action: actionLabel }}
+        content={[
+          {
+            type: 'a',
+            props: { href: legalLinks.terms, target: '_blank', rel: 'noreferrer' },
+          },
+          {
+            type: 'a',
+            props: { href: legalLinks.privacy, target: '_blank', rel: 'noreferrer' },
+          },
+          {
+            type: 'a',
+            props: { href: dataSharingDetailsUrl, target: '_blank', rel: 'noreferrer' },
+          },
+        ]}
+      />
     </p>
   );
 }

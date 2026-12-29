@@ -561,7 +561,8 @@
     "sort": "Sortuj",
     "showOneType": "Pokaż jeden typ",
     "emptyBody": "Każdy plik udostępniany przez Nod jest tu przechowywany wraz ze wszystkimi wersjami: strony, dokumenty, prezentacje, arkusze i obrazy.",
-    "options": "Opcje"
+    "options": "Opcje",
+    "sortTitleAZ": "Tytuł, od A do Z"
   },
   "memory": {
     "download": "Pobierz",

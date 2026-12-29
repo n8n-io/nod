@@ -957,7 +957,8 @@
     "loadingPreview": "Зареждане на прегледа",
     "pages": "{count, plural, one {# страница} other {# страници}}",
     "page": "Страница",
-    "previewUnavailable": "Прегледът не е наличен"
+    "previewUnavailable": "Прегледът не е наличен",
+    "audio": "Аудио"
   },
   "chatUnread": {
     "historyStalled": "Историята на съобщенията не напредна.",

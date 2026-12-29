@@ -561,7 +561,8 @@
     "sort": "Sorteren",
     "showOneType": "Eén type weergeven",
     "emptyBody": "Elk bestand dat Nod deelt wordt hier bewaard, met elke versie: pagina's, documenten, presentaties, spreadsheets en afbeeldingen.",
-    "options": "Opties"
+    "options": "Opties",
+    "sortTitleAZ": "Titel, van A tot Z"
   },
   "memory": {
     "download": "Downloaden",

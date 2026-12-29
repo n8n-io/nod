@@ -12,7 +12,6 @@ import { VaultTitle } from './vault-surface';
 import { useSettingsDraft } from './settings-drafts';
 import './vault-details.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 function filled(form: HTMLFormElement | null) {
   return Boolean(form && [...new FormData(form).values()].some((value) => String(value).trim()));
@@ -57,7 +56,7 @@ function VaultSecretField({
   const { t } = useTranslation('common');
 
   return (
-    <Field label={name === 'password' ? `${label} (optional)` : label}>
+    <Field label={name === 'password' ? t('vault:passwordOptional') : label}>
       <Input
         name={name}
         type="password"
@@ -169,7 +168,7 @@ export function VaultFields({
       </Field>
       <VaultSecretField
         name={kind === 'card' ? 'cardNumber' : 'password'}
-        label={kind === 'card' ? t('vault:cardNumber') : 'Password'}
+        label={kind === 'card' ? t('vault:cardNumber') : t('vault:password')}
         editing={Boolean(details)}
         saved={details?.kind !== 'login' || details.hasPassword !== false}
         disabled={disabled}
@@ -229,7 +228,7 @@ export function VaultItemForm({
           {
             label: t('vault:vault'),
             before: '',
-            after: kind === 'card' ? 'New card' : t('vault:newLogin'),
+            after: kind === 'card' ? t('vault:newCard') : t('vault:newLogin'),
           },
         ]
       : [],
@@ -271,7 +270,7 @@ export function VaultItemForm({
     const values = new FormData(form.current);
     const expiry = kind === 'card' ? parseCardExpiry(values.get('expiry')) : null;
     if (kind === 'card' && !expiry) {
-      setError(i18n.t('vault:expiryHint'));
+      setError(t('vault:expiryHint'));
       form.current?.querySelector<HTMLInputElement>('input[name="expiry"]')?.focus();
       return false;
     }
@@ -283,7 +282,7 @@ export function VaultItemForm({
         : '');
     const username = String(values.get('username') ?? '').trim();
     if (kind === 'login' && !username && !values.get('password')) {
-      setError(i18n.t('vault:saveLoginNeedCredentials'));
+      setError(t('vault:saveLoginNeedCredentials'));
       form.current?.querySelector<HTMLInputElement>('input[name="username"]')?.focus();
       return false;
     }
@@ -326,7 +325,7 @@ export function VaultItemForm({
       body = '';
       const entry = await pending;
       if (!current()) return false;
-      if (entry.kind !== kind) throw new Error(i18n.t('common:vaultEntry.unexpected'));
+      if (entry.kind !== kind) throw new Error(t('common:vaultEntry.unexpected'));
       form.current?.reset();
       setDirty(false);
       onSaved(entry.kind === 'login' ? { ...entry, username } : entry);
@@ -337,8 +336,8 @@ export function VaultItemForm({
           error instanceof ApiError
             ? error.message
             : kind === 'card'
-              ? i18n.t('vault:saveErrorCard')
-              : i18n.t('vault:saveErrorLogin'),
+              ? t('vault:saveErrorCard')
+              : t('vault:saveErrorLogin'),
         );
       return false;
     } finally {
@@ -372,7 +371,7 @@ export function VaultItemForm({
             {t('vault:cancel')}
           </Button>
           <Button type="submit" disabled={saving}>
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t('common:saving') : t('common:save')}
           </Button>
         </div>
       </form>

@@ -561,7 +561,8 @@
     "sort": "Rendezés",
     "showOneType": "Egy típus megjelenítése",
     "emptyBody": "Minden fájl, amelyet a Nod megoszt, itt marad őrizve, minden verzióval: oldalak, dokumentumok, prezentációk, táblázatok és képek.",
-    "options": "Opciók"
+    "options": "Opciók",
+    "sortTitleAZ": "Cím, A–Z"
   },
   "memory": {
     "download": "Letöltés",

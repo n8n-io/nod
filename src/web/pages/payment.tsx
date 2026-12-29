@@ -210,9 +210,20 @@ function PaymentForm({ id, embedded, onClose }: PrivateFormProps) {
         ) : request && status === 'pending' ? (
           <form className="form-stack" autoComplete="off" onSubmit={(event) => void submit(event)}>
             <p>
-              {request.amount} at {originLabel(request.origin)} with {request.card}
+              {t('common:payment.paySummary', {
+                amount: request.amount,
+                origin: originLabel(request.origin),
+                card: request.card,
+              })}
             </p>
-            <p>Card details go to {request.destinations.map(originLabel).join(' and ')}.</p>
+            <p>
+              {t('common:payment.cardDetailsTo', {
+                destinations: new Intl.ListFormat(i18n.language, {
+                  style: 'long',
+                  type: 'conjunction',
+                }).format(request.destinations.map(originLabel)),
+              })}
+            </p>
             <Field label={t('common:payment.securityCode')}>
               <Input
                 name="code"
@@ -228,7 +239,7 @@ function PaymentForm({ id, embedded, onClose }: PrivateFormProps) {
               />
             </Field>
             <Button type="submit" size="lg" disabled={saving}>
-              Pay {request.amount}
+              {t('common:payment.payAmount', { amount: request.amount })}
             </Button>
           </form>
         ) : (

@@ -957,7 +957,8 @@
     "loadingPreview": "Carregando visualização",
     "pages": "{count, plural, one {# página} other {# páginas}}",
     "page": "Página",
-    "previewUnavailable": "Visualização indisponível"
+    "previewUnavailable": "Visualização indisponível",
+    "audio": "Áudio"
   },
   "chatUnread": {
     "historyStalled": "O histórico de mensagens não avançou.",

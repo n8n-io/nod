@@ -561,7 +561,8 @@
     "sort": "Poredak",
     "showOneType": "Prikaži jednu vrstu",
     "emptyBody": "Svaka datoteka koju Nod dijeli čuva se ovdje sa svakom verzijom: stranice, dokumenti, prezentacije, proračunske tablice i slike.",
-    "options": "Mogućnosti"
+    "options": "Mogućnosti",
+    "sortTitleAZ": "Naslov, od A do Z"
   },
   "memory": {
     "download": "Preuzmi",

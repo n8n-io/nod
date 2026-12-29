@@ -561,7 +561,8 @@
     "sort": "Ordina",
     "showOneType": "Mostra un solo tipo",
     "emptyBody": "Ogni file condiviso da Nod viene conservato qui, con ogni versione: pagine, documenti, presentazioni, fogli di calcolo e immagini.",
-    "options": "Opzioni"
+    "options": "Opzioni",
+    "sortTitleAZ": "Titolo, da A a Z"
   },
   "memory": {
     "download": "Scarica",

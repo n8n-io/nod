@@ -561,7 +561,8 @@
     "sort": "Sortera",
     "showOneType": "Visa en typ",
     "emptyBody": "Varje fil som Nod delar sparas här, med varje version: sidor, dokument, presentationer, kalkylark och bilder.",
-    "options": "Alternativ"
+    "options": "Alternativ",
+    "sortTitleAZ": "Titel, från A till Ö"
   },
   "memory": {
     "download": "Ladda ner",

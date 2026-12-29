@@ -957,7 +957,8 @@
     "loadingPreview": "Előnézet betöltése",
     "pages": "{count, plural, one {# oldal} other {# oldal}}",
     "page": "Oldal",
-    "previewUnavailable": "Az előnézet nem érhető el"
+    "previewUnavailable": "Az előnézet nem érhető el",
+    "audio": "Audió"
   },
   "chatUnread": {
     "historyStalled": "Az üzenetelőzmény nem haladt előre.",

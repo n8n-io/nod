@@ -561,7 +561,8 @@
     "sort": "Sortați",
     "showOneType": "Afișați un singur tip",
     "emptyBody": "Fiecare fișier pe care Nod îl partajează este păstrat aici, cu fiecare versiune: pagini, documente, prezentări, foi de calcul și imagini.",
-    "options": "Opțiuni"
+    "options": "Opțiuni",
+    "sortTitleAZ": "Titlu, de la A la Z"
   },
   "memory": {
     "download": "Descărcați",

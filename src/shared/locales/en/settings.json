@@ -561,7 +561,8 @@
     "sort": "Sort",
     "showOneType": "Show one type",
     "emptyBody": "Every file Nod shares is kept here, with every version: pages, documents, presentations, spreadsheets and images.",
-    "options": "Options"
+    "options": "Options",
+    "sortTitleAZ": "Title, A to Z"
   },
   "memory": {
     "download": "Download",

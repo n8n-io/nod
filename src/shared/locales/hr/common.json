@@ -957,7 +957,8 @@
     "loadingPreview": "Učitavanje pretpregleda",
     "pages": "{count, plural, one {# stranica} other {# stranica} few {# stranica}}",
     "page": "Stranica",
-    "previewUnavailable": "Pretpregled nije dostupan"
+    "previewUnavailable": "Pretpregled nije dostupan",
+    "audio": "Audio"
   },
   "chatUnread": {
     "historyStalled": "Povijest poruka nije napredovala.",

@@ -957,7 +957,8 @@
     "loadingPreview": "Qed jimleħ il-previżjoni",
     "pages": "{count, plural, one {# paġna} other {# paġni} few {# paġni} two {# paġni} many {# paġni}}",
     "page": "Paġna",
-    "previewUnavailable": "Previżjoni mhix disponibbli"
+    "previewUnavailable": "Previżjoni mhix disponibbli",
+    "audio": "Awdjo"
   },
   "chatUnread": {
     "historyStalled": "Il-kronoloġija tal-messaġġi ma żiedx.",

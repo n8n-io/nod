@@ -957,7 +957,8 @@
     "loadingPreview": "Načítava sa náhľad",
     "pages": "{count, plural, one {# strana} few {# strany} other {# strán}}",
     "page": "Strana",
-    "previewUnavailable": "Náhľad nie je dostupný"
+    "previewUnavailable": "Náhľad nie je dostupný",
+    "audio": "Zvuk"
   },
   "chatUnread": {
     "historyStalled": "História správ sa neposunula.",

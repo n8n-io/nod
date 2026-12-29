@@ -561,7 +561,8 @@
     "sort": "Sortieren",
     "showOneType": "Einen Typ anzeigen",
     "emptyBody": "Jede Datei, die Nod teilt, wird hier aufbewahrt, mit jeder Version: Seiten, Dokumente, Präsentationen, Tabellen und Bilder.",
-    "options": "Optionen"
+    "options": "Optionen",
+    "sortTitleAZ": "Titel, A bis Z"
   },
   "memory": {
     "download": "Herunterladen",
