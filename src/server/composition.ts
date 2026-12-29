@@ -1,6 +1,5 @@
 import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
 import {
   composioEmailIdentity,
   composioReconnectableServices,
@@ -24,13 +23,7 @@ import type { ProductAnalytics } from '../ports/analytics.ts';
 import { createPostHogAnalytics } from '../providers/posthog/analytics.ts';
 import type { OnboardingEmailDelivery } from '../ports/onboarding-email.ts';
 import { createN8nOnboardingEmail } from '../providers/n8n/onboarding-email.ts';
-import {
-  analyticsEnabled,
-  analyticsEnvironment,
-  createAnalytics,
-  toolEvents,
-  type CaptureAnalytics,
-} from './analytics.ts';
+import { analyticsEnabled, toolEvents } from './analytics.ts';
 import { createTaskClassification } from './task-classification.ts';
 import { type Computer, type Workspace } from '../ports/computer.ts';
 import type { ObservationProvider, ObservationSource } from '../ports/proactivity.ts';
@@ -87,7 +80,6 @@ import type { ModelBackend } from '../ports/models.ts';
 import { createModelService, endpointAddress, modelKeyCredential } from './models.ts';
 import { createIntegrationBrowser } from './integration-browser.ts';
 import { createIntegrationIdentityCheckpoint } from './integration-identity.ts';
-import { createFeedbackActivity, parseFeedbackActivity } from '../shared/feedback-activity.ts';
 import { withFailureLog } from './failure-log.ts';
 import { createPublicLinkPreviewProvider } from '../providers/public-web/link-preview.ts';
 import { createGoogleFlights } from '../providers/google-flights.ts';
@@ -112,6 +104,7 @@ import { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
 import { createWritingStyleLearning } from './writing-style.ts';
 import { createAgentReactionService } from './agent-reactions.ts';
 import { createAccountWiring } from './account-wiring.ts';
+import { createAnalyticsCapture } from './analytics-wiring.ts';
 import { createAppConnections } from './app-connections.ts';
 import { createTrustWiring } from './trust-wiring.ts';
 import { browserStepArgs, createApprovalWiring } from './approval-wiring.ts';
@@ -851,59 +844,15 @@ async function initializeApplication(
       traceKeyFailure = error;
     }
   }
-  const analytics = await createAnalytics({
-    provider: adapters.analytics,
-    environment: analyticsEnvironment(process.env),
-    dataRoot,
-    installationId: process.env.NOD_ANALYTICS_ID,
-    appVersion: process.env.NOD_APP_VERSION,
-    withTraceContext:
-      adapters.traces &&
-      ((operation) => {
-        const turnId = randomUUID();
-        return adapters.traces!.withTurn({ sessionId: turnId, turnId }, operation);
-      }),
-  });
   let observeConnections: ((only?: 'apps' | 'models') => Promise<void>) | undefined;
   let observeChannels: (() => Promise<void>) | undefined;
-  const feedbackActivity = createFeedbackActivity('runtime');
-  const captureAnalytics: CaptureAnalytics = (event, delivery) => {
-    feedbackActivity.record(event.event, 'properties' in event ? event.properties : undefined);
-    const activity = parseFeedbackActivity([
-      {
-        source: 'runtime',
-        ageMs: 0,
-        event: event.event,
-        properties: 'properties' in event ? event.properties : undefined,
-      },
-    ])[0];
-    if (activity) diagnostics.log?.record('activity', activity);
-    analytics.capture(ownerId, event, delivery);
-    if (
-      event.event === 'connection_changed' &&
-      ['connected', 'disconnected'].includes(event.properties.status)
-    )
-      void observeConnections?.('apps');
-    if (
-      (event.event === 'model_connection_changed' && event.properties.status !== 'failed') ||
-      (event.event === 'settings_updated' && event.properties.section === 'models')
-    )
-      void observeConnections?.('models');
-    if (event.event === 'settings_updated' && event.properties.section === 'channels')
-      void observeChannels?.();
-  };
-  captureAnalytics.snapshot = () => {
-    const consent = analytics.consent(ownerId);
-    return (event, delivery) => {
-      if (
-        consent.enabled &&
-        !consent.signal.aborted &&
-        consent.version === analytics.consent(ownerId).version
-      )
-        captureAnalytics(event, delivery);
-    };
-  };
-  const analyticsConsent = () => analytics.consent(ownerId);
+  const { analytics, feedbackActivity, captureAnalytics, analyticsConsent } =
+    await createAnalyticsCapture({
+      adapters,
+      diagnostics,
+      getObserveConnections: () => observeConnections,
+      getObserveChannels: () => observeChannels,
+    });
   const admission = createWorkAdmission();
   const consumers = createWorkConsumers();
   const closing = new AbortController();
