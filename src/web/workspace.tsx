@@ -1,5 +1,14 @@
 import { plainText } from '../shared/plain-text';
-import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ArrowLeftIcon } from './ui/common-icons';
 import { ChatTop, BotNav, PanelProvider, NewBotDialog } from './features/bots/bots';
 import { Toasts } from './features/bots/bot-toast';
@@ -34,7 +43,9 @@ import { useBrowserTimeZone } from './hooks/use-browser-time-zone';
 import { subscribeDesktopFocusMessage } from './lib/desktop';
 
 const Chat = lazy(() => import('./features/chat').then((m) => ({ default: m.Chat })));
-const BotChat = lazy(() => import('./pages/bot-chat').then((m) => ({ default: m.BotChat })));
+const BotChatPage = lazy(() =>
+  import('./features/chat/bot-chat').then((m) => ({ default: m.BotChat })),
+);
 const Apps = lazy(() => import('./features/apps/apps').then((m) => ({ default: m.Apps })));
 const Channels = lazy(() =>
   import('./features/channels/channels').then((m) => ({ default: m.Channels })),
@@ -49,6 +60,10 @@ const PreparedWork = lazy(() =>
   import('./features/prepared/prepared').then((m) => ({ default: m.PreparedWork })),
 );
 const MeetNods = lazy(() => import('./components/meet-nods'));
+
+function BotChat(props: Omit<ComponentProps<typeof BotChatPage>, 'top'>) {
+  return <BotChatPage {...props} top={ChatTop} />;
+}
 
 function useSavedDateFormat() {
   const { data } = usePageData<AccountPreferences>('/api/preferences');

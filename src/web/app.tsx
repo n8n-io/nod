@@ -50,7 +50,7 @@ export const loadWorkspace = () =>
     location.pathname === '/'
       ? import('./features/chat')
       : botIdOf(location.pathname)
-        ? import('./pages/bot-chat')
+        ? import('./features/chat/bot-chat')
         : undefined,
   ]).then(([view]) => view));
 const WorkspaceView = lazy(loadWorkspace);

@@ -3,7 +3,7 @@
     "chat": {
       "name": "Chat",
       "where": "Sidebar, Chat (/). A nod's own chat opens from Chats in the sidebar (/bot/<id>)",
-      "current": ["src/web/features/chat", "src/web/pages/bot-chat.tsx"]
+      "current": ["src/web/features/chat"]
     },
     "bots": {
       "name": "Nods",
@@ -303,7 +303,7 @@
       "feature": "bots",
       "code": [
         "src/web/features/bots",
-        "src/web/pages/bot-chat.tsx",
+        "src/web/features/chat/bot-chat.tsx",
         "src/web/lib/bots.ts",
         "src/shared/bots.ts",
         "src/server/bots.ts"

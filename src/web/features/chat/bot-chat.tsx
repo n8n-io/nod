@@ -1,15 +1,15 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react';
-import type { AppState, Artifact, MessageHistoryPage } from '../../shared/contracts';
-import { api, errorMessage } from '../lib/api';
-import { Button } from '../ui/button';
-import { Notice } from '../ui/notice';
-import { ChatTop } from '../features/bots/bots';
-import { ChatBot, type Bot } from '../lib/bots';
-import { streamsForChat, type ActiveStream } from '../lib/streams';
-import { Chat } from '../features/chat';
+import { useEffect, useEffectEvent, useMemo, useState, type ComponentType } from 'react';
+import type { AppState, Artifact, MessageHistoryPage } from '../../../shared/contracts';
+import { api, errorMessage } from '../../lib/api';
+import { Button } from '../../ui/button';
+import { Notice } from '../../ui/notice';
+import { ChatBot, type Bot } from '../../lib/bots';
+import { streamsForChat, type ActiveStream } from '../../lib/streams';
+import { Chat } from './index';
 
 export function BotChat({
   bot,
+  top: Top,
   ownerId,
   state,
   streams,
@@ -30,6 +30,7 @@ export function BotChat({
   onAttachmentHandled,
 }: {
   bot: Bot;
+  top: ComponentType<{ bot?: Bot; toolsRef?(element: HTMLDivElement | null): void }>;
   ownerId: string;
   state: AppState;
   streams: Record<string, ActiveStream>;
@@ -133,7 +134,7 @@ export function BotChat({
   const chatStreams = useMemo(() => streamsForChat(streams, bot.id), [streams, bot.id]);
   return (
     <div className="bot-chat-route chat-surface">
-      <ChatTop bot={bot} toolsRef={setTools} />
+      <Top bot={bot} toolsRef={setTools} />
       {!page && failure && (
         <div className="initial-loading">
           <Notice>{failure}</Notice>
