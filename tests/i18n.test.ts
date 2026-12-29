@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -385,52 +385,368 @@ test('desktop preferences synchronize a canonical language through the save path
 });
 
 test(
-  'language selection is saved and reloaded from the preferences database',
-  { skip: !process.env.TEST_DATABASE_URL },
+  'language preferences migrate legacy rows and persist isolated canonical values',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 120_000 },
   async (t) => {
     const schema = `test_i18n_${randomUUID().replaceAll('-', '')}`;
-    const root = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
-    await root.query(`CREATE SCHEMA ${schema}`);
-    const database = new pg.Pool({
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const databaseUrl = new URL(process.env.TEST_DATABASE_URL!);
+    databaseUrl.searchParams.set('options', `-c search_path=${schema}`);
+    const legacy = new pg.Pool({
       connectionString: process.env.TEST_DATABASE_URL,
       options: `-c search_path=${schema}`,
       max: 2,
     });
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = databaseUrl.href;
+    const texts = await import('../src/server/texts.ts');
+    const previousOwnerLanguage = texts.ownerTextLanguage();
+    let db: typeof import('../src/server/db.ts') | undefined;
     t.after(async () => {
-      await database.end();
-      await root.query(`DROP SCHEMA ${schema} CASCADE`);
-      await root.end();
+      if (db) await db.pool.end().catch(() => {});
+      await legacy.end().catch(() => {});
+      if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousDatabaseUrl;
+      texts.setOwnerLanguage(previousOwnerLanguage);
+      await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await admin.end();
     });
-    await database.query(`CREATE TABLE preferences (
+    await legacy.query(`CREATE TABLE preferences (
       owner_id text PRIMARY KEY,
       notification_rule text NOT NULL DEFAULT '',
-      rules text NOT NULL DEFAULT '',
       time_zone text,
       quiet_start text NOT NULL DEFAULT '22:00',
       quiet_end text NOT NULL DEFAULT '08:00',
       quiet_hours_enabled boolean NOT NULL DEFAULT true,
       locale text,
-      language text,
-      hour_cycle text NOT NULL DEFAULT 'auto',
-      speech_voice text,
-      speech_reply text NOT NULL DEFAULT 'auto',
-      proactive_paused boolean NOT NULL DEFAULT true,
-      local_files_enabled boolean NOT NULL DEFAULT false
+      hour_cycle text NOT NULL DEFAULT 'auto' CHECK (hour_cycle IN ('auto','h12','h23'))
     )`);
+    const legacyOwner = 'synthetic-i18n-legacy';
+    await legacy.query(
+      `INSERT INTO preferences(
+        owner_id,notification_rule,time_zone,quiet_start,quiet_end,quiet_hours_enabled,locale,hour_cycle
+      ) VALUES($1,'legacy notifications','UTC','21:00','07:00',false,'en-GB','h23')`,
+      [legacyOwner],
+    );
+    db = await import('../src/server/db.ts');
+    await db.initializeDatabase();
+    const migrated = await legacy.query(
+      `SELECT language,notification_rule,time_zone,quiet_start,quiet_end,quiet_hours_enabled,locale,hour_cycle
+       FROM preferences WHERE owner_id=$1`,
+      [legacyOwner],
+    );
+    assert.deepEqual(migrated.rows[0], {
+      language: null,
+      notification_rule: 'legacy notifications',
+      time_zone: 'UTC',
+      quiet_start: '21:00',
+      quiet_end: '07:00',
+      quiet_hours_enabled: false,
+      locale: 'en-GB',
+      hour_cycle: 'h23',
+    });
+    await db.initializeDatabase();
+    assert.deepEqual(
+      (
+        await legacy.query(
+          `SELECT language,notification_rule,time_zone,quiet_start,quiet_end,quiet_hours_enabled,locale,hour_cycle
+           FROM preferences WHERE owner_id=$1`,
+          [legacyOwner],
+        )
+      ).rows[0],
+      migrated.rows[0],
+    );
     const { createPreferencesStore } = await import('../src/server/preferences.ts');
+    const { transaction } = await import('../src/server/transaction.ts');
     const owner = 'synthetic-i18n-owner';
-    const store = createPreferencesStore(database, owner);
+    const otherOwner = 'synthetic-i18n-other';
+    const store = createPreferencesStore(db.pool, owner);
+    const other = createPreferencesStore(db.pool, otherOwner);
+    texts.setOwnerLanguage('en');
     const saved = await store.update({ language: 'fr-FR' });
     assert.equal(saved.language, 'fr');
-    const row = await database.query('SELECT language FROM preferences WHERE owner_id=$1', [owner]);
-    assert.equal(row.rows[0].language, 'fr');
-    const reloaded = await createPreferencesStore(database, owner).get();
-    assert.equal(reloaded.language, 'fr');
-    await store.update({ language: 'he' }, 'owner', { initializeLanguage: true });
-    assert.equal((await store.get()).language, 'fr');
-    await store.update({ language: 'he' });
-    assert.equal((await createPreferencesStore(database, owner).get()).language, 'he');
+    assert.equal(texts.ownerTextLanguage(), 'fr');
+    assert.equal(
+      texts.ownerText()('common:server.errors.linkInvalid'),
+      texts.serverTexts('fr')('common:server.errors.linkInvalid'),
+    );
+    assert.equal((await createPreferencesStore(db.pool, owner).get()).language, 'fr');
+    const preserved = await store.update({ language: 'he' }, 'owner', {
+      initializeLanguage: true,
+    });
+    assert.equal(preserved.language, 'fr');
+    assert.equal(texts.ownerTextLanguage(), 'fr');
+    const changed = await store.update({ language: 'he' });
+    assert.equal(changed.language, 'he');
+    assert.equal(texts.ownerTextLanguage(), 'he');
+    await assert.rejects(store.update({ language: 'not-a-language' }));
+    assert.equal(texts.ownerTextLanguage(), 'he');
+    assert.equal((await store.get()).language, 'he');
+    await assert.rejects(
+      transaction(async (client) => {
+        await store.update({ language: 'de' }, 'owner', { client });
+        assert.equal(texts.ownerTextLanguage(), 'he');
+        throw new Error('synthetic language rollback');
+      }, db.pool),
+      /synthetic language rollback/,
+    );
+    assert.equal(texts.ownerTextLanguage(), 'he');
+    assert.equal((await store.get()).language, 'he');
+    const cleared = await store.update({ language: null });
+    assert.equal(cleared.language, null);
+    assert.equal(texts.ownerTextLanguage(), 'en');
+    assert.equal(texts.ownerFormatLocale(), 'en-GB');
+    assert.equal((await createPreferencesStore(db.pool, owner).get()).language, null);
+    await other.update({ language: 'de' });
+    assert.equal((await other.get()).language, 'de');
+    assert.equal((await store.get()).language, null);
     await store.update({ language: null });
-    assert.equal((await createPreferencesStore(database, owner).get()).language, null);
+    const initializingOwner = 'synthetic-i18n-initializing';
+    const initializing = createPreferencesStore(db.pool, initializingOwner);
+    const initialized = await initializing.update({ language: 'es' }, 'system', {
+      initializeLanguage: true,
+    });
+    assert.equal(initialized.language, 'es');
+    const stillInitialized = await initializing.update({ language: 'it' }, 'system', {
+      initializeLanguage: true,
+    });
+    assert.equal(stillInitialized.language, 'es');
+    const analytical = createPreferencesStore(db.pool, 'synthetic-i18n-analytics', () => {});
+    await analytical.update({ language: 'pt' });
+    assert.equal(texts.ownerTextLanguage(), 'pt');
+    await assert.rejects(
+      transaction(async (client) => {
+        await analytical.update({ language: 'nl' }, 'owner', { client });
+        throw new Error('synthetic analytics rollback');
+      }, db.pool),
+      /synthetic analytics rollback/,
+    );
+    assert.equal(texts.ownerTextLanguage(), 'pt');
+    const { createTriage } = await import('../src/server/triage.ts');
+    const { ownerId } = await import('../src/server/config.ts');
+    const { boss } = await import('../src/server/thread.ts');
+    const { default: Fastify } = await import('fastify');
+    const { registerLocalAccess } = await import('../src/server/access.ts');
+    const routed = Fastify();
+    const access = Fastify();
+    const routePreferences = createPreferencesStore(db.pool, ownerId);
+    const originalRoutePreferences = await routePreferences.get();
+    try {
+      const triage = createTriage({
+        analytics: () => {},
+        signal: async () => {},
+        due: async () => {},
+      });
+      triage.registerRoutes(routed);
+      const accessKey = randomBytes(32).toString('base64url');
+      registerLocalAccess(access, 4310, {
+        key: accessKey,
+        saveLanguage: (language, initializeOnly) =>
+          triage.updatePreferences({ language }, initializeOnly ? 'system' : 'owner', {
+            initializeLanguage: initializeOnly,
+          }),
+      });
+      const patched = await routed.inject({
+        method: 'PATCH',
+        url: '/api/preferences',
+        payload: { language: 'fr-FR' },
+      });
+      assert.equal(patched.statusCode, 200);
+      assert.equal((await routePreferences.get()).language, 'fr');
+      assert.equal(texts.ownerTextLanguage(), 'fr');
+      const rejected = await routed.inject({
+        method: 'PATCH',
+        url: '/api/preferences',
+        payload: { language: 'not-a-language' },
+      });
+      assert.equal(rejected.statusCode, 400);
+      assert.equal(texts.ownerTextLanguage(), 'fr');
+      const cleared = await routed.inject({
+        method: 'PATCH',
+        url: '/api/preferences',
+        payload: { language: null },
+      });
+      assert.equal(cleared.statusCode, 200);
+      assert.equal(texts.ownerTextLanguage(), 'en');
+      const exchange = (key: string, language: string, languageChanged: boolean) =>
+        access.inject({
+          method: 'POST',
+          url: '/api/access',
+          headers: { host: 'localhost:4310', origin: 'http://localhost:4310' },
+          payload: { key, language, languageChanged },
+        });
+      const savedThroughAccess = await exchange(accessKey, 'de', true);
+      assert.equal(savedThroughAccess.statusCode, 204);
+      assert.equal((await routePreferences.get()).language, 'de');
+      assert.equal(texts.ownerTextLanguage(), 'de');
+      const rejectedAccess = await exchange('wrong', 'it', true);
+      assert.equal(rejectedAccess.statusCode, 401);
+      assert.equal((await routePreferences.get()).language, 'de');
+      assert.equal(texts.ownerTextLanguage(), 'de');
+      const initializedAccess = await exchange(accessKey, 'it', false);
+      assert.equal(initializedAccess.statusCode, 204);
+      assert.equal((await routePreferences.get()).language, 'de');
+      assert.equal(texts.ownerTextLanguage(), 'de');
+    } finally {
+      await access.close();
+      await routed.close();
+      await boss.stop().catch(() => {});
+      await routePreferences.update(originalRoutePreferences);
+      texts.setOwnerLanguage(previousOwnerLanguage);
+    }
   },
 );
+
+test('access language mapping validates the token before writing', async (t) => {
+  const { default: Fastify } = await import('fastify');
+  const { registerLocalAccess } = await import('../src/server/access.ts');
+  const key = randomBytes(32).toString('base64url');
+  const app = Fastify();
+  t.after(() => app.close());
+  const writes: Array<{ language: string; initializeOnly: boolean }> = [];
+  registerLocalAccess(app, 4310, {
+    key,
+    saveLanguage: async (language, initializeOnly) => {
+      writes.push({ language, initializeOnly });
+    },
+  });
+  const exchange = (payload: object) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/access',
+      headers: { host: 'localhost:4310', origin: 'http://localhost:4310' },
+      payload,
+    });
+  const rejected = await exchange({ key: 'wrong', language: 'fr', languageChanged: false });
+  assert.equal(rejected.statusCode, 401);
+  assert.deepEqual(writes, []);
+  const invalid = await exchange({ key, language: 'not-a-language' });
+  assert.equal(invalid.statusCode, 400);
+  assert.deepEqual(writes, []);
+  const initialized = await exchange({ key, language: 'fr-FR', languageChanged: false });
+  assert.equal(initialized.statusCode, 204);
+  assert.deepEqual(writes, [{ language: 'fr', initializeOnly: true }]);
+  const changed = await exchange({ key, language: 'de', languageChanged: true });
+  assert.equal(changed.statusCode, 204);
+  assert.deepEqual(writes, [
+    { language: 'fr', initializeOnly: true },
+    { language: 'de', initializeOnly: false },
+  ]);
+});
+
+test('access requests serialize language and claim only initializes it', async (t) => {
+  const { connectToServer, claimAccess } = await import('../src/web/lib/session.ts');
+  const { currentLanguage } = await import('../src/web/lib/i18n.ts');
+  const bodies: unknown[] = [];
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string | URL | Request, options?: RequestInit) => {
+      if (String(path) === '/api/access') bodies.push(JSON.parse(String(options?.body)));
+      return new Response(null, { status: 204 });
+    },
+  );
+  const failure = await connectToServer(' synthetic-token ', async () => true, {
+    code: 'fr',
+    changed: true,
+  });
+  assert.equal(failure, '');
+  assert.deepEqual(bodies, [{ key: 'synthetic-token', language: 'fr', languageChanged: true }]);
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+    url: 'https://example.test/#access=synthetic-claim',
+  });
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: dom.window });
+  t.after(() => {
+    dom.window.close();
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  assert.equal(await claimAccess(), true);
+  assert.deepEqual(bodies.at(-1), {
+    key: 'synthetic-claim',
+    language: currentLanguage(),
+    languageChanged: false,
+  });
+  assert.equal(dom.window.location.hash, '');
+});
+
+test('react access form submits the selected language as an explicit change', async (t) => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+    url: 'https://example.test/',
+  });
+  const globals = {
+    window: dom.window,
+    document: dom.window.document,
+    navigator: dom.window.navigator,
+    localStorage: dom.window.localStorage,
+    location: dom.window.location,
+    HTMLElement: dom.window.HTMLElement,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    Event: dom.window.Event,
+    MouseEvent: dom.window.MouseEvent,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(callback, 0),
+    cancelAnimationFrame: (handle: number) => clearTimeout(handle),
+  };
+  const originals = new Map(
+    Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
+  );
+  for (const [key, value] of Object.entries(globals))
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  const { act } = await import('react');
+  let unmount: (() => void) | undefined;
+  t.after(async () => {
+    if (unmount) await act(unmount);
+    dom.window.close();
+    for (const [key, descriptor] of originals)
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+  });
+  const { createElement } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { ServerAccess } = await import('../src/web/components/server-access.tsx');
+  const { i18nReady, setUiLanguage } = await import('../src/web/lib/i18n.ts');
+  await i18nReady;
+  await setUiLanguage('en');
+  const bodies: unknown[] = [];
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string | URL | Request, options?: RequestInit) => {
+      if (String(path) === '/api/access') bodies.push(JSON.parse(String(options?.body)));
+      return new Response(null, { status: 204 });
+    },
+  );
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  unmount = () => root.unmount();
+  await act(async () =>
+    root.render(createElement(ServerAccess, { onConnected: async () => true })),
+  );
+  const select = dom.window.document.querySelector<HTMLSelectElement>('select[name="language"]')!;
+  assert.equal(select.value, 'en');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')!.set!.call(
+      select,
+      'fr',
+    );
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  const input = dom.window.document.querySelector<HTMLInputElement>('input[name="token"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(
+      input,
+      ' synthetic-token ',
+    );
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  });
+  const form = dom.window.document.querySelector('form')!;
+  await act(async () => {
+    form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(bodies, [{ key: 'synthetic-token', language: 'fr', languageChanged: true }]);
+});

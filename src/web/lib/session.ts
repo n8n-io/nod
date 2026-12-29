@@ -280,7 +280,12 @@ export async function claimAccess() {
     '',
     window.location.pathname + window.location.search,
   );
-  const response = await requestAccess(key).catch(() => undefined);
+  let language: AccessLanguage | undefined;
+  try {
+    const { currentLanguage } = await import('./i18n');
+    language = { code: currentLanguage(), changed: false };
+  } catch {}
+  const response = await requestAccess(key, language).catch(() => undefined);
   return Boolean(response?.ok);
 }
 

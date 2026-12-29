@@ -5,7 +5,7 @@ import { isSpeechVoiceId } from '../shared/speech.ts';
 import { snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
 import { captureSettingChanges, type SettingActor } from './analytics-settings.ts';
 import { afterCommit, transaction } from './transaction.ts';
-import { localizedError } from './texts.ts';
+import { localizedError, setOwnerLanguage } from './texts.ts';
 
 const hourCycles = ['auto', 'h12', 'h23'] as const;
 const preferencesSchema = z
@@ -191,7 +191,10 @@ export function createPreferencesStore(pool: Pool, ownerId: string, analytics?: 
             statusCode: 409,
             notRun: true,
           });
-        return result.rows[0] as Preferences;
+        const saved = result.rows[0] as Preferences;
+        if (patch.language !== undefined)
+          afterCommit(connection, () => setOwnerLanguage(saved.language));
+        return saved;
       };
       if (!analytics) return save(shared ?? pool);
       const run = async (client: PoolClient) => {

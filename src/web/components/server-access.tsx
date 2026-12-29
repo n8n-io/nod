@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { EyeSlashIcon } from '../ui/core-icons';
+import { languages, type LanguageCode } from '../../shared/locales';
+import { currentLanguage, setUiLanguage } from '../lib/i18n';
 import { connectToServer, sessionStore } from '../lib/session';
 import { BrandMark } from './brand';
 import { Button } from '../ui/button';
@@ -7,12 +9,13 @@ import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
 import { useTranslation } from 'react-i18next';
-import '../lib/i18n';
 
 export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> }) {
   const { t } = useTranslation('common');
 
   const [key, setKey] = useState('');
+  const [language, setLanguage] = useState<LanguageCode>(() => currentLanguage());
+  const [languageChanged, setLanguageChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function connect(event: FormEvent<HTMLFormElement>) {
@@ -20,9 +23,15 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
     if (busy || !key.trim()) return;
     setBusy(true);
     setError('');
-    const failure = await connectToServer(key, onConnected);
+    const failure = await connectToServer(key, onConnected, {
+      code: language,
+      changed: languageChanged,
+    });
     if (failure) setError(failure);
-    else setKey('');
+    else {
+      setKey('');
+      setLanguageChanged(false);
+    }
     setBusy(false);
   }
   return (
@@ -38,6 +47,31 @@ export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> 
           <h1 id="server-access-title">{t('settings:apps.connectToNod')}</h1>
           <p>{t('settings:apps.serverIntro')}</p>
         </header>
+        <div className="field">
+          <label className="field-label" htmlFor="server-access-language">
+            {t('settings:appearance.language')}
+          </label>
+          <select
+            id="server-access-language"
+            className="input"
+            name="language"
+            value={language}
+            disabled={busy}
+            onChange={(event) => {
+              const next = event.target.value as LanguageCode;
+              setLanguage(next);
+              setLanguageChanged(true);
+              void setUiLanguage(next);
+            }}
+          >
+            {Object.values(languages).map((entry) => (
+              <option key={entry.code} value={entry.code}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+          <p className="field-hint">{t('settings:appearance.languageDescription')}</p>
+        </div>
         <Field label={t('settings:apps.tokenLabel')} hint={t('settings:apps.tokenHint')}>
           <Input
             type="password"
