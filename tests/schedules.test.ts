@@ -15,10 +15,10 @@ import type {
   Schedule,
   ScheduleHistory,
   ScheduleRun,
-  TaskDetail,
 } from '../src/shared/contracts.ts';
 import { modelPricingSignature, type ModelPricing } from '../src/shared/models.ts';
-import { scheduleListSchema } from '../src/shared/schedule-entries.ts';
+import { scheduleHistorySchema, scheduleListSchema } from '../src/shared/schedule-entries.ts';
+import { taskDetailSchema } from '../src/shared/task-entries.ts';
 import { recentOwnerWords, validateOwnerInstructions } from '../src/server/owner-instructions.ts';
 import {
   readSchedule,
@@ -1168,8 +1168,8 @@ test(
           const response = await request('GET', `/api/tasks/${taskId}`);
           assert.equal(response.statusCode, 200, response.body);
           assert.deepEqual(
-            response
-              .json<TaskDetail>()
+            taskDetailSchema
+              .parse(response.json())
               .events.filter((event) => event.type !== 'message' && event.type !== 'step')
               .map((event) => [event.type, event.summary]),
             [
@@ -1212,7 +1212,9 @@ test(
             });
             assert.equal(response.statusCode, 200, response.body);
             return Object.fromEntries(
-              response.json<ScheduleHistory>().runs.map((run) => [run.turnId, run.costUsd]),
+              scheduleHistorySchema
+                .parse(response.json())
+                .runs.map((run) => [run.turnId, run.costUsd]),
             );
           };
           clock = new Date('2035-10-26T12:00:00.000Z');
@@ -1266,7 +1268,7 @@ test(
               const path = `/api/schedule-runs?scheduleId=${schedule.id}&limit=1`;
               const firstResponse = await request('GET', path);
               assert.equal(firstResponse.statusCode, 200, firstResponse.body);
-              const first = firstResponse.json<ScheduleHistory>();
+              const first = scheduleHistorySchema.parse(firstResponse.json());
               assert.deepEqual(
                 first.runs.map((run) => run.turnId),
                 [turns[0]],

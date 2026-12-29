@@ -53,6 +53,12 @@ const scheduleRunSchema = z.object({
 });
 export type ScheduleRun = z.infer<typeof scheduleRunSchema>;
 
+export const scheduleHistorySchema = z.object({
+  runs: z.array(scheduleRunSchema),
+  nextCursor: z.string().nullable(),
+});
+export type ScheduleHistory = z.infer<typeof scheduleHistorySchema>;
+
 const scheduleSchema = z.object({
   id: z.string(),
   title: z.string(),

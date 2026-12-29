@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { CaretRightIcon } from '../ui/icons';
-import type { WorkspaceCommand } from '../../shared/contracts';
+import { workspaceCommandReadSchema } from '../../shared/task-entries';
 import type { TrustStep } from '../../shared/trust';
 import { usePageData } from '../hooks/use-page-data';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
@@ -34,7 +34,7 @@ export function WorkspaceCommandLine({ command, onOpen }: { command: Command; on
 }
 
 function CommandOutput({ id }: { id: string }) {
-  const data = usePageData<{ command: WorkspaceCommand }>(`/api/trust/commands/${id}`);
+  const data = usePageData(`/api/trust/commands/${id}`, workspaceCommandReadSchema);
   if (data.error) return <Notice>{data.error}</Notice>;
   if (!data.data) return <Loading label="Loading output…" />;
   const { command } = data.data;

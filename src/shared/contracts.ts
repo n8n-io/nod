@@ -7,7 +7,6 @@ import type { VaultCardEntry, VaultLoginEntry } from './vault-entries';
 import type { Artifact } from './artifact-entries';
 import type { Configuration } from './configuration';
 import type { Preferences } from './preferences';
-import type { ScheduleRun } from './schedule-entries';
 import type { Task } from './task-entries';
 export type TurnStatus = 'queued' | 'running' | 'succeeded' | 'waiting' | 'failed' | 'cancelled';
 export type { Artifact, ArtifactEntry, ArtifactVersion } from './artifact-entries';
@@ -266,41 +265,23 @@ export interface CurrentBrowser {
   status: string;
   lastActivityAt: string;
 }
-export type { Task, TaskCancelReason, TaskStatus, TaskWait } from './task-entries';
+export type {
+  Task,
+  TaskCancelReason,
+  TaskDetail,
+  TaskStatus,
+  TaskWait,
+  WorkspaceCommand,
+} from './task-entries';
 export type BotMention = { botId: string; name: string; offset: number; displayOffset?: number };
-export interface TaskDetail {
-  task: Task;
-  events: Array<{
-    id: string;
-    type: string;
-    summary: string;
-    site: string | null;
-    runId: string | null;
-    parentRunId: string | null;
-    createdAt: string;
-  }>;
-}
-export interface WorkspaceCommand {
-  id: string;
-  command: string;
-  state: 'running' | 'finished' | 'failed' | 'interrupted';
-  exitCode: number | null;
-  output: string;
-  helper: boolean;
-  startedAt: string;
-  finishedAt: string | null;
-}
 export type {
   ChannelBlockReason,
   Schedule,
+  ScheduleHistory,
   ScheduleObservation,
   ScheduleRun,
   ScheduleRunDelivery,
 } from './schedule-entries';
-export interface ScheduleHistory {
-  runs: ScheduleRun[];
-  nextCursor: string | null;
-}
 export type { Preferences } from './preferences';
 export type HourCycle = Preferences['hourCycle'];
 export type SpeechReplyMode = Preferences['speechReply'];

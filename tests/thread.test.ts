@@ -1,5 +1,6 @@
 import { configurationSchema } from '../src/shared/configuration.ts';
 import type { Presentation } from '../src/shared/presentation.ts';
+import { taskCommandsSchema } from '../src/shared/task-entries.ts';
 import {
   choiceAnswerText,
   splitQuestion,
@@ -1352,12 +1353,14 @@ test(
         const mine = await read(own);
         assert.equal(mine.status, 200);
         assert.deepEqual(
-          mine.body.commands.map((command: WorkspaceCommand) => [
-            command.command,
-            command.state,
-            command.exitCode,
-            command.output,
-          ]),
+          taskCommandsSchema
+            .parse(mine.body)
+            .commands.map((command: WorkspaceCommand) => [
+              command.command,
+              command.state,
+              command.exitCode,
+              command.output,
+            ]),
           [
             ['ls synthetic-own', 'finished', 2, 'synthetic output'],
             ['ls synthetic-own --second', 'running', null, ''],

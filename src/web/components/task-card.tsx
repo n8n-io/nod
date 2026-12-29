@@ -11,7 +11,8 @@ import {
   LockKeyIcon,
   ChatCircleIcon,
 } from '../ui/icons';
-import type { Task, TaskDetail, WorkspaceCommand } from '../../shared/contracts';
+import type { Task, TaskDetail } from '../../shared/contracts';
+import { taskCommandsSchema, taskDetailSchema } from '../../shared/task-entries';
 import { taskCancelReasons, taskHeadline, taskLabels } from '../../shared/task-status';
 import { InlineName } from './inline-name';
 import { WorkspaceCommandDialog, WorkspaceCommandLine } from './workspace-command';
@@ -44,7 +45,7 @@ const icons = {
 export const closed = (task: Task) => task.status === 'done' || task.status === 'cancelled';
 
 function TaskActivity({ id }: { id: string }) {
-  const data = usePageData<TaskDetail>(`/api/tasks/${id}`);
+  const data = usePageData(`/api/tasks/${id}`, taskDetailSchema);
   if (data.error) return <Notice>Could not load activity. {data.error}</Notice>;
   const rows: Array<TaskDetail['events'][number] & { count: number }> = [];
   for (const event of data.data?.events ?? []) {
@@ -91,7 +92,7 @@ function TaskActivity({ id }: { id: string }) {
 }
 
 function TaskCommands({ id }: { id: string }) {
-  const data = usePageData<{ commands: WorkspaceCommand[] }>(`/api/tasks/${id}/commands`);
+  const data = usePageData(`/api/tasks/${id}/commands`, taskCommandsSchema);
   const commands = data.data?.commands ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   return (

@@ -94,6 +94,7 @@ import {
 import { createAppGrantVault } from '../src/server/vault-app-grants.ts';
 import { createWorkAdmission } from '../src/server/work-admission.ts';
 import { integrationServiceIds, integrationServices } from '../src/shared/integrations.ts';
+import { workspaceCommandReadSchema } from '../src/shared/task-entries.ts';
 import { connectedGmail } from '../src/shared/onboarding.ts';
 import { fileBytes } from '../src/shared/files.ts';
 import { connectionGroups } from '../src/web/lib/secondary-pages.ts';
@@ -14752,7 +14753,9 @@ test(
       assert.ok(
         commandSteps.every((step: TrustStep) => step.helper && step.command?.output === undefined),
       );
-      const detail = (await app.inject(`/api/trust/commands/${commandIds[0]}`)).json().command;
+      const detail = workspaceCommandReadSchema.parse(
+        (await app.inject(`/api/trust/commands/${commandIds[0]}`)).json(),
+      ).command;
       assert.equal(detail.output, commandOutput);
       assert.equal(detail.exitCode, 3);
       assert.equal(detail.state, 'finished');

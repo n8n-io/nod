@@ -72,3 +72,34 @@ const taskSchema = z.object({
 export type Task = z.infer<typeof taskSchema>;
 
 export const taskListSchema = z.array(taskSchema);
+
+export const taskDetailSchema = z.object({
+  task: taskSchema,
+  events: z.array(
+    z.object({
+      id: z.string(),
+      type: z.string(),
+      summary: z.string(),
+      site: z.string().nullable(),
+      runId: z.string().nullable(),
+      parentRunId: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+});
+export type TaskDetail = z.infer<typeof taskDetailSchema>;
+
+const workspaceCommandSchema = z.object({
+  id: z.string(),
+  command: z.string(),
+  state: z.enum(['running', 'finished', 'failed', 'interrupted']),
+  exitCode: z.number().nullable(),
+  output: z.string(),
+  helper: z.boolean(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type WorkspaceCommand = z.infer<typeof workspaceCommandSchema>;
+
+export const taskCommandsSchema = z.object({ commands: z.array(workspaceCommandSchema) });
+export const workspaceCommandReadSchema = z.object({ command: workspaceCommandSchema });

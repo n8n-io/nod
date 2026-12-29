@@ -15,7 +15,8 @@ import type {
 } from '../../shared/contracts';
 import { StatusIcon, statusLabel, statusLabels } from './turn-status';
 import { usePageData } from '../hooks/use-page-data';
-import { api, errorMessage, requestAccountVersion } from '../lib/api';
+import { api, apiRead, errorMessage, requestAccountVersion } from '../lib/api';
+import { scheduleHistorySchema } from '../../shared/schedule-entries';
 import { pageDataCache } from '../lib/page-data-cache';
 import { schedulesPath, uncertainScheduleMutation } from '../lib/schedule-reconciliation';
 import { scheduleDate, scheduleLabel } from '../lib/schedules';
@@ -789,7 +790,7 @@ function ScheduleRuns({
 
 function useScheduleHistory(scheduleId: string) {
   const historyPath = `/api/schedule-runs?scheduleId=${encodeURIComponent(scheduleId)}&limit=10`;
-  const recent = usePageData<ScheduleHistory>(historyPath);
+  const recent = usePageData(historyPath, scheduleHistorySchema);
   const [earlier, setEarlier] = useState<ScheduleHistory | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [earlierError, setEarlierError] = useState('');
@@ -809,8 +810,9 @@ function useScheduleHistory(scheduleId: string) {
     setLoadingEarlier(true);
     setEarlierError('');
     try {
-      const next = await api<ScheduleHistory>(
+      const next = await apiRead(
         `${historyPath}&cursor=${encodeURIComponent(cursor)}`,
+        scheduleHistorySchema,
         { signal: controller.signal },
       );
       if (!controller.signal.aborted)
