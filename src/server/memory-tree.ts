@@ -138,6 +138,7 @@ const archivedSchema = entryFields
     ]),
     by: path.optional(),
     successor: id.optional().catch(undefined),
+    forgetWith: id.optional().catch(undefined),
   })
   .refine(evidenced);
 const watermark = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z\/[0-9a-f-]{36}$/;

@@ -3057,6 +3057,42 @@ test('memory corrections keep their evidence, type and dates and do not archive 
   }
 });
 
+test('a batch can correct its own confirmation but not a concurrent change', () => {
+  const email = entry({ origin: 'inferred', slug: 'updates', text: 'Prefers email.' });
+  const messages = [
+    { id: ids[1], text: 'Send updates by email.' },
+    { id: ids[2], text: 'Use SMS instead.' },
+  ];
+  const confirm = {
+    op: 'add',
+    area: email.area,
+    slug: email.slug,
+    text: email.text,
+    sensitive: false,
+    quote: messages[0].text,
+    m: [1],
+  };
+  const replace = {
+    ...confirm,
+    text: 'Prefers SMS.',
+    quote: messages[1].text,
+    m: [2],
+    replaces: [pathOf(email)],
+  };
+  const apply = (tree: Tree) =>
+    applyOps(tree, [confirm, replace], messages, when, 'inferred', [email]);
+  const fresh = treeOf(structuredClone(email));
+  assert.deepEqual(apply(fresh).rejected, []);
+  assert.deepEqual(
+    fresh.entries.map((note) => note.text),
+    [replace.text],
+  );
+  assert.deepEqual(fresh.archive[0].sources, [ids[0], ids[1]]);
+  const changed = treeOf({ ...email, sources: [ids[3]] });
+  assert.deepEqual(apply(changed).rejected, ['stale']);
+  assert.deepEqual(changed.archive, []);
+});
+
 test('bringing back a chat correction swaps only the linked note and keeps both versions’ evidence', async (t) => {
   const original = entry({
     area: 'preferences',
@@ -3103,6 +3139,81 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
         applyOps(tree, [add], [{ id, text: add.quote }], '2026-01-02T00:00:00.000Z', 'stated'),
       { chat: null },
     );
+  await t.test(
+    'forgetting a restored note keeps unrelated archives at the replacement path',
+    async () => {
+      const service = await corrected();
+      await service.change(current, { text: 'Prefers paper updates.' });
+      await service.restore(previous);
+      await service.restate([
+        { area: 'preferences', slug: 'updates-2', text: 'Uses metric units.' },
+      ]);
+      await service.archiveNote(current);
+      const unrelated = (await service.load()).archive.at(-1)!;
+      await service.forget(previous.path);
+      assert.deepEqual((await service.load()).archive, [unrelated]);
+    },
+  );
+  await t.test(
+    'forgetting a middle version does not attach its history to a reused path',
+    async () => {
+      const service = await corrected();
+      await service.change(current, { text: 'Prefers paper updates.' });
+      await service.restore(previous);
+      await service.forgetArchived({
+        path: current,
+        archived: (await service.load()).archive.at(-1)!.archived,
+      });
+      await service.archiveNote(previous.path);
+      const before = await service.load();
+      await service.restate([{ area: 'preferences', slug: 'updates', text: 'Uses metric units.' }]);
+      await service.forget(previous.path);
+      assert.deepEqual(await service.load(), before);
+    },
+  );
+  await t.test('replaying the original correction cannot undo Bring back', async () => {
+    const service = await corrected();
+    await service.restore(previous);
+    const before = await service.load();
+    await repeat(ids[1], service);
+    assert.deepEqual(await service.load(), before);
+    await service.edit((tree) => applyOps(tree, [add], [{ id: ids[1], text: add.quote }], when));
+    assert.deepEqual(await service.load(), before);
+    await repeat(ids[2], service);
+    assert.deepEqual(
+      (await service.load()).entries.map((note) => note.text),
+      [other.text, add.text],
+    );
+  });
+  await t.test('a new supporting message counts even when the old one is also cited', async () => {
+    const service = await corrected();
+    const { area, slug, text } = original;
+    await service.restate([{ area, slug, text }]);
+    await service.edit((tree) =>
+      applyOps(
+        tree,
+        [{ ...add, m: [1, 2], quote: undefined }],
+        [
+          { id: ids[1], text: add.quote },
+          { id: ids[3], text: 'I joined the Atlas team.' },
+        ],
+        when,
+        'stated',
+      ),
+    );
+    assert.ok((await service.load()).entries.some((note) => note.text === text));
+    const messages = [ids[1], ids[2]].map((id) => ({ id, text: add.quote }));
+    const correct = () =>
+      service.edit((tree) => applyOps(tree, [{ ...add, m: [1, 2] }], messages, when, 'stated'));
+    await correct();
+    assert.deepEqual(
+      (await service.load()).entries.map((note) => note.text),
+      [other.text, add.text],
+    );
+    await service.restate([{ area, slug, text }]);
+    await correct();
+    assert.ok((await service.load()).entries.some((note) => note.text === text));
+  });
   await t.test(
     'only a fresh correction can replace the same note after it is re-added',
     async () => {

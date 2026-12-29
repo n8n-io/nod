@@ -33,6 +33,7 @@ import {
   slugFor,
   unsafe,
   view as memoryView,
+  type Archived,
   type Area,
   type Entry,
   type Tree,
@@ -71,6 +72,20 @@ export const forgetInput = z.object({ path }).strict();
 export const forgetReview = z.object({ path, note: z.string() }).strict();
 function fail(message: string, statusCode = 400): never {
   throw Object.assign(new Error(message), { statusCode });
+}
+
+function archivedNote(tree: Tree, input: z.infer<typeof archivedInput>) {
+  const [item, ambiguous] = tree.archive.filter(
+    (entry) => pathOf(entry) === input.path && entry.archived === input.archived,
+  );
+  if (!item) fail('This note is no longer in the archive.', 404);
+  if (ambiguous) fail('More than one archived version matches this note.', 409);
+  return item;
+}
+
+function replacedBy(item: Archived, next: Entry) {
+  const revision = item.successor ?? item.forgetWith;
+  return revision ? revision === next.revision : item.by === pathOf(next);
 }
 
 export async function importMemoryFile(store: PrivateObjectStore, directory: string) {
@@ -284,17 +299,23 @@ export function createMemoryService(options: {
           fail('That note was saved in another chat. You can forget only your own notes.', 403);
         if (expected !== undefined && noteText(tree, target) !== expected)
           fail('The note changed. Review it before asking again.', 409);
-        const entry = locate(tree, target);
-        const archived = tree.archive.length;
-        const versions = new Set([target]);
-        for (let size = 0; size !== versions.size;) {
-          size = versions.size;
+        const entry = locate(tree, target) ?? tree.archive.find((item) => pathOf(item) === target);
+        if (!entry) fail('This note is no longer in memory.', 404);
+        const versions = new Set<Entry>([entry]);
+        if (!entry.revision) {
           for (const item of tree.archive)
-            if (item.by && versions.has(item.by)) versions.add(pathOf(item));
+            if (
+              !item.revision &&
+              !item.successor &&
+              !item.forgetWith &&
+              !item.by &&
+              pathOf(item) === target
+            )
+              versions.add(item);
         }
-        tree.archive = tree.archive.filter((item) => !versions.has(pathOf(item)));
-        if (!entry && tree.archive.length === archived)
-          fail('This note is no longer in memory.', 404);
+        for (const version of versions)
+          for (const item of tree.archive) if (replacedBy(item, version)) versions.add(item);
+        tree.archive = tree.archive.filter((item) => !versions.has(item));
         tree.entries = tree.entries.filter((item) => item !== entry);
         return { ok: true };
       },
@@ -462,11 +483,7 @@ export function createMemoryService(options: {
   async function restore(raw: unknown) {
     const input = archivedInput.parse(raw);
     return owned((tree, now) => {
-      const [item, ambiguous] = tree.archive.filter(
-        (entry) => pathOf(entry) === input.path && entry.archived === input.archived,
-      );
-      if (!item) fail('This note is no longer in the archive.', 404);
-      if (ambiguous) fail('More than one archived version matches this note.', 409);
+      const item = archivedNote(tree, input);
       const current = locate(tree, input.path);
       const { recovery, successor } = archiveRecovery(tree)(item);
       if (recovery === 'copy')
@@ -504,16 +521,18 @@ export function createMemoryService(options: {
   async function forgetArchived(raw: unknown) {
     const input = archivedInput.parse(raw);
     await owned((tree) => {
-      const removed = tree.archive.find(
-        (entry) => pathOf(entry) === input.path && entry.archived === input.archived,
-      );
-      const kept = tree.archive.filter(
-        (entry) => !(pathOf(entry) === input.path && entry.archived === input.archived),
-      );
-      if (kept.length === tree.archive.length) fail('This note is no longer in the archive.', 404);
-      tree.archive = kept.map((entry) =>
-        entry.by === input.path && removed?.by ? { ...entry, by: removed.by } : entry,
-      );
+      const removed = archivedNote(tree, input);
+      tree.archive = tree.archive
+        .filter((entry) => entry !== removed)
+        .map((entry) => {
+          if (removed.reason !== 'superseded' || !replacedBy(entry, removed)) return entry;
+          return {
+            ...entry,
+            by: removed.by ?? input.path,
+            successor: undefined,
+            forgetWith: removed.successor ?? removed.forgetWith,
+          };
+        });
     });
   }
 

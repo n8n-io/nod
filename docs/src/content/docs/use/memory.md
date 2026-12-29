@@ -100,9 +100,9 @@ Note edits appear in the Settings save review. Save or discard them before selec
 | Download everything          | Select **Download** next to **Export memory** for a Markdown file |
 | Stop saving new notes        | Turn off **Save memories from chats**                             |
 
-When you bring back a note you corrected, Nod moves its replacement to **Archived**. You can bring that version back too. Each version keeps its own sources.
+When you select **Bring back** on a corrected note, Nod moves the latest linked version to **Archived**, including any edits you made. You can bring that version back too. Each version keeps its own sources.
 
-If Nod can’t verify a single unchanged replacement, you’ll see **Review copy** instead. This can happen with older notes, when you edited the replacement or when one correction replaced several notes.
+If Nod can’t verify which version replaced your note, you’ll see **Review copy** instead. This can happen with older notes or when one correction replaced several notes.
 
 Select **Review copy** to compare the archived text with your current notes. Edit the copy so it doesn’t conflict with them, then select **Add note**. This adds a new confirmed note without changing your current notes. The original stays in **Archived** with its sources. To update an existing note instead, select **Cancel** and edit that note.
 

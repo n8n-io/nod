@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   archive,
+  archiveRecovery,
   area,
   areaEntries,
   fits,
@@ -63,14 +64,7 @@ export function applyOps(
   snapshot: readonly Entry[] = tree.entries,
 ) {
   const expected = new Map(snapshot.map((entry) => [pathOf(entry), entry]));
-  const initial = new Map(tree.entries.map((entry) => [pathOf(entry), entry]));
-  const changed = (path: string) => {
-    const current = locate(tree, path);
-    return (
-      !isDeepStrictEqual(expected.get(path), initial.get(path)) ||
-      (current !== undefined && current !== initial.get(path))
-    );
-  };
+  const changed = (path: string) => !isDeepStrictEqual(expected.get(path), locate(tree, path));
   const applied: Array<{ operation: 'archive' | 'save'; path: string; text: string }> = [];
   const rejected: Rejection[] = [];
   const ops = raw.flatMap((item) => {
@@ -84,25 +78,42 @@ export function applyOps(
     saved: Entry,
     created: boolean,
     cited: typeof messages,
-    evidence: typeof messages,
+    quoted: typeof messages,
   ) => {
-    if (!op.replaces?.length) return;
+    if (!op.replaces?.length) return true;
     const target = pathOf(saved);
     const texts = (items: typeof messages) =>
       [...new Set(items.map(({ text }) => foldQuote(text)))].sort();
-    const support = texts(evidence);
+    const support = texts(quoted.length ? quoted : cited);
+    const fresh = (history: Entry['corrections'], key?: string) => {
+      const known = new Set(
+        history?.flatMap((prior) =>
+          typeof prior !== 'string' && (!key || prior.target === key) ? (prior.messages ?? []) : [],
+        ),
+      );
+      const unseen = ({ id }: { id: string }) => !known.has(id);
+      return quoted.some(unseen) || cited.every(unseen);
+    };
     const citations = texts(cited);
     const messageIds = [...new Set(cited.map(({ id }) => id))];
     for (const previous of op.replaces) {
       const entry = locate(tree, previous);
-      if (!entry || previous === target || (origin === 'inferred' && entry.origin !== 'inferred'))
-        continue;
+      if (!entry || previous === target) continue;
+      if (entry.revision) {
+        const recover = archiveRecovery(tree);
+        const history = tree.archive.flatMap((item) =>
+          item.corrections && recover(item).successor === entry ? item.corrections : [],
+        );
+        if (!fresh(history)) return false;
+      }
+      if (origin === 'inferred' && entry.origin !== 'inferred') continue;
       const correction = {
         cited: fingerprint(previous, citations),
         support: support.map((text) => fingerprint(previous, [text])),
         target: fingerprint(previous, [entry.text]),
         messages: messageIds,
       };
+      const newSupport = fresh(saved.corrections, correction.target);
       const repeated = saved.corrections?.some((prior) => {
         if (typeof prior === 'string')
           return (
@@ -110,13 +121,7 @@ export function applyOps(
             prior === fingerprint(previous, support) ||
             correction.support.includes(prior)
           );
-        const known = prior.messages;
-        if (
-          prior.target === correction.target &&
-          known &&
-          evidence.every(({ id }) => !known.includes(id))
-        )
-          return false;
+        if (prior.target === correction.target && prior.messages && newSupport) return false;
         return (
           prior.cited === correction.cited ||
           subset(prior.support, correction.support) ||
@@ -135,6 +140,7 @@ export function applyOps(
       saved.corrections = [...(saved.corrections ?? []), correction];
       applied.push({ operation: 'archive', path: previous, text: entry.text });
     }
+    return true;
   };
   for (const op of [
     ...ops.filter(({ op }) => op === 'archive'),
@@ -167,6 +173,7 @@ export function applyOps(
       const entry = locate(tree, op.path);
       if (!entry || (origin === 'inferred' && entry.origin !== 'inferred')) continue;
       archive(tree, entry, op.reason, now);
+      expected.delete(op.path);
       applied.push({ operation: 'archive', path: op.path, text: entry.text });
       continue;
     }
@@ -203,15 +210,19 @@ export function applyOps(
       };
       tree.entries = [...tree.entries, entry];
     }
-    replace(op, entry, !match, cited, evidence);
-    if (!fits(tree)) {
+    const accepted = replace(op, entry, !match, cited, quoted);
+    if (!accepted || !fits(tree)) {
       tree.entries = previous.entries;
       tree.archive = previous.archive;
       applied.length = previous.applied;
-      rejected.push('full');
+      if (accepted) rejected.push('full');
       continue;
     }
-    applied.push({ operation: 'save', path: pathOf(entry), text: entry.text });
+    const path = pathOf(entry);
+    if (match && isDeepStrictEqual(expected.get(path), match)) expected.set(path, entry);
+    for (const replaced of op.replaces ?? [])
+      if (!locate(tree, replaced)) expected.delete(replaced);
+    applied.push({ operation: 'save', path, text: entry.text });
   }
   return { applied, rejected };
 }
