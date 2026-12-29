@@ -17,6 +17,11 @@
     box-shadow 240ms ease,
     border-color 240ms ease;
 }
+@media (forced-colors: active) {
+  .task-chip {
+    border: 1px solid;
+  }
+}
 .task-chip.bot-tone {
   --border: var(--accent-border);
   border: 1px solid var(--border);

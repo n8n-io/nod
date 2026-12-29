@@ -38,6 +38,11 @@
   box-shadow: var(--edge), var(--shadow-card);
   transition: opacity 120ms var(--ease-enter);
 }
+@media (forced-colors: active) {
+  .presentation-expand.button {
+    border: 1px solid;
+  }
+}
 .presentation-expand.button:hover:not(:disabled) {
   background: linear-gradient(var(--fill-hover) 0 0) var(--surface-raised);
 }

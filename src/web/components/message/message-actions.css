@@ -190,6 +190,11 @@ button.reaction-pin:hover:not(:disabled) {
   box-shadow: var(--edge), var(--shadow-menu);
   white-space: nowrap;
 }
+@media (forced-colors: active) {
+  .button.selection-reply {
+    border: 1px solid;
+  }
+}
 .button.selection-reply:hover:not([data-disabled]) {
   background: linear-gradient(var(--fill-hover) 0 0) var(--surface-raised);
 }

@@ -49,14 +49,17 @@
 }
 @media (forced-colors: active) {
   .action-card,
-  .menu,
+  .artifact-zoom,
+  .avatar-edit-badge,
   .avatar-menu,
   .booking-summary,
   .bot-toast,
+  .chart-reading,
   .chat-emoji-popover,
   .chat-notice,
   .chat-pill,
   .composer,
+  .credential-card,
   .desktop-update-card,
   .desktop-update-toast,
   .dialog-content,
@@ -66,11 +69,22 @@
   .feedback-comment-editor,
   .feedback-toast,
   .flight-option,
-  .message-presentation,
+  .menu,
+  .message-presentation:not(
+    .presentation-apps,
+    .presentation-booking,
+    .presentation-flights,
+    .presentation-pass
+  ),
   .microphone-setup,
+  .n8n-canvas-details,
+  .ob-notify-banner,
+  .place-marker-group.is-cluster,
+  .slide-canvas,
   .survey-card,
-  .tooltip-card {
-    border: 1px solid;
+  .tooltip-card,
+  .tooltip-surface {
+    border: 1px solid !important;
   }
 }
 .menu-item {

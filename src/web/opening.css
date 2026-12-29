@@ -60,7 +60,7 @@
   box-shadow: var(--edge-focus), var(--shadow-composer-focus);
 }
 @media (forced-colors: active) {
-  .opening-chat > div {
+  .opening-chat > :is(div, header) {
     border: 1px solid;
   }
 }

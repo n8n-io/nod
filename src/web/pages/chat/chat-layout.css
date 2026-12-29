@@ -83,9 +83,13 @@
   position: relative;
   grid-row: 3;
   margin-top: calc(-16px - var(--chat-overlap));
+  pointer-events: none;
   padding-block: 16px 24px;
   max-width: calc(var(--chat-width) + var(--chat-scrollbar-width, 0px));
   padding-inline: calc(var(--chat-inline) + var(--chat-scrollbar-width, 0px) / 2);
+}
+:where(.chat-bottom) > * {
+  pointer-events: auto;
 }
 @media (max-width: 540px) {
   .chat-bottom.conversation-column {

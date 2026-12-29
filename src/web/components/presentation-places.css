@@ -84,6 +84,11 @@
     color 140ms ease,
     background-color 140ms ease;
 }
+@media (forced-colors: active) {
+  .place-pin {
+    border: 1px solid;
+  }
+}
 .place-marker-group.is-cluster .place-pin {
   min-width: 32px;
   height: 32px;
