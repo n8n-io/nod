@@ -1631,7 +1631,7 @@ test('releases publish text notes when the release video is unavailable', async 
     const published = (await f.readState()).releases[f.appTag];
     assert.equal(published.draft, false);
     assert(published.body.startsWith('## Synthetic update\n\nTry the updated installer.\n\n'));
-    assert(!published.body.includes(syntheticVideoUrl));
+    assert.doesNotMatch(published.body, /user-attachments/);
   }
 });
 
