@@ -635,7 +635,12 @@
       "setupComplete": "Configurarea este deja finalizată.",
       "saveLoginUnavailable": "Această autentificare nu mai este disponibilă pentru salvare. Conectați-vă din nou și salvați-l imediat după ce vă întoarceți.",
       "usageSharingRequired": "Activați Partajați datele de utilizare înainte de a vă înscrie pentru actualizări.",
-      "chooseBackReload": "Alegeți înapoi sau reîncărcați."
+      "chooseBackReload": "Alegeți înapoi sau reîncărcați.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Configurarea nu a putut fi finalizată.",
+      "setupVerificationFailed": "Configurarea nu a putut fi verificată.",
+      "connectProviderBeforeFinishing": "Conectează un furnizor AI înainte de a finaliza configurarea.",
+      "connectGmailBeforeFinishing": "Conectează Gmail înainte de a finaliza configurarea."
     },
     "bots": {
       "intro": "Bună, sunt %s. Hai să găsim unde pot fi cel mai util pentru tine."

@@ -635,7 +635,12 @@
       "setupComplete": "A beállítás már befejeződött.",
       "saveLoginUnavailable": "Ez a bejelentkezés már nem menthető. Jelentkezzen be újra, és mentse el közvetlenül a visszatérés után.",
       "usageSharingRequired": "Kapcsolja be a Használati adatok megosztása funkciót, mielőtt feliratkozna a frissítésekre.",
-      "chooseBackReload": "Válaszd vissza vagy töltsd újra."
+      "chooseBackReload": "Válaszd vissza vagy töltsd újra.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "A beállítást nem sikerült befejezni.",
+      "setupVerificationFailed": "A beállítást nem sikerült ellenőrizni.",
+      "connectProviderBeforeFinishing": "Csatlakoztasson AI-szolgáltatást a beállítás befejezése előtt.",
+      "connectGmailBeforeFinishing": "Csatlakoztassa a Gmailt a beállítás befejezése előtt."
     },
     "bots": {
       "intro": "Szia, én vagyok %s. Keressük meg, hol lehetek a leghasznosabb Önnek."

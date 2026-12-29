@@ -635,7 +635,12 @@
       "setupComplete": "Seadistamine on juba lõpetatud.",
       "saveLoginUnavailable": "Seda sisselogimist pole enam salvestamiseks saadaval. Logige uuesti sisse ja salvestage see kohe pärast naasmist.",
       "usageSharingRequired": "Enne värskenduste saamiseks registreerumist lülitage sisse kasutusandmete jagamine.",
-      "chooseBackReload": "Valige tagasi või laadige uuesti."
+      "chooseBackReload": "Valige tagasi või laadige uuesti.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Seadistamist ei õnnestunud lõpetada.",
+      "setupVerificationFailed": "Seadistamist ei õnnestunud kinnitada.",
+      "connectProviderBeforeFinishing": "Enne seadistamise lõpetamist ühenda AI teenusepakkuja.",
+      "connectGmailBeforeFinishing": "Enne seadistamise lõpetamist ühenda Gmail."
     },
     "bots": {
       "intro": "Tere, mina olen %s. Vaatame, kus ma saan sind kõige rohkem aidata."

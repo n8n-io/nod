@@ -635,7 +635,12 @@
       "setupComplete": "La configuración ya está completa.",
       "saveLoginUnavailable": "Este inicio de sesión ya no está disponible para guardar. Inicie sesión nuevamente y guárdelo inmediatamente después de regresar.",
       "usageSharingRequired": "Active Compartir datos de uso antes de registrarse para recibir actualizaciones.",
-      "chooseBackReload": "Elija volver o recargar."
+      "chooseBackReload": "Elija volver o recargar.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "No se pudo completar la configuración.",
+      "setupVerificationFailed": "No se pudo verificar la configuración.",
+      "connectProviderBeforeFinishing": "Conecta un proveedor de IA antes de terminar la configuración.",
+      "connectGmailBeforeFinishing": "Conecta Gmail antes de terminar la configuración."
     },
     "bots": {
       "intro": "Hola, soy %s. Averigüemos dónde puedo ser más útil para ti."

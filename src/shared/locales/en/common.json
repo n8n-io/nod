@@ -635,7 +635,12 @@
       "setupComplete": "Setup is already complete.",
       "saveLoginUnavailable": "This login is no longer available to save. Sign in again and save it right after you return.",
       "usageSharingRequired": "Turn on Share usage data before signing up for updates.",
-      "chooseBackReload": "Choose back or reload."
+      "chooseBackReload": "Choose back or reload.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Setup could not be completed.",
+      "setupVerificationFailed": "Could not verify setup.",
+      "connectProviderBeforeFinishing": "Connect an AI provider before finishing setup.",
+      "connectGmailBeforeFinishing": "Connect Gmail before finishing setup."
     },
     "bots": {
       "intro": "Hi, I’m %s. Let’s find where I can be most useful to you."

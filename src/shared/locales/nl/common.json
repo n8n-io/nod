@@ -635,7 +635,12 @@
       "setupComplete": "De installatie is al voltooid.",
       "saveLoginUnavailable": "Deze login kan niet langer worden opgeslagen. Log opnieuw in en sla het direct op nadat u terugkomt.",
       "usageSharingRequired": "Schakel Gebruiksgegevens delen in voordat u zich aanmeldt voor updates.",
-      "chooseBackReload": "Kies terug of herlaad."
+      "chooseBackReload": "Kies terug of herlaad.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "De configuratie kon niet worden afgerond.",
+      "setupVerificationFailed": "De configuratie kon niet worden geverifieerd.",
+      "connectProviderBeforeFinishing": "Koppel een AI-provider voordat u de configuratie afrondt.",
+      "connectGmailBeforeFinishing": "Koppel Gmail voordat u de configuratie afrondt."
     },
     "bots": {
       "intro": "Hoi, ik ben %s. Laten we uitzoeken waar ik het nuttigst voor je kan zijn."

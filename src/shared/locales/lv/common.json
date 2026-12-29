@@ -635,7 +635,12 @@
       "setupComplete": "Iestatīšana jau ir pabeigta.",
       "saveLoginUnavailable": "Šis pieteikumvārds vairs nav pieejams saglabāšanai. Pierakstieties vēlreiz un saglabājiet to tūlīt pēc atgriešanās.",
       "usageSharingRequired": "Pirms reģistrēšanās atjauninājumiem ieslēdziet opciju Kopīgot lietošanas datus.",
-      "chooseBackReload": "Izvēlieties atpakaļ vai atkārtoti ielādējiet."
+      "chooseBackReload": "Izvēlieties atpakaļ vai atkārtoti ielādējiet.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Neizdevās pabeigt iestatīšanu.",
+      "setupVerificationFailed": "Neizdevās pārbaudīt iestatīšanu.",
+      "connectProviderBeforeFinishing": "Pirms iestatīšanas pabeigšanas pieslēdziet MI pakalpojumu sniedzēju.",
+      "connectGmailBeforeFinishing": "Pirms iestatīšanas pabeigšanas pieslēdziet Gmail."
     },
     "bots": {
       "intro": "Sveiki, es esmu %s. Noskaidrosim, kur es varētu jums būt visnoderīgākais."

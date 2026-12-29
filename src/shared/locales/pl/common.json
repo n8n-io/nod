@@ -635,7 +635,12 @@
       "setupComplete": "Konfiguracja została już ukończona.",
       "saveLoginUnavailable": "Tego loginu nie można już zapisać. Zaloguj się ponownie i zapisz zaraz po powrocie.",
       "usageSharingRequired": "Włącz opcję Udostępnij dane o użytkowaniu przed zarejestrowaniem się w celu otrzymywania aktualizacji.",
-      "chooseBackReload": "Wybierz wróć lub załaduj ponownie."
+      "chooseBackReload": "Wybierz wróć lub załaduj ponownie.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Nie udało się dokończyć konfiguracji.",
+      "setupVerificationFailed": "Nie udało się zweryfikować konfiguracji.",
+      "connectProviderBeforeFinishing": "Przed zakończeniem konfiguracji połącz dostawcę AI.",
+      "connectGmailBeforeFinishing": "Przed zakończeniem konfiguracji połącz Gmail."
     },
     "bots": {
       "intro": "Cześć, jestem %s. Znajdźmy, gdzie mogę być dla Ciebie najbardziej przydatny."

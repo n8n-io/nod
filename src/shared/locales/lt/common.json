@@ -635,7 +635,12 @@
       "setupComplete": "Sąranka jau baigta.",
       "saveLoginUnavailable": "Šio prisijungimo nebegalima išsaugoti. Prisijunkite dar kartą ir išsaugokite jį iškart grįžę.",
       "usageSharingRequired": "Prieš prisiregistruodami gauti naujinių, įjunkite bendrinimą su naudojimo duomenimis.",
-      "chooseBackReload": "Pasirinkite atgal arba įkelkite iš naujo."
+      "chooseBackReload": "Pasirinkite atgal arba įkelkite iš naujo.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Nepavyko užbaigti konfigūravimo.",
+      "setupVerificationFailed": "Nepavyko patikrinti konfigūravimo.",
+      "connectProviderBeforeFinishing": "Prieš užbaigdami konfigūravimą prijunkite AI tiekėją.",
+      "connectGmailBeforeFinishing": "Prieš užbaigdami konfigūravimą prijunkite Gmail."
     },
     "bots": {
       "intro": "Sveiki, aš %s. Raskime, kur galiu būti jums naudingiausias."

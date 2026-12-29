@@ -635,7 +635,12 @@
       "setupComplete": "Opsætningen er allerede fuldført.",
       "saveLoginUnavailable": "Dette login er ikke længere tilgængeligt at gemme. Log ind igen og gem det lige efter du er kommet tilbage.",
       "usageSharingRequired": "Slå Del brugsdata til, før du tilmelder dig opdateringer.",
-      "chooseBackReload": "Vælg tilbage eller genindlæs."
+      "chooseBackReload": "Vælg tilbage eller genindlæs.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Opsætningen kunne ikke fuldføres.",
+      "setupVerificationFailed": "Opsætningen kunne ikke verificeres.",
+      "connectProviderBeforeFinishing": "Forbind en AI-udbyder, før opsætningen afsluttes.",
+      "connectGmailBeforeFinishing": "Forbind Gmail, før opsætningen afsluttes."
     },
     "bots": {
       "intro": "Hej, jeg er %s. Lad os finde ud af, hvor jeg kan være mest nyttig for dig."

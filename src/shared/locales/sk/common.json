@@ -635,7 +635,12 @@
       "setupComplete": "Nastavenie je už dokončené.",
       "saveLoginUnavailable": "Toto prihlásenie už nie je možné uložiť. Znova sa prihláste a uložte si ho hneď po návrate.",
       "usageSharingRequired": "Pred registráciou na odber aktualizácií zapnite možnosť Zdieľať údaje o používaní.",
-      "chooseBackReload": "Vyberte späť alebo znova načítajte."
+      "chooseBackReload": "Vyberte späť alebo znova načítajte.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Nastavenie sa nepodarilo dokončiť.",
+      "setupVerificationFailed": "Nastavenie sa nepodarilo overiť.",
+      "connectProviderBeforeFinishing": "Pred dokončením nastavenia pripojte poskytovateľa AI.",
+      "connectGmailBeforeFinishing": "Pred dokončením nastavenia pripojte Gmail."
     },
     "bots": {
       "intro": "Ahoj, som %s. Pozrime sa, kde ti môžem byť najužitočnejší."

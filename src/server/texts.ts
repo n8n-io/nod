@@ -1,5 +1,6 @@
 import i18next from 'i18next';
 import ICU from 'i18next-icu';
+import type { FastifyReply } from 'fastify';
 import { createRequire } from 'node:module';
 import {
   canonicalLanguage,
@@ -99,6 +100,20 @@ export function ownerText(): ServerText {
 export function localizedError(key: string, statusCode?: number) {
   return Object.assign(new Error(ownerText()(key)), {
     ...(statusCode === undefined ? {} : { statusCode }),
+    messageKey: key,
+  });
+}
+
+export function localizedReply(
+  reply: FastifyReply,
+  key: string,
+  status = 400,
+  extra: Record<string, unknown> = {},
+  params?: Record<string, unknown>,
+) {
+  return reply.code(status).send({
+    ...extra,
+    error: params ? ownerText()(key, params) : ownerText()(key),
     messageKey: key,
   });
 }

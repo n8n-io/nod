@@ -635,7 +635,12 @@
       "setupComplete": "La configurazione è già completa.",
       "saveLoginUnavailable": "Questo accesso non è più disponibile per il salvataggio. Accedi di nuovo e salvalo subito al tuo ritorno.",
       "usageSharingRequired": "Attiva Condividi i dati di utilizzo prima di iscriverti agli aggiornamenti.",
-      "chooseBackReload": "Scegli indietro o ricarica."
+      "chooseBackReload": "Scegli indietro o ricarica.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Non è stato possibile completare la configurazione.",
+      "setupVerificationFailed": "Non è stato possibile verificare la configurazione.",
+      "connectProviderBeforeFinishing": "Collega un provider AI prima di completare la configurazione.",
+      "connectGmailBeforeFinishing": "Collega Gmail prima di completare la configurazione."
     },
     "bots": {
       "intro": "Ciao, sono %s. Troviamo dove posso essere più utile per te."

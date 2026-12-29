@@ -635,7 +635,12 @@
       "setupComplete": "La configuration est déjà terminée.",
       "saveLoginUnavailable": "Cette connexion n'est plus disponible pour être enregistrée. Connectez-vous à nouveau et enregistrez-le juste après votre retour.",
       "usageSharingRequired": "Activez Partager les données d'utilisation avant de vous inscrire aux mises à jour.",
-      "chooseBackReload": "Choisissez de revenir en arrière ou de recharger."
+      "chooseBackReload": "Choisissez de revenir en arrière ou de recharger.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "La configuration n’a pas pu être terminée.",
+      "setupVerificationFailed": "La configuration n’a pas pu être vérifiée.",
+      "connectProviderBeforeFinishing": "Connectez un fournisseur IA avant de terminer la configuration.",
+      "connectGmailBeforeFinishing": "Connectez Gmail avant de terminer la configuration."
     },
     "bots": {
       "intro": "Bonjour, je suis %s. Voyons où je peux vous être le plus utile."

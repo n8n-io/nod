@@ -635,7 +635,12 @@
       "setupComplete": "ההגדרה כבר הושלמה.",
       "saveLoginUnavailable": "כניסה זו אינה זמינה יותר לשמירה. היכנס שוב ושמור אותו מיד לאחר החזרה.",
       "usageSharingRequired": "הפעל שתף נתוני שימוש לפני ההרשמה לעדכונים.",
-      "chooseBackReload": "בחר בחזרה או טען מחדש."
+      "chooseBackReload": "בחר בחזרה או טען מחדש.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "לא ניתן היה להשלים את ההגדרה.",
+      "setupVerificationFailed": "לא ניתן היה לאמת את ההגדרה.",
+      "connectProviderBeforeFinishing": "חבר ספק בינה מלאכותית לפני סיום ההגדרה.",
+      "connectGmailBeforeFinishing": "חבר את Gmail לפני סיום ההגדרה."
     },
     "bots": {
       "intro": "היי, אני %s. בואו נמצא היכן אוכל להיות מועיל לכם ביותר."

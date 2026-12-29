@@ -635,7 +635,12 @@
       "setupComplete": "Asennus on jo valmis.",
       "saveLoginUnavailable": "Tätä kirjautumistunnusta ei voi enää tallentaa. Kirjaudu uudelleen sisään ja tallenna se heti palattuasi.",
       "usageSharingRequired": "Ota Jaa käyttötiedot käyttöön ennen päivitysten tilaamista.",
-      "chooseBackReload": "Valitse takaisin tai lataa uudelleen."
+      "chooseBackReload": "Valitse takaisin tai lataa uudelleen.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Asetusten viimeistely epäonnistui.",
+      "setupVerificationFailed": "Asetusten varmistus epäonnistui.",
+      "connectProviderBeforeFinishing": "Yhdistä tekoälypalvelu ennen asetusten viimeistelyä.",
+      "connectGmailBeforeFinishing": "Yhdistä Gmail ennen asetusten viimeistelyä."
     },
     "bots": {
       "intro": "Hei, olen %s. Etsitään, missä voin olla sinulle hyödyllisin."

@@ -635,7 +635,12 @@
       "setupComplete": "Is-setup huwa diġà komplut.",
       "saveLoginUnavailable": "Dan il-login m'għadux disponibbli biex issalva. Idħol mill-ġdid u ssalvaha eżatt wara li tirritorna.",
       "usageSharingRequired": "Ixgħel Aqsam id-dejta tal-użu qabel ma tirreġistra għall-aġġornamenti.",
-      "chooseBackReload": "Agħżel lura jew reload."
+      "chooseBackReload": "Agħżel lura jew reload.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Ma settatx li tiġi kkompletata l-konfigurazzjoni.",
+      "setupVerificationFailed": "Ma settatx li tiġi vverifikata l-konfigurazzjoni.",
+      "connectProviderBeforeFinishing": "Qiegħed provider tal-AI qabel tlesti l-konfigurazzjoni.",
+      "connectGmailBeforeFinishing": "Qiegħed Gmail qabel tlesti l-konfigurazzjoni."
     },
     "bots": {
       "intro": "Salam, jien %s. Ejja nsibu fejn nista’ nkunu l-aktar utli għalik."

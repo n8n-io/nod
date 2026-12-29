@@ -635,7 +635,12 @@
       "setupComplete": "Installationen är redan klar.",
       "saveLoginUnavailable": "Denna inloggning är inte längre tillgänglig att spara. Logga in igen och spara det direkt efter att du kommit tillbaka.",
       "usageSharingRequired": "Aktivera Dela användningsdata innan du registrerar dig för uppdateringar.",
-      "chooseBackReload": "Välj tillbaka eller ladda om."
+      "chooseBackReload": "Välj tillbaka eller ladda om.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Konfigurationen kunde inte slutföras.",
+      "setupVerificationFailed": "Konfigurationen kunde inte verifieras.",
+      "connectProviderBeforeFinishing": "Anslut en AI-leverantör innan du slutför konfigurationen.",
+      "connectGmailBeforeFinishing": "Anslut Gmail innan du slutför konfigurationen."
     },
     "bots": {
       "intro": "Hej, jag är %s. Låt oss hitta var jag kan vara mest användbar för dig."

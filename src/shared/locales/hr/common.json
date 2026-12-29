@@ -635,7 +635,12 @@
       "setupComplete": "Postavljanje je već dovršeno.",
       "saveLoginUnavailable": "Ova prijava više nije dostupna za spremanje. Prijavite se ponovno i spremite odmah nakon povratka.",
       "usageSharingRequired": "Uključite Dijeli podatke o korištenju prije prijave za ažuriranja.",
-      "chooseBackReload": "Odaberite natrag ili ponovno učitavanje."
+      "chooseBackReload": "Odaberite natrag ili ponovno učitavanje.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Postavljanje se nije moglo dovršiti.",
+      "setupVerificationFailed": "Postavljanje se nije moglo provjeriti.",
+      "connectProviderBeforeFinishing": "Povežite AI davatelja prije dovršetka postavljanja.",
+      "connectGmailBeforeFinishing": "Povežite Gmail prije dovršetka postavljanja."
     },
     "bots": {
       "intro": "Bok, ja sam %s. Hajde da pronađemo gdje mogu biti najkorisniji vama."

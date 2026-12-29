@@ -635,7 +635,12 @@
       "setupComplete": "Namestitev je že končana.",
       "saveLoginUnavailable": "Ta prijava ni več na voljo za shranjevanje. Ponovno se prijavite in ga shranite takoj, ko se vrnete.",
       "usageSharingRequired": "Pred prijavo na posodobitve vklopite možnost Skupna raba podatkov o uporabi.",
-      "chooseBackReload": "Izberite nazaj ali znova naložite."
+      "chooseBackReload": "Izberite nazaj ali znova naložite.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Nastavitve ni bilo mogoče dokončati.",
+      "setupVerificationFailed": "Nastavitve ni bilo mogoče preveriti.",
+      "connectProviderBeforeFinishing": "Pred dokončanjem nastavitve povežite ponudnika UI.",
+      "connectGmailBeforeFinishing": "Pred dokončanjem nastavitve povežite Gmail."
     },
     "bots": {
       "intro": "Zdravo, jaz sem %s. Poiščiva, kje vam lahko najbolj pomagam."

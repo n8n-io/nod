@@ -635,7 +635,12 @@
       "setupComplete": "Die Einrichtung ist bereits abgeschlossen.",
       "saveLoginUnavailable": "Dieses Login kann nicht mehr gespeichert werden. Melden Sie sich erneut an und speichern Sie es direkt nach Ihrer Rückkehr.",
       "usageSharingRequired": "Aktivieren Sie „Nutzungsdaten teilen“, bevor Sie sich für Updates anmelden.",
-      "chooseBackReload": "Wählen Sie „Zurück“ oder „Neu laden“."
+      "chooseBackReload": "Wählen Sie „Zurück“ oder „Neu laden“.",
+      "setupFailed": "{what}{reason}",
+      "setupCouldNotComplete": "Die Einrichtung konnte nicht abgeschlossen werden.",
+      "setupVerificationFailed": "Die Einrichtung konnte nicht überprüft werden.",
+      "connectProviderBeforeFinishing": "Verbinde vor dem Abschluss der Einrichtung einen KI-Anbieter.",
+      "connectGmailBeforeFinishing": "Verbinde vor dem Abschluss der Einrichtung Gmail."
     },
     "bots": {
       "intro": "Hallo, ich bin %s. Lass uns herausfinden, wo ich dir am nützlichsten sein kann."

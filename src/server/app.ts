@@ -1,5 +1,5 @@
 import { presentationSchema, presentationText } from '../shared/presentation.ts';
-import { localizedError, ownerText } from './texts.ts';
+import { localizedError, localizedReply, ownerText } from './texts.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,

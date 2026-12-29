@@ -2594,6 +2594,10 @@ describe('account routes', () => {
       ],
     );
     assert.deepEqual(
+      responses.map((response) => response.json().messageKey),
+      ['common:server.errors.setupFailed', 'common:server.errors.setupFailed'],
+    );
+    assert.deepEqual(
       logged.mock.calls.map((call) => JSON.parse(String(call.arguments[0])).event),
       ['setup_failed', 'setup_failed'],
     );
