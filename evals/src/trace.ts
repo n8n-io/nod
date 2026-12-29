@@ -117,6 +117,7 @@ export interface Run {
   apps?: AppsWorld;
   read(path: string): Promise<Buffer | undefined>;
   text(path: string): Promise<string>;
+  artifactText?(id: string): Promise<string | undefined>;
   transcript(limit?: number): string;
   groundTruth(): string;
 }
@@ -616,6 +617,15 @@ export async function collect(options: {
     read: (path) => session.workspace.read(filePath(path)),
     async text(path) {
       return (await session.workspace.read(filePath(path)))?.toString('utf8') ?? '';
+    },
+    async artifactText(id) {
+      const response = await stack.request(`/api/artifacts/${encodeURIComponent(id)}`);
+      if (response.status === 404) return undefined;
+      if (!response.ok)
+        throw new Error(
+          `Could not read artifact (HTTP ${response.status}): ${await response.text()}`,
+        );
+      return response.text();
     },
     transcript(limit = 60_000) {
       const scope = (turnId?: string | null, call?: ToolCall, botId?: string) => {
