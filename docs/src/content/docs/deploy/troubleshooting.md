@@ -302,6 +302,10 @@ docker compose logs --tail 50 runtime
 | `The workspace waits for its network rules`                    | The workspace firewall did not start. Read `docker compose logs workspace-network`.                                                                                                                                                                                                                                                                                            |
 | `No such container`                                            | A container is missing. Run `docker compose up -d --wait`.                                                                                                                                                                                                                                                                                                                     |
 
+### Nod's database did not answer in time
+
+Every database connection was busy, or one query took longer than 30 seconds. This happens when the computer or its disk is overloaded, such as during a backup on a NAS. Reply to continue once the computer is less busy. If it keeps happening, [report a bug](#report-a-bug-with-a-diagnostic-report): the report records how long connections were in use and how long the server was blocked.
+
 ### The database refused Nod's password
 
 `DATABASE_URL` holds a password the database doesn't use. Correct it in `.env`, then [apply the configuration](/deploy/configuration/#apply-configuration-changes). Without `DATABASE_URL`, the self-hosting stack sets the bundled database's password from `NOD_POSTGRES_PASSWORD` for you.

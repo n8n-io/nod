@@ -754,6 +754,31 @@ test(
             address: '127.0.0.1',
             port: 59024,
           });
+        if (context.prompt === 'database connection fixture')
+          throw new AggregateError([
+            Object.assign(new Error('connect ECONNREFUSED 172.18.0.3'), {
+              code: 'ECONNREFUSED',
+              syscall: 'connect',
+              address: '172.18.0.3',
+              port: Number(new URL(process.env.TEST_DATABASE_URL!).port || 5432),
+            }),
+          ]);
+        if (context.prompt === 'database busy fixture') {
+          const held = await Promise.all(
+            Array.from({ length: db.pool.options.max! }, () => db.pool.connect()),
+          );
+          const waitMs = db.pool.options.connectionTimeoutMillis;
+          db.pool.options.connectionTimeoutMillis = 50;
+          try {
+            await db.pool.query('SELECT 1');
+          } finally {
+            const load = db.databaseLoad();
+            assert.equal(load.total - load.idle, load.max);
+            assert.ok(load.longestUseMs >= 45);
+            db.pool.options.connectionTimeoutMillis = waitMs;
+            for (const client of held) client.release();
+          }
+        }
         if (context.prompt.startsWith('session-fixture')) {
           await sessionGates.get(context.prompt);
           return { status: 'succeeded' };
@@ -4068,6 +4093,10 @@ test(
         assert.equal(local.presentation.type, 'bug-report');
         assert.match(local.presentation.summary, /\(EADDRINUSE\)/);
         assert.doesNotMatch(local.presentation.summary, /127\.0\.0\.1|59024/);
+        const refused = await fail('database connection fixture');
+        assert.match(refused.error, /lost the connection .*connect ECONNREFUSED 172\.18\.0\.3/);
+        const busy = await fail('database busy fixture');
+        assert.match(busy.error, /database did not answer in time \(timeout exceeded when/);
       });
 
       await t.test('a queued chat turn sees no message sent after it', async (t) => {

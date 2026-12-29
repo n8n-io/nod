@@ -1169,6 +1169,32 @@ test('app skills cannot shadow core guides or load without a trusted root', asyn
       error.message.includes('community-guide') &&
       ['builtin', 'apps'].every((root) => error.message.includes(join(root, 'community-guide'))),
   );
+  const guide = (name: string) =>
+    `---\nname: ${name}\ndescription: A synthetic app guide.\n---\nGuide.`;
+  for (const [folder, content] of [
+    ['a-guide', guide('kept-guide')],
+    ['artifacts', guide('artifacts')],
+    ['kept-guide', guide('kept-guide')],
+    ['truncated', '---\nname: truncated'],
+    ['without-file', undefined],
+  ] as const) {
+    await mkdir(join(apps, folder));
+    if (content) await writeFile(join(apps, folder, 'SKILL.md'), content);
+  }
+  const skipped: string[] = [];
+  const running = createSkillLibrary(
+    [builtin, apps, join(directory, 'missing')],
+    ['artifacts'],
+    (error) => skipped.push(String(error)),
+  );
+  assert.deepEqual(running.catalog.map(({ name }) => name).sort(), [
+    'community-guide',
+    'kept-guide',
+  ]);
+  assert.equal(running.read('artifacts').content, 'Synthetic core guide.');
+  assert.equal(skipped.length, 6);
+  for (const name of ['a-guide', 'artifacts', 'community-guide', 'truncated', 'without-file'])
+    assert.ok(skipped.some((message) => message.includes(name)));
 });
 
 test('published app schemas reject unsupported definitions with the runtime validators', async () => {

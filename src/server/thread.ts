@@ -38,7 +38,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join, posix } from 'node:path';
 import { PgBoss } from 'pg-boss';
 import type { Pool, PoolClient } from 'pg';
-import { cancellationTransaction, pool, poolSize } from './db.ts';
+import { cancellationTransaction, databaseLoad, pool, poolSize } from './db.ts';
+import { failureReason } from '../shared/failures.mjs';
 import { afterCommit, afterRollback, transaction } from './transaction.ts';
 import { fileBytes } from '../shared/files.ts';
 import {
@@ -1950,21 +1951,39 @@ function failureText(error: unknown) {
 }
 
 function hostFailure(error: unknown) {
-  for (const value of [error, (error as { cause?: unknown } | null | undefined)?.cause]) {
-    const { code, address, syscall } = (value ?? {}) as {
-      code?: unknown;
-      address?: unknown;
-      syscall?: unknown;
-    };
-    if (code === 'ENOSPC' || code === 'EDQUOT')
+  const database = URL.parse(databaseUrl ?? '');
+  const { cause, errors } = (error ?? {}) as { cause?: unknown; errors?: unknown };
+  for (const value of [error, cause, ...(Array.isArray(errors) ? errors : [])]) {
+    const { code, message, address, hostname, port, syscall } = (value ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const reason = failureReason({ code });
+    const detail = failureText((error as Error | null)?.message ? error : value);
+    if (reason === 'no-space')
       return {
         expected: true,
-        text: `This computer is out of disk space, so Nod couldn't save its work (${failureText(error)}). Free up some space, then reply to continue.`,
+        text: `This computer is out of disk space, so Nod couldn't save its work (${detail}). Free up some space, then reply to continue.`,
       };
-    if (syscall === 'connect' && typeof address === 'string' && loopbackHost(address))
+    if (reason === 'read-only')
+      return {
+        expected: true,
+        text: `Nod couldn't save its work because its storage is read-only (${detail}). Make it writable again, then reply to continue.`,
+      };
+    if (failureReason({ message }) === 'timeout')
       return {
         expected: false,
-        text: `Nod lost the connection to a service it runs on this computer (${failureText(error)}). Restart Nod, then reply to continue. If it keeps happening, restart this computer.`,
+        text: `Nod's database did not answer in time (${message}). The computer it runs on may be busy or its disk slow. Reply to continue.`,
+      };
+    if (
+      (syscall === 'connect' &&
+        ((typeof address === 'string' && loopbackHost(address)) ||
+          port === Number(database?.port || 5432))) ||
+      (syscall === 'getaddrinfo' && hostname === database?.hostname)
+    )
+      return {
+        expected: false,
+        text: `Nod lost the connection to a service it runs on this computer (${detail}). Restart Nod, then reply to continue. If it keeps happening, restart this computer.`,
       };
   }
 }
@@ -3952,12 +3971,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         threadId,
         turnId,
         sessionId: turn.session_id,
-        databasePool: {
-          max: pool.options.max,
-          total: pool.totalCount,
-          idle: pool.idleCount,
-          waiting: pool.waitingCount,
-        },
+        databasePool: databaseLoad(),
       });
       const retryableReadOnly =
         (failure === 'offline' ||

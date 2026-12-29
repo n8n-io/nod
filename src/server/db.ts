@@ -1,4 +1,5 @@
 import { logFailure } from './failure-log.ts';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import pg from 'pg';
 import { databaseUrl, desktopMode, ownerId } from './config.ts';
 import { createTimeZoneFunction } from './preferences.ts';
@@ -28,6 +29,25 @@ export function createPool(config: pg.PoolConfig) {
 export const pool = createPool({
   connectionString: databaseUrl,
   max: poolSize(process.env.DATABASE_POOL_MAX, 6),
+});
+
+const heldSince = new Map<pg.PoolClient, number>();
+pool.on('acquire', (client) => heldSince.set(client, Date.now()));
+pool.on('release', (_error, client) => heldSince.delete(client));
+pool.on('remove', (client) => heldSince.delete(client));
+
+const loopTickMs = 100;
+const loopDelay = monitorEventLoopDelay({ resolution: loopTickMs });
+loopDelay.enable();
+setInterval(() => loopDelay.reset(), 300_000).unref();
+
+export const databaseLoad = () => ({
+  max: pool.options.max,
+  total: pool.totalCount,
+  idle: pool.idleCount,
+  waiting: pool.waitingCount,
+  longestUseMs: Math.max(0, ...[...heldSince.values()].map((since) => Date.now() - since)),
+  eventLoopDelayMs: Math.max(0, Math.round(loopDelay.max / 1e6) - loopTickMs),
 });
 
 const cancellationQueues = new WeakMap<pg.Pool, Promise<void>>();

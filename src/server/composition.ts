@@ -1170,6 +1170,7 @@ async function initializeApplication(
       ...[...bundledApps.values()].flatMap((app) => (app.skills ? [app.skills] : [])),
     ],
     coreSkills,
+    (error) => logFailure('skill_skipped', error),
   );
   const analyzeImages =
     adapters.imageCurator && createImageAnalysis(ledger.curator(adapters.imageCurator));
