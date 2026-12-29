@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
@@ -50,6 +50,9 @@ export const savedDataMissing = (folder) =>
     { code: 'NOD_DATABASE_MOVE_FAILED' },
   );
 
+export const keptComputers = async (folder) =>
+  ((await readdir(folder).catch(absent)) ?? []).filter((name) => name.startsWith('nod.damaged-'));
+
 export async function settleComputer({ saved, save, onNote }) {
   const { notice } = saved;
   delete saved.notice;
@@ -65,6 +68,63 @@ export async function computerDisk(instance) {
   for (const name of ['disk', 'diffdisk']) {
     const path = join(instance, name);
     if (await lstat(path).catch(absent)) return path;
+  }
+}
+
+async function ext4Partitions(file) {
+  const read = async (length, position) =>
+    (await file.read(Buffer.alloc(length), 0, length, position)).buffer;
+  const header = await read(512, 512);
+  if (header.toString('latin1', 0, 8) !== 'EFI PART' || header.readUInt32LE(84) !== 128) return [];
+  const table = await read(128 * 128, Number(header.readBigUInt64LE(72)) * 512);
+  const hex = (value, digits) => value.toString(16).padStart(digits, '0');
+  const found = [];
+  for (let at = 0; at < table.length; at += 128) {
+    const entry = table.subarray(at, at + 128);
+    const first = Number(entry.readBigUInt64LE(32));
+    if (first)
+      found.push({
+        id: [
+          hex(entry.readUInt32LE(16), 8),
+          hex(entry.readUInt16LE(20), 4),
+          hex(entry.readUInt16LE(22), 4),
+          entry.toString('hex', 24, 26),
+          entry.toString('hex', 26, 32),
+        ].join('-'),
+        start: first * 512,
+        bytes: (Number(entry.readBigUInt64LE(40)) - first + 1) * 512,
+      });
+  }
+  const largest = found.sort((a, b) => b.bytes - a.bytes).slice(0, 2);
+  for (const partition of largest) partition.superblock = await read(1024, partition.start + 1024);
+  return largest.filter(({ superblock }) => superblock.readUInt16LE(0x38) === 0xef53);
+}
+
+export async function makeRootWritable(disk, { stalled = false } = {}) {
+  const file = await open(disk, 'r+');
+  try {
+    const [root, boot] = await ext4Partitions(file);
+    if (!boot) return 0;
+    const errors = root.superblock.readUInt16LE(0x3a) & 2;
+    const leftoverFiles = root.superblock.readUInt32LE(0x64) & 0x10000;
+    if (!stalled && !(errors && leftoverFiles)) return 0;
+    const kernel = new RegExp(`\\slinux\\s+/vmlinuz\\S* root=PARTUUID=${root.id} ro(?=\\s)`, 'g');
+    const step = 4 * 1024 ** 2;
+    const chunk = Buffer.alloc(step + 1024);
+    const found = [];
+    for (let from = 0; from < boot.bytes; from += step) {
+      const length = Math.min(chunk.length, boot.bytes - from);
+      const { bytesRead } = await file.read(chunk, 0, length, boot.start + from);
+      if (!bytesRead) break;
+      if (!chunk.includes(root.id)) continue;
+      for (const { index, 0: line } of chunk.toString('latin1', 0, bytesRead).matchAll(kernel))
+        if (index < step) found.push(boot.start + from + index + line.length - 1);
+    }
+    for (const position of found) await file.write(Buffer.from('w'), 0, 1, position);
+    if (found.length) await file.sync();
+    return found.length;
+  } finally {
+    await file.close();
   }
 }
 
@@ -138,6 +198,28 @@ export async function stopComputer(instance, { force = false, patience = 90_000 
     await until(async () => !(await talk(join(instance, 'ha.sock'))), 10_000);
   for (const name of (await readdir(instance).catch(absent)) ?? [])
     if (/\.(?:pid|sock|tmp)$/.test(name)) await removePath(join(instance, name));
+}
+
+export async function virtualDisk(path) {
+  const file = await open(path);
+  try {
+    const { buffer } = await file.read(Buffer.alloc(32), 0, 32, 0);
+    return buffer.toString('latin1', 0, 4) === 'QFI\xfb'
+      ? { format: 'qcow2', bytes: Number(buffer.readBigUInt64BE(24)) }
+      : { format: 'raw', bytes: (await file.stat()).size };
+  } finally {
+    await file.close();
+  }
+}
+
+export async function cloneDisk(source, target, options) {
+  if (process.platform === 'darwin') return execute('/bin/cp', ['-c', source, target], options);
+  const { format } = await virtualDisk(source);
+  await execute(
+    'qemu-img',
+    ['create', '-q', '-f', 'qcow2', '-b', source, '-F', format, target],
+    options,
+  );
 }
 
 const bootStages = [

@@ -20,8 +20,10 @@ import { pipeline } from 'node:stream/promises';
 import { moveDatabase } from './database.mjs';
 import {
   checkNetworks,
+  copyRescueVolumes,
   guestConfiguration,
   guestSwap,
+  openRescueDisk,
   protectGuest,
   protectNetworks,
   rebuildStore,
@@ -29,18 +31,27 @@ import {
 } from './guest-config.mjs';
 import {
   bootLog,
+  cloneDisk,
   computerDisk,
   computerFolders,
   computerIdentity,
   computerProcesses,
   computersFolder,
   readComputer,
+  keptComputers,
+  makeRootWritable,
   savedDataMissing,
   settleComputer,
   stopComputer,
 } from './computer.mjs';
-import { failureReason, ownerAction, repairable, withRepairs } from '../../src/shared/failures.mjs';
-import { readState, removePath, writeState } from './files.mjs';
+import {
+  computerBroken,
+  failureReason,
+  ownerAction,
+  repairable,
+  withRepairs,
+} from '../../src/shared/failures.mjs';
+import { movePath, readState, removePath, writeState } from './files.mjs';
 import { startupErrorFacts } from '../../src/shared/startup-feedback-facts.mjs';
 import { execute } from './commands.mjs';
 import { containerFacts } from './computer-facts.mjs';
@@ -58,6 +69,8 @@ export { availablePort, installRuntimeArchive } from './assets.mjs';
 export { execute } from './commands.mjs';
 
 const preparing = new Map();
+const rescued = new Set();
+const spaceNeeded = new Map();
 const rebuilt = new Set();
 const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 
@@ -245,6 +258,37 @@ async function prepare(options, onComputerStart, progress = {}) {
   const runGuest = (input, extra) =>
     runLima(['shell', vm, 'sudo', 'bash', '-s'], { input, ...extra });
   const lowMemory = totalmem() <= 8 * 1024 ** 3;
+  const rescueDisk = join(limaHome, '_disks/rescue');
+  const findKept = async () => {
+    saved.keptPaths = (await keptComputers(limaHome)).map((kept) => join(limaHome, kept));
+  };
+  const undoRescue = async () => {
+    const [name] = await keptComputers(rescueDisk);
+    if (name) {
+      const kept = join(limaHome, name);
+      await stopComputer(instance, { force: true });
+      if (await computerDisk(kept)) {
+        await removePath(instance);
+        await movePath(kept, instance);
+      }
+      saved.initializing = false;
+      delete saved.used;
+      delete saved.unproven;
+      delete saved.notice;
+      await saveState();
+    }
+    await removePath(dirname(rescueDisk));
+    await findKept();
+  };
+  await undoRescue();
+  const repairSpace = async (bytes) => {
+    spaceNeeded.set(limaHome, bytes);
+    await requireSpace(limaHome, bytes, 'to repair its private computer', options.inspectDisk);
+    spaceNeeded.delete(limaHome);
+  };
+  if (spaceNeeded.has(limaHome)) await repairSpace(spaceNeeded.get(limaHome));
+  let stalled = false;
+  let writable = 0;
   const startComputer = async (old) => {
     progress.step = 'check';
     const disk = await computerDisk(instance);
@@ -270,6 +314,7 @@ async function prepare(options, onComputerStart, progress = {}) {
           : Math.max(3, Math.min(6, Math.floor(totalmem() / 1024 ** 3 / 2))),
         cpus: Math.max(2, Math.min(4, hostCpus().length)),
       }),
+      ...(old && { additionalDisks: [{ name: 'rescue', format: false }] }),
     };
     const vmConfigPath = join(instance, 'lima.yaml');
     const running = (await computerProcesses(instance)).some(({ agent }) => agent);
@@ -288,6 +333,16 @@ async function prepare(options, onComputerStart, progress = {}) {
       }).catch((error) => {
         if (error.code !== 'EEXIST') throw error;
       });
+      if (!fresh && !writable)
+        try {
+          writable = await makeRootWritable(disk, { stalled });
+          if (writable) {
+            options.onEvent?.({ event: 'repair', repair: 'boot-writable', worked: true });
+            options.onNote?.(`Kernel lines changed from read-only to read-write: ${writable}.`);
+          }
+        } catch (error) {
+          options.onEvent?.({ event: 'repair', repair: 'boot-writable', worked: false, error });
+        }
     }
     if (fresh)
       await stageGuestImage(
@@ -412,13 +467,76 @@ async function prepare(options, onComputerStart, progress = {}) {
     if (!(await imageLoaded(runDocker, item)))
       throw new Error('The loaded Nod image does not match its manifest.');
   };
-  const stopGuest = () => {
+  const rescue = async (failure) => {
+    await repairSpace(6 * 1024 ** 3);
+    rescued.add(limaHome);
+    if (saved.used === false) {
+      saved.initializing = true;
+      return;
+    }
+    status(
+      'preparing',
+      'Moving your files to a new private computer. Nod keeps the old one on this computer…',
+    );
+    await stopComputer(instance, { force: true });
+    const time = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+    const name = `nod.damaged-${time}-${randomBytes(3).toString('hex')}`;
+    const kept = join(limaHome, name);
+    try {
+      await mkdir(join(rescueDisk, name), { recursive: true, mode: 0o700 });
+      await movePath(instance, kept);
+      const old = join(rescueDisk, 'datadisk');
+      await cloneDisk(await computerDisk(kept), old, { env: hostEnvironment, signal });
+      await startComputer(old);
+      const megabytes = Number(await runGuest(openRescueDisk, { timeout: 1_800_000 }));
+      await repairSpace(4 * 1024 ** 3 + megabytes * 1024 ** 2);
+      const unread = Number(await runGuest(copyRescueVolumes, { timeout: 10_800_000 }));
+      saved.notice = `Nod could not start its private computer, so it moved your files to a new one. The old one is kept in ${kept}.${unread ? ` Nod could not move ${unread} of its files.` : ''}`;
+      await stopComputer(instance);
+      saved.keptPaths.push(kept);
+      saved.unproven = true;
+      delete saved.used;
+      await saveState();
+      await removePath(dirname(rescueDisk));
+    } catch (error) {
+      await undoRescue();
+      signal?.throwIfAborted();
+      if (ownerAction(error)) {
+        rescued.delete(limaHome);
+        throw error;
+      }
+      failure.details = [
+        failure.details,
+        'Moving the files to a new private computer failed:',
+        error.stack,
+        error.details,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      throw failure;
+    }
+  };
+  const stopGuest = (error) => {
+    stalled = error?.code === 'NOD_COMPUTER_BOOT_STALLED';
     status('starting', 'Restarting your private computer…');
     return stopComputer(instance, { force: !progress.answered });
   };
   return finishRuntime({
     startGuest: () => startComputer(),
     stopGuest,
+    mayRestart: (error) => !(writable && error.code === 'NOD_COMPUTER_BOOT_STALLED'),
+    repairs: [
+      {
+        name: 'volume-rescue',
+        when: (error) =>
+          repairable(error, signal) &&
+          (computerBroken(error) || guestFull(error)) &&
+          !rescued.has(limaHome) &&
+          !saved.unproven &&
+          saved.initializing !== true,
+        run: rescue,
+      },
+    ],
     dataRoot,
     resourcesPath,
     assets,
@@ -442,6 +560,9 @@ async function prepare(options, onComputerStart, progress = {}) {
     runtimeReady: runtimeAssets.done,
   });
 }
+
+const guestFull = (error) =>
+  failureReason(error) === 'no-space' && /^NOD_(?:GUEST|COMPUTER)_/.test(error.code);
 
 const runEngine = (runGuest, script) =>
   runGuest(script, { timeout: 1_200_000 }).catch((error) => {
@@ -767,6 +888,7 @@ export async function finishRuntime({
   startGuest,
   stopGuest,
   mayRestart = () => true,
+  repairs = [],
   signal,
   status,
   prepareImage,
@@ -1036,6 +1158,7 @@ exec "$docker" "$@"
           await runEngine(runGuest, rebuildStore);
         },
       },
+      ...repairs,
     ],
     onEvent,
   ).catch(async (error) => {

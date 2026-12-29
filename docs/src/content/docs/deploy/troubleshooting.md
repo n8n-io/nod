@@ -101,11 +101,20 @@ Chat, apps and schedules keep working while only the private computer is down. I
 
 ### Nod's private computer did not finish booting
 
-If Lima reports that the private computer is in the `Broken` state, Nod stops it and checks that it has stopped. Nod then starts it with the same disk.
+On a Mac or Linux, this error (`NOD_COMPUTER_BOOT_STALLED`) means the computer started but its system did not answer within 3 minutes. Before you see it, Nod has already tried two repairs:
 
-On a Mac or Linux, this error (`NOD_COMPUTER_BOOT_STALLED`) means the computer started but its system did not answer within 3 minutes. Nod stops the computer. Select **Try again**. A computer that finished setup keeps its disk. An unfinished first setup is replaced on the next attempt, as described in [Setup fails or stops partway](#setup-fails-or-stops-partway).
+1. It ends the computer and starts it once more with the same disk. On a Mac, it first changes the computer's boot entries from `ro` to `rw`, because a disk that became read-only when your drive filled up can't boot without that change. Nod changes nothing else on the disk, and only while the computer is stopped. If the disk shows that it became read-only, Nod makes this change before the first start.
+2. If that fails, it sets up a new computer and copies your workspace files, installed tools, browser profiles and any saved data that still has to move out of the old one. It repairs a copy of the old disk, so your files on the old one stay as they were. The old disk stays next to the new computer in `~/.nod-desktop/<profile id>`, in a folder whose name starts with `nod.damaged-`. A notice names the folder and says whether some files could not be read. **Remove all data…** deletes the old disk.
 
-The same steps apply when the computer boots but its container engine is not ready within 5 minutes, or does not answer within a minute after the computer starts (`NOD_COMPUTER_DOCKER_UNAVAILABLE`). A computer that stopped uncleanly can leave the engine failed. Nod restarts a failed engine inside the computer while it starts, so you only see this error when that did not help. A damaged disk can also leave the engine's image storage unreadable.
+If the new computer doesn't start either, Nod puts the old one back and shows the error. It doesn't copy the files again until you reopen Nod, but it [keeps trying to start](#nod-keeps-trying-to-start). An unfinished first setup has no files to keep, so Nod replaces it.
+
+The copy needs free space on your drive: about 6 GB, and more if your files are large. If there isn't enough, Nod says how much it needs and continues by itself once you have freed it.
+
+Nod copies your files only when the old computer itself is broken: it doesn't boot, its disk is damaged or read-only, or its container engine can't be rebuilt. For any other problem, such as a program that your computer refuses to start, your files stay where they are.
+
+If the computer boots but its container engine doesn't start (`NOD_COMPUTER_DOCKER_UNAVAILABLE`), Nod restarts the computer once. If that doesn't help, Nod rebuilds the engine's storage and keeps your files. You only see this error when that did not help. If the engine runs but Nod can't reach it within a minute (`NOD_COMPUTER_DOCKER_UNREACHABLE`), Nod only restarts the computer.
+
+If macOS itself runs in a virtual machine, it offers no virtualization to Nod (`NOD_VIRTUALIZATION_UNAVAILABLE`). You can still chat, but your assistant has no workspace or browser there.
 
 If the same error returns, the computer's disk may be damaged, for example after the computer stopped while it was still running. Select **Show startup log**, then [report a bug](#report-a-bug-with-a-diagnostic-report) and paste the lines around the error into your description. The diagnostic report itself doesn't include log text.
 

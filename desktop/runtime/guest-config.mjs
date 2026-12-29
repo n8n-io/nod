@@ -6,6 +6,11 @@ Unattended-Upgrade::Automatic-Reboot "false";
 Unattended-Upgrade::Remove-Unused-Kernel-Packages "false";
 APT
 mv /etc/apt/apt.conf.d/99-nod-kernel.tmp /etc/apt/apt.conf.d/99-nod-kernel
+if grep -q '^\\s*linux\\s.*\\( ro \\|=ttyAMA0\\)' /boot/grub/grub.cfg; then
+  sed '/^\\s*linux\\s/{s/ ro / rw /;s/=ttyAMA0/=hvc0/}' /boot/grub/grub.cfg > /boot/grub/grub.cfg.nod
+  sync /boot/grub/grub.cfg.nod
+  mv /boot/grub/grub.cfg.nod /boot/grub/grub.cfg
+fi
 test "$(cat /sys/module/apparmor/parameters/enabled)" = Y
 cat > /etc/apparmor.d/nod-docker.tmp <<'PROFILE'
 abi <abi/3.0>,
@@ -219,4 +224,35 @@ set -euo pipefail
 ${rebuildEngine}
 for attempt in $(seq 1 300); do [ ! -e /run/lima-boot-done ] || break; sleep 1; done
 engine || exit 65
+`;
+
+const oldVolumes = '/mnt/nod-rescue/var/lib/docker/volumes';
+
+export const openRescueDisk = `#!/bin/bash
+set -eo pipefail
+umount /mnt/lima-rescue 2>/dev/null || true
+part=$(lsblk -lnbo NAME,SIZE,TYPE /dev/vdb | awk '$3 == "part"' | sort -k2 -n | tail -n 1 | cut -d ' ' -f 1)
+e2fsck -fy "/dev/$part" >&2 || true
+mkdir -p /mnt/nod-rescue
+mount -o ro "/dev/$part" /mnt/nod-rescue
+du -sm ${oldVolumes} | cut -f 1
+`;
+
+export const copyRescueVolumes = `#!/bin/bash
+set -eo pipefail
+errors=$(mktemp)
+copied=
+for old in ${oldVolumes}/nod-*/_data; do
+  [ -d "$old" ] || continue
+  name=$(basename "$(dirname "$old")")
+  /usr/local/bin/docker volume create "$name" >/dev/null
+  new=$(/usr/local/bin/docker volume inspect --format '{{.Mountpoint}}' "$name")
+  cp -a "$old/." "$new/" 2>>"$errors" || true
+  copied=1
+done
+[ "$copied" ] || { echo 'The old disk has none of the volumes.' >&2; exit 1; }
+sync
+if sed 's/.*: //' "$errors" | grep -vx 'Input/output error\\|Structure needs cleaning\\|Bad message' | sort | uniq -c >&2; then exit 1; fi
+{ cat "$errors"; find /mnt/nod-rescue/lost+found -type f 2>/dev/null || true; } | wc -l
+umount /mnt/nod-rescue
 `;
