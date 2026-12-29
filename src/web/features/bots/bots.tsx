@@ -41,10 +41,19 @@ import { ActionMenuItem, ActionMenuPopup } from '../../ui/action-menu';
 import { sortSchedules, sortWork, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import { usePageData } from '../../hooks/use-page-data';
+import { useDocumentEvent, useWindowEvent } from '../../hooks/use-window-event';
 import { schedulesPath } from '../../lib/schedule-reconciliation';
 import { readUiPreference, writeUiPreference } from '../../lib/ui-preferences';
 import { desktopSettingsAvailable } from '../../lib/desktop';
 import './bots.css';
+declare global {
+  interface WindowEventMap {
+    'nod:new-bot': CustomEvent<BotOpenSource>;
+    'nod:open-schedule': CustomEvent<{ scheduleId?: unknown } | null>;
+    'nod:open-task': CustomEvent<{ taskId?: unknown } | null>;
+  }
+}
+
 const DesktopUpdateButton = lazy(() =>
   import('./desktop-update-button').then((module) => ({ default: module.DesktopUpdateButton })),
 );
@@ -472,19 +481,15 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
     clayAvatar: string;
     source: BotOpenSource;
   }>();
-  useEffect(() => {
-    const show = (event: Event) => {
-      const source = (event as CustomEvent<BotOpenSource>).detail;
-      const free = botEmojis.filter((emoji) => !bots.some((bot) => bot.avatar === emoji));
-      const choices = free.length ? free : botEmojis;
-      const name = pickBotName(bots.map((bot) => bot.name));
-      const avatar = choices[Math.floor(Math.random() * choices.length)]!;
-      const clayAvatar = pickBotClayAvatar(bots.map((bot) => bot.avatar));
-      setInitial((last) => ({ key: (last?.key ?? 0) + 1, name, avatar, clayAvatar, source }));
-    };
-    window.addEventListener('nod:new-bot', show);
-    return () => window.removeEventListener('nod:new-bot', show);
-  }, [bots]);
+  useWindowEvent('nod:new-bot', (event) => {
+    const source = event.detail;
+    const free = botEmojis.filter((emoji) => !bots.some((bot) => bot.avatar === emoji));
+    const choices = free.length ? free : botEmojis;
+    const name = pickBotName(bots.map((bot) => bot.name));
+    const avatar = choices[Math.floor(Math.random() * choices.length)]!;
+    const clayAvatar = pickBotClayAvatar(bots.map((bot) => bot.avatar));
+    setInitial((last) => ({ key: (last?.key ?? 0) + 1, name, avatar, clayAvatar, source }));
+  });
   return initial ? (
     <Suspense fallback={<PendingDialog onClose={() => setInitial(undefined)} />}>
       <CreateBotDialog key={initial.key} initial={initial} onCreated={onCreated} />
@@ -576,38 +581,30 @@ export function PanelProvider({
   ).length;
   const [view, setView] = useState<WorkView | null>(null);
   if (view && !available) setView(null);
-  useEffect(() => {
-    if (!available) return;
-    const openSchedules = (event: globalThis.MouseEvent) => {
-      const link =
-        event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href]');
-      if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
-      if (!link.closest('.chat-page')) return;
-      const url = new URL(link.href);
-      if (url.origin !== window.location.origin || url.pathname !== '/tasks') return;
-      event.preventDefault();
-      setView({ kind: 'schedules' });
-    };
-    const openTask = (event: Event) => {
-      const id = (event as CustomEvent<{ taskId?: unknown }>).detail?.taskId;
-      if (typeof id !== 'string') return;
-      event.preventDefault();
-      setView({ kind: 'task', id });
-    };
-    const openSchedule = (event: Event) => {
-      const id = (event as CustomEvent<{ scheduleId?: unknown }>).detail?.scheduleId;
-      event.preventDefault();
-      setView(typeof id === 'string' ? { kind: 'schedule', id } : { kind: 'schedules' });
-    };
-    document.addEventListener('click', openSchedules, true);
-    window.addEventListener('nod:open-schedule', openSchedule);
-    window.addEventListener('nod:open-task', openTask);
-    return () => {
-      window.removeEventListener('nod:open-task', openTask);
-      document.removeEventListener('click', openSchedules, true);
-      window.removeEventListener('nod:open-schedule', openSchedule);
-    };
-  }, [available]);
+  const openSchedules = (event: globalThis.MouseEvent) => {
+    const link =
+      event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href]');
+    if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    if (!link.closest('.chat-page')) return;
+    const url = new URL(link.href);
+    if (url.origin !== window.location.origin || url.pathname !== '/tasks') return;
+    event.preventDefault();
+    setView({ kind: 'schedules' });
+  };
+  const openTask = (event: WindowEventMap['nod:open-task']) => {
+    const id = event.detail?.taskId;
+    if (typeof id !== 'string') return;
+    event.preventDefault();
+    setView({ kind: 'task', id });
+  };
+  const openSchedule = (event: WindowEventMap['nod:open-schedule']) => {
+    const id = event.detail?.scheduleId;
+    event.preventDefault();
+    setView(typeof id === 'string' ? { kind: 'schedule', id } : { kind: 'schedules' });
+  };
+  useDocumentEvent('click', openSchedules, available, { capture: true });
+  useWindowEvent('nod:open-schedule', openSchedule, available);
+  useWindowEvent('nod:open-task', openTask, available);
   return (
     <PanelContext.Provider
       value={{ shown, toggle, needs, running: work.open.length - needs, open: work.open }}
