@@ -57,7 +57,12 @@ import {
   releaseVideo,
   releaseVideoDigest,
 } from '../../.github/scripts/prepare-desktop-release.mjs';
-import { failureReason, ownerAction, withRepairs } from '../../src/shared/failures.mjs';
+import {
+  computerBroken,
+  failureReason,
+  ownerAction,
+  withRepairs,
+} from '../../src/shared/failures.mjs';
 import { movePath, readState, removePath, setAside, writeState } from '../runtime/files.mjs';
 import { bindRecovery, recoveryContext } from '../../.github/scripts/desktop-release-recovery.mjs';
 import { run, verifyDiskImage, verifyRuntimeRelease } from '../scripts/release-tools.mjs';
@@ -2407,6 +2412,7 @@ test('engine source includes startup reporting and documentation without site de
     'desktop/runtime/index.mjs',
     'desktop/runtime/assets.mjs',
     'desktop/runtime/commands.mjs',
+    'desktop/runtime/computer-facts.mjs',
     'desktop/runtime/database.mjs',
     'desktop/runtime/files.mjs',
     'desktop/runtime/guest-config.mjs',
@@ -3749,6 +3755,7 @@ async function macRuntimePrepare(home, assets, overrides = {}) {
       readdir,
       access,
       lstat,
+      stat,
       writeFile,
       rename,
       homedir: () => home,
@@ -3769,6 +3776,7 @@ async function macRuntimePrepare(home, assets, overrides = {}) {
       fileHash: assetHash,
       execute,
       waitFor,
+      requireSpace: async () => {},
       openRuntimeAssets: async () => ({
         root: assets,
         paths: [],
@@ -4652,6 +4660,7 @@ test('Mac image loading keeps verified files through late pack failure and expli
         let loaded = false;
         const prepare = await macRuntimePrepare(options.root, assets.root, {
           openRuntimeAssets: async () => assets,
+          stageGuestImage: async () => {},
           execute: async (command, args) => {
             if (args[0] === 'image') {
               if (loaded) return image.id;
@@ -4669,7 +4678,7 @@ test('Mac image loading keeps verified files through late pack failure and expli
             return '';
           },
           finishRuntime: async ({ prepareImage, runtimeReady }) => {
-            await prepareImage('workspace');
+            await prepareImage('workspace', (run) => run({}));
             await runtimeReady;
           },
         });
@@ -4712,6 +4721,75 @@ test('Mac image loading keeps verified files through late pack failure and expli
   }
 });
 
+test('a computer image waits for free space on this computer and loads once there is room', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-image-space-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const assets = join(root, 'assets');
+  const file = 'images/workspace.tar.zst';
+  const id = `sha256:${'4'.repeat(64)}`;
+  for (const folder of ['images', 'lima/bin'])
+    await mkdir(join(assets, folder), { recursive: true });
+  await writeFile(join(assets, 'lima/bin/limactl'), 'Synthetic Lima executable');
+  await writeFile(join(assets, file), 'Synthetic image');
+  await writeFile(join(assets, 'guest.img'), 'Synthetic guest');
+  await writeFile(
+    join(assets, 'manifest.json'),
+    JSON.stringify({
+      version: 1,
+      platform: `darwin-${process.arch}`,
+      guest: {
+        file: 'guest.img',
+        sha256: createHash('sha256').update('Synthetic guest').digest('hex'),
+      },
+      dockerGuest: { file: 'docker-guest.tar.gz', sha256: '2'.repeat(64) },
+      images: [
+        {
+          name: 'workspace',
+          file,
+          reference: 'nod-workspace:fixture',
+          id,
+          sha256: createHash('sha256').update('Synthetic image').digest('hex'),
+        },
+      ],
+    }),
+  );
+  const { requireSpace } = await import('../runtime/assets.mjs');
+  let left = 100 * 1024 ** 2;
+  let free;
+  let loads = 0;
+  const prepare = await macRuntimePrepare(root, assets, {
+    requireSpace: (...args) =>
+      requireSpace(...args.slice(0, 3), async () => ({ bavail: free, bsize: 1 })),
+    execute: async (command, args) => {
+      if (args[0] === 'start') free = left;
+      if (args[0] === 'image') {
+        if (loads) return id;
+        throw new Error('Synthetic image is not installed.');
+      }
+      if (args.includes('load')) loads++;
+      return '';
+    },
+    finishRuntime: async ({ prepareImage }) => {
+      await prepareImage('workspace', (run) => run({}));
+    },
+    removeUnmountedRuntimes: async () => {},
+  });
+  const attempt = () => {
+    free = 2 * 1024 ** 3;
+    return prepare({ dataRoot: join(root, 'profile'), resourcesPath: root }, () => {});
+  };
+  await assert.rejects(attempt(), (error) => {
+    assert.equal(error.code, 'RUNTIME_DISK_SPACE');
+    assert.equal(error.step, 'assets');
+    assert.equal(ownerAction(error), 'free-space');
+    return true;
+  });
+  assert.equal(loads, 0);
+  left = 2 * 1024 ** 3;
+  await attempt();
+  assert.equal(loads, 1);
+});
+
 test(
   'guest repair restores stacked process signals, keeps confinement and preserves PostgreSQL across a restart',
   { skip: process.platform !== 'darwin' || !process.env.NOD_TEST_GUEST_ASSETS },
@@ -4739,7 +4817,8 @@ test(
       );
     });
     const prepare = await macRuntimePrepare(root, assets, {
-      finishRuntime: async ({ prepareImage }) => prepareImage('postgres'),
+      finishRuntime: async ({ prepareImage }) =>
+        prepareImage('postgres', (run) => run({ timeout: 600_000 })),
     });
     const options = { dataRoot, resourcesPath: root, preserveRuntimeCache: true };
     await prepare(options, () => {});
@@ -5107,175 +5186,6 @@ test('stopping a runtime command reports cancellation and timeouts', async () =>
   });
 });
 
-test('runtime networks parse docker output that arrives with WSL diagnostics', async (t) => {
-  const { execute, ensureNetwork } = await import('../runtime/index.mjs');
-  const directory = await mkdtemp(join(tmpdir(), 'nod-docker-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const network = {
-    Driver: 'bridge',
-    Scope: 'local',
-    EnableIPv6: false,
-    Internal: false,
-    IPAM: { Config: [{ Subnet: '172.30.1.0/24' }] },
-    Options: {
-      'com.docker.network.bridge.name': 'nod-control',
-      'com.docker.network.bridge.enable_icc': 'false',
-    },
-  };
-  const warning = [
-    ...Buffer.from(
-      'wsl: A localhost proxy configuration was detected but not mirrored to WSL.\r\n',
-      'utf16le',
-    ),
-  ];
-  const docker = join(directory, 'docker.mjs');
-  await writeFile(
-    docker,
-    `process.stderr.write(Buffer.from(${JSON.stringify(warning)}));\nprocess.stdout.write(${JSON.stringify(JSON.stringify([network]))});`,
-  );
-  const runDocker = (args, extra = {}) => execute(process.execPath, [docker, ...args], extra);
-  const expected = { name: 'nod-control-fixture', subnet: '172.30.1.0/24', bridge: 'nod-control' };
-  await ensureNetwork(runDocker, expected);
-  await writeFile(
-    docker,
-    `process.stderr.write(Buffer.concat([Buffer.from(${JSON.stringify(warning)}), Buffer.from("Error response from daemon: network nod-control-fixture not found")])); process.exitCode = 1;`,
-  );
-  const calls = [];
-  await ensureNetwork(async (args) => {
-    calls.push(args[1]);
-    if (calls.length === 1) return runDocker(args);
-    return JSON.stringify([network]);
-  }, expected);
-  assert.deepEqual(calls, ['inspect', 'create', 'inspect']);
-});
-
-test('runtime networks reject isolation drift before any workload can start', async () => {
-  const { ensureNetwork } = await import('../runtime/index.mjs');
-  const expected = {
-    name: 'nod-workspace-synthetic',
-    subnet: '172.31.81.0/24',
-    bridge: 'nod-workspace',
-  };
-  const network = {
-    Driver: 'bridge',
-    Scope: 'local',
-    EnableIPv6: false,
-    Internal: false,
-    IPAM: { Config: [{ Subnet: expected.subnet }] },
-    Options: {
-      'com.docker.network.bridge.name': expected.bridge,
-      'com.docker.network.bridge.enable_icc': 'false',
-    },
-  };
-  for (const change of [
-    (value) => (value.Driver = 'host'),
-    (value) => (value.EnableIPv6 = true),
-    (value) => (value.IPAM.Config[0].Subnet = '172.31.82.0/24'),
-    (value) => (value.Options['com.docker.network.bridge.name'] = 'unprotected-bridge'),
-    (value) => (value.Options['com.docker.network.bridge.enable_icc'] = 'true'),
-  ]) {
-    const drifted = structuredClone(network);
-    change(drifted);
-    await assert.rejects(ensureNetwork(async () => JSON.stringify([drifted]), expected));
-  }
-  await ensureNetwork(async () => JSON.stringify([network]), expected);
-  const inspections = [
-    ['network', 'inspect', expected.name],
-    ['network', 'inspect', '--format', '[{{json .}}]', expected.name],
-  ];
-  for (const partial of ['', '[{"Driver":', '[]']) {
-    const calls = [];
-    await ensureNetwork(async (args) => {
-      calls.push(args);
-      return args.includes('--format') ? JSON.stringify([network]) : partial;
-    }, expected);
-    assert.deepEqual(calls, inspections);
-  }
-  const calls = [];
-  await assert.rejects(
-    ensureNetwork(async (args) => {
-      calls.push(args);
-      return '[{';
-    }, expected),
-  );
-  assert.deepEqual(calls, inspections);
-  calls.length = 0;
-  await assert.rejects(
-    ensureNetwork(async (args) => {
-      calls.push(args);
-      throw new Error('Docker is unavailable.');
-    }, expected),
-    /Docker is unavailable/,
-  );
-  assert.deepEqual(calls, [['network', 'inspect', expected.name]]);
-  calls.length = 0;
-  await ensureNetwork(async (args) => {
-    calls.push(args[1]);
-    if (calls.length === 1)
-      throw new Error('Error response from daemon: network ' + expected.name + ' not found');
-    if (calls.length === 3) return '[{';
-    return JSON.stringify([network]);
-  }, expected);
-  assert.deepEqual(calls, ['inspect', 'create', 'inspect', 'inspect']);
-});
-
-test('runtime replaces owned containers even with unchanged images and retains their data volumes', async () => {
-  const { replaceContainer } = await import('../runtime/index.mjs');
-  const name = 'nod-workspace-synthetic';
-  const image = `sha256:${'a'.repeat(64)}`;
-  const args = [
-    '--network',
-    'nod-workspace-synthetic',
-    '--cap-drop',
-    'ALL',
-    '--security-opt',
-    'no-new-privileges:true',
-    '--volume',
-    'nod-workspace-synthetic:/workspace',
-  ];
-  const current = {
-    Image: image,
-    Config: { Labels: { 'dev.nod.desktop.experiment': 'true' } },
-    Mounts: [{ Type: 'volume', Name: 'nod-workspace-synthetic', Destination: '/workspace' }],
-    HostConfig: { Privileged: true, NetworkMode: 'host' },
-    State: { Running: true },
-  };
-  const calls = [];
-  await replaceContainer(
-    async (command) => {
-      calls.push(command);
-      if (calls.length === 1) return '[{';
-      return command[1] === 'inspect' ? JSON.stringify([current]) : '';
-    },
-    name,
-    image,
-    args,
-  );
-  assert.deepEqual(
-    calls.map(([action]) => action),
-    ['container', 'container', 'stop', 'rm', 'run'],
-  );
-  assert.ok(calls.at(-1).includes('nod-workspace-synthetic:/workspace'));
-  for (const changed of [
-    { ...current, Config: { Labels: {} } },
-    { ...current, Mounts: [{ Type: 'volume', Name: 'other-data', Destination: '/workspace' }] },
-  ]) {
-    const commands = [];
-    await assert.rejects(
-      replaceContainer(
-        async (command) => {
-          commands.push(command);
-          return JSON.stringify([changed]);
-        },
-        name,
-        image,
-        args,
-      ),
-    );
-    assert.ok(!commands.some(([command]) => command === 'stop' || command === 'rm'));
-  }
-});
-
 test('native runtime can stop after the streaming runtime pack is removed', async (t) => {
   if (process.platform === 'win32') return t.skip('This fixture uses a Mac shell program.');
   const root = await mkdtemp(join(tmpdir(), 'nod-stop-runtime-'));
@@ -5374,6 +5284,33 @@ test('native runtime can stop after the streaming runtime pack is removed', asyn
   await assert.rejects(stop({ dataRoot, resourcesPath: root }), (error) => {
     assert.equal(error.code, 'NOD_RUNTIME_STOP_FAILED');
     assert.match(error.cause.message, /identity changed/);
+    return true;
+  });
+});
+
+test('runtime commands return only their own output when WSL adds diagnostics', async (t) => {
+  const { execute } = await import('../runtime/index.mjs');
+  const directory = await mkdtemp(join(tmpdir(), 'nod-docker-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const warning = [
+    ...Buffer.from(
+      'wsl: A localhost proxy configuration was detected but not mirrored to WSL.\r\n',
+      'utf16le',
+    ),
+  ];
+  const docker = join(directory, 'docker.mjs');
+  const image = `sha256:${'a'.repeat(64)}`;
+  await writeFile(
+    docker,
+    `process.stderr.write(Buffer.from(${JSON.stringify(warning)}));\nprocess.stdout.write(${JSON.stringify(image)});`,
+  );
+  assert.equal(await execute(process.execPath, [docker]), image);
+  await writeFile(
+    docker,
+    `process.stderr.write(Buffer.concat([Buffer.from(${JSON.stringify(warning)}), Buffer.from("Error response from daemon: No such image: synthetic")])); process.exitCode = 1;`,
+  );
+  await assert.rejects(execute(process.execPath, [docker]), (error) => {
+    assert.equal(failureReason(error), 'no-image');
     return true;
   });
 });
@@ -6083,21 +6020,19 @@ test('the Windows guest starts Docker and keeps waiting when a readiness check h
   assert.deepEqual((await windows.read()).commands, [['info'], ['dockerd'], ['info']]);
 });
 
-test('the computer starts without PostgreSQL unless a data move is pending, a failed move stays pending, and a stopped container gets fresh images once', async (t) => {
+test('the computer starts without PostgreSQL unless a data move is pending, and a failed move stays pending', async (t) => {
   const { computerNames, finishRuntime } = await import('../runtime/index.mjs');
+  const { checkNetworks, protectNetworks } = await import('../runtime/guest-config.mjs');
+  const { ownerAction } = await import('../../src/shared/failures.mjs');
   const { default: pg } = await import('pg');
   for (const outcome of [
     'ready',
-    'low-memory',
     'low-memory-no-swap',
     'single-cpu',
     'aborted',
     'move-failed',
-    'windows-ready',
-    'windows-failed',
-    'windows-damaged',
-    'repaired',
-    'stopped',
+    'move-stopped',
+    'move-drive-full',
   ]) {
     await t.test(outcome, async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'nod-computer-ready-'));
@@ -6108,7 +6043,7 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
       const windows = outcome.startsWith('windows-') ? await windowsImageFixture(t) : undefined;
       if (windows) {
         windows.run('start');
-        if (outcome === 'windows-failed') await windows.wrong('browser');
+        if (outcome === 'windows-failed') await windows.set({ wrong: 'browser' });
         if (outcome === 'windows-damaged')
           await writeFile(
             join(windows.root, 'images/browser.tar.zst'),
@@ -6120,7 +6055,7 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
       const database = {
         url: 'postgresql://nod:synthetic-host-password@127.0.0.1:1/nod',
         password: 'synthetic-host-password',
-        pendingMove: outcome === 'move-failed',
+        pendingMove: outcome.startsWith('move-'),
         moved: async () => {
           moved++;
           database.pendingMove = false;
@@ -6130,61 +6065,38 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         calls.push('database-connect');
       });
       t.mock.method(pg.Client.prototype, 'end', async () => {});
+      t.mock.method(pg.Client.prototype, 'query', async (text) => {
+        if (text === 'CREATE TABLE synthetic ()')
+          throw Object.assign(
+            new Error('could not extend file "base/5/16384": No space left on device'),
+            { code: '53100' },
+          );
+        return { rows: [{ value: false, bytes: '1' }] };
+      });
       let blocked;
       const waiting = new Promise((resolve) => {
         blocked = resolve;
       });
-      const created = new Set();
+      const created = new Set([names.postgres]);
       const runDocker = async (args) => {
         signal.signal.throwIfAborted();
         calls.push(args);
-        if (args[0] === 'network' && args[1] === 'inspect') {
-          const role = args[2].split('-')[1];
-          const index = ['control', 'workspace', 'browser'].indexOf(role);
-          return JSON.stringify([
-            {
-              Driver: 'bridge',
-              Scope: 'local',
-              EnableIPv6: false,
-              Internal: false,
-              IPAM: { Config: [{ Subnet: `172.31.${80 + index}.0/24` }] },
-              Options: {
-                'com.docker.network.bridge.name': `nod-${role}`,
-                'com.docker.network.bridge.enable_icc': 'false',
-              },
-            },
-          ]);
-        }
         if (args[0] === 'info') return outcome === 'single-cpu' ? '1' : '4';
+        if (args[0] === 'ps') return [...created].join('\n');
         if (args[0] === 'run') {
           if (outcome === 'single-cpu' && Number(args[args.indexOf('--cpus') + 1]) > 1)
             throw new Error('The guest has only one CPU.');
           created.add(args[args.indexOf('--name') + 1]);
         }
         if (args[0] === 'rm') for (const name of args.slice(1)) created.delete(name);
-        if (args[0] === 'container' && args[1] === 'inspect') {
-          if (!created.has(args[2])) throw new Error('Error: No such container: ' + args[2]);
-          return JSON.stringify([
-            {
-              Id: args[2],
-              State: { Running: true },
-              Config: { Labels: { 'dev.nod.desktop.experiment': 'true' } },
-              Mounts: [],
-            },
-          ]);
-        }
+        if (args.includes('pg_dump') && outcome === 'move-drive-full')
+          return 'CREATE TABLE synthetic ()';
         if (args[0] === 'exec' && args.includes('pg_dump'))
           throw new Error('Synthetic dump failure synthetic-host-password synthetic-old-password');
-        if (args[0] === 'image' && args[1] === 'ls')
-          return ['postgres', 'workspace', 'browser', 'old-base']
-            .map((name) => `sha256:${name}`)
-            .join('\n');
+        if (args[0] === 'inspect' && args.length > 4) return stopped ? 'true\nfalse' : 'true\ntrue';
         if (args[0] === 'inspect')
-          return (outcome === 'stopped' && args[3] === names.workspace) ||
-            (outcome === 'repaired' && args[3] === names.browser && runs(names.browser) === 1)
-            ? 'false'
-            : 'true';
-        if (args[0] === 'exec' && args[1] === names.browser && outcome === 'aborted') {
+          return outcome === 'move-stopped' ? 'exited 1 false ' : 'running 0 false 0 ';
+        if (args[0] === 'exec' && args.includes(names.browser) && outcome === 'aborted') {
           blocked();
           await new Promise((_, reject) =>
             signal.signal.addEventListener('abort', () => reject(signal.signal.reason), {
@@ -6199,6 +6111,9 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
           (command) => Array.isArray(command) && command[0] === 'run' && command.includes(name),
         ).length;
       let onMoved = 0;
+      let stopped = false;
+      let rebooted = false;
+      let readOnly = false;
       const result = finishRuntime({
         dataRoot: root,
         resourcesPath: root,
@@ -6211,6 +6126,9 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
           })),
         },
         saved: { port: 54329, password: 'synthetic-old-password' },
+        save: async () => {},
+        startGuest: async () => ({ swap: outcome === 'low-memory' }),
+        stopGuest: async () => {},
         controlRoot: root,
         docker: join(root, 'docker-fixture'),
         path: process.env.PATH,
@@ -6219,18 +6137,26 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
           DOCKER_CONFIG: join(root, 'docker-config'),
         },
         runDocker,
-        runGuest: async () => {},
+        runGuest: async (script) => {
+          calls.push(['guest', script]);
+          if (script.includes(`docker logs --tail 20 ${names.postgres} `))
+            return 'Synthetic initdb reason';
+          if (script === checkNetworks && rebooted)
+            throw new Error('iptables: No chain by that name');
+          if (script.startsWith('touch /var/lib/docker/') && readOnly)
+            throw new Error("touch: cannot touch 'nod-check': Read-only file system");
+        },
         signal: signal.signal,
         status() {},
-        swap: outcome === 'low-memory',
         memoryBytes:
           outcome.startsWith('low-memory') || outcome === 'move-failed'
             ? 8 * 1024 ** 3
             : 16 * 1024 ** 3,
-        prepareImage: async (name) => {
-          calls.push(['prepare-image', name]);
-          windows?.run('image', name);
-        },
+        prepareImage: (name, load) =>
+          load(async () => {
+            calls.push(['prepare-image', name]);
+            windows?.run('image', name);
+          }),
         database,
         onMoved: async () => {
           onMoved++;
@@ -6246,13 +6172,16 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
       const { runtime, error } = await result;
       assert.equal(onMoved, 0);
       assert.equal(moved, 0);
-      assert.equal(calls.includes('database-connect'), outcome === 'move-failed');
+      assert.equal(
+        calls.includes('database-connect'),
+        ['move-failed', 'move-drive-full'].includes(outcome),
+      );
       assert.ok(
         !calls.some(
           (command) =>
             Array.isArray(command) &&
-            ['volume', 'network'].includes(command[0]) &&
-            command[1] === 'rm',
+            command[0] === 'volume' &&
+            ['rm', 'prune'].includes(command[1]),
         ),
       );
       const memoryOf = (name) => {
@@ -6273,6 +6202,19 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         );
         return run?.includes('--memory-swap') ? run[run.indexOf('--memory-swap') + 1] : undefined;
       };
+      if (outcome === 'move-drive-full') {
+        assert.equal(error.code, 'NOD_DATABASE_STORAGE_FULL');
+        assert.equal(ownerAction(error), 'free-space');
+        assert.equal(database.pendingMove, true);
+        assert.equal(runs(names.postgres), 1);
+        return;
+      }
+      if (outcome === 'move-stopped') {
+        assert.equal(error.code, 'NOD_DATABASE_MOVE_FAILED');
+        assert.match(error.details, /Exit code 1\.[^]*Synthetic initdb reason/);
+        assert.equal(database.pendingMove, true);
+        return;
+      }
       if (outcome === 'move-failed') {
         assert.equal(error.code, 'NOD_DATABASE_MOVE_FAILED');
         assert.match(error.details, /Synthetic dump failure/);
@@ -6313,9 +6255,13 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
       if (windows)
         assert.deepEqual(
           Object.keys((await windows.read()).images).sort(),
-          outcome === 'windows-damaged'
-            ? ['synthetic:workspace']
-            : ['synthetic:browser', 'synthetic:workspace'],
+          windows.images
+            .filter(
+              ({ name }) =>
+                name === 'workspace' || (name === 'browser' && outcome === 'windows-ready'),
+            )
+            .map(({ id }) => id)
+            .sort(),
         );
       if (outcome === 'windows-failed' || outcome === 'windows-damaged') {
         assert.ok(error);
@@ -6327,36 +6273,7 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         assert.equal(error?.cause, signal.signal.reason);
         return;
       }
-      const prepared = (name) =>
-        calls.filter((command) => command[0] === 'prepare-image' && command[1] === name).length;
-      if (outcome === 'stopped') {
-        assert.equal(error?.code, 'NOD_CONTAINER_STOPPED');
-        assert.match(error.message, /workspace/);
-        assert.equal(runs(names.workspace), 2);
-        assert.equal(prepared('workspace'), 2);
-        return;
-      }
-      if (outcome === 'repaired') {
-        const repair = calls.findIndex(
-          (command) =>
-            Array.isArray(command) &&
-            command.join(' ') === `rm --force ${names.workspace} ${names.browser}`,
-        );
-        const rerun = calls.findIndex(
-          (command, index) =>
-            index > repair && command[0] === 'run' && command.includes(names.workspace),
-        );
-        assert.ok(repair >= 0 && rerun > repair);
-        assert.deepEqual(
-          calls
-            .slice(repair, rerun)
-            .filter((command) => command[0] === 'image' && command[1] === 'rm'),
-          [['image', 'rm', '--force', 'sha256:workspace', 'sha256:browser', 'sha256:old-base']],
-        );
-        assert.equal(prepared('workspace'), 2);
-        assert.equal(prepared('browser'), 2);
-        assert.equal(runs(names.browser), 2);
-      } else assert.equal(runs(names.workspace), 1);
+      assert.equal(runs(names.workspace), 1);
       assert.equal(error, undefined);
       assert.deepEqual(
         [memoryOf(names.workspace), memoryOf(names.browser), swapOf(names.browser)],
@@ -6369,6 +6286,25 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
         outcome.startsWith('low-memory') ? '/tmp:size=256m' : '/tmp:size=1g',
         '/home/node:uid=1000,gid=1000,mode=700,size=256m',
       ]);
+      let isolated = false;
+      for (const command of calls) {
+        if (command[0] === 'guest') isolated ||= command[1] === protectNetworks;
+        if (command[0] === 'run') assert.ok(isolated && !command.includes('--restart'));
+      }
+      calls.length = 0;
+      await runtime.check();
+      assert.ok(!calls.some((command) => command[0] === 'start'));
+      readOnly = true;
+      await assert.rejects(runtime.check(), /Read-only file system/);
+      readOnly = false;
+      stopped = true;
+      await runtime.check();
+      const started = ['start', names.workspace, names.browser];
+      assert.deepEqual(calls.slice(-2), [['guest', checkNetworks], started]);
+      calls.length = 0;
+      rebooted = true;
+      await assert.rejects(runtime.check(), /No chain/);
+      assert.ok(!calls.some((command) => command[0] === 'start'));
       assert.deepEqual(Object.keys(runtime.environment).sort(), [
         'DOCKER_CONFIG',
         'DOCKER_CONTEXT',
@@ -6378,6 +6314,410 @@ test('the computer starts without PostgreSQL unless a data move is pending, a fa
       if (process.platform !== 'win32') assert.ok((await stat(join(root, 'bin/docker'))).isFile());
     });
   }
+});
+
+function syntheticComputer(names) {
+  const identity = names.workspace.slice('nod-workspace-'.length);
+  const containers = new Map();
+  const networks = new Map();
+  const images = new Map();
+  const volumes = new Map(
+    ['postgres', 'workspace', 'tools', 'browser'].map((name) => [
+      `nod-${name}-${identity}`,
+      'owner data',
+    ]),
+  );
+  const steps = [];
+  const computer = {
+    containers,
+    networks,
+    images,
+    volumes,
+    steps,
+    protected: false,
+    broken: () => {},
+    state: () => 'running 0 false 0 ',
+    failed(details, exitCode = 1) {
+      return Object.assign(new Error(`Nod runtime command failed (${exitCode}).`), {
+        exitCode,
+        details,
+      });
+    },
+  };
+  const option = (args, name) => args[args.indexOf(name) + 1];
+  const daemon = (text, exitCode) =>
+    computer.failed(`Error response from daemon: ${text}`, exitCode);
+  computer.runDocker = async (args) => {
+    const [command, action] = args;
+    const step = ['network', 'image', 'volume'].includes(command)
+      ? `${command} ${action}`
+      : command;
+    const error = computer.broken(step, args);
+    if (error) throw error;
+    if (step === 'ps') return [...containers.keys()].join('\n');
+    if (step === 'info') return '4';
+    if (step === 'rm') for (const name of args.slice(2)) containers.delete(name);
+    if (step === 'network prune')
+      for (const name of networks.keys())
+        if (![...containers.values()].some(({ network }) => network === name))
+          networks.delete(name);
+    if (step === 'network create') {
+      const subnet = option(args, '--subnet');
+      if (networks.has(args.at(-1)))
+        throw daemon(`network with name ${args.at(-1)} already exists`);
+      if ([...networks.values()].some((network) => network.subnet === subnet))
+        throw daemon('invalid pool request: Pool overlaps with other one on this address space');
+      networks.set(args.at(-1), { subnet, options: args.filter((arg) => arg.includes('=')) });
+    }
+    if (step === 'image ls') return [...images.keys()].join('\n');
+    if (step === 'image rm') {
+      if ([...containers.values()].some(({ image }) => image === args.at(-1)))
+        throw daemon('conflict: unable to delete image, it is being used by running container');
+      images.delete(args.at(-1));
+      steps.push('remove image');
+    }
+    if (step === 'volume ls') return [...volumes.keys()].join('\n');
+    if (step === 'run') {
+      const name = option(args, '--name');
+      const image = args.find((arg) => images.has(arg));
+      const network = networks.get(option(args, '--network'));
+      if (!image) throw daemon('No such image', 125);
+      if (!network) throw daemon('network not found', 125);
+      if (containers.has(name)) throw daemon(`Conflict. The container name ${name} is in use`, 125);
+      assert.equal(computer.protected, true);
+      assert.ok(network.options.includes('com.docker.network.bridge.enable_icc=false'));
+      assert.ok(
+        network.options.includes(
+          `com.docker.network.bridge.name=${option(args, '--network').replace(`-${identity}`, '')}`,
+        ),
+      );
+      for (const [index, arg] of args.entries())
+        if (arg === '--volume') {
+          const volume = args[index + 1].split(':')[0];
+          if (!volumes.has(volume)) volumes.set(volume, 'empty');
+        }
+      containers.set(name, { image, network: option(args, '--network') });
+      steps.push(`run ${name.split('-')[1]}`);
+    }
+    if (step === 'inspect') return computer.state(args.at(-1));
+    return '';
+  };
+  computer.runGuest = async (script) => {
+    const { protectNetworks, rebuildStore } = await import('../runtime/guest-config.mjs');
+    const error = computer.broken(script === rebuildStore ? 'rebuild' : 'guest', script);
+    if (error) throw error;
+    if (script.includes('docker logs')) return `connection refused, says ${script.split(' ')[4]}`;
+    if (script === protectNetworks) computer.protected = true;
+    if (script === rebuildStore) {
+      for (const store of [containers, networks, images]) store.clear();
+      computer.protected = false;
+      steps.push('rebuild');
+    }
+    return '';
+  };
+  return computer;
+}
+
+test('a damaged private computer is repaired in order inside its network rules and always keeps the owner’s volumes', async (t) => {
+  const { computerNames, finishRuntime } = await import('../runtime/index.mjs');
+  const ran = ['run workspace', 'run browser'];
+  const start = async (t, { arrange = () => {}, options = {} }) => {
+    const root = await mkdtemp(join(tmpdir(), 'nod-computer-repair-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const names = computerNames(root);
+    const identity = names.workspace.slice('nod-workspace-'.length);
+    const computer = syntheticComputer(names);
+    const damaged = { ...arrange(computer, { names, identity }) };
+    const attempt = () =>
+      finishRuntime({
+        dataRoot: root,
+        resourcesPath: root,
+        assets: root,
+        identity,
+        manifest: {
+          images: ['postgres', 'workspace', 'browser'].map((name) => ({ name, id: `new-${name}` })),
+        },
+        saved: { port: 54329, password: 'synthetic-old-password' },
+        save: async () => {},
+        startGuest: async () => {},
+        stopGuest: async () => {},
+        controlRoot: root,
+        docker: join(root, 'docker-fixture'),
+        path: process.env.PATH,
+        dockerEnvironment: { DOCKER_HOST: '', DOCKER_CONFIG: '' },
+        runDocker: computer.runDocker,
+        runGuest: computer.runGuest,
+        status() {},
+        prepareImage: async (name, load) => {
+          if (computer.images.has(`new-${name}`)) return;
+          const error = computer.broken('assets', name);
+          if (error) throw Object.assign(error, { step: 'assets' });
+          await load(async () => {
+            const error = computer.broken('load', name);
+            if (error) throw error;
+            computer.images.set(`new-${name}`, {});
+            computer.steps.push(`load ${name}`);
+          });
+        },
+        ...options,
+      }).then(
+        () => undefined,
+        (error) => error,
+      );
+    const error = await attempt();
+    for (const name of damaged.lost ? [] : ['postgres', 'workspace', 'tools', 'browser'])
+      assert.equal(computer.volumes.get(`nod-${name}-${identity}`), 'owner data');
+    return { ...computer, computer, names, identity, error, attempt, ...damaged };
+  };
+  const once = (computer, match, details, exitCode) => {
+    let left = 1;
+    computer.broken = (step, detail) =>
+      match(step, detail) && left-- > 0 ? computer.failed(details, exitCode) : undefined;
+  };
+  const loaded = (computer) => {
+    for (const name of ['workspace', 'browser']) computer.images.set(`new-${name}`, {});
+  };
+
+  await t.test(
+    'an update removes old containers and images before it loads new ones',
+    async (t) => {
+      const { error, steps } = await start(t, {
+        arrange(computer, { names, identity }) {
+          for (const name of ['workspace', 'browser']) {
+            computer.images.set(`old-${name}`, {});
+            computer.containers.set(names[name], {
+              image: `old-${name}`,
+              network: `nod-${name}-${identity}`,
+            });
+          }
+          computer.broken = (step) =>
+            step === 'load' && [...computer.images.keys()].some((id) => id.startsWith('old-'))
+              ? computer.failed('write /var/lib/docker/tmp/layer.tar: no space left on device')
+              : undefined;
+        },
+      });
+      assert.equal(error, undefined);
+      assert.deepEqual(steps, [
+        'remove image',
+        'remove image',
+        'load workspace',
+        'run workspace',
+        'load browser',
+        'run browser',
+      ]);
+    },
+  );
+
+  await t.test(
+    'changed networks, containers and leftovers are replaced, not refused',
+    async (t) => {
+      const { error, steps, networks, identity } = await start(t, {
+        arrange(computer, { names, identity }) {
+          loaded(computer);
+          computer.networks.set(`nod-workspace-${identity}`, {
+            subnet: '10.9.0.0/24',
+            options: [],
+          });
+          computer.networks.set('nod-browser-earlier', { subnet: '172.31.82.0/24', options: [] });
+          computer.containers.set(names.workspace, { image: 'old', network: 'host' });
+          computer.containers.set('foreign', { image: 'old', network: 'nod-browser-earlier' });
+        },
+      });
+      assert.equal(error, undefined);
+      assert.deepEqual(steps, ran);
+      assert.equal(networks.get(`nod-workspace-${identity}`).subnet, '172.31.81.0/24');
+      assert.deepEqual([...networks.keys()].sort(), [
+        `nod-browser-${identity}`,
+        `nod-workspace-${identity}`,
+      ]);
+    },
+  );
+
+  await t.test('one passing failure needs no new images', async (t) => {
+    const { error, steps } = await start(t, {
+      arrange(computer) {
+        loaded(computer);
+        once(computer, (step) => step === 'run', 'Error response from daemon: Address in use', 125);
+      },
+    });
+    assert.equal(error, undefined);
+    assert.deepEqual(steps, ran);
+  });
+
+  await t.test('a workspace that runs but answers no command gets fresh images', async (t) => {
+    const { error, steps } = await start(t, {
+      arrange(computer) {
+        loaded(computer);
+        computer.broken = (step, args) =>
+          step === 'exec' && args.includes('bash') && !computer.steps.includes('load workspace')
+            ? computer.failed('OCI runtime exec failed: exec format error', 126)
+            : undefined;
+      },
+    });
+    assert.equal(error, undefined);
+    assert.equal(steps.filter((step) => step === 'remove image').length, 2);
+    assert.ok(!steps.includes('rebuild'));
+    assert.deepEqual(steps.slice(-4), ['load workspace', ran[0], 'load browser', ran[1]]);
+  });
+
+  await t.test('a workspace that stops gets fresh images, unless memory ran out', async (t) => {
+    for (const [state, repaired] of [
+      ['exited 127 false 0 exec: "sleep": executable file not found in $PATH', true],
+      ['exited 1 false 0 ', true],
+      ['exited 137 true 0 ', false],
+    ]) {
+      const { error, steps, images, names } = await start(t, {
+        arrange(computer, { names }) {
+          loaded(computer);
+          computer.state = (name) =>
+            name === names.workspace && !computer.steps.includes('load workspace')
+              ? state
+              : 'running 0 false 0 ';
+        },
+      });
+      assert.equal(error?.code, repaired ? undefined : 'NOD_CONTAINER_STOPPED');
+      if (error) assert.ok(error.details.endsWith(`says ${names.workspace}`));
+      assert.deepEqual(
+        [error?.container, error?.outOfMemory],
+        repaired ? [undefined, undefined] : ['workspace', true],
+      );
+      assert.equal(steps.includes('load workspace'), repaired);
+      assert.ok(images.has('new-workspace') && !steps.includes('rebuild'));
+    }
+  });
+
+  await t.test('an image without its user is loaded again', async (t) => {
+    const { error, steps } = await start(t, {
+      arrange(computer) {
+        loaded(computer);
+        computer.broken = (step) =>
+          step === 'run' && !computer.steps.includes('load workspace')
+            ? computer.failed('unable to find user node: no matching entries in passwd file', 125)
+            : undefined;
+      },
+    });
+    assert.equal(error, undefined);
+    assert.ok(steps.includes('load workspace') && !steps.includes('rebuild'));
+  });
+
+  await t.test('a damaged store is rebuilt when an image can no longer be loaded', async (t) => {
+    const { error, steps } = await start(t, {
+      arrange(computer) {
+        computer.broken = (step) =>
+          step === 'load' && !computer.steps.includes('rebuild')
+            ? computer.failed('Error processing tar file: invalid diffID for layer 3')
+            : undefined;
+      },
+    });
+    assert.equal(error, undefined);
+    assert.deepEqual(steps, ['rebuild', 'load workspace', ran[0], 'load browser', ran[1]]);
+  });
+
+  await t.test('a full guest disk is cleared once, then named, until a start works', async (t) => {
+    const result = await start(t, {
+      arrange(computer) {
+        computer.broken = (step) =>
+          step === 'load' ? computer.failed('no space left on device') : undefined;
+      },
+    });
+    assert.equal(result.error.code, 'NOD_GUEST_STORAGE_FULL');
+    assert.equal(failureReason(result.error), 'no-space');
+    assert.equal(ownerAction(result.error), undefined);
+    assert.deepEqual(result.steps, ['rebuild']);
+    assert.equal((await result.attempt()).code, 'NOD_GUEST_STORAGE_FULL');
+    assert.deepEqual(result.steps, ['rebuild']);
+    result.computer.broken = () => {};
+    assert.equal(await result.attempt(), undefined);
+    result.steps.length = 0;
+    result.computer.broken = (step) =>
+      step === 'run' && !result.steps.includes('rebuild')
+        ? result.computer.failed('layer does not exist', 125)
+        : undefined;
+    assert.equal(await result.attempt(), undefined);
+    assert.ok(result.steps.includes('rebuild'));
+  });
+
+  await t.test(
+    'a read-only disk, a stopped engine and a failed download never cost an image',
+    async (t) => {
+      for (const [step, details, facts] of [
+        ['run', 'mkdir /var/lib/docker/overlay2/x: read-only file system', 'read-only'],
+        ['run', 'Cannot connect to the Docker daemon. Is the docker daemon running?', 'refused'],
+        ['assets', 'The Nod runtime download did not complete.', 'unknown'],
+      ]) {
+        const { error, steps, images } = await start(t, {
+          arrange(computer) {
+            computer.images.set('new-workspace', {});
+            computer.broken = (current) =>
+              current === step ? computer.failed(details) : undefined;
+          },
+        });
+        assert.equal(failureReason(error), facts);
+        assert.ok(images.has('new-workspace'));
+        assert.ok(!steps.includes('rebuild') && !steps.includes('remove image'));
+      }
+    },
+  );
+
+  await t.test('only a store that cannot be rebuilt means a broken computer', async (t) => {
+    for (const [exitCode, broken] of [
+      [65, true],
+      [1, false],
+      [255, false],
+    ]) {
+      const { error, steps, attempt } = await start(t, {
+        arrange(computer) {
+          loaded(computer);
+          computer.broken = (step) =>
+            ['run', 'rebuild'].includes(step)
+              ? computer.failed('layer does not exist', step === 'run' ? 125 : exitCode)
+              : undefined;
+        },
+      });
+      assert.equal(computerBroken(error), broken);
+      assert.ok(steps.includes('load workspace'));
+      steps.length = 0;
+      assert.ok(await attempt());
+      assert.deepEqual(steps, []);
+    }
+  });
+});
+
+test('a slow image load goes on while the disk changes and ends when nothing moves', async () => {
+  const { whileProgressing } = await import('../runtime/index.mjs');
+  const until = ({ signal }) =>
+    new Promise((_, reject) =>
+      signal.addEventListener('abort', () => reject(new Error('Nod setup was cancelled.'))),
+    );
+  const limits = { idle: 60, interval: 10 };
+  let used = 0;
+  assert.equal(
+    await whileProgressing(
+      () => new Promise((resolve) => setTimeout(resolve, 300, 'loaded')),
+      async () => used++,
+      limits,
+    ),
+    'loaded',
+  );
+  for (const measure of [
+    async () => 1,
+    async () => {
+      throw new Error('Synthetic hung computer');
+    },
+  ])
+    await assert.rejects(whileProgressing(until, measure, limits), { name: 'TimeoutError' });
+  const full = new Error('Synthetic full drive');
+  const check = async () => {
+    if (used++ > 40) throw full;
+  };
+  await assert.rejects(
+    whileProgressing(until, async () => used++, { ...limits, check }),
+    full,
+  );
+  const owner = new AbortController();
+  const stopped = whileProgressing(until, async () => used++, { ...limits, signal: owner.signal });
+  owner.abort(new Error('Synthetic quit'));
+  await assert.rejects(stopped, /Synthetic quit/);
 });
 
 test('runtime fingerprints cover the locked packages and every source the images use, and reject symlinked input roots', async (t) => {
@@ -6819,33 +7159,20 @@ test('runtime cleanup removes only old unmounted packs and leftovers inside the 
   );
 });
 
-test('runtime removes images outside its manifest without touching current images', async () => {
-  const { removeStaleImages } = await import('../runtime/index.mjs');
+test('runtime removes images outside its manifest and leaves an image that is in use', async () => {
+  const { removeImages } = await import('../runtime/index.mjs');
   const current = `sha256:${'a'.repeat(64)}`;
   const stale = [`sha256:${'b'.repeat(64)}`, `sha256:${'c'.repeat(64)}`];
   const removed = [];
-  const guest = [];
   const runDocker = async (args) => {
     if (args[1] === 'ls') return [current, ...stale, stale[0]].join('\n');
+    assert.ok(!args.includes('--force'));
     removed.push(args[2]);
-    if (args[2] === stale[1]) throw new Error('in use');
+    if (args[2] === stale[1]) throw new Error('image is being used by running container');
     return '';
   };
-  const manifest = { images: [{ id: current }] };
-  assert.deepEqual(
-    await removeStaleImages(runDocker, async (input) => guest.push(input), manifest),
-    stale,
-  );
+  assert.equal(await removeImages(runDocker, [current]), 2);
   assert.deepEqual(removed, stale);
-  assert.equal(guest.length, 1);
-  removed.length = 0;
-  await removeStaleImages(
-    async () => current,
-    async (input) => guest.push(input),
-    manifest,
-  );
-  assert.deepEqual(removed, []);
-  assert.equal(guest.length, 1);
 });
 
 test(

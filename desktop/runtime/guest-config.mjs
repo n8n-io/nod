@@ -182,3 +182,47 @@ for interface in nod-workspace nod-browser; do
 done
 iptables -w 10 -C NOD-WORKLOADS -d 10.0.0.0/8 -j REJECT
 `;
+
+const rebuildEngine = `
+root=/var/lib/docker
+engine() {
+  if [ -f /etc/systemd/system/nod-docker.service ]; then
+    systemctl reset-failed nod-docker || true
+    systemctl start nod-docker || { journalctl -u nod-docker --no-pager -n 20 >&2 || true; return 1; }
+  else
+    python3 /usr/local/lib/nod/windows-guest.py start </dev/null
+  fi
+}
+halt() {
+  systemctl stop nod-docker </dev/null >/dev/null 2>&1 || true
+  pkill -TERM -x dockerd || true
+  for attempt in $(seq 1 60); do pgrep -x dockerd >/dev/null || break; sleep 0.5; done
+  for name in dockerd containerd containerd-shim; do pkill -KILL -x "$name" || true; done
+  for file in $(grep -lE 'docker[-/][0-9a-f]{64}' /proc/[0-9]*/cgroup 2>/dev/null || true); do
+    pid=\${file#/proc/}
+    kill -KILL "\${pid%/cgroup}" 2>/dev/null || true
+  done
+  awk -v root="$root/" 'index($2, root) == 1 { print $2 }' /proc/mounts | sort -r | while read -r path; do umount -l "$path" || true; done
+}
+rebuild() {
+  touch "$root"
+  halt
+  old=$(mktemp -d "$root.damaged-XXXXXX") || old=
+  for entry in "$root"/* "$root"/.[!.]*; do
+    if [ "$entry" = "$root/volumes" ] || { [ ! -e "$entry" ] && [ ! -L "$entry" ]; }; then continue; fi
+    { [ -n "$old" ] && mv "$entry" "$old/"; } || rm -rf --one-file-system "$entry"
+  done
+  rm -rf --one-file-system "$root".damaged-* || true
+  if ! engine; then
+    halt
+    [ ! -e "$root/volumes/metadata.db" ] || mv "$root/volumes/metadata.db" "$root/volumes/metadata.db.damaged"
+    engine || exit 65
+  fi
+}
+`;
+
+export const rebuildStore = `#!/bin/bash
+set -euo pipefail
+${rebuildEngine}
+rebuild
+`;

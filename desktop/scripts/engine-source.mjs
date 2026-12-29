@@ -17,6 +17,7 @@ export async function copyEngineSource({ root, target, platform = 'darwin' }) {
     'desktop/runtime/index.mjs',
     'desktop/runtime/assets.mjs',
     'desktop/runtime/commands.mjs',
+    'desktop/runtime/computer-facts.mjs',
     'desktop/runtime/database.mjs',
     'desktop/runtime/files.mjs',
     'desktop/runtime/guest-config.mjs',

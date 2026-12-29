@@ -21,6 +21,8 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import { assetHash, resumableDownload } from './assets.mjs';
 import { execute } from './commands.mjs';
+import { failureReason } from '../../src/shared/failures.mjs';
+import { rebuildStore } from './guest-config.mjs';
 import { startupWslCode } from '../../src/shared/startup-feedback-facts.mjs';
 
 const holders = new Map();
@@ -576,6 +578,15 @@ async function prepareWindows(options, onComputerStart, progress) {
   await guest(['/usr/bin/python3', '/usr/local/lib/nod/windows-guest.py', 'start'], {
     input: JSON.stringify({ identity: distribution.slice(4) }),
     timeout: 900_000,
+  }).catch(async (error) => {
+    if (signal?.aborted || !error.details?.includes('Docker did not start')) throw error;
+    error.code = 'NOD_COMPUTER_DOCKER_UNAVAILABLE';
+    if (['read-only', 'out-of-memory'].includes(failureReason(error))) throw error;
+    status({ phase: 'starting', message: 'Repairing your private computer…' });
+    await runGuest(rebuildStore, { timeout: 1_200_000 }).catch((cause) => {
+      signal?.throwIfAborted();
+      throw Object.assign(error, { cause });
+    });
   });
   const hold = () => {
     if (holders.has(distribution)) return;
@@ -623,14 +634,16 @@ async function prepareWindows(options, onComputerStart, progress) {
       if (stage) progress.step = stage;
       status({ phase, message, stage });
     },
-    prepareImage: async (name) => {
-      await guest(['/usr/bin/python3', '/usr/local/lib/nod/windows-guest.py', 'image'], {
-        input: JSON.stringify({ identity: distribution.slice(4), name }),
-        timeout: 600_000,
-      });
-    },
+    prepareImage: (name, load) =>
+      load((extra) =>
+        guest(['/usr/bin/python3', '/usr/local/lib/nod/windows-guest.py', 'image'], {
+          input: JSON.stringify({ identity: distribution.slice(4), name }),
+          ...extra,
+        }),
+      ),
     database: options.database,
     onMoved: options.onMoved,
+    onEvent: options.onEvent,
   });
 }
 
