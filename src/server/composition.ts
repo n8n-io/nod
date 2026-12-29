@@ -12,13 +12,9 @@ import { authorizeOpenRouter } from '../providers/pi/authorize.ts';
 import { basename, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { isEnterKey } from '../shared/browser-keys.ts';
 import { z } from 'zod';
 import {
   appConfirmation,
-  ContextLimitError,
-  ModelRequestError,
-  OutputLimitError,
   type Agent,
   type BrowserStep,
   type RuntimeObservation,
@@ -141,11 +137,10 @@ import { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
 import { createWritingStyleLearning } from './writing-style.ts';
 import { createChatVerification } from './chat-verification.ts';
 import { createAgentReactionService } from './agent-reactions.ts';
-import { createApprovals, turnOrigin } from './approvals.ts';
+import { createApprovals } from './approvals.ts';
 import { createCommunication, publicText } from './communication.ts';
 import { logFailure } from './failure-log.ts';
-import { askedBecause, createTrust } from './trust.ts';
-import { untrustedBlock } from '../shared/untrusted.ts';
+import { createTrust } from './trust.ts';
 import { createProactivity } from './proactivity.ts';
 import {
   connectionSources,
@@ -157,7 +152,6 @@ import { lockProactivity } from './locks.ts';
 import { createObservationSources } from './observation-sources.ts';
 import { createTaskObservations } from './task-observations.ts';
 import type { TrustBasis } from './trust-basis.ts';
-import { validateScheduledInstructions } from './owner-instructions.ts';
 import { localArtifacts } from './artifacts.ts';
 import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
 import { channelReplyBot, createChannels } from './channels.ts';
@@ -187,8 +181,7 @@ import { cancellationTransaction, initializeDatabase, pool } from './db.ts';
 import { events, refresh } from './events.ts';
 import { createIntegrations } from './integrations.ts';
 import { createApprovalTargetVerifier } from './approval-targets.ts';
-import { createTurnManage } from './turn-manage.ts';
-import { createTurnIntegration } from './turn-integration.ts';
+import { createThreadDependencies } from './thread-dependencies.ts';
 import {
   createErrorRedactor,
   createCommandRedactor,
@@ -196,7 +189,7 @@ import {
   createTextRedactor,
   environmentSecrets,
 } from './redaction.ts';
-import { createLedger, limitsInput, spendingLimitReached } from './ledger.ts';
+import { createLedger, limitsInput } from './ledger.ts';
 import { createActivityLog } from './activity-log.ts';
 import { actionTarget, objectIds } from './action-presentation.ts';
 import { usageFileName, usagePdf } from './usage-report.ts';
@@ -232,25 +225,17 @@ import {
   sweepTurns,
   turnWorkspaceDir,
   withTurnLock,
-  workOrigin,
   type TurnRef,
 } from './thread.ts';
 import type { VaultActivityReason } from '../shared/contracts.ts';
 import { createTriage, getPreferences } from './triage.ts';
 import { createTasks } from './tasks.ts';
 import { botAction, botChange, botCreate, botDelete, createBots } from './bots.ts';
-import { createActivity, createActivityLine } from './activity.ts';
-import {
-  checkedKeyStore,
-  createVault,
-  credentialOrigin,
-  credentialOrigins,
-  sealedDataExists,
-} from './vault.ts';
+import { createActivity } from './activity.ts';
+import { checkedKeyStore, createVault, sealedDataExists } from './vault.ts';
 import { createVaultAccess } from './vault-access.ts';
 import { createPayments } from './payments.ts';
 import { cachedIcons, registerLinkOpened } from './link-previews.ts';
-import { appPages } from '../shared/app-links.ts';
 export interface ApplicationAdapters {
   analytics?: ProductAnalytics;
   onboardingEmail?: OnboardingEmailDelivery;
@@ -2563,533 +2548,62 @@ async function initializeApplication(
       run: () => analytics.withSystemWork(ownerId, 'memory_learning', learning.run),
     });
     await procedureCurator.start();
-    startThreadConsumers = startThreadWorkers.bind(undefined, {
-      present: communication.present,
-      taskChecks: tasks.resumeDue,
-      analytics: captureAnalytics,
-      currentModel: () => adapters.model,
-      ...(adapters.models
-        ? {
-            workModel: async (turnId: string) => {
-              const origin = await workOrigin(turnId);
-              if (!origin) return undefined;
-              const { selection } = adapters.models!.workModel(origin);
-              const { provider, name } = adapters.models!.describe(selection);
-              return { selection, provider, name };
-            },
-          }
-        : {}),
-      modelAlternative: () => {
-        const other = alternativeModel(adapters.models);
-        return other
-          ? `Your ${other.label} connection is also set up: you can switch to it in ${appPages['/settings/models']}.`
-          : undefined;
-      },
-      desktopRuntime: desktopMode,
-      taskClassification: true,
-      ...(adapters.classificationCurator
-        ? {
-            activityLine: (() => {
-              const line = createActivityLine(
-                ledger.curator(adapters.classificationCurator),
-                createTextRedactor(secrets),
-              );
-              return (
-                turnId: string,
-                input: { text: string; question?: string },
-                signal: AbortSignal,
-              ) => ledger.withTurn(turnId, () => line(input, signal));
-            })(),
-          }
-        : {}),
-      observeTurn: (turnId, operation, sessionId, analyticsSession) => {
-        const observe = (ids?: { thread_id: string; turn_id: string }) =>
-          analytics
-            .withRun(
-              ownerId,
-              async () => {
-                try {
-                  await operation();
-                } finally {
-                  const consent = analytics.currentRun(ownerId)?.consent;
-                  void admission
-                    .run(() =>
-                      ledger.withTurn(turnId, () => taskClassification.run(turnId, consent)),
-                    )
-                    ?.catch(() => {});
-                }
-              },
-              { traceIds: ids, session: analyticsSession },
-            )
-            .finally(() => {
-              const due = () => proactivity.due();
-              void admission
-                .run(() => (adapters.traces ? adapters.traces.outsideTurn(due) : due()))
-                ?.catch((error) => logFailure('proactivity_wake', error));
-            });
-        const traces = adapters.traces;
-        return traces
-          ? traces.captureTurn(turnId, () => traces.withTurn({ turnId, sessionId }, observe))
-          : observe();
-      },
-      consumers,
-      artifacts,
-      writeArtifact: workspace.writeArtifact.bind(workspace),
-      workspaceAvailable: () => workspace.available?.() !== false,
-      readArtifact: workspace.readArtifact.bind(workspace),
-      cardImage: previews?.image ? (url, signal) => previews.image!(url, signal) : undefined,
-      mapTile: previews?.mapTile
-        ? (zoom, x, y, signal) => previews.mapTile!(zoom, x, y, signal)
-        : undefined,
-      mailCheck,
-      executeConfirmation: approvals.executeConfirmed,
-      stoppedOutcomes: approvals.stoppedOutcomes,
-      phoneOfferAnswered: phoneOffer.answered,
-      bindVerificationQuestion: chatVerification.bindQuestion,
-      reactToMessage: reactions.react,
-      proactivity: proactivity.context,
-      runTurn: async (context) => {
-        const automaticWork =
-          !context.currentMessageId &&
-          (Boolean(context.proactivity) ||
-            Boolean(
-              (
-                await pool.query(
-                  'SELECT 1 FROM tasks WHERE owner_id=$1 AND session_id=$2 AND activity_key IS NOT NULL',
-                  [ownerId, context.sessionId],
-                )
-              ).rowCount,
-            ));
-        const origin = adapters.models && (await workOrigin(context.turnId));
-        const follows = origin ? adapters.models!.workModel(origin).follows : 'chat';
-        const modelChosen = follows !== 'chat' && follows !== 'light';
-        const delegateModel = modelChosen ? undefined : (adapters.models?.light() ?? undefined);
-        const run = () =>
-          ledger.withTurn(
-            context.turnId,
-            () =>
-              runtime
-                .runTurn({
-                  ...context,
-                  ...(modelChosen ? { modelChosen } : {}),
-                  ...(delegateModel ? { delegateModel } : {}),
-                  runtimeHost: desktopMode ? 'desktop' : 'server',
-                })
-                .then(
-                  (result) => {
-                    const used = turnUsedSkills.get(context.turnId);
-                    if (used?.size) {
-                      turnUsedSkills.delete(context.turnId);
-                      for (const name of used) void learnedSkills.recordOutcome(name, true);
-                    }
-                    return result;
-                  },
-                  (error) => {
-                    const used = turnUsedSkills.get(context.turnId);
-                    if (used?.size) {
-                      turnUsedSkills.delete(context.turnId);
-                      const transient =
-                        context.signal?.aborted ||
-                        error instanceof ModelRequestError ||
-                        error instanceof ContextLimitError ||
-                        error instanceof OutputLimitError ||
-                        (error instanceof Error &&
-                          (error.name === 'AbortError' || error.message === spendingLimitReached));
-                      if (!transient)
-                        for (const name of used) void learnedSkills.recordOutcome(name, false);
-                    }
-                    throw error;
-                  },
-                )
-                .finally(() => proactivity.release(context.turnId)),
-            Boolean(context.spendingLimitReached),
-            Boolean(context.automatic),
-          );
-        return automaticWork ? ledger.withPreparation(context.turnId, run) : run();
-      },
-      spendingLimit: ledger.reachedLimit,
-      checkIn: ledger.checkIn,
-      scheduleCache: personal.scheduleCache,
-      scheduleDefault: personal.scheduleDefault,
-      skipTurn: async (sourceId) =>
-        sourceId.startsWith('proactivity:') && !(await proactivity.canRun()),
-      accountProfile,
-      connectedApps: integrations.connectedApps,
-      mcpServers: discovered.servers,
-      memoryContext: memory.context,
-      recall: personal.recall,
-      learnedSkills: learnedSkills.index,
-      taskContext: tasks.context,
-      settleTask: tasks.settle,
-      taskLedger: tasks.read,
-      task: async (turn, raw, sourceMessageId, priorMessageId, priorHandoff, sourcePrompt) => {
-        const request = raw as { action?: unknown; model?: unknown } | undefined;
-        if (request?.action === 'start' && request.model) {
-          const current = (
-            await pool.query<{ proactive: boolean; chat: boolean }>(
-              'SELECT proactive,session_id IN (thread_id,bot_id) AS chat FROM turns WHERE id=$1 AND owner_id=$2',
-              [turn.turnId, ownerId],
-            )
-          ).rows[0];
-          if (!current?.chat || current.proactive)
-            throw new Error('Only a task the owner starts from chat can have its own model.');
-          const choice = await personal.validateReview('model_select', {
-            scope: 'chat',
-            ...(request.model as Record<string, unknown>),
-          });
-          const verdict = await trust.check(turn, 'NOD_model_select', {
-            ...choice,
-            scope: 'task',
-            targetModel: await describeModelChoice({ ...choice, scope: 'task' }),
-          });
-          if (verdict.confirm)
-            throw new Error(
-              'The owner did not ask for a model for this task. Start it without model, or ask the owner first.',
-            );
-          const { connectionId, modelId, effort } = choice as Record<string, unknown>;
-          return tasks.execute(
-            turn,
-            { ...(raw as object), model: { connectionId, modelId, effort } },
-            sourceMessageId,
-            priorMessageId,
-            priorHandoff,
-            sourcePrompt,
-          );
-        }
-        return tasks.execute(
-          turn,
-          raw,
-          sourceMessageId,
-          priorMessageId,
-          priorHandoff,
-          sourcePrompt,
-        );
-      },
-      startTurn: async (turn) => {
-        const origin = await turnOrigin(turn.turnId);
-        if (origin?.source === 'schedule')
-          validateScheduledInstructions(origin.scheduleInstruction);
-        await tasks.inherit(turn);
-      },
-      connections: async (...args) => {
-        const result = await integrations.manageConnections(...args);
-        if (!('url' in result) || !('name' in result) || typeof result.name !== 'string')
-          return result;
-        const turn = args[2];
-        try {
-          if (!turn) throw new Error('The connection needs an active conversation.');
-          const message = await communication.present(
-            turn.threadId,
-            {
-              kind: 'connection',
-              app: result.name,
-              operation: 'operation' in result ? result.operation : 'connect',
-              ...('account' in result ? { account: result.account } : {}),
-              next: 'complete_private_sign_in',
-            },
-            undefined,
-            turn.turnId,
-          );
-          return { ...result, message };
-        } catch (error) {
-          await integrations
-            .abandonSetup(
-              createHash('sha256').update(new URL(result.url).href).digest('hex'),
-              'unknown',
-            )
-            .catch((cleanup) => logFailure('connection_abandon', cleanup));
-          throw error;
-        }
-      },
-      browserStep: async (turn, request, signal, admit) => {
-        const args = browserStepArgs(request);
-        const verdict = await trust.check(turn, 'NOD_browser', args, signal);
-        const prepareConfirmation = async () => {
-          const control = request.page.controls?.[0];
-          const namedControl =
-            control?.name.trim() && !['RootWebArea', 'WebArea', 'document'].includes(control.role);
-          const form = request.page.submits;
-          const knownForm = typeof form === 'object' && form.method.trim() && form.to.trim();
-          const enter =
-            (request.step.action === 'press' && isEnterKey(request.step.key)) ||
-            (request.step.action === 'type' && /[\r\n]/.test(request.step.text ?? ''));
-          if (
-            !namedControl &&
-            ((request.step.action === 'click' &&
-              (request.step.x !== undefined ||
-                request.step.y !== undefined ||
-                request.step.points !== undefined ||
-                !knownForm)) ||
-              (enter && !knownForm))
-          ) {
-            const action =
-              request.step.action === 'click'
-                ? 'click'
-                : request.step.action === 'type'
-                  ? 'typed line break'
-                  : 'Enter press';
-            throw new Error(
-              `The ${action} target is not identified. Inspect a fresh snapshot or screenshot and choose the actual control. Do not ask the owner to approve an unidentified ${action}.`,
-            );
-          }
-          const visible =
-            turn.browserId &&
-            (await computer
-              .act(
-                turn.browserId,
-                {
-                  action: 'evaluate',
-                  script: 'document.body.innerText',
-                  readOnly: true,
-                  expectOrigin: request.page.origin,
-                  expectUrl: request.page.url,
-                },
-                signal,
-              )
-              .then(
-                (page) => {
-                  try {
-                    return JSON.parse(page.text.slice(page.text.indexOf('\n') + 1)) as unknown;
-                  } catch {
-                    return undefined;
-                  }
-                },
-                () => undefined,
-              ));
-          return typeof visible === 'string' && visible.trim()
-            ? { pageText: publicText(visible.slice(0, 20_000)) }
-            : {};
-        };
-        if (!verdict.confirm) {
-          if (verdict.basis.kind === 'read') return 'run';
-          const basis = verdict.basis;
-          const allowed = {
-            record: () =>
-              ledger.action(turn.turnId, 'NOD_browser', basis, actionTarget('NOD_browser', args)),
-          };
-          const handoff = await approvals.request(turn, 'NOD_browser', args, {
-            allowed: true,
-            prepareConfirmation,
-            admit: async (asks, read) => {
-              if (asks && request.subagent) throw new Error('A subagent cannot ask the owner.');
-              await admit?.(asks, read);
-            },
-            signal,
-            run: async () => 'run',
-          });
-          return handoff === 'run'
-            ? allowed
-            : handoff && typeof handoff === 'object' && appConfirmation in handoff
-              ? handoff
-              : { result: handoff };
-        }
-        if (request.subagent) return 'refused';
-        const result = await approvals.request(turn, 'NOD_browser', args, {
-          signal,
-          admit,
-          details: askedBecause(verdict),
-          prepareConfirmation,
-        });
-        return result && typeof result === 'object' && appConfirmation in result
-          ? result
-          : { result };
-      },
-      speech,
-      audioReplies: async () => (await speechPreferences.get()).speechReply,
-      manage: (() => {
-        const baseManage = createTurnManage({
-          ownerId,
-          getApprovals: () => approvals,
-          getTrust: () => trust,
-          getProactivity: () => proactivity,
-          readyDrafts,
-          ledger,
-          personal,
-          triage,
-          describeModelChoice,
-          learnedSkills,
-          addedSkills,
-          turnUsedSkills,
-          learning,
-          getChannels: () => channels,
-          activityLog,
-        });
-        return async (turn, action, args, input) => {
-          const { admit, signal, ...provenance } = input;
-          if (action === 'bot_list') {
-            const view = adapters.models?.view();
-            const team = {
-              bots: await (async () => {
-                const [owned, live] = await Promise.all([bots.work(), activity.current()]);
-                return (await bots.list()).map(
-                  ({ avatar: _avatar, latestReply: _latest, lastMessage: _last, ...bot }) => {
-                    const now = live.find((item) => item.botId === bot.id && !item.background);
-                    return {
-                      ...bot,
-                      now: now?.step ?? now?.title ?? null,
-                      note: `team/${bot.id}.md`,
-                      ...owned(bot.id),
-                    };
-                  },
-                );
-              })(),
-              models: (view?.connections ?? [])
-                .filter((connection) => connection.status === 'connected')
-                .flatMap((connection) =>
-                  connection.models
-                    .filter((model) => !model.audio)
-                    .map((model) => ({
-                      connectionId: connection.id,
-                      modelId: model.id,
-                      name: model.name,
-                      efforts: model.efforts,
-                    })),
-                ),
-              nodModel: view?.selection ?? null,
-            };
-            return untrustedBlock('bot list', JSON.stringify(team));
-          }
-          if (action === 'bot_create' || action === 'bot_update') {
-            const update = action === 'bot_update' ? botAction.parse(args) : undefined;
-            const caller = turn.chat ?? null;
-            const target = update ?? botCreate.parse(args);
-            const botName = update ? (await bots.get(pool, update.id)).name : undefined;
-            const verdict = await trust.check(
-              turn,
-              `NOD_${action}`,
-              {
-                ...target,
-                ...(botName ? { botName } : {}),
-                ...(update && caller && update.id === caller
-                  ? { askedIn: `${botName}'s own chat` }
-                  : {}),
-              },
-              signal,
-            );
-            return approvals.request(turn, `NOD_${action}`, target, {
-              ...provenance,
-              signal,
-              allowed: !verdict.confirm,
-              ...(verdict.confirm ? {} : { basis: verdict.basis }),
-              admit,
-              details: {
-                ...(botName ? { botName } : {}),
-                ...(verdict.confirm ? askedBecause(verdict) : {}),
-              },
-            });
-          }
-          if (action === 'bot_delete') {
-            const target = botDelete.parse(args);
-            const botName = (await bots.get(pool, target.id)).name;
-            return approvals.request(turn, 'NOD_bot_delete', target, {
-              ...provenance,
-              signal,
-              allowed: false,
-              admit,
-              details: {
-                botName,
-                reason: 'Deleting a bot always requires the owner to confirm first.',
-              },
-            });
-          }
-          if (
-            [
-              'notification_preferences_update',
-              'model_select',
-              'schedule_create',
-              'schedule_update',
-              'schedule_pause',
-            ].includes(action)
-          ) {
-            await personal.assertOwnTarget(action, args, turn.turnId);
-          }
-          if (action === 'memory_learn') {
-            await admit?.(false);
-            const origin = await turnOrigin(turn.turnId);
-            if (!origin || !['user', 'task'].includes(origin.source))
-              throw new Error(
-                'Only work the owner started, in chat or a task, can save to memory.',
-              );
-            const turnLock = signal ? { turnId: turn.turnId, signal } : turn.turnId;
-            return learning.remember(
-              args,
-              provenance.sourceMessageId,
-              (write) => withTurnLock(turnLock, write),
-              signal,
-              turn.chat ?? null,
-            );
-          }
-          return baseManage(turn, action, args, input);
-        };
-      })(),
-      requestPayment: async (turn, input, show, admit) => {
-        await admit?.(true);
-        const { image, ...result } = await payments.request(turn, input);
-        await show(image);
-        return result;
-      },
-      requestCredential: async (turn, { savedLoginId, ...request }, admit) => {
-        const origin = credentialOrigin(request.origin);
-        const saved = async () =>
-          (await vault.list(ownerId)).filter((entry) =>
-            credentialOrigins(origin).includes(entry.origin),
-          );
-        const login =
-          request.kind === 'otp'
-            ? await vault.authenticatorLogin(turn, ownerId, origin, savedLoginId)
-            : await saved().then((entries) =>
-                savedLoginId !== undefined
-                  ? entries.find((entry) => entry.id === savedLoginId)
-                  : entries.length === 1
-                    ? entries[0]
-                    : undefined,
-              );
-        const handoff = async () => {
-          await admit?.(true);
-          return { handoff: true as const };
-        };
-        if (!login) return handoff();
-        const access = await permitVault(
-          turn,
-          {
-            origin,
-            kind: 'sign_in',
-            itemId: login.id,
-            account: [login.label, login.usernameHint].filter(Boolean).join(' · '),
-          },
-          admit,
-        );
-        if ('question' in access) return { [appConfirmation]: access.question };
-        if (!(await vault.fill(turn, ownerId, login.id, request))) return handoff();
-        await vaultAccess.record(turn, {
-          action: request.kind === 'otp' ? 'code' : 'sign_in',
-          origin,
-          reason: access.reason,
-          itemId: login.id,
-          itemKind: 'login',
-          ...(access.basis ? { basis: access.basis } : {}),
-        });
-        return { filled: true as const };
-      },
-      localFiles: localFiles.available,
-      computerUse: computerUse.available,
-      chromeBrowser: chromeBrowser.available,
-      endTurn: (turnId) => chromeBrowser.endTurn(turnId),
-      integration: createTurnIntegration({
-        ownerId,
+    startThreadConsumers = startThreadWorkers.bind(
+      undefined,
+      createThreadDependencies({
+        communication,
+        tasks,
+        captureAnalytics,
         adapters,
-        getTrust: () => trust,
+        alternativeModel,
+        ledger,
+        secrets,
+        analytics,
+        admission,
+        taskClassification,
+        proactivity,
+        consumers,
+        artifacts,
+        workspace,
+        previews,
+        mailCheck,
         approvals,
-        approvalTargets,
-        chromeBrowser,
-        computerUse,
-        localFiles,
+        phoneOffer,
+        chatVerification,
+        reactions,
+        runtime,
+        turnUsedSkills,
+        learnedSkills,
+        personal,
+        accountProfile,
         integrations,
         discovered,
-        ledger,
+        memory,
+        trust,
+        describeModelChoice,
+        browserStepArgs,
+        computer,
+        speech,
+        speechPreferences,
+        readyDrafts,
+        triage,
+        addedSkills,
+        learning,
+        getChannels: () => channels,
+        activityLog,
+        bots,
+        activity,
+        payments,
+        vault,
+        permitVault,
+        vaultAccess,
+        localFiles,
+        computerUse,
+        chromeBrowser,
+        approvalTargets,
         safeIntegrationFailure,
       }),
-    });
+    );
   }
   const welcome = async () => {
     if (adapters.model.configured) {
