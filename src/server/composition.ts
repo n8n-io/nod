@@ -8,7 +8,7 @@ import {
   parseComposioProxyOrigin,
 } from '../providers/composio/metadata.ts';
 import { authorizeOpenRouter } from '../providers/pi/authorize.ts';
-import { join, posix } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { type Agent, type RuntimeObservation } from '../ports/agent.ts';
@@ -69,12 +69,7 @@ import {
   safeRemoteFetch,
 } from '../providers/discovered/remote.ts';
 import { createDiscoveredOAuth } from '../providers/discovered/oauth.ts';
-import { createDiscoveredConnections } from './discovered-connections.ts';
 import { bundledApps } from './app-catalog.ts';
-import { createLocalFiles } from './local-files.ts';
-import { createChromeBrowser } from './chrome-browser.ts';
-import { createComputerUse } from './computer-use.ts';
-import { createAppGrantVault } from './vault-app-grants.ts';
 import { createDockerWorkspace } from '../providers/docker/index.ts';
 import { createEnvironmentKeyStore } from '../providers/environment/key-store.ts';
 import { createKeychainKeyStore } from '../providers/keychain/key-store.ts';
@@ -85,7 +80,7 @@ import {
   createOpenRouterTranscriptionProvider,
   createOpenRouterSpeechProvider,
 } from '../providers/openrouter/speech.ts';
-import { createPreferencesStore, isQuietTime } from './preferences.ts';
+import { createPreferencesStore } from './preferences.ts';
 import { registerSpeechSettings } from './speech-settings.ts';
 import { createImageAnalysis } from './images.ts';
 import type { ModelBackend } from '../ports/models.ts';
@@ -115,9 +110,9 @@ import {
 import { traceKey } from './access.ts';
 import { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
 import { createWritingStyleLearning } from './writing-style.ts';
-import { createChatVerification } from './chat-verification.ts';
 import { createAgentReactionService } from './agent-reactions.ts';
 import { createAccountWiring } from './account-wiring.ts';
+import { createAppConnections } from './app-connections.ts';
 import { createTrustWiring } from './trust-wiring.ts';
 import { browserStepArgs, createApprovalWiring } from './approval-wiring.ts';
 import { createWorkServices } from './work-wiring.ts';
@@ -126,7 +121,6 @@ import { logFailure } from './failure-log.ts';
 import { createTrust } from './trust.ts';
 import { createProactivity } from './proactivity.ts';
 import { connectionSources } from './app-reads.ts';
-import { lockProactivity } from './locks.ts';
 import { localArtifacts } from './artifacts.ts';
 import { createChannelWiring } from './channel-wiring.ts';
 import { createChannels } from './channels.ts';
@@ -150,7 +144,6 @@ import { loadPrivacyNoticeFile, registerPrivacyNotice } from './privacy.ts';
 import { createDocumentation } from './documentation.ts';
 import { initializeDatabase, pool } from './db.ts';
 import { refresh } from './events.ts';
-import { createIntegrations } from './integrations.ts';
 import { createThreadDependencies } from './thread-dependencies.ts';
 import { createErrorRedactor, createCommandRedactor, environmentSecrets } from './redaction.ts';
 import { createLedger } from './ledger.ts';
@@ -160,27 +153,17 @@ import { feedbackContext } from './feedback-context.ts';
 import { createOnboardingProfile } from './onboarding-profile.ts';
 import { createMemoryLearning, initializeMemoryLearning } from './memory-learning.ts';
 import { createProcedureCurator } from './procedure-curator.ts';
-import { createScheduleIdeas } from './schedule-ideas.ts';
 import { createMemoryService, importMemoryFile } from './memory.ts';
 import { createMemoryRecall } from './memory-recall.ts';
 import { createLearnedSkills } from './learned-skills.ts';
 import { createAddedSkills } from './added-skills.ts';
 import { automaticSpeechVoice, createSpeech } from './speech.ts';
-import {
-  activeThread,
-  boss,
-  initializeThreads,
-  resumeAfterConnection,
-  startThreadWorkers,
-  abortTurns,
-  sweepTurns,
-  turnWorkspaceDir,
-} from './thread.ts';
+import { activeThread, boss, initializeThreads, startThreadWorkers, sweepTurns } from './thread.ts';
 import { createTriage } from './triage.ts';
-import { checkedKeyStore, createVault, sealedDataExists } from './vault.ts';
+import { checkedKeyStore, sealedDataExists } from './vault.ts';
 import { createVaultAccess } from './vault-access.ts';
 import { createPayments } from './payments.ts';
-import { cachedIcons, registerLinkOpened } from './link-previews.ts';
+import { registerLinkOpened } from './link-previews.ts';
 export interface ApplicationAdapters {
   analytics?: ProductAnalytics;
   onboardingEmail?: OnboardingEmailDelivery;
@@ -1269,172 +1252,59 @@ async function initializeApplication(
     },
     due: () => proactivity.due(),
   });
-  options.starting?.('apps');
-  const grantVault = await createAppGrantVault(pool, {
-    ownerId,
-    keyStore: adapters.keyStore,
-  });
-  const runConnectedCli: Parameters<typeof createDiscoveredConnections>[1]['runCli'] =
-    workspace.connectedCliAvailable
-      ? async (threadId, cli, args, environment, timeoutSeconds, signal) => {
-          const session = workspace.open({
-            threadId,
-            workspacePath: join(dataRoot, 'workspaces', threadId),
-            signal: signal ?? new AbortController().signal,
-          });
-          if (!session.runConnectedCli) throw new Error('Connected CLI commands are unavailable.');
-          return session.runConnectedCli(cli, args, environment, timeoutSeconds);
-        }
-      : undefined;
-  const discovered = await createDiscoveredConnections(pool, {
-    analytics: captureAnalytics,
-    analyticsConsent,
-    ownerId,
-    baseUrl: publicOrigin,
-    grantVault,
-    transport: createDiscoveredTransport(),
-    oauth: createDiscoveredOAuth(),
-    local: (origin) => {
-      const check = ownerAddress(origin);
-      const signIn = ownerAddress(origin, publicHttps);
-      return {
-        transport: createDiscoveredTransport(ownerFetch(origin), async (endpoint) => {
-          const { url } = await check(endpoint);
-          if (url.hash || url.search) throw new Error('Use an address without a query.');
-          return url.href;
-        }),
-        oauth: createDiscoveredOAuth(
-          ownerFetch(origin, publicHttps),
-          async (link) => (await signIn(link)).url.href,
-        ),
-      };
-    },
-    runCli: runConnectedCli,
-    verifyCli: runConnectedCli
-      ? async (cli, args, environment, timeoutSeconds, signal) =>
-          runConnectedCli(
-            (await activeThread(pool, ownerId)).id,
-            cli,
-            args,
-            environment,
-            timeoutSeconds,
-            signal,
-          )
-      : undefined,
-    resumeConnection: resumeAfterConnection,
-    refresh,
-  });
-  let vault!: Awaited<ReturnType<typeof createVault>>;
   let vaultAccess!: Awaited<ReturnType<typeof createVaultAccess>>;
   let payments!: Awaited<ReturnType<typeof createPayments>>;
-  const previews = adapters.linkPreviews;
-  const icon = previews ? cachedIcons((origin) => previews.icon(origin)) : undefined;
-  const computerUse = createComputerUse(pool, ownerId, { desktop: adapters.desktop });
-  const chromeBrowser = createChromeBrowser(pool, ownerId, {
-    chrome: adapters.chrome,
-    stopTurns: async (turnIds) => {
-      abortTurns(turnIds);
-    },
-  });
-  const localFiles = createLocalFiles(pool, ownerId, {
-    dataRoot,
-    home: adapters.localFilesHome,
-    trash: adapters.trash,
-    available: Boolean(adapters.trash),
-  });
-  const preparationBlocked = async (checkIns = false) => {
-    const limit = await ledger.preparationLimit();
-    if (checkIns ? limit.reached : limit.exhausted)
-      return 'the monthly limit for proactive work is reached';
-    const unpriced = adapters.models?.unpricedPreparationModel();
-    if (unpriced)
-      return `${unpriced} has no price, so the limit for proactive work cannot bound it`;
-  };
-  const preparationPause = async () => {
-    const prefs = await speechPreferences.get();
-    if (prefs.proactivePaused) return 'proactive work is paused';
-    if (isQuietTime(prefs)) return 'it is quiet hours';
-    return preparationBlocked();
-  };
-  const integrations = await createIntegrations(pool, {
-    localFiles,
-    mailCheck: async (...args) => {
-      const pause = await preparationPause();
-      if (pause) return args[0].map(() => `background email checks wait because ${pause}`);
-      return ledger.withPreparation(randomUUID(), () => mailCheck(...args));
-    },
-    paused: async () => Boolean(await preparationPause()),
-    analytics: captureAnalytics,
-    analyticsConsent,
-    admission,
-    ownerId,
-    provider: adapters.integrations,
-    readWorkspaceFile: async (turn, path, maxBytes) => {
-      if (!path || path.includes('\0') || path.includes('\\'))
-        return workspace.readArtifact(turn.threadId, path, maxBytes, 'attachment');
-      const root = `/workspace/${turn.threadId}`;
-      let base = turn.workspaceDir;
-      if (!base && !posix.isAbsolute(path)) {
-        const meta = (
-          await pool.query<{ bot_id: string | null; task_id: string | null }>(
-            'SELECT bot_id, task_id FROM turns WHERE id=$1 AND owner_id=$2',
-            [turn.turnId, ownerId],
-          )
-        ).rows[0];
-        base = turnWorkspaceDir(turn.threadId, meta?.bot_id, meta?.task_id);
-      }
-      const full = posix.resolve(base ?? root, path);
-      if (!full.startsWith(root + '/'))
-        throw new Error(`Files must stay within the task workspace (${root}).`);
-      return workspace.readArtifact(
-        turn.threadId,
-        posix.relative(root, full),
-        maxBytes,
-        'attachment',
-      );
-    },
-    resumeConnection: resumeAfterConnection,
-    writingStyle: {
-      ...writingStyle,
-      learn: (...args) =>
-        analytics.withSystemWork(ownerId, 'writing_style', () => writingStyle.learn(...args)),
-    },
-    wake: triage.recordEvent,
-    settle: () => proactivity.due(),
-    lockActivity: (client) => lockProactivity(client, ownerId),
-    removeActivity: (id, client) => proactivity.forgetSource(`connections:${id}`, client),
-    refresh,
-    baseUrl: publicOrigin,
-    callbackReturnTo: desktopMode ? 'window' : undefined,
+  const {
+    integrations,
     discovered,
-    browserAccounts: (client) => vault.list(ownerId, client),
-    icon,
-  });
-  const scheduleIdeas = createScheduleIdeas({
-    pool,
-    ownerId,
+    chromeBrowser,
+    computerUse,
+    vault,
+    preparationBlocked,
+    previews,
+    chatVerification,
+    localFiles,
+    scheduleIdeas,
+  } = await createAppConnections({
+    options,
+    adapters,
+    workspace,
+    captureAnalytics,
+    ledger,
+    speechPreferences,
+    mailCheck,
+    admission,
+    analytics,
+    triage,
+    memory,
+    computer,
+    communication,
+    analyticsConsent,
+    writingStyle,
     curator,
-    memory: () => memory.load(),
-    limitReached: async () => Boolean(await ledger.reachedLimit()),
-    apps: async () => (await integrations.connectedApps()).map((app) => app.slug),
-    run: (work) => analytics.withSystemWork(ownerId, 'schedule_ideas', work),
-  });
-  await scheduleIdeas.initialize();
-  vault = await createVault(pool, {
-    signal: closing.signal,
-    analytics: captureAnalytics,
-    keyStore: adapters.keyStore,
-    inject: computer.injectCredentials,
-    page: computer.currentPage,
-    icon,
-    onOwnerUse: (entry, client) => vaultAccess.ownerUse(entry, client),
-  });
-  const chatVerification = await createChatVerification(pool, {
-    ownerId,
-    present: communication.present,
-    keyStore: adapters.keyStore,
-    submitPayment: (turnId, code, paymentId) => payments.submitCode(turnId, code, paymentId),
-    refresh,
+    closing,
+    discoveredAccess: () => ({
+      transport: createDiscoveredTransport(),
+      oauth: createDiscoveredOAuth(),
+      local: (origin) => {
+        const check = ownerAddress(origin);
+        const signIn = ownerAddress(origin, publicHttps);
+        return {
+          transport: createDiscoveredTransport(ownerFetch(origin), async (endpoint) => {
+            const { url } = await check(endpoint);
+            if (url.hash || url.search) throw new Error('Use an address without a query.');
+            return url.href;
+          }),
+          oauth: createDiscoveredOAuth(
+            ownerFetch(origin, publicHttps),
+            async (link) => (await signIn(link)).url.href,
+          ),
+        };
+      },
+    }),
+    getProactivity: () => proactivity,
+    getVaultAccess: () => vaultAccess,
+    getPayments: () => payments,
   });
   let feedbackDrafts: Awaited<ReturnType<typeof registerFeedback>> | undefined;
   const readyDrafts = () => {
