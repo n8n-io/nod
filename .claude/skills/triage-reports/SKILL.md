@@ -62,4 +62,4 @@ For each source, save the created time and identifier of the newest report you r
 4. What rose and what fell since the release, with links.
 5. What you couldn't check.
 
-Stop there. Trying to reproduce a bug is the `verify` skill's job, and filing is a person's.
+Stop there. Trying to reproduce a bug is the `reproduce-report` skill's job, and filing is a person's.
