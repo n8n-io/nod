@@ -33,8 +33,6 @@
     "src/web/features/onboarding/steps/join.tsx": 1,
     "src/web/features/onboarding/steps/personal-connection.tsx": 1,
     "src/web/features/payment/payment.tsx": 4,
-    "src/web/features/settings/computer-use-settings.tsx": 2,
-    "src/web/features/settings/local-files-settings.tsx": 1,
     "src/web/features/settings/memory.tsx": 5,
     "src/web/features/settings/usage.tsx": 4,
     "src/web/features/settings/vault-activity.tsx": 1,

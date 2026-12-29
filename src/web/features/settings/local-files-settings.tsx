@@ -3,18 +3,20 @@ import { KeepOutList } from './keep-out-list';
 import { Switch } from '../../ui/switch';
 import { SettingRow } from '../../ui/setting-row';
 import { Notice } from '../../ui/notice';
-import { api, errorMessage } from '../../lib/api';
+import { apiWrite, errorMessage } from '../../lib/api';
 import { usePageData } from '../../hooks/use-page-data';
 import { savePreferences } from '../../lib/preferences';
-import type { AccountPreferences } from '../../../shared/account';
+import { localKeepOutSchema } from '../../../shared/desktop-access';
+import { preferencesSchema } from '../../../shared/preferences';
 
-type KeepOut = { available: boolean; paths: string[] };
 const path = '/api/local-files/keep-out';
 
 export function LocalFilesSettings() {
-  const { data, update } = usePageData<KeepOut>(path);
-  const { data: preferences, error: loadError } =
-    usePageData<AccountPreferences>('/api/preferences');
+  const { data, update } = usePageData(path, localKeepOutSchema);
+  const { data: preferences, error: loadError } = usePageData(
+    '/api/preferences',
+    preferencesSchema,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   if (!data?.available) return null;
@@ -35,9 +37,9 @@ export function LocalFilesSettings() {
     setBusy(true);
     setError('');
     try {
-      const saved = await api<KeepOut>(path, {
+      const saved = await apiWrite(path, localKeepOutSchema, {
         method: 'DELETE',
-        body: JSON.stringify({ path: folder }),
+        body: { path: folder },
       });
       update(() => saved);
     } catch (failure) {

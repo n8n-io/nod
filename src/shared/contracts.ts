@@ -6,6 +6,7 @@ import type { ModelIssue, ModelSelection, WorkKind } from './models';
 import type { Bot } from './bots';
 import type { VaultCardEntry, VaultLoginEntry } from './vault-entries';
 import type { Artifact } from './artifact-entries';
+import type { Preferences } from './preferences';
 export type TurnStatus = 'queued' | 'running' | 'succeeded' | 'waiting' | 'failed' | 'cancelled';
 export type { Artifact, ArtifactEntry, ArtifactVersion } from './artifact-entries';
 export type MessageReaction = string;
@@ -415,22 +416,9 @@ export interface ScheduleHistory {
   runs: ScheduleRun[];
   nextCursor: string | null;
 }
-export type HourCycle = 'auto' | 'h12' | 'h23';
-export type SpeechReplyMode = 'auto' | 'voice' | 'always' | 'never';
-export interface Preferences {
-  speechVoice?: string | null;
-  speechReply?: SpeechReplyMode;
-  notificationRule: string;
-  rules: string;
-  timeZone: string | null;
-  locale: string | null;
-  hourCycle: HourCycle;
-  quietHoursEnabled: boolean;
-  quietStart: string;
-  quietEnd: string;
-  proactivePaused: boolean;
-  localFilesEnabled: boolean;
-}
+export type { Preferences } from './preferences';
+export type HourCycle = Preferences['hourCycle'];
+export type SpeechReplyMode = Preferences['speechReply'];
 export type ChannelProvider = 'telegram' | 'whatsapp';
 export interface ChannelLinkStatus {
   pairingId?: string;

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { AccountPreferences, AccountTheme } from '../../../shared/account';
 import type { ModelsResponse } from '../../../shared/models';
 import type { HourCycle } from '../../../shared/contracts';
+import { preferencesSchema } from '../../../shared/preferences';
 import type { AccountControls } from '../../components/account-menu';
 import type { useDesktopSettings } from '../../components/desktop-settings';
 import { MinusIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../../ui/icons';
@@ -180,7 +181,7 @@ export function GeneralPreferences({
     loading,
     error: loadError,
     refresh,
-  } = usePageData<AccountPreferences>('/api/preferences');
+  } = usePageData('/api/preferences', preferencesSchema);
   const unpriced = usePageData<ModelsResponse>('/api/models').data?.unpricedPreparationModel;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -436,7 +437,7 @@ export function QuietHours() {
     loading,
     error: loadError,
     refresh,
-  } = usePageData<AccountPreferences>('/api/preferences');
+  } = usePageData('/api/preferences', preferencesSchema);
   const [pending, setPending] = useState<Partial<AccountPreferences>>({});
   const [errors, setErrors] = useState<Partial<Record<keyof AccountPreferences, string>>>({});
   const active = useRef(true);

@@ -10,23 +10,15 @@ import { Switch } from '../../ui/switch';
 import { SettingRow } from '../../ui/setting-row';
 import { Button, ButtonLink } from '../../ui/button';
 import { Notice } from '../../ui/notice';
-import { api, errorMessage, post } from '../../lib/api';
+import { apiWrite, errorMessage } from '../../lib/api';
 import { usePageData } from '../../hooks/use-page-data';
+import {
+  computerKeptOutNamesSchema,
+  computerUseStatusSchema,
+  type ComputerUseStatus,
+} from '../../../shared/desktop-access';
 import './computer-use-settings.css';
 
-type Permission = 'granted' | 'denied' | 'not_required' | 'unknown';
-type Status = {
-  available: boolean;
-  platform: string;
-  enabled: boolean;
-  keptOut: string[];
-  permissions: {
-    accessibility: Permission;
-    screen: Permission;
-    ready: boolean;
-    sandboxed: boolean;
-  };
-};
 type View = 'main' | 'blocked-apps' | 'websites';
 const path = '/api/computer-use';
 const namesPath = '/api/computer-use/kept-out-names';
@@ -42,11 +34,11 @@ function currentView(): View {
 }
 
 function useStatus() {
-  const { data, error: loadError, update, refresh } = usePageData<Status>(path);
+  const { data, error: loadError, update, refresh } = usePageData(path, computerUseStatusSchema);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function save(request: () => Promise<Status>) {
+  async function save(request: () => Promise<ComputerUseStatus>) {
     setBusy(true);
     setError('');
     try {
@@ -162,7 +154,14 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
       variant="secondary"
       disabled={busy}
       aria-label={`Open settings for ${name}`}
-      onClick={() => void save(() => post<Status>(`${path}/permission`, { which }))}
+      onClick={() =>
+        void save(() =>
+          apiWrite(`${path}/permission`, computerUseStatusSchema, {
+            method: 'POST',
+            body: { which },
+          }),
+        )
+      }
     >
       Open settings
     </Button>
@@ -198,7 +197,7 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
           aria-label={label}
           onCheckedChange={(enabled) =>
             void save(() =>
-              api<Status>(path, { method: 'PATCH', body: JSON.stringify({ enabled }) }),
+              apiWrite(path, computerUseStatusSchema, { method: 'PATCH', body: { enabled } }),
             )
           }
         />
@@ -249,7 +248,7 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
 
 function BlockedApps({ computer }: { computer: ReturnType<typeof useStatus> }) {
   const { data, loadError, busy, error, setError, save } = computer;
-  const names = usePageData<{ names: Record<string, string> }>(namesPath).data?.names;
+  const names = usePageData(namesPath, computerKeptOutNamesSchema).data?.names;
   const apps = (data?.keptOut ?? []).map((bundle) => ({ bundle, name: names?.[bundle] ?? bundle }));
   return (
     <>
@@ -272,9 +271,9 @@ function BlockedApps({ computer }: { computer: ReturnType<typeof useStatus> }) {
                   disabled={busy}
                   onClick={() =>
                     void save(() =>
-                      api<Status>(`${path}/keep-out`, {
+                      apiWrite(`${path}/keep-out`, computerUseStatusSchema, {
                         method: 'DELETE',
-                        body: JSON.stringify({ bundle }),
+                        body: { bundle },
                       }),
                     )
                   }

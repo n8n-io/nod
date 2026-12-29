@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import type { AccountPreferences } from '../../shared/account';
+import { preferencesSchema } from '../../shared/preferences';
 import type { AppState, Message } from '../../shared/contracts';
 import {
   browserNotificationQuietTime,
@@ -13,7 +13,7 @@ import { sessionStore } from '../lib/session';
 import { usePageData } from './use-page-data';
 
 export function useBrowserNotifications(ownerId: string, state: AppState | null) {
-  const { data: preferences } = usePageData<AccountPreferences>('/api/preferences');
+  const { data: preferences } = usePageData('/api/preferences', preferencesSchema);
   const scope = useMemo(
     () => ({
       ownerId,
