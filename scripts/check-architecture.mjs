@@ -46,12 +46,14 @@ const layers = {
   extension: ['extension'],
 };
 const composition = ['src/server', 'src/runtime', 'src/providers', 'src/ports', 'src/shared'];
+const webShell = ['app.tsx', 'main.tsx', 'workspace.tsx'];
 const webFolders = {
   lib: ['lib', 'fonts'],
   ui: ['ui', 'lib'],
   hooks: ['hooks', 'lib'],
   components: ['components', 'hooks', 'ui', 'lib'],
   features: ['features', 'components', 'hooks', 'ui', 'lib'],
+  app: ['app', ...webShell, 'features', 'components', 'hooks', 'ui', 'lib'],
 };
 const bridges = [
   'src/server/feedback-delivery.ts -> src/providers/n8n/feedback.ts',
@@ -73,16 +75,7 @@ const knownEvalsVendorImports = [
 const knownUpwardWebImports = [
   'src/web/components/private-entry.tsx -> src/web/features/payment/payment.tsx',
 ];
-const knownOneUserComponents = [
-  'src/web/components/app-boundary.tsx',
-  'src/web/components/chrome-activity-banner.tsx',
-  'src/web/components/computer-notice.tsx',
-  'src/web/components/desktop-update-toast.tsx',
-  'src/web/components/meet-nods.tsx',
-  'src/web/components/server-access.tsx',
-  'src/web/components/sidebar.tsx',
-  'src/web/components/survey-card.tsx',
-];
+const knownOneUserComponents = [];
 const exceptions = new Set([
   ...bridges,
   ...knownEvalsVendorImports,

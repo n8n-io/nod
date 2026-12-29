@@ -29,7 +29,7 @@ import { usePageData } from './hooks/use-page-data';
 import { Button } from './ui/button';
 import { Notice } from './ui/notice';
 import { ChatSkeleton } from './features/chat/chat-skeleton';
-import { Sidebar } from './components/sidebar';
+import { Sidebar } from './app/sidebar';
 import { PageHeader, pagesWithOwnHeader } from './components/page-title';
 import { useSleepNotice } from './components/sleep-notice';
 import { navigate, replaceNavigation, sidebarItems } from './lib/navigation';
@@ -61,7 +61,7 @@ const Scheduled = lazy(() =>
 const PreparedWork = lazy(() =>
   import('./features/prepared/prepared').then((m) => ({ default: m.PreparedWork })),
 );
-const MeetNods = lazy(() => import('./components/meet-nods'));
+const MeetNods = lazy(() => import('./app/meet-nods'));
 
 function BotChat(props: Omit<ComponentProps<typeof BotChatPage>, 'top'>) {
   return <BotChatPage {...props} top={ChatTop} />;

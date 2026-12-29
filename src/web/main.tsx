@@ -7,7 +7,7 @@ import './components/model-failure.css';
 import './theme.css';
 import './tones.css';
 import './pages/secondary-pages.css';
-import './components/desktop-update-toast.css';
+import './app/desktop-update-toast.css';
 import './components/connect-row.css';
 import './ui/select.css';
 import './ui/action-menu.css';
@@ -18,7 +18,7 @@ import { sessionStore } from './lib/session';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, loadWorkspace } from './app';
-import { AppRoot } from './components/app-boundary';
+import { AppRoot } from './app/app-boundary';
 import { TooltipProvider } from './ui/tooltip';
 
 let client: typeof import('./lib/analytics-client') | undefined;

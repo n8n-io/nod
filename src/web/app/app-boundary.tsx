@@ -1,11 +1,11 @@
 import { Component, Suspense, createRef, type ReactNode } from 'react';
-import { hideOpening } from './composer/opening';
+import { hideOpening } from '../components/composer/opening';
 import { useSession } from '../hooks/use-session';
 import { desktopRendererReady } from '../lib/desktop';
 import { captureAnalytics } from '../lib/analytics';
 import { recordFeedbackError } from '../lib/feedback-errors';
 import { Button } from '../ui/button';
-import { FeedbackDialog } from './feedback-dialog';
+import { FeedbackDialog } from '../components/feedback-dialog';
 
 class AppBoundary extends Component<
   { children: ReactNode; ownerId: string | null },

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '../ui/button';
 import { api, post } from '../lib/api';
-import type { ChromeBrowserStatus } from './chrome-browser-settings';
+import type { ChromeBrowserStatus } from '../components/chrome-browser-settings';
 
 export function ChromeActivityBanner() {
   const [status, setStatus] = useState<ChromeBrowserStatus | null>(null);

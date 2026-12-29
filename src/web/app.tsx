@@ -15,10 +15,10 @@ import { useBrowserNotifications } from './hooks/use-browser-notifications';
 import { Button } from './ui/button';
 import { Notice } from './ui/notice';
 import { SetupProgress } from './components/setup-progress';
-import { ServerAccess } from './components/server-access';
-import { ChromeActivityBanner } from './components/chrome-activity-banner';
-import { ComputerNotice } from './components/computer-notice';
-import { DesktopUpdateToast } from './components/desktop-update-toast';
+import { ServerAccess } from './app/server-access';
+import { ChromeActivityBanner } from './app/chrome-activity-banner';
+import { ComputerNotice } from './app/computer-notice';
+import { DesktopUpdateToast } from './app/desktop-update-toast';
 import { SleepNotice } from './components/sleep-notice';
 import { FeedbackDialog } from './components/feedback-dialog';
 import type { WorkspaceProps } from './workspace';
@@ -66,9 +66,7 @@ const Privacy = lazy(() =>
 );
 const Onboarding = lazy(() => import('./features/onboarding/entry'));
 const AccountSettings = lazy(() => import('./features/settings/settings'));
-const SurveyCard = lazy(() =>
-  import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),
-);
+const SurveyCard = lazy(() => import('./app/survey-card').then((m) => ({ default: m.SurveyCard })));
 
 function replayingOnboarding(path: string) {
   return (import.meta.env?.DEV === true || desktopSettingsAvailable()) && path === '/onboarding';

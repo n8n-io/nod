@@ -5,7 +5,7 @@ import {
   watchAnalyticsSurvey,
   type AnalyticsSurvey,
 } from '../lib/analytics';
-import { BrandMark } from './brand';
+import { BrandMark } from '../components/brand';
 import { XIcon } from '../ui/common-icons';
 import { Button } from '../ui/button';
 import './survey-card.css';

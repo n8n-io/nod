@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import type { ClayAvatarConfig } from '../../shared/clay-avatar';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { useClayAvailable } from '../lib/clay-avatar';
-import { ClayAvatar } from './clay-avatar';
+import { ClayAvatar } from '../components/clay-avatar';
 import { BrainIcon, CalendarDotsIcon, ChatCircleIcon } from '../ui/icons';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';

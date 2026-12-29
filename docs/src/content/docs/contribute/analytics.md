@@ -87,7 +87,7 @@ Committed output delivery, visible presentation, artifact view, and artifact act
 
 ## Surveys
 
-Surveys are defined in PostHog and drawn by Nod's own [`SurveyCard`](https://github.com/n8n-io/nod/blob/main/src/web/components/survey-card.tsx). PostHog's automatic popup is disabled. The bundled survey extension supplies eligibility checks. Create surveys as type `api` and check that their internal targeting flag is active after launch.
+Surveys are defined in PostHog and drawn by Nod's own [`SurveyCard`](https://github.com/n8n-io/nod/blob/main/src/web/app/survey-card.tsx). PostHog's automatic popup is disabled. The bundled survey extension supplies eligibility checks. Create surveys as type `api` and check that their internal targeting flag is active after launch.
 
 - The server enables surveys after the owner has sent messages on at least three different UTC calendar days. The count stays on the Nod installation and isn't sent to PostHog.
 - `watchAnalyticsSurvey` selects the first eligible survey whose questions have UUID IDs and supported types: ratings with scales of 3, 5, 7, or 10, or open text. A survey with an unsupported question isn't shown.

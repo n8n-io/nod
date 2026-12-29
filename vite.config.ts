@@ -32,7 +32,7 @@ function startupAssets(): Plugin {
       const placeholder = '<template id="access"></template>';
       if (!access.source.includes(placeholder))
         this.error('The sign-in page has no form template.');
-      const { AccessTemplate } = await tsImport('./src/web/components/server-access.tsx', {
+      const { AccessTemplate } = await tsImport('./src/web/app/server-access.tsx', {
         parentURL: import.meta.url,
         tsconfig: join(import.meta.dirname, 'tsconfig.json'),
       });

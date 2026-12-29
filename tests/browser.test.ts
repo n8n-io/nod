@@ -7496,7 +7496,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       assert.equal(surveys[0].properties.$process_person_profile, false);
       assert.equal(surveys[1].properties[score], undefined);
       assert.ok(!JSON.stringify(surveys).includes('PRIVATE_'));
-      const { SurveyCard } = await import('./src/web/components/survey-card.tsx');
+      const { SurveyCard } = await import('./src/web/app/survey-card.tsx');
       const card = () => document.querySelector('.survey-card');
       const write = (element, value) => act(() => {
         Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(element, value);

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { EyeSlashIcon } from '../ui/core-icons';
 import { connectToServer, sessionStore } from '../lib/session';
-import { BrandMark } from './brand';
+import { BrandMark } from '../components/brand';
 import { Button } from '../ui/button';
 import { Field } from '../ui/field';
 import { Input } from '../ui/input';

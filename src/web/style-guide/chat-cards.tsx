@@ -8,7 +8,7 @@ import { BrowserHandoff } from '../components/message/browser-handoff';
 import { ModelFailureCard } from '../components/model-failure';
 import { PhoneOfferCard } from '../components/phone-offer';
 import { ScheduleRunTrack } from '../components/schedule-run';
-import { SurveyForm } from '../components/survey-card';
+import { SurveyForm } from '../app/survey-card';
 import { ApiError } from '../lib/api';
 import type { AnalyticsSurvey, AnalyticsSurveyQuestion } from '../lib/analytics';
 import { bot, Bubble, Thread } from './chat';
