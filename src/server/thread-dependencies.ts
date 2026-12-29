@@ -4,131 +4,31 @@ import {
   ModelRequestError,
   OutputLimitError,
   appConfirmation,
-  type BrowserStep,
-  type RuntimeContext,
-  type RuntimeResult,
 } from '../ports/agent.ts';
 import { appPages } from '../shared/app-links.ts';
 import { isEnterKey } from '../shared/browser-keys.ts';
-import type { VaultActivityReason } from '../shared/contracts.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { actionTarget } from './action-presentation.ts';
-import type { createActivityLog } from './activity-log.ts';
-import { createActivityLine, type createActivity } from './activity.ts';
-import type { AddedSkills } from './added-skills.ts';
-import type { createAgentReactionService } from './agent-reactions.ts';
-import type { CaptureAnalytics, createAnalytics } from './analytics.ts';
-import type { createApprovalTargetVerifier } from './approval-targets.ts';
-import { turnOrigin, type createApprovals } from './approvals.ts';
-import type { localArtifacts } from './artifacts.ts';
-import { botAction, botCreate, botDelete, type createBots } from './bots.ts';
-import type { createChannels } from './channels.ts';
-import type { createChatVerification } from './chat-verification.ts';
-import type { ChromeBrowser } from './chrome-browser.ts';
-import { publicText, type createCommunication } from './communication.ts';
-import type { ApplicationAdapters } from './composition.ts';
-import type { createComputerUse } from './computer-use.ts';
+import { createActivityLine } from './activity.ts';
+import { turnOrigin } from './approvals.ts';
+import { botAction, botCreate, botDelete } from './bots.ts';
+import { publicText } from './communication.ts';
+import type { ApplicationServices } from './application-services.ts';
 import { desktopMode, ownerId } from './config.ts';
 import { pool } from './db.ts';
-import type { createDiscoveredConnections } from './discovered-connections.ts';
 import { logFailure } from './failure-log.ts';
-import type { registerFeedback } from './feedback.ts';
-import type { createIntegrations } from './integrations.ts';
-import type { createLearnedSkills } from './learned-skills.ts';
-import { spendingLimitReached, type createLedger } from './ledger.ts';
-import type { LocalFiles } from './local-files.ts';
-import type { createMailCheck } from './mail-check.ts';
-import type { createMemoryLearning } from './memory-learning.ts';
-import type { createMemoryService } from './memory.ts';
+import { spendingLimitReached } from './ledger.ts';
 import { validateScheduledInstructions } from './owner-instructions.ts';
-import type { createPayments } from './payments.ts';
-import type { createPersonalService } from './personal.ts';
-import type { createPhoneOffer } from './phone-offer.ts';
-import type { createPreferencesStore } from './preferences.ts';
-import type { createProactivity } from './proactivity.ts';
-import { createTextRedactor, type environmentSecrets } from './redaction.ts';
-import type { createSpeech } from './speech.ts';
-import type { createTaskClassification } from './task-classification.ts';
-import type { createTasks } from './tasks.ts';
-import { withTurnLock, workOrigin, type TurnRef } from './thread.ts';
-import type { createTriage } from './triage.ts';
-import type { TrustBasis } from './trust-basis.ts';
+import { createTextRedactor } from './redaction.ts';
+import { withTurnLock, workOrigin } from './thread.ts';
 import type { ThreadDependencies } from './turn-context.ts';
-import { askedBecause, type createTrust } from './trust.ts';
+import { askedBecause } from './trust.ts';
 import { createTurnIntegration } from './turn-integration.ts';
 import { createTurnManage } from './turn-manage.ts';
-import type { createVaultAccess } from './vault-access.ts';
-import { credentialOrigin, credentialOrigins, type createVault } from './vault.ts';
-import type { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
-
-interface ThreadDependencyServices {
-  adapters: Pick<
-    ApplicationAdapters,
-    | 'model'
-    | 'models'
-    | 'classificationCurator'
-    | 'traces'
-    | 'integrations'
-    | 'scheduledReadRetryDelayMs'
-  >;
-  alternativeModel(models: ApplicationAdapters['models']): { label: string } | undefined;
-  communication: ReturnType<typeof createCommunication>;
-  tasks: ReturnType<typeof createTasks>;
-  captureAnalytics: CaptureAnalytics;
-  ledger: ReturnType<typeof createLedger>;
-  secrets: ReturnType<typeof environmentSecrets>;
-  analytics: Awaited<ReturnType<typeof createAnalytics>>;
-  admission: ReturnType<typeof createWorkAdmission>;
-  taskClassification: ReturnType<typeof createTaskClassification>;
-  proactivity: ReturnType<typeof createProactivity>;
-  consumers: ReturnType<typeof createWorkConsumers>;
-  artifacts: typeof localArtifacts;
-  workspace: ApplicationAdapters['workspace'];
-  previews: ApplicationAdapters['linkPreviews'];
-  mailCheck: ReturnType<typeof createMailCheck>;
-  approvals: Awaited<ReturnType<typeof createApprovals>>;
-  phoneOffer: ReturnType<typeof createPhoneOffer>;
-  chatVerification: Awaited<ReturnType<typeof createChatVerification>>;
-  reactions: ReturnType<typeof createAgentReactionService>;
-  runtime: { runTurn(context: RuntimeContext): Promise<RuntimeResult> };
-  turnUsedSkills: Map<string, Set<string>>;
-  learnedSkills: ReturnType<typeof createLearnedSkills>;
-  personal: ReturnType<typeof createPersonalService>;
-  accountProfile: NonNullable<ThreadDependencies['accountProfile']>;
-  integrations: Awaited<ReturnType<typeof createIntegrations>>;
-  discovered: Awaited<ReturnType<typeof createDiscoveredConnections>>;
-  memory: ReturnType<typeof createMemoryService>;
-  trust: ReturnType<typeof createTrust>;
-  describeModelChoice(input: Record<string, unknown>): Promise<Record<string, unknown> | undefined>;
-  browserStepArgs(request: BrowserStep): Record<string, unknown>;
-  computer: ApplicationAdapters['computer'];
-  speech: ReturnType<typeof createSpeech>;
-  speechPreferences: ReturnType<typeof createPreferencesStore>;
-  readyDrafts(): Awaited<ReturnType<typeof registerFeedback>>;
-  triage: ReturnType<typeof createTriage>;
-  addedSkills: AddedSkills;
-  learning: ReturnType<typeof createMemoryLearning>;
-  getChannels(): Awaited<ReturnType<typeof createChannels>> | undefined;
-  activityLog: ReturnType<typeof createActivityLog>;
-  bots: ReturnType<typeof createBots>;
-  activity: ReturnType<typeof createActivity>;
-  payments: Awaited<ReturnType<typeof createPayments>>;
-  vault: Awaited<ReturnType<typeof createVault>>;
-  permitVault(
-    turn: TurnRef,
-    target: { origin: string; kind: 'sign_in'; account?: string; itemId?: string },
-    admit?: (asks: boolean, read?: boolean) => Promise<void>,
-  ): Promise<{ reason: VaultActivityReason; basis?: TrustBasis } | { question: string }>;
-  vaultAccess: Awaited<ReturnType<typeof createVaultAccess>>;
-  localFiles: LocalFiles;
-  computerUse: ReturnType<typeof createComputerUse>;
-  chromeBrowser: ChromeBrowser;
-  approvalTargets: ReturnType<typeof createApprovalTargetVerifier>;
-  safeIntegrationFailure(error: unknown, limit?: number): string;
-}
+import { credentialOrigin, credentialOrigins } from './vault.ts';
 
 function createObserveTurn(
-  services: ThreadDependencyServices,
+  services: ApplicationServices,
 ): NonNullable<ThreadDependencies['observeTurn']> {
   const { analytics, admission, ledger, taskClassification, proactivity, adapters } = services;
   return (turnId, operation, sessionId, analyticsSession) => {
@@ -161,7 +61,7 @@ function createObserveTurn(
   };
 }
 
-function createRunTurn(services: ThreadDependencyServices): ThreadDependencies['runTurn'] {
+function createRunTurn(services: ApplicationServices): ThreadDependencies['runTurn'] {
   const { adapters, ledger, runtime, turnUsedSkills, learnedSkills, proactivity } = services;
   return async (context) => {
     const automaticWork =
@@ -224,7 +124,7 @@ function createRunTurn(services: ThreadDependencyServices): ThreadDependencies['
   };
 }
 
-function createTask(services: ThreadDependencyServices): NonNullable<ThreadDependencies['task']> {
+function createTask(services: ApplicationServices): NonNullable<ThreadDependencies['task']> {
   const { personal, trust, describeModelChoice, tasks } = services;
   return async (turn, raw, sourceMessageId, priorMessageId, priorHandoff, sourcePrompt) => {
     const request = raw as { action?: unknown; model?: unknown } | undefined;
@@ -265,7 +165,7 @@ function createTask(services: ThreadDependencyServices): NonNullable<ThreadDepen
 }
 
 function createConnections(
-  services: ThreadDependencyServices,
+  services: ApplicationServices,
 ): NonNullable<ThreadDependencies['connections']> {
   const { integrations, communication } = services;
   return async (...args) => {
@@ -299,7 +199,7 @@ function createConnections(
   };
 }
 
-function createBrowserStep(services: ThreadDependencyServices): ThreadDependencies['browserStep'] {
+function createBrowserStep(services: ApplicationServices): ThreadDependencies['browserStep'] {
   const { browserStepArgs, trust, computer, ledger, approvals } = services;
   return async (turn, request, signal, admit) => {
     const args = browserStepArgs(request);
@@ -394,7 +294,7 @@ function createBrowserStep(services: ThreadDependencyServices): ThreadDependenci
   };
 }
 
-function createManage(services: ThreadDependencyServices): ThreadDependencies['manage'] {
+function createManage(services: ApplicationServices): ThreadDependencies['manage'] {
   const {
     approvals,
     trust,
@@ -538,7 +438,7 @@ function createManage(services: ThreadDependencyServices): ThreadDependencies['m
 }
 
 function createRequestCredential(
-  services: ThreadDependencyServices,
+  services: ApplicationServices,
 ): ThreadDependencies['requestCredential'] {
   const { vault, permitVault, vaultAccess } = services;
   return async (turn, { savedLoginId, ...request }, admit) => {
@@ -586,7 +486,7 @@ function createRequestCredential(
   };
 }
 
-export function createThreadDependencies(services: ThreadDependencyServices): ThreadDependencies {
+export function createThreadDependencies(services: ApplicationServices): ThreadDependencies {
   const {
     communication,
     tasks,

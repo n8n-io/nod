@@ -119,13 +119,19 @@ import { createIntegrationIdentityCheckpoint } from './integration-identity.ts';
 import { createFeedbackActivity, parseFeedbackActivity } from '../shared/feedback-activity.ts';
 import { createFeedbackLog } from './feedback-log.ts';
 import { createFeedbackRedactor } from './feedback-redaction.ts';
-import { withFailureLog, type FailureLogSink } from './failure-log.ts';
+import { withFailureLog } from './failure-log.ts';
 import { createPublicLinkPreviewProvider } from '../providers/public-web/link-preview.ts';
 import { createGoogleFlights } from '../providers/google-flights.ts';
 import type { FlightSearch } from '../ports/flights.ts';
 import { createAgentRuntime } from '../runtime/index.ts';
 import { coreSkills } from '../runtime/prompt.ts';
+import { startApplication } from './app-lifecycle.ts';
 import { createApp } from './app.ts';
+import type {
+  ApplicationDiagnostics,
+  ApplicationOptions,
+  ApplicationServices,
+} from './application-services.ts';
 import {
   protectedLegacyRecoveryOutputs,
   pruneToolOutputs,
@@ -221,7 +227,6 @@ import {
   startThreadWorkers,
   stopSignal,
   abortTurns,
-  stopThreadWorkers,
   sweepTurns,
   turnWorkspaceDir,
   withTurnLock,
@@ -885,20 +890,9 @@ function alternativeModel(models: ApplicationAdapters['models']) {
 
 export async function createApplication(
   adapters: ApplicationAdapters,
-  options: {
-    workers?: boolean;
-    channels?: boolean;
-    heartbeat?: boolean;
-    rateLimit?: boolean;
-    modelRefresh?: boolean;
-    starting?: (step: string) => void;
-  } = {},
+  options: ApplicationOptions = {},
 ) {
-  const diagnostics: {
-    log?: Awaited<ReturnType<typeof createFeedbackLog>>;
-    failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
-    failure: FailureLogSink;
-  } = {
+  const diagnostics: ApplicationDiagnostics = {
     failure: (event, error, context) =>
       diagnostics.failures?.record('failure', { event, error, context }, context),
   };
@@ -921,19 +915,8 @@ export async function createApplication(
 
 async function initializeApplication(
   adapters: ApplicationAdapters,
-  options: {
-    workers?: boolean;
-    channels?: boolean;
-    heartbeat?: boolean;
-    rateLimit?: boolean;
-    modelRefresh?: boolean;
-    starting?: (step: string) => void;
-  },
-  diagnostics: {
-    log?: Awaited<ReturnType<typeof createFeedbackLog>>;
-    failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
-    failure: FailureLogSink;
-  },
+  options: ApplicationOptions,
+  diagnostics: ApplicationDiagnostics,
 ) {
   let traceKeyFailure: unknown;
   if (adapters.traces) {
@@ -2540,6 +2523,63 @@ async function initializeApplication(
     wake = adapters.model.configured,
     replyChannel?: string,
   ) => reactToAssistantMessage(messageId, reaction, wake, userMessages, replyChannel);
+  const services: ApplicationServices = {
+    options,
+    diagnostics,
+    communication,
+    tasks,
+    captureAnalytics,
+    adapters,
+    alternativeModel,
+    ledger,
+    secrets,
+    analytics,
+    admission,
+    taskClassification,
+    proactivity,
+    consumers,
+    artifacts,
+    workspace,
+    previews,
+    mailCheck,
+    approvals,
+    phoneOffer,
+    chatVerification,
+    reactions,
+    runtime,
+    turnUsedSkills,
+    learnedSkills,
+    personal,
+    accountProfile,
+    integrations,
+    discovered,
+    memory,
+    trust,
+    describeModelChoice,
+    browserStepArgs,
+    computer,
+    speech,
+    speechPreferences,
+    readyDrafts,
+    triage,
+    addedSkills,
+    learning,
+    getChannels: () => channels,
+    activityLog,
+    bots,
+    activity,
+    payments,
+    vault,
+    permitVault,
+    vaultAccess,
+    localFiles,
+    computerUse,
+    chromeBrowser,
+    approvalTargets,
+    safeIntegrationFailure,
+    onboardingSuggestions,
+    stopConnectionInventory,
+  };
   let startThreadConsumers: (() => Promise<void>) | undefined;
   if (options.workers !== false) {
     await initializeMemoryLearning({
@@ -2548,62 +2588,7 @@ async function initializeApplication(
       run: () => analytics.withSystemWork(ownerId, 'memory_learning', learning.run),
     });
     await procedureCurator.start();
-    startThreadConsumers = startThreadWorkers.bind(
-      undefined,
-      createThreadDependencies({
-        communication,
-        tasks,
-        captureAnalytics,
-        adapters,
-        alternativeModel,
-        ledger,
-        secrets,
-        analytics,
-        admission,
-        taskClassification,
-        proactivity,
-        consumers,
-        artifacts,
-        workspace,
-        previews,
-        mailCheck,
-        approvals,
-        phoneOffer,
-        chatVerification,
-        reactions,
-        runtime,
-        turnUsedSkills,
-        learnedSkills,
-        personal,
-        accountProfile,
-        integrations,
-        discovered,
-        memory,
-        trust,
-        describeModelChoice,
-        browserStepArgs,
-        computer,
-        speech,
-        speechPreferences,
-        readyDrafts,
-        triage,
-        addedSkills,
-        learning,
-        getChannels: () => channels,
-        activityLog,
-        bots,
-        activity,
-        payments,
-        vault,
-        permitVault,
-        vaultAccess,
-        localFiles,
-        computerUse,
-        chromeBrowser,
-        approvalTargets,
-        safeIntegrationFailure,
-      }),
-    );
+    startThreadConsumers = startThreadWorkers.bind(undefined, createThreadDependencies(services));
   }
   const welcome = async () => {
     if (adapters.model.configured) {
@@ -2953,80 +2938,5 @@ async function initializeApplication(
     };
     void observeChannels();
   }
-  if (options.workers !== false) {
-    await personal.startWorkers();
-    if (options.heartbeat !== false) await triage.initializeHeartbeat();
-  }
-  await startThreadConsumers?.();
-  await onboardingSuggestions.initialize();
-  if (adapters.model.configured)
-    void admission.run(integrations.resumeWritingStyle)?.catch(() => {});
-  let closingConsumers: Promise<void> | undefined;
-  app.addHook('preClose', async () => {
-    admission.close();
-    closingConsumers = consumers.close();
-    void closingConsumers.catch(() => {});
-  });
-  async function finishWork() {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        Promise.all([closingConsumers, admission.drain(Date.now() + 30_000)]),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Application work did not finish.')), 30_000);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  if (options.modelRefresh) adapters.models?.startCatalogRefresh();
-  app.addHook('onReady', async () => {
-    void discovered.servers().catch((error) => logFailure('mcp_tool_list_preload', error));
-    return activity.start();
-  });
-  app.addHook('onClose', async () => {
-    stopConnectionInventory();
-    const failures: unknown[] = [];
-    for (const close of [
-      () => adapters.integrationBrowser?.close(),
-      () => adapters.localSpeech?.close(),
-      () => channels?.close(),
-      () => activity.close(),
-      () => stopThreadWorkers(),
-      finishWork,
-      () => runtime.dispose(),
-      () => ledger.flush(),
-      () => artifacts.close(),
-      () => {
-        const seconds = process.uptime();
-        captureAnalytics({
-          event: 'runtime_stopped',
-          properties: {
-            uptime: seconds < 3600 ? 'under_1h' : seconds < 86_400 ? 'under_1d' : 'over_1d',
-          },
-        });
-      },
-      () => analytics.shutdown(),
-      () => adapters.telemetry?.shutdown(),
-      () => diagnostics.log?.close(),
-      () => diagnostics.failures?.close(),
-    ]) {
-      try {
-        await close();
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    if (failures.length) throw new Error('Some application resources could not close.');
-  });
-  return {
-    app,
-    personal,
-    memory,
-    triage,
-    proactivity,
-    integrations,
-    channels,
-  };
+  return startApplication(app, services, startThreadConsumers);
 }
