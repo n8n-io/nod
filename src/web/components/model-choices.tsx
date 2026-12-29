@@ -1,5 +1,6 @@
 import type { Schedule, Task } from '../../shared/contracts';
-import { routeModel, type WorkUsageResponse } from '../../shared/models';
+import { routeModel } from '../../shared/models';
+import { workUsageResponseSchema } from '../../shared/work-usage';
 import type { Bot } from '../../shared/bots';
 import { useModels } from '../hooks/use-models';
 import { usePageData } from '../hooks/use-page-data';
@@ -18,7 +19,7 @@ import './models.css';
 
 export function WorkModel({ task }: { task: Task }) {
   const models = useModels();
-  const usage = usePageData<WorkUsageResponse>(workUsagePath);
+  const usage = usePageData(workUsagePath, workUsageResponseSchema);
   const data = models.data;
   const kind = task.work;
   if (!data || !kind) return null;
@@ -50,7 +51,7 @@ export function WorkModel({ task }: { task: Task }) {
 
 export function ScheduleCost({ schedule }: { schedule: Schedule }) {
   const models = useModels();
-  const usage = usePageData<WorkUsageResponse>(workUsagePath);
+  const usage = usePageData(workUsagePath, workUsageResponseSchema);
   const data = models.data;
   const current = data && routeModel(data, 'schedule', { schedule: schedule.model });
   const name = data && current ? modelOf(data, current.selection)?.name : undefined;
@@ -85,7 +86,7 @@ export function ScheduleCost({ schedule }: { schedule: Schedule }) {
 
 export function ScheduleModel({ schedule }: { schedule: Schedule }) {
   const models = useModels();
-  const usage = usePageData<WorkUsageResponse>(workUsagePath);
+  const usage = usePageData(workUsagePath, workUsageResponseSchema);
   const data = models.data;
   if (!data) return null;
   const current = routeModel(data, 'schedule', { schedule: schedule.model });

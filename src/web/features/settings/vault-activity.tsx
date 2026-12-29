@@ -1,21 +1,27 @@
 import { Tooltip } from '../../ui/tooltip';
 import { useEffect, useRef, useState } from 'react';
-import type { VaultActivity, VaultActivityEntry } from '../../../shared/contracts';
-import { api, errorMessage } from '../../lib/api';
+import {
+  vaultActivitySchema,
+  type VaultActivity,
+  type VaultActivityEntry,
+} from '../../../shared/vault-activity-entries';
+import { apiRead, errorMessage } from '../../lib/api';
 import { formatDayLabel, formatTime, useDateFormat, type DateFormat } from '../../lib/date-format';
 import { Button } from '../../ui/button';
 import { Notice } from '../../ui/notice';
 import { becauseText } from '../../../shared/trust';
-import { vaultActivityTitle, vaultReasons as reasons } from '../../../shared/vault-activity';
+import { vaultActivityTitle, vaultReasonLabel } from '../../../shared/vault-activity';
 import '../../components/vault-details.css';
 
 function pill(entry: VaultActivityEntry): [string, string] {
+  const reason = vaultReasonLabel(entry.reason);
   if (entry.action === 'asked') return ['Not used', 'is-held'];
-  if (entry.action === 'held') return [`Held: ${reasons[entry.reason].toLowerCase()}`, 'is-held'];
+  if (entry.action === 'held')
+    return [reason ? `Held: ${reason.toLowerCase()}` : 'Held', 'is-held'];
   if (['always', 'allowed', 'code_typed', 'said_yes'].includes(entry.reason))
-    return [reasons[entry.reason], 'is-approved'];
-  if (entry.reason === 'schedule') return [reasons.schedule, 'is-schedule'];
-  return [reasons[entry.reason], ''];
+    return [reason, 'is-approved'];
+  if (entry.reason === 'schedule') return [reason, 'is-schedule'];
+  return [reason, ''];
 }
 
 export function VaultUse({
@@ -116,10 +122,11 @@ export function VaultActivityPages({
     setLoading(true);
     setError('');
     try {
-      const page = await api<VaultActivity>(
+      const page = await apiRead(
         `/api/vault/activity?at=${encodeURIComponent(next.at)}&id=${next.id}${
           origin ? `&origin=${encodeURIComponent(origin)}` : ''
         }${item ? `&item=${encodeURIComponent(item)}` : ''}`,
+        vaultActivitySchema,
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;

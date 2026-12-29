@@ -21,13 +21,16 @@ import {
   trustPageSchema,
   trustStepPageSchema,
   trustViewSchema,
-  type TrustStepPage as StepPage,
 } from '../../../shared/trust-entries';
 import { modelSource, type ModelsResponse } from '../../../shared/models';
-import type { VaultActivity, VaultActivityEntry } from '../../../shared/contracts';
+import {
+  vaultActivitySchema,
+  type VaultActivity,
+  type VaultActivityEntry,
+} from '../../../shared/vault-activity-entries';
 import { vaultListSchema } from '../../../shared/vault-entries';
 import { usePageData } from '../../hooks/use-page-data';
-import { api, errorMessage } from '../../lib/api';
+import { api, apiRead, errorMessage } from '../../lib/api';
 import { navigate } from '../../lib/navigation';
 import {
   browserDateFormat,
@@ -496,7 +499,9 @@ function TrustLog({
       if (pages.has(page) || loading.current.has(page)) continue;
       const controller = new AbortController();
       loading.current.set(page, controller);
-      api<StepPage>(`${path}?offset=${page * stepPage}`, { signal: controller.signal })
+      apiRead(`${path}?offset=${page * stepPage}`, trustStepPageSchema, {
+        signal: controller.signal,
+      })
         .then(
           (result) => {
             if (!controller.signal.aborted)
@@ -722,12 +727,12 @@ function Statement({
     try {
       const [olderTrust, olderUses] = await Promise.all([
         frontier(trust) === cutoff
-          ? api<TrustPage>(`/api/trust/entries?${query(trust.next!)}`, {
+          ? apiRead(`/api/trust/entries?${query(trust.next!)}`, trustPageSchema, {
               signal: controller.signal,
             })
           : undefined,
         frontier(uses) === cutoff
-          ? api<VaultActivity>(`/api/vault/activity?${query(uses.next!)}`, {
+          ? apiRead(`/api/vault/activity?${query(uses.next!)}`, vaultActivitySchema, {
               signal: controller.signal,
             })
           : undefined,
@@ -872,7 +877,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
   }, [history, hidden]);
   const trust = usePageData('/api/trust', trustViewSchema);
   const models = usePageData<ModelsResponse>('/api/models');
-  const vault = usePageData<VaultActivity>('/api/vault/activity');
+  const vault = usePageData('/api/vault/activity', vaultActivitySchema);
   const entries = usePageData('/api/vault', vaultListSchema);
   const items = entries.data ?? [];
   const selected = models.data?.connections.find(

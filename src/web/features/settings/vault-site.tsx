@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { VaultActivity } from '../../../shared/contracts';
-import { api, errorMessage } from '../../lib/api';
+import { vaultActivitySchema, type VaultActivity } from '../../../shared/vault-activity-entries';
+import { apiRead, errorMessage } from '../../lib/api';
 import { VaultActivityPages } from './vault-activity';
 import { Notice } from '../../ui/notice';
 import '../../components/vault-details.css';
@@ -12,7 +12,7 @@ export function VaultSiteAccess({ origin }: { origin: string }) {
     const controller = new AbortController();
     setActivity(null);
     setError('');
-    void api<VaultActivity>(`/api/vault/activity?origin=${encodeURIComponent(origin)}`, {
+    void apiRead(`/api/vault/activity?origin=${encodeURIComponent(origin)}`, vaultActivitySchema, {
       signal: controller.signal,
     })
       .then((history) => {

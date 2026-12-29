@@ -1,4 +1,4 @@
-import type { VaultActivityEntry, VaultActivityReason } from './contracts';
+import type { VaultActivityReason } from './contracts';
 
 export const vaultReasons: Record<VaultActivityReason, string> = {
   owner: 'You requested it',
@@ -22,6 +22,10 @@ export const vaultReasons: Record<VaultActivityReason, string> = {
   said_yes: 'You approved',
 };
 
+export function vaultReasonLabel(reason: string) {
+  return Object.hasOwn(vaultReasons, reason) ? vaultReasons[reason as VaultActivityReason] : '';
+}
+
 function formatMoney(amount: { minor: number; currency: string }, locale?: string) {
   const format = new Intl.NumberFormat(locale, { style: 'currency', currency: amount.currency });
   return format.format(amount.minor / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
@@ -35,7 +39,15 @@ function site(origin: string) {
   }
 }
 
-export function vaultActivityTitle(entry: VaultActivityEntry, locale?: string) {
+export function vaultActivityTitle(
+  entry: {
+    origin: string;
+    action: string;
+    itemKind?: string | undefined;
+    amount?: { minor: number; currency: string } | undefined;
+  },
+  locale?: string,
+) {
   const where = site(entry.origin);
   const amount = entry.amount ? `${formatMoney(entry.amount, locale)} ` : '';
   const card = entry.itemKind === 'card';

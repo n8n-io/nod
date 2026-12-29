@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { VaultActivity } from '../../../shared/contracts';
-import { api, errorMessage } from '../../lib/api';
+import { vaultActivitySchema, type VaultActivity } from '../../../shared/vault-activity-entries';
+import { apiRead, errorMessage } from '../../lib/api';
 import { VaultActivityPages } from './vault-activity';
 import { Notice } from '../../ui/notice';
 import '../../components/vault-details.css';
@@ -10,7 +10,7 @@ export function VaultCardPayments({ cardId }: { cardId: string }) {
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    void api<VaultActivity>(`/api/vault/activity?item=${encodeURIComponent(cardId)}`, {
+    void apiRead(`/api/vault/activity?item=${encodeURIComponent(cardId)}`, vaultActivitySchema, {
       signal: controller.signal,
     })
       .then(setActivity)

@@ -38,6 +38,7 @@ import type { AppState, Task } from '../src/shared/contracts.ts';
 import { modelPricingSignature, type WorkUsageResponse } from '../src/shared/models.ts';
 import { preferencesSchema } from '../src/shared/preferences.ts';
 import { taskListSchema } from '../src/shared/task-entries.ts';
+import { workUsageResponseSchema } from '../src/shared/work-usage.ts';
 import { mergeMessages } from '../src/web/features/chat/chat-messages.ts';
 import { ApprovalCard, ApprovalChoiceCard } from '../src/web/components/action-card.tsx';
 
@@ -1529,7 +1530,9 @@ export const approvalCases = inParts(
                 { category: 'agent', model, inputTokens: input, outputTokens: 0 },
               ],
             );
-          const after30 = (await request('GET', '/api/usage/work')).json<WorkUsageResponse>();
+          const after30 = workUsageResponseSchema.parse(
+            (await request('GET', '/api/usage/work')).json(),
+          );
           const grew = (now?: { input: number }, then?: { input: number }) =>
             (now?.input ?? 0) - (then?.input ?? 0);
           assert.equal(grew(after30.lanes.chat, before30.lanes.chat), 1000);

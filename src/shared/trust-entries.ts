@@ -11,7 +11,7 @@ const trustSourceSchema = z.enum([
 ]);
 export type TrustSource = z.infer<typeof trustSourceSchema>;
 
-const trustBecauseSchema = z.union([
+export const trustBecauseSchema = z.union([
   z.object({ kind: z.literal('message'), text: z.string(), whole: z.literal(true).optional() }),
   z.object({ kind: z.enum(['schedule', 'standing', 'rule']), text: z.string() }),
   z.object({ kind: z.literal('approved') }),
