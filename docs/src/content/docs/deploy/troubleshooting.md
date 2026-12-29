@@ -61,9 +61,21 @@ You can type in chat while Nod prepares the 3D avatars in a separate worker. If 
 
 On Windows, right-click the Nod icon in the taskbar notification area and select **Report bug…**. The form opens in a separate window even if chat stops responding. If the tray menu also stops responding, [report the problem](#report-a-bug-with-a-diagnostic-report) when Nod responds again. Include the app version and how long you had to wait. The startup log records when the desktop app detects a freeze and how long it lasts.
 
+### Nothing opens when you start Nod
+
+Turning Nod off can take a few minutes while it stops the background service, the private computer and the database. If you open Nod during that time, it says that it's still closing and opens again by itself when everything has stopped.
+
+If something fails before a window can open, Nod shows the reason in a system dialog. Select **Try again** to start Nod again, or **Show startup log** and **Report bug** to report it. If the dialog says that Nod can't save files in its own folder, free some disk space or check that your account can change that folder.
+
+### The window is slow to open
+
+If Nod's window isn't ready after 30 seconds, Nod says so and keeps waiting. The window opens as soon as it's ready. To load it again now, select **Try again**. A window that fails to load or stops is loaded again once. After that, Nod shows the reason. The background service starts either way.
+
+If you use your own server, the message names the version of your server and of the app. Check that the server is reachable and up to date, then select **Try again**. To use another server or this computer, select **Connect to a server**.
+
 ### The background service stops during startup on Windows
 
-If Windows reports a native error during launch, Nod shows the exit code and waits for you to select **Try again**. If the service stops again, include the code in your [bug report](#report-a-bug-with-a-diagnostic-report). Keep your profile and the private computer.
+If Windows reports a native error during launch, Nod [starts the service again by itself](#nod-keeps-trying-to-start). If it stops again, Nod shows the exit code. Include the code in your [bug report](#report-a-bug-with-a-diagnostic-report) if the service doesn't start. Keep your profile and the private computer.
 
 ### Linux cannot start its private computer
 
@@ -125,6 +137,12 @@ While the keychain unlocks, Nod keeps the startup screen and **Connect to a serv
 
 After **Restart to update**, macOS needs a minute or two to install the new app before it opens. Nod 0.8.4 and earlier cancel the update if you open them during that time. Select **Restart to update** again and wait until Nod opens by itself. If it still opens on the old version, quit Nod and run the [Terminal installer](/get-started/install-desktop/#install-nod). It keeps your profile, keys and data.
 
+### The desktop app can't reach your server
+
+The message shows the network error code or the HTTP status. When the network is down, the server doesn't answer or it returns a 5xx status, Nod keeps the message on screen and tries again by itself, after a few seconds at first and later every 15 minutes. It also tries again when your computer wakes or its network returns. Select **Try again** to connect right away.
+
+Nod doesn't try again by itself when the server rejects the token, its certificate isn't valid, or another site answers at that address. Fix the cause, or select **Connect to a server** to enter another address or token.
+
 ### Nod could not unlock your saved server token
 
 Select **Reconnect to server** and enter the same server address and `NOD_AUTH_TOKEN`. The app checks the connection before saving the token again in your computer's secure storage. If macOS asks for Keychain access, allow it there.
@@ -143,7 +161,7 @@ On Windows, allow at least 20 GB, then select **Try again**. For a new private c
 
 Nod [tries again by itself](#nod-keeps-trying-to-start). To try right away, select **Try again**. Do not delete the profile, VM, database, or runtime cache by hand to fix it. If it still fails, [report a bug](#report-a-bug-with-a-diagnostic-report). If the chat cannot open, select **Show startup log** on the error screen. Send that log with a screenshot of the error. When a setup command fails, the message includes the last lines of its output.
 
-On Mac and Linux, Nod records new first setups and marks them complete after the computer passes its startup checks. If a recorded setup fails or is interrupted, the next attempt replaces the unfinished computer. A failed replacement reports its own error and stops the attempt. Computers that completed setup are kept. Missing configuration for an existing computer also stops setup and keeps its files.
+The background service reports each startup step, and the startup log records each step with the time since the service started. A slow or busy computer can take a long time. Nod waits as long as the service reports a new step at least every ten minutes, and time asleep doesn't count. If a step takes longer, Nod starts the service again. The log records the elapsed wait, the last health check failure, the last startup step and whether the service reported its port. An unexpected service exit has a separate log entry.
 
 An interrupted Mac setup from an older version can lack that record. If retry still fails, keep its files and [report a bug with the startup log](#report-a-bug-with-a-diagnostic-report).
 
@@ -306,7 +324,7 @@ Select **Report bug** in the chat. When something in Nod itself fails, Nod also 
 
 If the workspace crashes, use **Report bug** on the error screen before **Reload Nod** to include the captured error.
 
-In the desktop app, if Nod's background service stops after it was running, Nod restarts it by itself up to three times in 10 minutes. If it keeps stopping, or the window stops, Nod shows its error screen. Select **Report bug** there. A separate report form opens without restarting the failed service. The menu bar **Report bug…** entry opens the same form while startup has failed.
+In the desktop app, if Nod's background service stops while it starts or after it was running, Nod [restarts it by itself](#nod-keeps-trying-to-start). If it stops again, or the window stops, Nod shows its error screen while it keeps trying. Select **Report bug** there. A separate report form opens without restarting the failed service. The menu bar **Report bug…** entry opens the same form while startup has failed.
 
 Describe the failure, then select **Review**. The startup report holds only fixed choices, codes, counts, sizes and times:
 

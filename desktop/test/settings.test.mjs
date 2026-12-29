@@ -579,6 +579,30 @@ test('Nod opens its database and starts the engine by itself after a failed open
   assert.equal(opens, 3);
 });
 
+test('an engine that Nod could not prepare is tried again by itself unless the owner has to act', async (t) => {
+  for (const [code, retried] of [
+    [undefined, true],
+    ['EADDRNOTAVAIL', true],
+    ['NOD_KEY_STORE_UNAVAILABLE', false],
+  ])
+    await t.test(code ?? 'unknown', async (t) => {
+      let starts = 0;
+      const { attempts, lifecycle, tick } = retryingLifecycle(t, {
+        resume: (options) => lifecycle.start(options),
+        startEngine: async () => {
+          if (++starts < 3) throw Object.assign(new Error('Synthetic engine failure'), { code });
+        },
+      });
+      await assert.rejects(lifecycle.start(), /Synthetic engine failure/);
+      await tick(5);
+      assert.equal(starts, retried ? 2 : 1);
+      await tick(15);
+      await tick(3600);
+      assert.equal(starts, retried ? 3 : 1);
+      assert.equal(attempts.length, retried ? 1 : 0);
+    });
+});
+
 test('a lost computer is confirmed before Nod prepares it again and keeps it when it still works', async (t) => {
   const { attempts, runtimes, statuses, lifecycle, computer, tick } = retryingLifecycle(t);
   let failures = 2;
@@ -781,6 +805,7 @@ async function runningDesktop(
     reportReady = true,
     openDialog = async () => ({ canceled: true, filePaths: [] }),
     now = Date.now,
+    elapsed = now,
     initialState = 'running',
     storedProfile,
     enginePort = 4310,
@@ -818,6 +843,7 @@ async function runningDesktop(
     quitAndInstall = () => assert.fail('No update should install.'),
     startWindowsInstall = () => assert.fail('No Windows update should install.'),
     exit = () => {},
+    relaunch = () => assert.fail('Nod should not open again.'),
     installerRunning = () => false,
     updateResume,
     singleInstance = false,
@@ -958,6 +984,7 @@ async function runningDesktop(
       exit: () => {
         if (initialized) exit();
       },
+      relaunch,
     },
     process: {
       platform,
@@ -1034,6 +1061,7 @@ async function runningDesktop(
     createServer,
     AbortSignal,
     Date: Object.assign(class extends Date {}, { now }),
+    performance: { now: elapsed },
     setTimeout: (callback, delay, ...args) => {
       if (delay === healthPollDelay) healthWaits += 1;
       const shortened = delay === healthPollDelay || delay === keyStatusDelay;
@@ -1223,6 +1251,7 @@ async function runningDesktop(
           send: (channel, value) => {
             this.sent.push([channel, value]);
           },
+          reload: () => void this.loadURL(this.webContents.mainFrame.url),
         });
         windows.push(this);
         if (this.visible) this.focus();
@@ -1397,6 +1426,7 @@ async function runningDesktop(
       reportUpdateStatus,
       registerFiles: () => { ${source.slice(source.indexOf('      disposeArtifactFiles = registerArtifactFileHandlers('), source.indexOf("      ipcMain.handle('nod:renderer-ready'"))} },
       quit,
+      launchFailed,
       quitApp: (install = true) => { installUpdateOnQuit = install; return quitApp(); },
       requestQuit: () => app.quit(),
       restartForUpdate,
@@ -1759,7 +1789,7 @@ test('native local setup observes early runtime failure and recovery without pri
         assert.ok(
           observations().some(
             (item) =>
-              item.properties.startup_status === 'failed' && !item.properties.setup_available,
+              item.properties.startup_status === 'starting' && !item.properties.setup_available,
           ),
         ),
       { attempts: 40, interval: 10 },
@@ -3697,120 +3727,177 @@ test('native windows wait for owned renderer readiness before replacing startup'
   }
 });
 
-test('a missing native setup renderer offers explicit recovery without hidden key access or automatic retry', async (t) => {
-  for (const failure of ['timeout', 'load-failure']) {
+test('a setup page that is slow or cannot open never stops Nod from starting', async (t) => {
+  for (const failure of ['slow', 'load-failure']) {
     await t.test(failure, async (t) => {
       const prompts = [];
       const loaded = deferred();
-      let reopened = false;
-      let retryAllowed = false;
-      let keyReads = 0;
-      let keyAccessFailed = true;
-      let unlocking;
       const wait = setTimeout;
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      let loads = 0;
+      const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+        initialState: 'upgrade',
+        allowStart: true,
+        readyRenderers: false,
+        nativePageLoaded: () => {
+          loads++;
+          return loaded.promise;
+        },
+        prompt: (value) => {
+          prompts.push(value);
+          return { response: 1 };
+        },
+      });
+      const environment = f.storage.store.environment;
+      const opened = [];
+      f.storage.store.environment = (options) => {
+        opened.push(f.windows[0].isVisible());
+        return environment(options);
+      };
+      const until = async (check) => {
+        const limit = Date.now() + 15_000;
+        while (!check()) {
+          assert.ok(Date.now() < limit, 'Nod did not get there in time.');
+          t.mock.timers.tick(10);
+          await new Promise((resolve) => wait(resolve, 1));
+        }
+      };
+      try {
+        void f.launch();
+        await until(() => f.windows.length === 1);
+        const setup = f.windows[0];
+        assert.equal(setup.isVisible(), false);
+        assert.deepEqual(opened, []);
+        if (failure === 'slow') t.mock.timers.tick(30_000);
+        else loaded.reject(new Error('ERR_FAILED nod-setup://app/index.html'));
+        await until(() => f.windows.some((window) => window.url));
+        assert.equal(f.children.length, 1);
+        assert.equal(setup.isDestroyed(), failure !== 'slow');
+        assert.deepEqual(opened, [failure === 'slow']);
+        assert.equal(loads, failure === 'slow' ? 1 : 2);
+        assert.equal(prompts.length, failure === 'slow' ? 0 : 1);
+        if (prompts.length) {
+          assert.match(prompts[0].message, /ERR_FAILED/);
+          assert.doesNotMatch(prompts[0].message, /nod-setup:/);
+        }
+        const chat = f.windows.find((window) => window.url);
+        await f.rendererReady(chat);
+        assert.equal(chat.isVisible(), true);
+        assert.equal(setup.isDestroyed(), true);
+        assert.equal(f.status().phase, 'ready');
+      } finally {
+        loaded.resolve();
+        t.mock.timers.reset();
+        await f.close();
+      }
+    });
+  }
+});
+
+test('a chat page that is slow stays open, and one that breaks is loaded once more before Nod explains it', async (t) => {
+  for (const scenario of ['slow', 'crash', 'crash-after-opening']) {
+    await t.test(scenario, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      let loads = 0;
+      const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+        readyRenderers: false,
+        enginePageLoaded: () => {
+          loads++;
+        },
+      });
+      const turn = () => new Promise(setImmediate);
+      const gone = (window, reason) =>
+        window.webContents.emit('render-process-gone', {}, { reason, exitCode: 5 });
+      const setupWindow = () => f.windows.find((window) => window.path && !window.isDestroyed());
+      f.showEngine();
+      await turn();
+      const chat = f.windows.find((window) => window.url);
+      if (scenario === 'slow') {
+        t.mock.timers.tick(30_000);
+        await turn();
+        assert.equal(chat.isDestroyed(), false);
+        assert.equal(chat.isVisible(), false);
+        const setup = setupWindow();
+        await f.rendererReady(setup);
+        assert.equal(setup.isVisible(), true);
+        assert.match(f.status().windowError, /30 seconds/);
+        await f.handlers.get('nod:prepare')(
+          { sender: setup.webContents, senderFrame: setup.webContents.mainFrame },
+          { retry: true },
+        );
+        assert.equal(loads, 2);
+        assert.equal(f.status().windowError, undefined);
+        t.mock.timers.tick(30_000);
+        await turn();
+        assert.match(f.status().windowError, /30 seconds/);
+        await f.rendererReady(chat);
+        assert.equal(chat.isVisible(), true);
+        assert.equal(setup.isDestroyed(), true);
+        assert.equal(f.status().windowError, undefined);
+        return;
+      }
+      if (scenario === 'crash-after-opening') await f.rendererReady(chat);
+      gone(chat, 'clean-exit');
+      assert.equal(loads, 1);
+      gone(chat, 'oom');
+      await turn();
+      assert.equal(chat.isDestroyed(), false);
+      assert.equal(f.status().windowError, undefined);
+      assert.equal(loads, 2);
+      gone(chat, 'oom');
+      await turn();
+      assert.equal(chat.isDestroyed(), true);
+      assert.match(f.status().windowError, /oom, code 5/);
+      await f.rendererReady(setupWindow());
+      assert.equal(setupWindow().isVisible(), true);
+      f.showEngine();
+      await turn();
+      const replacement = f.windows.find((window) => window.url && !window.isDestroyed());
+      await f.rendererReady(replacement);
+      assert.equal(replacement.isVisible(), true);
+      assert.equal(f.status().windowError, undefined);
+    });
+  }
+});
+
+test('a server page that never reports ready names both versions and leaves the server reachable', async (t) => {
+  for (const [reported, named] of [
+    ['0.8.3', /0\.8\.3[\s\S]*0\.0\.0-test/],
+    ['synthetic <private> text', /did not report its version[\s\S]*0\.0\.0-test/],
+  ]) {
+    await t.test(reported, async (t) => {
+      const storedProfile = await fixture(t);
+      await storedProfile.store.saveConnection({
+        url: 'https://assistant.example.test',
+        token: randomBytes(32).toString('base64url'),
+      });
       t.mock.timers.enable({ apis: ['setTimeout'] });
       const f = await runningDesktop(
         t,
-        async (url) => {
-          assert.ok(retryAllowed);
-          return Response.json(
-            url.endsWith('/api/account') ? { settings: { usageData: false } } : { ok: true },
-          );
-        },
-        {
-          initialState: failure === 'timeout' ? 'upgrade' : 'fresh',
-          allowStart: true,
-          readyRenderers: false,
-          nativePageLoaded: () => (reopened ? Promise.resolve() : loaded.promise),
-          prompt: (value) => {
-            prompts.push(value);
-            return { response: 0 };
-          },
-        },
+        async () =>
+          Response.json({
+            user: { id: 'local-development' },
+            settings: { onboardingCompleted: true },
+            analytics: { enabled: false, appVersion: reported },
+          }),
+        { storedProfile, initialState: 'fresh', readyRenderers: false },
       );
-      if (failure === 'load-failure')
-        await f.storage.store.save({ welcome: { usageData: false, continued: true } });
-      const environment = f.storage.store.environment;
-      f.storage.store.environment = () => {
-        assert.ok(retryAllowed, 'No hidden Keychain request is allowed.');
-        assert.ok(f.windows.some((window) => window.path && window.isVisible()));
-        keyReads++;
-        unlocking = { active: f.status().unlockingKeys, windowError: f.status().windowError };
-        if (keyAccessFailed) throw new Error('Synthetic key access unavailable');
-        return environment();
-      };
-      try {
-        const launched = f.launch();
-        for (let attempt = 0; !f.windows.length && attempt < 100; attempt++)
-          await new Promise((resolve) => wait(resolve, 5));
-        const window = f.windows[0];
-        assert.ok(window);
-        assert.equal(window.isVisible(), false);
-        if (failure === 'timeout') {
-          t.mock.timers.tick(30_000);
-        } else {
-          loaded.reject(new Error('Synthetic setup page failure'));
-          await new Promise(setImmediate);
-          assert.equal(prompts.length, 1);
-        }
-        await launched;
-        await f.settle();
-        assert.equal(prompts.length, 1);
-        assert.equal(window.isDestroyed(), true);
-        assert.equal(f.children.length, 0);
-        t.mock.timers.tick(30_000);
-        assert.equal(prompts.length, 1);
-        assert.equal(f.windows.length, 1);
-        reopened = true;
-        f.showEngine();
-        const recovery = f.windows.at(-1);
-        assert.notEqual(recovery, window);
-        await f.rendererReady(recovery);
-        assert.equal(recovery.isVisible(), true);
-        assert.ok(f.status().windowError);
-        assert.equal(f.children.length, 0);
-        assert.equal(keyReads, 0);
-        retryAllowed = true;
-        const retry = async () => {
-          let retried = false;
-          const result = f.handlers
-            .get('nod:prepare')(
-              { sender: recovery.webContents, senderFrame: recovery.webContents.mainFrame },
-              { retry: true },
-            )
-            .then(() => {
-              retried = true;
-            });
-          for (let attempt = 0; !retried && attempt < 100; attempt++) {
-            await new Promise((resolve) => wait(resolve, 5));
-            t.mock.timers.tick(100);
-          }
-          assert.equal(retried, true);
-          await result;
-        };
-        await retry();
-        assert.equal(f.status().phase, 'error');
-        assert.match(f.status().error, /Synthetic key access unavailable/);
-        assert.equal(f.status().windowError, undefined);
-        assert.deepEqual(unlocking, { active: true, windowError: undefined });
-        assert.equal(f.children.length, 0);
-        assert.equal(recovery.isVisible(), true);
-        keyAccessFailed = false;
-        await retry();
-        const engine = f.windows.find((window) => window.url);
-        assert.ok(engine);
-        assert.equal(engine.isVisible(), false);
-        await f.rendererReady(engine);
-        assert.equal(engine.isVisible(), true);
-        assert.equal(recovery.isDestroyed(), true);
-        assert.equal(f.status().phase, 'ready');
-        assert.equal(f.status().windowError, undefined);
-        assert.equal(f.children.length, 1);
-        assert.ok(keyReads > 0);
-      } finally {
-        loaded.resolve();
-        await f.close();
-      }
+      void f.launch();
+      await waitFor(() => assert.equal(f.windows.length, 2), { attempts: 200, interval: 5 });
+      const [setup, page] = f.windows;
+      await f.rendererReady(setup);
+      t.mock.timers.tick(30_000);
+      await new Promise(setImmediate);
+      assert.equal(page.isDestroyed(), false);
+      assert.equal(setup.isVisible(), true);
+      assert.match(f.status().windowError, named);
+      assert.doesNotMatch(f.status().windowError, /private|assistant\.example/);
+      const event = { sender: setup.webContents, senderFrame: setup.webContents.mainFrame };
+      await f.handlers.get('nod:prepare')(event, { retry: true });
+      assert.equal(f.status().windowError, undefined);
+      await f.rendererReady(page);
+      assert.equal(page.isVisible(), true);
+      assert.equal(setup.isDestroyed(), true);
     });
   }
 });
@@ -4277,122 +4364,6 @@ test('a computer failure keeps the app open and an explicit retry sends the read
   }
 });
 
-test('an engine exit after a computer failure keeps both causes until one explicit retry restarts both', async (t) => {
-  let attempts = 0;
-  const f = await runningDesktop(
-    t,
-    async (url) =>
-      Response.json(
-        url.endsWith('/api/account') ? { settings: { usageData: false } } : { ok: true },
-      ),
-    {
-      initialState: 'fresh',
-      allowStart: true,
-      prepareRuntime: async () => {
-        if (++attempts === 1) throw new Error('Synthetic runtime storage is full');
-        return { environment: {} };
-      },
-    },
-  );
-  try {
-    await f.storage.store.save({ welcome: { usageData: false, continued: true } });
-    await f.launch();
-    await f.settle();
-    await waitFor(() => assert.equal(f.status().runtime.phase, 'error'), {
-      attempts: 40,
-      interval: 10,
-    });
-    const cause = 'Synthetic runtime storage is full';
-    assert.equal(f.status().runtime.message, cause);
-    assert.equal(f.status().phase, 'ready');
-    f.children[0].emit('exit', 1);
-    assert.equal(f.status().phase, 'error');
-    assert.match(f.status().error, /background service stopped/);
-    assert.equal(f.status().runtime.message, cause);
-    assert.equal(f.status().engineReady, false);
-    await new Promise(setImmediate);
-    const shell = f.windows.find((window) => window.path && !window.isDestroyed());
-    assert.ok(shell?.isVisible());
-    assert.equal(attempts, 1);
-    assert.equal(f.children.length, 1);
-    const event = { sender: shell.webContents, senderFrame: shell.webContents.mainFrame };
-    await f.handlers.get('nod:prepare')(event, { retry: true });
-    assert.equal(f.status().phase, 'ready');
-    assert.equal(f.status().engineReady, true);
-    assert.equal(f.status().error, undefined);
-    await waitFor(() => assert.equal(f.status().runtime.phase, 'ready'), {
-      attempts: 40,
-      interval: 10,
-    });
-    assert.equal(attempts, 2);
-    assert.equal(f.children.length, 2);
-  } finally {
-    await f.close();
-  }
-});
-
-test('an engine exit while the computer prepares retains its error and waits for one explicit restart', async (t) => {
-  for (const earlyRetry of [false, true]) {
-    await t.test(earlyRetry ? 'retry during warmup' : 'retry after warmup', async (t) => {
-      const connected = deferred();
-      const workspace = deferred();
-      let progress;
-      let preparations = 0;
-      const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
-        initialState: 'fresh',
-        allowStart: true,
-        prepareRuntime: async ({ onStatus }) => {
-          preparations++;
-          progress = onStatus;
-          connected.resolve();
-          await workspace.promise;
-          onStatus({ phase: 'preparing', stage: 'browser', message: 'Synthetic browser setup' });
-          return { environment: {} };
-        },
-      });
-      try {
-        await f.storage.store.save({ welcome: { usageData: false, continued: false } });
-        await f.launch();
-        await connected.promise;
-        assert.equal(f.children.length, 1);
-        f.children[0].emit('exit', 1);
-        const failure = f.status().error;
-        assert.match(failure, /background service stopped/);
-        progress({ phase: 'preparing', stage: 'workspace', message: 'Synthetic workspace setup' });
-        assert.equal(f.status().phase, 'error');
-        assert.equal(f.status().error, failure);
-        const retry = () => Promise.all([f.prepare({ retry: true }), f.prepare({ retry: true })]);
-        if (earlyRetry) {
-          await retry();
-          assert.equal(f.status().runtime.phase, 'preparing');
-          workspace.resolve();
-        } else {
-          workspace.resolve();
-          await waitFor(() => assert.equal(f.status().runtime.phase, 'ready'), {
-            attempts: 40,
-            interval: 10,
-          });
-          assert.equal(f.children.length, 1);
-          assert.equal(f.status().phase, 'error');
-          assert.equal(f.status().error, failure);
-          await f.prepare();
-          assert.equal(f.children.length, 1);
-          assert.equal(f.status().error, failure);
-          await retry();
-        }
-        assert.equal(preparations, 1);
-        assert.equal(f.children.length, 2);
-        assert.equal(f.status().phase, 'ready');
-        assert.equal(f.status().engineReady, true);
-        assert.equal(f.status().error, undefined);
-      } finally {
-        workspace.resolve();
-        await f.close();
-      }
-    });
-  }
-});
-
 test('a database that cannot open keeps its error on screen while Nod tries again, then Nod opens', async (t) => {
   let opens = 0;
   let release;
@@ -4428,6 +4399,115 @@ test('a database that cannot open keeps its error on screen while Nod tries agai
     assert.equal(opens, 2);
   } finally {
     await f.close();
+  }
+});
+
+test('an engine exit after a computer failure keeps the computer’s cause until one explicit retry restarts both', async (t) => {
+  let attempts = 0;
+  const f = await runningDesktop(
+    t,
+    async (url) =>
+      Response.json(
+        url.endsWith('/api/account') ? { settings: { usageData: false } } : { ok: true },
+      ),
+    {
+      initialState: 'fresh',
+      allowStart: true,
+      prepareRuntime: async () => {
+        if (++attempts === 1) throw new Error('Synthetic runtime storage is full');
+        return { environment: {} };
+      },
+    },
+  );
+  try {
+    await f.storage.store.save({ welcome: { usageData: false, continued: true } });
+    await f.launch();
+    await f.settle();
+    await waitFor(() => assert.equal(f.status().runtime.phase, 'error'), {
+      attempts: 40,
+      interval: 10,
+    });
+    const cause = 'Synthetic runtime storage is full';
+    assert.equal(f.status().runtime.message, cause);
+    assert.equal(f.status().phase, 'ready');
+    f.children[0].emit('exit', 1);
+    assert.equal(f.status().phase, 'starting');
+    assert.equal(f.status().runtime.message, cause);
+    assert.equal(f.status().engineReady, false);
+    await new Promise(setImmediate);
+    const shell = f.windows.find((window) => window.path && !window.isDestroyed());
+    assert.ok(shell?.isVisible());
+    assert.equal(attempts, 1);
+    assert.equal(f.children.length, 1);
+    const event = { sender: shell.webContents, senderFrame: shell.webContents.mainFrame };
+    await f.handlers.get('nod:prepare')(event, { retry: true });
+    assert.equal(f.status().phase, 'ready');
+    assert.equal(f.status().engineReady, true);
+    assert.equal(f.status().error, undefined);
+    await waitFor(() => assert.equal(f.status().runtime.phase, 'ready'), {
+      attempts: 40,
+      interval: 10,
+    });
+    assert.equal(attempts, 2);
+    assert.equal(f.children.length, 2);
+  } finally {
+    await f.close();
+  }
+});
+
+test('an engine exit while the computer prepares starts one engine and leaves the computer’s setup alone', async (t) => {
+  for (const earlyRetry of [false, true]) {
+    await t.test(earlyRetry ? 'retry during warmup' : 'retry after warmup', async (t) => {
+      const connected = deferred();
+      const workspace = deferred();
+      let progress;
+      let preparations = 0;
+      const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+        initialState: 'fresh',
+        allowStart: true,
+        prepareRuntime: async ({ onStatus }) => {
+          preparations++;
+          progress = onStatus;
+          connected.resolve();
+          await workspace.promise;
+          onStatus({ phase: 'preparing', stage: 'browser', message: 'Synthetic browser setup' });
+          return { environment: {} };
+        },
+      });
+      try {
+        await f.storage.store.save({ welcome: { usageData: false, continued: false } });
+        await f.launch();
+        await connected.promise;
+        assert.equal(f.children.length, 1);
+        f.children[0].emit('exit', 1);
+        assert.equal(f.status().phase, 'starting');
+        progress({ phase: 'preparing', stage: 'workspace', message: 'Synthetic workspace setup' });
+        assert.equal(f.status().phase, 'starting');
+        const retry = () => Promise.all([f.prepare({ retry: true }), f.prepare({ retry: true })]);
+        if (earlyRetry) {
+          await retry();
+          assert.equal(f.status().runtime.phase, 'preparing');
+          workspace.resolve();
+        } else {
+          workspace.resolve();
+          await waitFor(() => assert.equal(f.status().runtime.phase, 'ready'), {
+            attempts: 40,
+            interval: 10,
+          });
+          assert.equal(f.children.length, 1);
+          assert.equal(f.status().phase, 'starting');
+          await retry();
+        }
+        assert.equal(preparations, 1);
+        assert.equal(f.children.length, 2);
+        assert.equal(f.status().phase, 'ready');
+        assert.equal(f.status().engineReady, true);
+        assert.equal(f.status().error, undefined);
+      } finally {
+        workspace.resolve();
+        await f.close();
+      }
+    });
   }
 });
 
@@ -4621,6 +4701,86 @@ test('a normal Windows quit installs a ready update after cleanup and leaves Nod
     );
     await f.close();
   }
+});
+
+test('opening Nod while it closes opens it again only after everything has stopped', async (t) => {
+  const link = 'nod://open/settings/memory';
+  for (const [scenario, open, args] of [
+    ['launch', (f) => f.secondInstance(['nod.exe']), ['--kept']],
+    ['activate', (f) => f.activate(), ['--kept']],
+    ['link', (f) => f.secondInstance(['nod.exe', link]), ['--kept', link]],
+    ['login', (f) => f.secondInstance(['nod.exe', '--background'])],
+    [
+      'installer',
+      (f) => {
+        f.secondInstance(['nod.exe']);
+        f.secondInstance(['nod.exe', '--quit']);
+      },
+    ],
+    ['update', (f) => f.secondInstance(['nod.exe'])],
+  ]) {
+    await t.test(scenario, async (t) => {
+      const events = [];
+      const stopping = deferred();
+      const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+        allowStart: true,
+        platform: 'win32',
+        argv: ['nod.exe', '--background', '--kept'],
+        openDatabase: async () => ({
+          ...syntheticDatabase(),
+          close: async () => {
+            await stopping.promise;
+            events.push('stopped');
+          },
+        }),
+        startWindowsInstall: async (options) => events.push(['install', options.relaunch]),
+        relaunch: (options) => events.push(['relaunch', Array.from(options.args)]),
+        exit: () => events.push('exit'),
+      });
+      f.crash();
+      assert.equal((await f.prepare()).phase, 'ready');
+      if (scenario === 'update')
+        f.setUpdates({ ready: { version: '0.10.0' }, dispose: async () => {} });
+      const closed = f.quitApp(scenario === 'update');
+      open(f);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(events, []);
+      stopping.resolve();
+      await closed;
+      assert.deepEqual(events, [
+        'stopped',
+        ...(scenario === 'update' ? [['install', true]] : args ? [['relaunch', args]] : []),
+        'exit',
+      ]);
+    });
+  }
+});
+
+test('a failure while Nod opens is shown with its reason and can be tried again', async (t) => {
+  const prompts = [];
+  const events = [];
+  const answers = [1, 2, 0];
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    initialState: 'fresh',
+    prompt: (value) => {
+      prompts.push(value);
+      return { response: answers.shift() };
+    },
+    reveal: (path) => events.push(path.endsWith('startup.log') ? 'log' : path),
+    relaunch: () => events.push('relaunch'),
+    exit: () => events.push('exit'),
+  });
+  await f.launchFailed(
+    Object.assign(new Error('Synthetic launch failure'), { code: 'ERR_SYNTHETIC' }),
+  );
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[0].detail, /Synthetic launch failure/);
+  assert.deepEqual(events, ['log', 'relaunch', 'exit']);
+  assert.equal(f.externalURLs.length, 1);
+  assert.match(
+    await readFile(join(f.profileRoot, 'logs/startup.log'), 'utf8'),
+    /ERR_SYNTHETIC[\s\S]*Synthetic launch failure/,
+  );
 });
 
 test('quit requests install once, skip installer conflicts, and still close after an update launch fails', async (t) => {
@@ -5486,9 +5646,9 @@ test('native notification confirmation follows only successful owned enable tran
   }
 });
 
-test('a crashed engine restarts by itself with backoff and repeated crashes wait for an explicit retry', async (t) => {
+test('a crashed engine restarts by itself with growing gaps for as long as it crashes', async (t) => {
   const requests = [];
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const f = await runningDesktop(
     t,
     async (url) => {
@@ -5516,69 +5676,86 @@ test('a crashed engine restarts by itself with backoff and repeated crashes wait
   const previous = f.windows.at(-1);
   const secondary = new previous.constructor();
   previous.webContents.emit('did-create-window', secondary);
-  for (const [index, delay] of [2_000, 15_000, 60_000].entries()) {
+  const crash = async (delay, phase) => {
+    const { length } = f.children;
     f.children.at(-1).emit('exit', 1);
-    assert.equal(f.status().phase, 'starting');
-    assert.equal(f.children.length, index + 1);
+    assert.equal(f.status().phase, phase);
+    if (phase === 'error') assert.match(f.status().error, /stopped/);
     for (let turn = 0; turn < 1000 && !f.windows.at(-1).isVisible(); turn++)
       await new Promise(setImmediate);
-    t.mock.timers.tick(delay - 1);
-    await new Promise(setImmediate);
-    assert.equal(f.children.length, index + 1);
+    t.mock.timers.tick(delay * 1000 - 1);
+    for (let turn = 0; turn < 20; turn++) await new Promise(setImmediate);
+    assert.equal(f.children.length, length);
     t.mock.timers.tick(1);
-    await settled();
+    for (let turn = 0; turn < 1000 && f.status().phase !== 'ready'; turn++) await settled();
     assert.equal(f.status().phase, 'ready');
-    assert.equal(f.children.length, index + 2);
-  }
+    assert.equal(f.children.length, length + 1);
+  };
+  await crash(5, 'starting');
   assert.equal(previous.isDestroyed(), true);
   assert.equal(secondary.isDestroyed(), true);
-  f.children.at(-1).emit('exit', 1);
-  assert.equal(f.status().phase, 'error');
-  for (let turn = 0; turn < 1000 && !f.windows.at(-1).isVisible(); turn++)
-    await new Promise(setImmediate);
-  t.mock.timers.tick(10 * 60_000);
-  await settled();
-  assert.equal(f.children.length, 4);
-  assert.equal((await settled(f.prepare({ retry: true }))).phase, 'ready');
+  for (const delay of [15, 60, 300, 900, 900]) await crash(delay, 'error');
+  t.mock.timers.tick(300_000);
+  await crash(5, 'starting');
   f.showEngine();
   const current = f.windows.at(-1);
   assert.notEqual(current, previous);
   assert.equal(current.isDestroyed(), false);
   assert.equal(current.url, new URL(requests.at(-1)).origin);
-  assert.equal(f.children.length, 5);
 });
 
-test('a Windows service failure during launch keeps the exit status and waits for one explicit retry', async (t) => {
-  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+test('an engine that stops before it was ready shows its reason and starts again by itself until it works', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const answer = { ok: true, settings: { usageData: false } };
+  const f = await runningDesktop(t, async () => Response.json(answer), {
+    initialState: 'fresh',
     allowStart: true,
+    reportReady: false,
     platform: 'win32',
   });
-  try {
-    f.crash();
-    assert.equal((await f.prepare()).phase, 'ready');
-    f.showEngine();
-    await new Promise(setImmediate);
-    const chat = f.windows.at(-1);
-    assert.ok(chat.isVisible());
-    const code = 0xe0000027;
-    f.children[0].emit('exit', code);
-    await new Promise(setImmediate);
-    assert.ok(chat.isDestroyed());
+  const until = async (check) => {
+    const limit = Date.now() + 15_000;
+    while (!check()) {
+      assert.ok(Date.now() < limit, 'Nod did not get there in time.');
+      t.mock.timers.tick(20);
+      await new Promise(setImmediate);
+    }
+  };
+  const code = 0xe0000027;
+  const fail = (reason) => {
+    const child = f.children.at(-1);
+    if (reason) child.stderr.emit('data', Buffer.from(`Error: ${reason}\n`));
+    child.emit('exit', code);
+  };
+  await f.storage.store.save({ welcome: { usageData: false, continued: true } });
+  const launched = f.launch();
+  await until(() => f.children.length === 1);
+  fail('listen EACCES: permission denied 127.0.0.1:4310');
+  assert.equal(f.status().phase, 'starting');
+  assert.equal(f.status().error, undefined);
+  await launched;
+  await until(() => f.children.length === 2);
+  fail('listen EACCES: permission denied 127.0.0.1:4310');
+  assert.equal(f.status().phase, 'error');
+  assert.match(f.status().error, /permission denied/);
+  assert.equal((await f.prepare()).phase, 'error');
+  assert.equal(f.children.length, 2);
+  for (const attempt of [3, 4, 5]) {
+    t.mock.timers.tick(300_000);
+    await until(() => f.children.length === attempt);
+    fail();
     assert.equal(f.status().phase, 'error');
+    assert.match(f.status().error, /0xE0000027/);
     assert.equal(startupStatusFacts(f.status()).failure.exitCode, code);
-    assert.match(f.status().error, /0xE0000027/i);
-    assert.equal((await f.prepare()).phase, 'error');
-    assert.equal(f.children.length, 1);
-    const setup = f.windows.at(-1);
-    assert.ok(setup.isVisible());
-    const event = { sender: setup.webContents, senderFrame: setup.webContents.mainFrame };
-    await f.handlers.get('nod:prepare')(event, { retry: true });
-    assert.equal(f.status().phase, 'ready');
-    assert.equal(f.children.length, 2);
-    assert.ok(setup.isDestroyed());
-  } finally {
-    await f.close();
   }
+  void f.prepare({ retry: true });
+  await until(() => f.children.length === 6);
+  fail();
+  assert.equal(f.status().phase, 'starting');
+  await until(() => f.children.length === 7);
+  const child = f.children.at(-1);
+  child.emit('message', { type: 'nod-ready', port: Number(child.port) });
+  await until(() => f.status().phase === 'ready');
 });
 
 test('the engine token waits for the engine Nod started to report its port', async (t) => {
@@ -5600,12 +5777,13 @@ test('the engine token waits for the engine Nod started to report its port', asy
     await new Promise((accept) => setTimeout(accept, 5));
   const healthWaits = f.healthWaits();
   f.children[0].emit('exit', 1);
-  assert.equal((await prepared).phase, 'error');
+  assert.equal((await prepared).engineReady, false);
   assert.ok(healthWaits >= 4);
   assert.deepEqual(requests, []);
+  await f.close();
 });
 
-test('a background service health timeout records the last failure without private detail', async (t) => {
+test('a background service that makes no progress is started again and its last failure is recorded without private detail', async (t) => {
   for (const scenario of [
     { failure: 'Error', reportReady: false, request: () => Response.json({ ok: true }) },
     { failure: 'HTTP 503', request: () => new Response(null, { status: 503 }) },
@@ -5626,26 +5804,27 @@ test('a background service health timeout records the last failure without priva
     },
   ]) {
     await t.test(scenario.failure, async (t) => {
-      let clock = Date.now();
-      const f = await runningDesktop(
-        t,
-        async () => {
-          clock += 120_001;
-          return scenario.request();
-        },
-        { allowStart: true, reportReady: scenario.reportReady ?? true, now: () => clock },
-      );
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      let elapsed = 0;
+      const f = await runningDesktop(t, async () => scenario.request(), {
+        allowStart: true,
+        reportReady: scenario.reportReady ?? true,
+        elapsed: () => (elapsed += 25_000),
+      });
       f.crash();
-      const prepared = f.prepare();
-      if (scenario.reportReady === false) {
-        await waitFor(() => assert.equal(f.children.length, 1), { attempts: 100, interval: 5 });
-        clock += 600_001;
+      void f.prepare();
+      for (let turn = 0; turn < 20_000 && f.status().phase !== 'error'; turn++) {
+        t.mock.timers.tick(20);
+        await new Promise(setImmediate);
       }
-      const status = await prepared;
-      assert.equal(status.phase, 'error');
-      assert.match(status.error, /did not respond/);
+      assert.match(f.status().error, /did not respond/);
+      assert.deepEqual(
+        f.children.map(({ killed }) => killed),
+        [true, true],
+      );
+      await f.close();
       const log = await readFile(join(f.profileRoot, 'logs/startup.log'), 'utf8');
-      assert.equal(log.match(/Background service health check timed out/g)?.length, 1);
+      assert.equal(log.match(/Background service health check timed out/g)?.length, 2);
       assert.ok(
         log.includes(
           `Last health check: ${scenario.failure}. Engine reported its port: ${scenario.reportReady === false ? 'no' : 'yes'}.`,
@@ -5657,34 +5836,46 @@ test('a background service health timeout records the last failure without priva
   }
 });
 
-test('a background service that keeps reporting startup steps gets time for each, and a stalled step is named', async (t) => {
+test('a slow start continues while it makes progress, through sleep and clock changes, and a stalled step is named', async (t) => {
   for (const scenario of ['progressing', 'stalled', 'unknown']) {
     await t.test(scenario, async (t) => {
+      let elapsed = 0;
       let clock = Date.now();
       const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
         allowStart: true,
         reportReady: false,
         now: () => clock,
+        elapsed: () => elapsed,
       });
       f.crash();
       const prepared = f.prepare();
-      await waitFor(() => assert.equal(f.children.length, 1), { attempts: 100, interval: 5 });
+      await waitFor(() => assert.equal(f.children.length, 1), { attempts: 500, interval: 5 });
       const [child] = f.children;
-      const report = async (step, elapsed) => {
+      const pass = async (time) => {
+        const polls = f.healthWaits();
+        elapsed += time;
+        clock += time;
+        await waitFor(() => assert.ok(child.killed || f.healthWaits() > polls + 1), {
+          attempts: 2000,
+          interval: 1,
+        });
+      };
+      const report = async (step, minutes) => {
         child.emit('message', { type: 'nod-starting', step });
-        await new Promise((accept) => setTimeout(accept, 10));
-        clock += elapsed;
-        await new Promise((accept) => setTimeout(accept, 10));
+        for (let half = 0; half < minutes * 2; half++) await pass(30_000);
       };
       if (scenario === 'unknown') {
-        await report('synthetic-private-step', 600_001);
+        await report('synthetic-private-step', 11);
       } else {
-        await report('loading', 500_000);
-        await report('loaded', 110_000);
-        await report('database', scenario === 'stalled' ? 120_001 : 110_000);
+        await report('loading', 9);
+        await report('loaded', 9);
+        await report('database', scenario === 'stalled' ? 11 : 9);
       }
       if (scenario === 'progressing') {
-        await report('listening', 110_000);
+        await report('listening', 5);
+        await pass(8 * 60 * 60_000);
+        clock += 24 * 60 * 60_000;
+        await pass(1_000);
         child.emit('message', { type: 'nod-ready', port: Number(child.port) });
       }
       const status = await prepared;
@@ -5692,12 +5883,12 @@ test('a background service that keeps reporting startup steps gets time for each
       assert.doesNotMatch(log, /synthetic-private-step/);
       if (scenario === 'progressing') {
         assert.equal(status.phase, 'ready');
+        assert.equal(f.children.length, 1);
         assert.doesNotMatch(log, /health check timed out/);
-        assert.match(log, /Background service step: database after 6\d\d\.\ds\./);
         return;
       }
-      assert.equal(status.phase, 'error');
-      assert.match(status.error, /did not respond/);
+      assert.ok(child.killed);
+      await f.close();
       assert.ok(
         log.includes(`Last startup step: ${scenario === 'stalled' ? 'database' : 'none'}.`),
         log,
@@ -5755,10 +5946,9 @@ test('a failed backend launch preserves saved setup and one retry starts one rep
     assert.equal(f.children.length, 1);
     f.children[0].stderr.emit('data', Buffer.from('Error: Synthetic backend startup failure\n'));
     f.children[0].emit('exit', 1);
-    assert.equal(f.status().error, 'Synthetic backend startup failure');
     await f.settle();
+    assert.equal(f.status().phase, 'starting');
     assert.equal(f.status().engineReady, false);
-    assert.match(f.status().error, /Synthetic backend startup failure/);
     assert.deepEqual((await f.storage.store.get()).welcome, choice);
     await new Promise((accept) => setTimeout(accept, 25));
     assert.equal(f.children.length, 1);
@@ -5783,7 +5973,7 @@ test('a failed backend launch preserves saved setup and one retry starts one rep
   }
 });
 
-test('late startup responses cannot make an exited engine ready or block its explicit retry', async (t) => {
+test('late startup responses cannot make an exited engine ready or block its restart', async (t) => {
   for (const endpoint of ['/api/health', '/api/session', 'device preferences']) {
     await t.test(endpoint, async (t) => {
       const requested = deferred();
@@ -5825,10 +6015,8 @@ test('late startup responses cannot make an exited engine ready or block its exp
         f.children[0].emit('exit', 1);
         response.resolve();
         await f.settle();
-        assert.equal(f.status().phase, 'error');
+        assert.equal(f.status().phase, 'starting');
         assert.equal(f.status().engineReady, false);
-        assert.equal(f.status().error, 'Synthetic startup response lost');
-        assert.equal(startupStatusFacts(f.status()).failure.exitCode, 1);
         assert.equal(f.children.length, 1);
         const shell = f.windows.find((window) => window.path && !window.isDestroyed());
         await f.handlers.get('nod:prepare')(
@@ -6913,11 +7101,12 @@ commonName = supplied
     (error) => error.cause?.code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
   );
   const ca = await readFile(join(directory, 'ca.pem'), 'utf8');
+  const damaged = '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n';
   const f = await runningDesktop(t, fetch, {
     initialState: 'fresh',
     trustCertificates: () =>
       trustSystemCertificates({
-        getCACertificates: (type) => (type === 'system' ? [ca] : getCACertificates(type)),
+        getCACertificates: (type) => (type === 'system' ? [damaged, ca] : getCACertificates(type)),
         setDefaultCACertificates,
       }),
   });
@@ -7252,6 +7441,103 @@ test('server token recovery distinguishes a locked store from unreadable ciphert
         await f.close();
       }
     });
+});
+
+test('a server that cannot be reached is tried again by itself, but a refused token or certificate is not', async (t) => {
+  const address = 'assistant.example.test';
+  const network = (code) => () => {
+    throw new TypeError('fetch failed', {
+      cause: Object.assign(new Error(`${code} ${address}`), { code }),
+    });
+  };
+  const status = (code) => () => new Response('<html></html>', { status: code });
+  for (const [name, answer, facts, returns] of [
+    ['refused', network('ECONNREFUSED'), { errno: 'ECONNREFUSED' }, true],
+    ['cut off', network('ECONNRESET'), { errno: 'ECONNRESET' }, true],
+    ['unresolved', network('ENOTFOUND'), { errno: 'ENOTFOUND' }, true],
+    [
+      'silent',
+      () => {
+        throw new DOMException('The operation timed out.', 'TimeoutError');
+      },
+      { code: 'NOD_SERVER_TIMEOUT' },
+      true,
+    ],
+    ['unavailable', status(503), { code: 'NOD_SERVER_RESPONSE', httpStatus: 503 }, true],
+    ['certificate', network('CERT_HAS_EXPIRED'), { code: 'CERT_HAS_EXPIRED' }, false],
+    ['token', status(401), { code: 'NOD_SERVER_TOKEN_REJECTED', httpStatus: 401 }, false],
+    ['another site', status(404), { code: 'NOD_SERVER_RESPONSE', httpStatus: 404 }, false],
+  ]) {
+    await t.test(name, async (t) => {
+      const storedProfile = await fixture(t);
+      await storedProfile.store.saveConnection({
+        url: `https://${address}`,
+        token: randomBytes(32).toString('base64url'),
+      });
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      let requests = 0;
+      let running = false;
+      const f = await runningDesktop(
+        t,
+        async () => {
+          requests++;
+          return running
+            ? Response.json({
+                user: { id: 'local-development' },
+                settings: { onboardingCompleted: true },
+              })
+            : answer();
+        },
+        {
+          storedProfile,
+          initialState: 'fresh',
+          prepareRuntime: () => assert.fail('A remote client must not prepare a local runtime.'),
+        },
+      );
+      const reached = async (count) => {
+        const limit = Date.now() + 5_000;
+        while (requests < count && Date.now() < limit) await new Promise(setImmediate);
+        await f.settle();
+        assert.equal(requests, count);
+      };
+      await f.launch();
+      await reached(1);
+      const failed = () => {
+        assert.equal(f.status().phase, 'error');
+        const found = startupStatusFacts(f.status()).failure;
+        for (const [key, value] of Object.entries(facts)) assert.equal(found[key], value);
+        assert.ok(!JSON.stringify(f.status()).includes(address));
+      };
+      failed();
+      if (!returns) {
+        for (let hour = 0; hour < 4; hour++) t.mock.timers.tick(15 * 60_000);
+        await reached(1);
+      } else {
+        t.mock.timers.tick(4_999);
+        await reached(1);
+        t.mock.timers.tick(1);
+        await reached(2);
+        failed();
+        running = true;
+        t.mock.timers.tick(15_000);
+        await reached(3);
+      }
+      running = true;
+      if (!returns) {
+        await f.prepare({ retry: true });
+        assert.equal(requests, 2);
+      }
+      assert.equal(f.status().phase, 'ready');
+      assert.equal(f.status().error, undefined);
+      const settled = requests;
+      for (let hour = 0; hour < 4; hour++) t.mock.timers.tick(15 * 60_000);
+      await reached(settled);
+      await f.close();
+      const log = await readFile(join(f.profileRoot, 'logs/startup.log'), 'utf8');
+      assert.match(log, new RegExp(Object.values(facts)[0]));
+      assert.ok(!log.includes(address));
+    });
+  }
 });
 
 test('remote connection verification keeps the cause of a failed connection and never shows the token or address', async (t) => {

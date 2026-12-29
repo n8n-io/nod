@@ -166,7 +166,7 @@ To stop Nod and its private computer, choose **Turn Off Nod** in the menu bar, t
 
 Nod tries to turn on **Open at login** when setup finishes. Nod then starts in the background when you sign in, without opening a window. If the operating system blocks this setting, setup still finishes. If you rely on scheduled tasks, keep it on in **Settings → General**.
 
-If Nod's background service stops unexpectedly, Nod restarts it after 2 seconds, then 15 seconds, then a minute. If it stops a fourth time within 10 minutes, Nod shows the error and waits for you to select **Try again**.
+If Nod's background service stops unexpectedly, even while it starts, Nod restarts it after 5 seconds. If it stops again, Nod shows the reason and [keeps trying](/deploy/troubleshooting/#nod-keeps-trying-to-start) until it works.
 
 ### Keep your computer awake
 

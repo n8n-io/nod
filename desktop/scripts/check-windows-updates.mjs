@@ -165,7 +165,7 @@ try {
   await writeFile(
     join(main, 'main.mjs'),
     `import assert from 'node:assert/strict';
-import { app, safeStorage } from 'electron';
+import { app, dialog, safeStorage } from 'electron';
 import { createHash, sign } from 'node:crypto';
 import { appendFile, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -185,6 +185,7 @@ const storageState = async () => Promise.all(['userData', 'sessionData'].map(asy
   } catch (error) { return { scope, error: error.code || error.name }; }
 }));
 app.setPath('userData', join(root, 'electron'));
+const folderFailure = async () => {};
 ${singleInstanceGuard}
 else {
 app.on('second-instance', async (_event, argv) => {

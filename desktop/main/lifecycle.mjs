@@ -67,6 +67,7 @@ export function createDesktopLifecycle({
   let withheld;
   let failedAt = 0;
   let readyAt = 0;
+  let servedAt = Infinity;
   let losses = 0;
   let confirming;
   let attempt;
@@ -312,6 +313,7 @@ export function createDesktopLifecycle({
   function serve(options) {
     checkOpen();
     if (serving) return serving;
+    engineRetry.cancel();
     const controller = controlled();
     serving = Promise.resolve()
       .then(async () => {
@@ -339,7 +341,13 @@ export function createDesktopLifecycle({
         checkOpen(controller.signal);
         await validateStart();
         checkOpen(controller.signal);
-        await startEngine({ database: value, signal: controller.signal });
+        try {
+          await startEngine({ database: value, signal: controller.signal });
+        } catch (error) {
+          if (!engineRetry.waiting && !/^NOD_/.test(error.code)) engineRetry.later();
+          throw error;
+        }
+        servedAt = Date.now();
       })
       .finally(() => {
         serving = undefined;
@@ -434,7 +442,23 @@ export function createDesktopLifecycle({
       });
   }
 
+  function serverConnecting({ automatic: background = false } = {}) {
+    engineRetry.cancel();
+    if (!background) engineRetry.tries = 0;
+  }
+
+  function engineStopped() {
+    if (Date.now() - servedAt >= steadyTime) engineRetry.tries = 0;
+    servedAt = Infinity;
+    engineRetry.later();
+    return engineRetry.tries;
+  }
+
   function wake() {
+    if (engineRetry.waiting) {
+      engineRetry.tries = 0;
+      engineRetry.now();
+    }
     if (runtime) return computerLost('wake');
     if (!failure) return;
     computerRetry.tries = 0;
@@ -450,6 +474,7 @@ export function createDesktopLifecycle({
     if (closing) return closing;
     closed = true;
     computerRetry.cancel();
+    engineRetry.cancel();
     for (const controller of controllers) controller.abort();
     closing = (async () => {
       await Promise.allSettled(
@@ -486,6 +511,9 @@ export function createDesktopLifecycle({
     computerLost,
     wake,
     needed,
+    serverConnecting,
+    serverUnreachable: () => engineRetry.later(),
+    engineStopped,
     get busy() {
       return Boolean(installing || (!quiet && (warming || serving)));
     },

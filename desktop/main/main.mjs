@@ -89,7 +89,7 @@ import {
 import { createStartupFeedbackClient } from './feedback-client.mjs';
 import { createSystemAwake } from './system-awake.mjs';
 
-trustSystemCertificates();
+const certificatesFailure = trustSystemCertificates();
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const engineRoot = app.isPackaged
@@ -109,7 +109,7 @@ app.on('open-url', (event, value) => {
   const path = appOpenPath(value, appPages);
   if (!path) return;
   pendingAppPath = path;
-  if (appLinksReady) showEngine();
+  openAgain();
 });
 const setupPath = app.isPackaged
   ? join(desktopRoot, 'ui', 'index.html')
@@ -280,6 +280,7 @@ function deferAppOpening() {
 }
 let setupWindow;
 let setupWindowLoaded;
+let setupFailed = false;
 let setupFocusRequested = false;
 let engineWindow;
 let engineFocusRequested = false;
@@ -304,6 +305,9 @@ let onboardingCompleted = false;
 let nativePreferencesPending = false;
 let guidedStartup = false;
 let quitting = false;
+let reopening = false;
+let openRequested = false;
+let closingNotice;
 let installingUpdate = false;
 let macInstallerBusy = false;
 let macInstallerWait;
@@ -341,7 +345,6 @@ let resumeHidden = false;
 let resumedFromUpdate = false;
 let screenLocked = false;
 const idleUpdateSeconds = 5 * 60;
-let engineRestarts = [];
 let connectionSettingsOpen = false;
 let onboardingSetupOpen = false;
 let connectionReturnsToOnboarding = false;
@@ -417,6 +420,8 @@ let bounceWhenReady = false;
 const pendingRenderers = new Map();
 const stalledRenderers = new WeakMap();
 const launchWindowMs = 30_000;
+const engineStallMs = 600_000;
+const longestPollMs = 30_000;
 let appPreferences = createAppPreferencesStore(join(profileRoot, 'preferences.json'), {
   request: (path, options) => engineRequest(path, options),
   isReady: () => Boolean(engine) && enginePreferencesReady && !closingEngine && !quitting,
@@ -1491,19 +1496,57 @@ function protectWindow(window, origin) {
   window.webContents.on('will-attach-webview', (event) => event.preventDefault());
 }
 
-function waitForRenderer(window, present, onFailure) {
+function openPage(window, url, { present, waiting, failed }) {
   const name = window === setupWindow ? 'Setup' : 'Main';
-  const failed = (error) => {
-    if (quitting || window.isDestroyed() || !pendingRenderers.has(window)) return;
-    const reason = error
-      ? bounded(error.message || String(error)).replace(/\b(?:https?|nod-setup):\/\/\S+/gi, '<url>')
-      : `The window did not respond within ${launchWindowMs / 1000} seconds.`;
-    void writeDiagnostic(`${name} window failed to open. ${reason}`, {
-      event: error ? 'renderer_load_failed' : 'renderer_timeout',
-      phase: status.phase,
-    }).catch(() => {});
-    onFailure(reason);
+  let pageLoaded = false;
+  let reloaded = false;
+  let timer;
+  let loads = 0;
+  const pending = () => !quitting && !window.isDestroyed() && pendingRenderers.has(window);
+  const load = () => {
+    const current = ++loads;
+    pageLoaded = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!pending()) return;
+      void writeDiagnostic(
+        `${name} window is not ready after ${launchWindowMs / 1000} seconds. Nod keeps waiting.`,
+        { event: 'renderer_timeout', phase: status.phase, pageLoaded },
+      ).catch(() => {});
+      waiting();
+    }, launchWindowMs);
+    timer.unref?.();
+    return window.loadURL(url).catch((error) => {
+      if (pending() && loads === current && error?.code !== 'ERR_ABORTED') return broken(error);
+    });
   };
+  const broken = (error, event = 'renderer_load_failed') => {
+    const reason = bounded(error?.message || String(error)).replace(
+      /\b(?:https?|nod-setup):\/\/\S+/gi,
+      '<url>',
+    );
+    void writeDiagnostic(`${name} window failed. ${reason}`, {
+      event,
+      phase: status.phase,
+      pageLoaded,
+      error,
+    }).catch(() => {});
+    if (reloaded) return failed(reason);
+    reloaded = true;
+    return pendingRenderers.has(window) ? load() : window.webContents.reload();
+  };
+  window.webContents.on('did-finish-load', () => (pageLoaded = true));
+  window.webContents.on('render-process-gone', (_event, details) => {
+    if (quitting || window.isDestroyed() || details.reason === 'clean-exit') return;
+    stalledRenderers.delete(window);
+    broken(
+      Object.assign(
+        new Error(`The window stopped (${details.reason}, code ${details.exitCode}).`),
+        { exitCode: details.exitCode },
+      ),
+      'renderer_stopped',
+    );
+  });
   window.on('unresponsive', () => {
     if (quitting || stalledRenderers.has(window)) return;
     stalledRenderers.set(window, Date.now());
@@ -1524,17 +1567,21 @@ function waitForRenderer(window, present, onFailure) {
       durationMs,
     }).catch(() => {});
   });
-  const timeout = setTimeout(failed, launchWindowMs);
-  timeout.unref?.();
-  pendingRenderers.set(window, () => {
-    clearTimeout(timeout);
-    present();
+  pendingRenderers.set(window, {
+    present: () => {
+      clearTimeout(timer);
+      present();
+    },
+    reload: () => {
+      reloaded = false;
+      void load();
+    },
   });
   window.once('closed', () => {
-    clearTimeout(timeout);
+    clearTimeout(timer);
     pendingRenderers.delete(window);
   });
-  return failed;
+  return load();
 }
 
 function openingBounds(bounds) {
@@ -1606,44 +1653,54 @@ function showSettings(section = 'general', loading = false, { focus = true } = {
   setupWindowLoaded = new Promise((resolve) => {
     presented = resolve;
   });
-  const failed = waitForRenderer(
-    window,
-    () => {
-      if ((!quitting || status.phase === 'updating') && !window.isDestroyed()) {
-        if (focus || setupFocusRequested) window.show();
-        else window.showInactive();
-        if (
-          section === 'general' &&
-          !onboardingCompleted &&
-          !welcomePassed &&
-          !remoteConnection &&
-          !connectionSettingsOpen &&
-          !onboardingSetupOpen
-        ) {
-          appOpeningAt ??= Date.now();
-          captureFreshAppOpen();
-        }
-        if (resumed?.maximized) window.maximize();
+  setupFailed = false;
+  let shown = false;
+  const show = () => {
+    if (shown) return;
+    shown = true;
+    if (focus || setupFocusRequested) window.show();
+    else window.showInactive();
+  };
+  const present = () => {
+    if ((!quitting || status.phase === 'updating') && !window.isDestroyed()) {
+      show();
+      if (
+        section === 'general' &&
+        !onboardingCompleted &&
+        !welcomePassed &&
+        !remoteConnection &&
+        !connectionSettingsOpen &&
+        !onboardingSetupOpen
+      ) {
+        appOpeningAt ??= Date.now();
+        captureFreshAppOpen();
       }
-      presented();
-    },
-    (reason) => {
-      window.destroy();
-      const message = [
-        engineFailure && bounded(engineFailure),
-        `Nod could not open setup. ${reason}`,
-      ]
-        .filter(Boolean)
-        .join(' ');
-      update({ windowError: message });
-      void dialog.showMessageBox({
+      if (resumed?.maximized) window.maximize();
+    }
+    presented();
+  };
+  const failed = (reason) => {
+    setupFailed = true;
+    window.destroy();
+    void dialog
+      .showMessageBox({
         type: 'error',
-        message,
-        detail: 'Close and reopen Nod to try again. Your progress is saved.',
-        buttons: ['OK'],
+        message: `Nod could not open setup. ${reason}`,
+        detail: [
+          engineFailure && bounded(engineFailure),
+          'Your progress is saved. If Nod is already set up, chat opens when it is ready.',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        buttons: ['Try again', 'Close'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      })
+      .then(({ response }) => {
+        if (response === 0 && !openWindow()) showSettings(section, true);
       });
-    },
-  );
+  };
   protectWindow(window);
   window.on('closed', () => {
     presented();
@@ -1656,18 +1713,22 @@ function showSettings(section = 'general', loading = false, { focus = true } = {
       resumeChatAfterFeedback = undefined;
     }
   });
-  void window
-    .loadURL(
-      `${setupURL}?${new URLSearchParams({
-        firstSetup: String(!onboardingCompleted && !welcomePassed),
-        ...(section === 'server' ? { server: 'true' } : {}),
-        ...(section === 'onboarding'
-          ? { onboarding: 'true', remote: String(Boolean(remoteConnection || status.remote)) }
-          : {}),
-        ...(status.unlockingKeys ? { unlocking: process.platform } : {}),
-      })}`,
-    )
-    .catch(failed);
+  const url = `${setupURL}?${new URLSearchParams({
+    firstSetup: String(!onboardingCompleted && !welcomePassed),
+    ...(section === 'server' ? { server: 'true' } : {}),
+    ...(section === 'onboarding'
+      ? { onboarding: 'true', remote: String(Boolean(remoteConnection || status.remote)) }
+      : {}),
+    ...(status.unlockingKeys ? { unlocking: process.platform } : {}),
+  })}`;
+  void openPage(window, url, {
+    present,
+    failed,
+    waiting: () => {
+      show();
+      presented();
+    },
+  });
   return setupWindowLoaded;
 }
 
@@ -1703,6 +1764,10 @@ function showEngine({ focus = true } = {}) {
   }
   if (engineWindow && !engineWindow.isDestroyed()) {
     if (pendingRenderers.has(engineWindow)) {
+      if (status.windowError) {
+        update({ windowError: undefined });
+        pendingRenderers.get(engineWindow).reload();
+      }
       if (focus && setupWindow) void showSettings('general', true);
       else if (focus) engineFocusRequested = true;
       return;
@@ -1749,32 +1814,12 @@ function showEngine({ focus = true } = {}) {
   if (process.platform === 'win32') overlayWindows.add(engineWindow);
   protectWindow(engineWindow, engineOrigin);
   const window = engineWindow;
-  window.webContents.on('render-process-gone', (_event, details) => {
-    if (quitting || window.isDestroyed() || details.reason === 'clean-exit') return;
-    void writeDiagnostic(
-      `Window renderer stopped (${details.reason}, code ${details.exitCode}).`,
-    ).catch(() => {});
-    window.destroy();
-    update({ windowError: 'Nod’s window stopped unexpectedly. Try again or report the bug.' });
-    void showSettings('general', true);
-  });
-  const failed = waitForRenderer(
-    window,
-    () => {
-      if (quitting || window.isDestroyed()) return;
-      if (!remoteConnection) observeMainRenderer(window, captureDesktopEvent);
-      if (startupFeedbackOpen) resumeChatAfterFeedback = presentChat;
-      else presentChat();
-    },
-    (reason) => {
-      welcomeNavigation ||= initialWelcome;
-      replayingProductOnboarding ||= initialReplay;
-      window.destroy();
-      update({ windowError: `Nod could not open. ${reason}` });
-      if (!setupWindow && (!previousSetup || engineFocusRequested))
-        void showSettings('general', true);
-    },
-  );
+  const explain = (message) => {
+    const presented = !pendingRenderers.has(window);
+    update({ windowError: message });
+    if (presented || (!setupWindow && (!previousSetup || engineFocusRequested)))
+      void showSettings('general', true);
+  };
   function presentChat() {
     const startup = setupWindow;
     if (startup && !startup.isDestroyed()) {
@@ -1824,7 +1869,34 @@ function showEngine({ focus = true } = {}) {
         : engineOrigin;
   welcomeNavigation = false;
   replayingProductOnboarding = false;
-  const loaded = window.loadURL(destination).catch(failed);
+  const loaded = openPage(window, destination, {
+    present: () => {
+      if (quitting || window.isDestroyed()) return;
+      if (status.windowError) update({ windowError: undefined });
+      if (!remoteConnection) observeMainRenderer(window, captureDesktopEvent);
+      if (startupFeedbackOpen) resumeChatAfterFeedback = presentChat;
+      else presentChat();
+    },
+    waiting: () => explain(slowWindow()),
+    failed: (reason) => {
+      if (pendingRenderers.has(window)) {
+        welcomeNavigation ||= initialWelcome;
+        replayingProductOnboarding ||= initialReplay;
+      }
+      explain(`Nod could not open its window. ${reason} Try again or report the bug.`);
+      window.destroy();
+    },
+  });
+}
+
+function slowWindow() {
+  const waited = `${launchWindowMs / 1000} seconds`;
+  if (!remoteConnection)
+    return `Nod’s window has not opened after ${waited}. Nod keeps waiting. You can also try again.`;
+  const server = remoteConnection.version
+    ? `Your server runs Nod ${remoteConnection.version}`
+    : 'Your server did not report its version';
+  return `Your server’s page has not opened after ${waited}. ${server}, and this app is Nod ${app.getVersion()}. Nod keeps waiting. Check that the server is reachable and up to date, then try again.`;
 }
 
 function showStartupFeedback() {
@@ -2356,6 +2428,11 @@ function showConnectionSettings() {
   return showSettings('server', true);
 }
 
+const serverFailure = (message, facts) => Object.assign(new Error(message), facts);
+
+const serverMayReturn = (error) =>
+  ['network', 'refused', 'timeout'].includes(failureReason(error)) || error.httpStatus >= 500;
+
 async function checkRemoteConnection(connection) {
   const url = serverOrigin(connection.url);
   const token = serverToken(connection.token);
@@ -2369,22 +2446,29 @@ async function checkRemoteConnection(connection) {
     });
   } catch (error) {
     if (error?.name === 'TimeoutError')
-      throw new Error(
+      throw serverFailure(
         'Could not reach your server: no answer in 10 seconds. Check the address and that the server is running.',
+        { code: 'NOD_SERVER_TIMEOUT' },
       );
     const code = [error?.cause?.code, error?.code].find(
       (value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value),
     );
-    throw new Error(
+    throw serverFailure(
       `Could not reach your server${code ? ` (${code})` : ''}. Check its address and HTTPS certificate.`,
+      { code: code ?? 'NOD_SERVER_UNREACHABLE' },
     );
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
-    throw new Error(
-      response.status === 401 || response.status === 403
+    const rejected = response.status === 401 || response.status === 403;
+    throw serverFailure(
+      rejected
         ? 'Your server rejected this token. Check its address and authentication token.'
         : `This address did not respond as a Nod server (HTTP ${response.status}).`,
+      {
+        code: rejected ? 'NOD_SERVER_TOKEN_REJECTED' : 'NOD_SERVER_RESPONSE',
+        httpStatus: response.status,
+      },
     );
   }
   let account;
@@ -2398,7 +2482,9 @@ async function checkRemoteConnection(connection) {
     account.user.id.length > 200 ||
     typeof account.settings?.onboardingCompleted !== 'boolean'
   )
-    throw new Error('This address did not respond as a Nod server.');
+    throw serverFailure('This address did not respond as a Nod server.', {
+      code: 'NOD_SERVER_RESPONSE',
+    });
   const revision = account.settings.usageDataRevision;
   const usageDataRevision =
     typeof revision === 'string' && /^(?:0|[1-9]\d{0,18})$/.test(revision) ? revision : null;
@@ -2406,6 +2492,9 @@ async function checkRemoteConnection(connection) {
     url,
     token,
     owner: account.user.id,
+    version: /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-[\w.]{1,32})?$/.test(account.analytics?.appVersion)
+      ? account.analytics.appVersion
+      : undefined,
     usageDataRevision,
     analyticsAllowed:
       usageDataRevision !== null &&
@@ -2414,11 +2503,24 @@ async function checkRemoteConnection(connection) {
   };
 }
 
-async function startRemote(connection) {
-  update({ remote: true, phase: 'starting', message: 'Connecting to your server.' });
+async function startRemote(connection, automatic = false) {
+  lifecycle.serverConnecting({ automatic });
+  update({
+    remote: true,
+    ...(!automatic && {
+      phase: 'starting',
+      stage: 'connect',
+      message: 'Connecting to your server.',
+    }),
+  });
   const connected = await checkRemoteConnection(connection);
   if (quitting) return;
-  remoteConnection = { url: connected.url, token: connected.token, owner: connected.owner };
+  remoteConnection = {
+    url: connected.url,
+    token: connected.token,
+    owner: connected.owner,
+    version: connected.version,
+  };
   const activeConnection = remoteConnection;
   engineOrigin = connected.url;
   authToken = connected.token;
@@ -2451,7 +2553,7 @@ async function startRemote(connection) {
   const backgroundResume = resumedFromUpdate;
   resumedFromUpdate = false;
   if (!openedInBackground || openWindow())
-    showEngine({ focus: !backgroundResume || foregroundWindow() });
+    showEngine({ focus: !(automatic || backgroundResume) || foregroundWindow() });
   if (connected.analyticsAllowed && !testInstall)
     void analyticsConfiguration()
       .then((analytics) => {
@@ -2787,7 +2889,7 @@ async function transferWelcome() {
       message: engineReady ? 'Nod is running on your computer.' : status.runtime.message,
       error: undefined,
     });
-    if (pendingFeedback || foregroundWindow()) showEngine();
+    if (pendingFeedback || setupFailed || foregroundWindow()) showEngine();
     else if (setupWindow && !setupWindow.isDestroyed()) showEngine({ focus: false });
   })()
     .catch((error) => {
@@ -2924,7 +3026,7 @@ async function finishEnginePreparation() {
     update({ phase: 'error', error: welcomeTransferError, message: welcomeTransferError });
   resumedFromUpdate = false;
   if (onboardingCompleted || welcomePassed) {
-    if (pendingFeedback || foregroundWindow()) showEngine();
+    if (pendingFeedback || setupFailed || foregroundWindow()) showEngine();
     else if (setupWindow && !setupWindow.isDestroyed()) showEngine({ focus: false });
   }
   synchronizeNotifications();
@@ -3565,8 +3667,78 @@ async function installUpdate({ relaunch = true } = {}) {
 
 async function quitApp() {
   if (installUpdateOnQuit && process.platform === 'win32' && updates?.ready)
-    await quit(() => installUpdate({ relaunch: false }), undefined, true);
-  else await quit(() => app.exit());
+    await quit(() => installUpdate({ relaunch: reopening }), undefined, true);
+  else
+    await quit(() => {
+      if (reopening) relaunch();
+      app.exit();
+    });
+}
+
+function relaunch() {
+  const kept = process.argv
+    .slice(1)
+    .filter((value) => !launchedInBackground([value]) && !appOpenPath(value, appPages));
+  app.relaunch({
+    args: pendingAppPath ? [...kept, `nod://open${pendingAppPath}`] : kept,
+  });
+}
+
+function openAgain() {
+  if (!quitting) {
+    if (appLinksReady) showEngine();
+    else openRequested = true;
+    return;
+  }
+  if (reopening) return;
+  reopening = true;
+  closingNotice = setTimeout(() => {
+    if (reopening)
+      void dialog.showMessageBox({
+        message: 'Nod is still closing.',
+        detail: 'It opens again by itself when it has finished.',
+        buttons: ['OK'],
+        noLink: true,
+      });
+  }, 2_000);
+  closingNotice.unref?.();
+}
+
+async function launchFailed(error) {
+  const reason = bounded(error?.message || String(error));
+  await writeDiagnostic(`Nod could not open.\n${startupErrorDetails(error)}`, {
+    event: 'startup_failed',
+    error,
+  }).catch(() => {});
+  while (true) {
+    const { response } = await dialog.showMessageBox({
+      type: 'error',
+      message: 'Nod could not open.',
+      detail: `${reason}\n\nYour conversations and settings are kept.`,
+      buttons: ['Try again', 'Show startup log', 'Report bug', 'Quit'],
+      defaultId: 0,
+      cancelId: 3,
+      noLink: true,
+    });
+    if (response === 1) shell.showItemInFolder(join(profileRoot, 'logs', 'startup.log'));
+    else if (response === 2)
+      await shell.openExternal('https://github.com/n8n-io/nod/issues/new/choose').catch(() => {});
+    else {
+      reopening = response === 0;
+      return quitApp();
+    }
+  }
+}
+
+async function folderFailure() {
+  const probe = join(app.getPath('userData'), `.launch-${process.pid}`);
+  try {
+    await mkdir(dirname(probe), { recursive: true, mode: 0o700 });
+    await writeFile(probe, '');
+    await rm(probe, { force: true });
+  } catch (error) {
+    return error;
+  }
 }
 
 async function quit(complete, failure = 'Nod could not finish shutting down.', update = false) {
@@ -3642,6 +3814,7 @@ async function finishQuit(complete, failure, update = false) {
     try {
       await disposeArtifactFiles?.();
       await lifecycle.close();
+      clearTimeout(closingNotice);
       installing = update;
       await complete();
       return;
@@ -3664,6 +3837,7 @@ async function finishQuit(complete, failure, update = false) {
       });
       if (installing && response === 1) await openUpdateDownload();
       if (installing && response !== 0) {
+        if (reopening) relaunch();
         app.exit();
         return;
       }
@@ -3684,7 +3858,6 @@ async function startEngine({ database, signal }) {
   void writeDiagnostic('Starting the background service.', { event: 'engine_start' }).catch(
     () => {},
   );
-  if (engineFailure) throw new Error(engineFailure);
   if (engine && enginePreferencesReady) return finishEnginePreparation();
   if (engine) {
     if (!(await confirmRestart()))
@@ -3697,8 +3870,6 @@ async function startEngine({ database, signal }) {
   const startup = setupWindow;
   if (startup && pendingRenderers.has(startup)) await setupWindowLoaded;
   if (quitting || signal.aborted) throw new Error('Nod is closing.');
-  if (startup?.isDestroyed() || status.windowError)
-    throw new Error('Nod could not open setup. Reopen the window, then try again.');
   const port = await availablePort(resumePort).catch(() => availablePort());
   if (quitting || signal.aborted) throw new Error('Nod is closing.');
   engineBound = false;
@@ -3761,7 +3932,7 @@ async function startEngine({ database, signal }) {
     unlockingKeys: false,
   });
   let step;
-  let deadline = started + 600_000;
+  let idle = 0;
   const child = utilityProcess.fork(join(engineRoot, 'desktop', 'main', 'engine.mjs'), [], {
     cwd: engineRoot,
     env: environment,
@@ -3772,13 +3943,13 @@ async function startEngine({ database, signal }) {
   child.on('message', (message) => {
     if (engine === child && message?.type === 'nod-ready' && message.port === port) {
       engineBound = true;
-      deadline = Date.now() + 120_000;
+      idle = 0;
     }
     if (engine === child && message?.type === 'nod-starting') {
       const next = startupEventFacts(undefined, { step: message.step }).step;
       if (next && next !== step) {
         step = next;
-        if (step !== 'loading') deadline = Date.now() + 120_000;
+        idle = 0;
         void writeDiagnostic(
           `Background service step: ${step} after ${((Date.now() - started) / 1000).toFixed(1)}s.`,
           { event: 'engine_step', step, durationMs: Date.now() - started },
@@ -3826,8 +3997,7 @@ async function startEngine({ database, signal }) {
       process.platform === 'win32' && unsignedCode >= 0xc0000000
         ? `0x${unsignedCode.toString(16).toUpperCase()}`
         : undefined;
-    const launching = pendingRenderers.has(engineWindow) || Date.now() - started < launchWindowMs;
-    const recover = engineReady && onboardingCompleted && !(windowsStatus && launching);
+    const wasReady = engineReady;
     const shown = [...engineWindows].some((window) => !window.isDestroyed() && window.isVisible());
     waiting = undefined;
     stayAwake(false);
@@ -3835,7 +4005,7 @@ async function startEngine({ database, signal }) {
       failure =
         (status.phase === 'error' && status.error) ||
         failure ||
-        `Nod’s background service stopped${engineReady ? '' : ' before it was ready'}${Number.isInteger(code) ? ` (code ${windowsStatus ?? code})` : ''}. Try again to restart it.`;
+        `Nod’s background service stopped${engineReady ? '' : ' before it was ready'}${Number.isInteger(code) ? ` (code ${windowsStatus ?? code})` : ''}. Nod starts it again by itself.`;
     stopNotifications?.({ clear: closingEngine || quitting });
     stopNotifications = undefined;
     if (!closingEngine)
@@ -3861,24 +4031,14 @@ async function startEngine({ database, signal }) {
       for (const window of engineWindows) if (!window.isDestroyed()) window.destroy();
       engineWindows.clear();
     }
-    if (!quitting && !closingEngine) {
-      if (recover && restartEngine(shown)) return;
-      engineFailure = failure;
-      update({
-        phase: 'error',
-        windowError: undefined,
-        message: failure,
-        error: failure,
-        failure: startupErrorFacts({ exitCode: code }),
-      });
-      showSettings('general', true);
-    }
+    if (!quitting && !closingEngine) engineStopped(failure, { shown, wasReady, exitCode: code });
   });
   let ready = false;
   let slow = false;
   let lastFailure = 'none';
   let lastHealthStatus;
-  while (Date.now() < deadline && engine === child && !signal.aborted) {
+  let polled = performance.now();
+  while (idle < engineStallMs && engine === child && !signal.aborted) {
     if (!slow && Date.now() - started > 20_000) {
       slow = true;
       update({ message: 'Starting Nod. This can take a few minutes.' });
@@ -3898,8 +4058,12 @@ async function startEngine({ database, signal }) {
         'error';
     }
     await new Promise((accept) => setTimeout(accept, 300));
+    const now = performance.now();
+    idle += Math.min(now - polled, longestPollMs);
+    polled = now;
   }
-  if (!ready && engine === child && !signal.aborted && Date.now() >= deadline) {
+  const stalled = !ready && engine === child && !signal.aborted;
+  if (stalled) {
     const waited = ((Date.now() - started) / 1000).toFixed(1);
     await writeDiagnostic(
       `Background service health check timed out after ${waited}s. Engine process still running: yes. Last health check: ${lastFailure}. Engine reported its port: ${engineBound ? 'yes' : 'no'}. Last startup step: ${step ?? 'none'}.`,
@@ -3913,32 +4077,34 @@ async function startEngine({ database, signal }) {
   }
   if (!ready || engine !== child || signal.aborted) {
     await stopEngine();
-    throw new Error(
-      failure || 'Nod’s background service did not respond. Try again to restart it.',
-    );
+    failure ||= 'Nod’s background service did not respond. Nod starts it again by itself.';
+    if (stalled && !quitting) engineStopped(failure);
+    throw new Error(failure);
   }
   enginePreferencesReady = true;
   return finishEnginePreparation();
 }
 
-function restartEngine(shown) {
-  const now = Date.now();
-  engineRestarts = engineRestarts.filter((at) => now - at < 10 * 60_000);
-  if (engineRestarts.length >= 3) return false;
-  engineRestarts.push(now);
-  update({ phase: 'starting', message: 'Nod stopped unexpectedly. Restarting…' });
-  if (shown) showSettings('general', true);
-  const timer = setTimeout(
-    () => {
-      if (quitting || engine) return;
-      void prepare({ retry: true }).then(() => {
-        if (status.phase === 'error' && !openWindow()) showSettings('general', true);
-      });
-    },
-    [2_000, 15_000, 60_000][engineRestarts.length - 1],
-  );
-  timer.unref?.();
-  return true;
+function engineStopped(failure, { shown = false, wasReady = false, exitCode } = {}) {
+  engineFailure = failure;
+  const stops = lifecycle.engineStopped();
+  update({
+    windowError: undefined,
+    ...(stops > 1
+      ? {
+          phase: 'error',
+          message: failure,
+          error: failure,
+          failure: startupErrorFacts({ exitCode }),
+        }
+      : {
+          phase: 'starting',
+          message: wasReady
+            ? 'Nod stopped unexpectedly. Restarting…'
+            : 'Nod’s background service did not start. Trying again…',
+        }),
+  });
+  if (shown || stops === 2) showSettings('general', true);
 }
 
 let quietPrepare = false;
@@ -3968,11 +4134,11 @@ async function prepare(options = {}) {
     await preparing;
     return retryAfterFailure ? prepare(options) : status;
   }
-  if (options?.retry === true) engineFailure = undefined;
+  engineFailure = undefined;
   const started = Date.now();
   quietPrepare = automatic && !status.remote;
   preparing = (async () => {
-    if (status.remote)
+    if (status.remote && !automatic)
       update({
         phase: 'starting',
         unlockingKeys: true,
@@ -3981,7 +4147,7 @@ async function prepare(options = {}) {
     const connection = await settings.connection();
     if (quitting) return status;
     if (status.unlockingKeys) update({ unlockingKeys: false });
-    if (connection) return startRemote(connection);
+    if (connection) return startRemote(connection, automatic);
     if (!automatic) showPreparing();
     await lifecycle.start({ retry: options?.retry === true, automatic });
     return status;
@@ -4005,6 +4171,7 @@ async function prepare(options = {}) {
         details: startupErrorDetails(error),
         needsServerConnection: error.code === 'NOD_SERVER_TOKEN_UNAVAILABLE',
       });
+      if (status.remote && serverMayReturn(error)) lifecycle.serverUnreachable();
       return status;
     })
     .finally(() => {
@@ -4126,8 +4293,15 @@ async function importRuntime(parent = setupWindow) {
   return status;
 }
 
-if (!app.requestSingleInstanceLock()) app.exit();
-else if (process.argv.includes('--quit')) app.exit();
+if (!app.requestSingleInstanceLock()) {
+  const failure = process.argv.includes('--quit') ? undefined : await folderFailure();
+  if (failure)
+    dialog.showErrorBox(
+      'Nod could not open',
+      `Nod can’t save files in its own folder (${failure.code ?? failure.name}). Check that the disk has free space and that your account can change this folder, then open Nod again.\n\n${app.getPath('userData')}`,
+    );
+  app.exit();
+} else if (process.argv.includes('--quit')) app.exit();
 else if (await openedDuringUpdateRestart()) app.exit();
 else {
   ensureChromeBridge();
@@ -4136,14 +4310,15 @@ else {
   app.on('second-instance', (_event, argv) => {
     if (argv.includes('--quit')) {
       installUpdateOnQuit = false;
+      reopening = false;
       return void app.quit();
     }
     if (launchedInBackground(argv)) return;
     const path = argv.map((value) => appOpenPath(value, appPages)).find(Boolean);
     if (path) pendingAppPath = path;
-    showEngine();
+    openAgain();
   });
-  app.on('activate', () => showEngine());
+  app.on('activate', () => openAgain());
   app.on('window-all-closed', () => {});
   app.on('before-quit', (event) => {
     if (installingUpdate) return;
@@ -4156,6 +4331,10 @@ else {
     .then(async () => {
       app.setName(appName);
       await recordStart().catch(() => {});
+      if (certificatesFailure)
+        void writeDiagnostic(
+          `System certificates could not be used. ${startupErrorDetails(certificatesFailure)}`,
+        ).catch(() => {});
       const setupSession = session.fromPartition('nod-settings');
       setupSession.setPermissionCheckHandler(() => false);
       setupSession.setPermissionRequestHandler((_sender, _permission, callback) => callback(false));
@@ -4389,7 +4568,7 @@ else {
             return;
           }
           if (quitting || remoteConnection) return;
-          await prepare({ retry: true });
+          await prepare({ retry: true, automatic: true });
           if (status.phase === 'error') {
             if (!openWindow()) showSettings('general', true);
           } else if (shown) showEngine({ focus: false });
@@ -4482,9 +4661,9 @@ else {
             ? [...engineWindows].find((candidate) => candidate.webContents === event.sender)
             : undefined;
         if (!window) throw new Error('This action is unavailable.');
-        const present = pendingRenderers.get(window);
+        const pending = pendingRenderers.get(window);
         pendingRenderers.delete(window);
-        present?.();
+        pending?.present();
         if (engineWindows.has(window)) remindWslOnce();
       });
       ipcMain.handle('nod:status', (event) => {
@@ -4811,6 +4990,7 @@ else {
         applyPreferences(saved);
         guidedStartup = !saved.serverUrl && saved.onboardingPreferenceStep !== 'complete';
         openedInBackground =
+          !openRequested &&
           (resumeHidden || openedAtLogin()) &&
           Boolean(saved.serverUrl || saved.onboardingPreferenceStep === 'complete');
         if (openedInBackground) app.dock?.hide();
@@ -4825,7 +5005,5 @@ else {
         update({ phase: 'error', message: bounded(error.message), error: bounded(error.message) });
       }
     })
-    .catch((error) => {
-      void writeDiagnostic(bounded(error.message)).finally(() => app.quit());
-    });
+    .catch(launchFailed);
 }
