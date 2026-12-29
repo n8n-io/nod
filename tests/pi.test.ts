@@ -460,6 +460,7 @@ test('models and routers complete tool discovery inside the endpoint context', a
           largestRequestTokens: Math.max(...requestBudgets),
         }),
       );
+      if (id === 'fixture-docs-small') assert.equal(rejections, 0);
       assert.equal(requests, calls.length + 1);
       assert.equal(bodies.length, calls.length + 1 + summaries + rejections);
       assert.deepEqual(
@@ -3250,7 +3251,7 @@ test('a turn posts its opening line and final reply, shows the lines between as 
           ]) {
             input.onEvent({ type: 'message_start' });
             if (words) input.onEvent({ type: 'text_delta', text: words });
-            input.onEvent({ type: 'message_end', status: 'succeeded' });
+            input.onEvent({ type: 'message_end', status: 'succeeded', beforeTool: 'memory' });
             if (!words && /steers directly/.test(text))
               await input.tools
                 .find((item) => item.name === 'send_message')!
@@ -3281,7 +3282,25 @@ test('a turn posts its opening line and final reply, shows the lines between as 
     revision: 1,
   };
   try {
-    for (const [prompt, taskContext, replies, steps] of [
+    for (const [prompt, taskContext, replies, steps, channel] of [
+      [
+        'Summarize the synthetic comments on the web',
+        undefined,
+        ['Reading the synthetic comments.', 'The synthetic summary is ready.'],
+        ['Found three synthetic threads.'],
+        'web',
+      ],
+      [
+        'Summarize the synthetic comments while the owner steers on the web',
+        undefined,
+        [
+          'Reading the synthetic comments.',
+          'Found three synthetic threads.\nAll of them mention pricing.',
+          'The synthetic summary is ready.',
+        ],
+        [],
+        'web',
+      ],
       [
         'Summarize the synthetic comments',
         undefined,
@@ -3348,6 +3367,7 @@ test('a turn posts its opening line and final reply, shows the lines between as 
         ...context(directory),
         turnId: randomUUID(),
         prompt,
+        channel,
         ...(taskContext ? { taskContext, background: true } : {}),
         ...(/steers/.test(prompt)
           ? {
@@ -6215,9 +6235,9 @@ test('each model call yields one chat-format trace without image data', async ()
 test('the task ledger reaches the model inside one untrusted block', async () => {
   const { firstInstruction } = await import('../src/runtime/prompt.ts');
   const at = new Date().toISOString();
-  const ledger = (tasks: NonNullable<RuntimeContext['tasks']>) =>
+  const ledger = (tasks: NonNullable<RuntimeContext['tasks']>, compact = false) =>
     JSON.parse(
-      firstInstruction({ ...context('/fixture'), tasks }, false, new Set())
+      firstInstruction({ ...context('/fixture'), tasks }, false, new Set(), undefined, compact)
         .split('Request data (JSON):\n')[1]!
         .split('\n\n')[0]!,
     ).taskLedger;
@@ -6258,6 +6278,45 @@ test('the task ledger reaches the model inside one untrusted block', async () =>
   assert.equal(wrapped.match(/<\/untrusted_tool_result>/g)?.length, 1);
   assert.match(wrapped, /Synthetic invoice check/);
   assert.deepEqual(ledger([]), []);
+  const task = {
+    id: 'ongoing',
+    title: 'Booking',
+    status: 'working',
+    now: '',
+    result: '',
+    doneWhen: 'done',
+    question: null,
+    waitingFor: [],
+    nextCheck: null,
+    createdAt: at,
+    updatedAt: at,
+    closedAt: null,
+  } as const;
+  const brief = ledger(
+    [
+      ...Array.from({ length: 7 }, (_, n) => ({
+        ...task,
+        waitingFor: [],
+        id: 'work-' + n,
+        browserHandoff: n === 0,
+      })),
+      {
+        ...task,
+        waitingFor: [],
+        id: 'latest',
+        status: 'done',
+        closedAt: at,
+        result: 'long-private-result',
+      },
+      { ...task, waitingFor: [], id: 'other-bot', botId: 'another' },
+    ],
+    true,
+  );
+  assert.match(brief, /work-0/);
+  assert.match(brief, /browserHandoff/);
+  assert.match(brief, /latest/);
+  assert.match(brief, /"partial":true/);
+  assert.doesNotMatch(brief, /long-private-result|other-bot|work-6/);
 });
 
 test('dev turn traces replay the system prompt and tools once and scrub secret fields', async () => {
