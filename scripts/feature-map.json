@@ -65,9 +65,6 @@
       "current": ["src/web/features/prepared"]
     }
   },
-  "shared": {
-    "src/web/pages/secondary-pages.css": "src/web/app"
-  },
   "flows": {
     "chat-reply": {
       "name": "Send a message and get a reply",

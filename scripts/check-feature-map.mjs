@@ -16,10 +16,6 @@ function filesUnder(path) {
   return readdirSync(resolve(root, path)).flatMap((name) => filesUnder(`${path}/${name}`));
 }
 
-function covers(listed, file) {
-  return file === listed || file.startsWith(`${listed}/`);
-}
-
 function text(value) {
   return typeof value === 'string' && value.trim() !== '';
 }
@@ -29,7 +25,6 @@ function list(value) {
 }
 
 const features = Object.entries(map.features ?? {});
-const shared = Object.entries(map.shared ?? {});
 const flows = Object.entries(map.flows ?? {});
 
 for (const [id, feature] of features) {
@@ -57,29 +52,10 @@ for (const [id, feature] of features) {
     );
 }
 
-for (const [path, target] of shared) {
-  if (!exists(path))
-    failures.push(
-      `"shared" in ${mapPath} lists ${path}, but it does not exist. Remove the entry or write the path the file has now.`,
-    );
-  if (!text(target))
-    failures.push(`"shared" in ${mapPath} needs the folder ${path} is planned to move to.`);
-}
-
-for (const file of filesUnder(pages)) {
-  const owners = features
-    .filter(([, feature]) => (feature.current ?? []).some((listed) => covers(listed, file)))
-    .map(([id]) => id);
-  if (shared.some(([path]) => path === file)) owners.push('shared');
-  if (owners.length === 0)
-    failures.push(
-      `${file} belongs to no feature. Add it to the "current" list of its feature in ${mapPath}, or to "shared" when two or more features use it.`,
-    );
-  if (owners.length > 1)
-    failures.push(
-      `${file} is listed under ${owners.join(' and ')} in ${mapPath}. Keep it under one.`,
-    );
-}
+for (const file of exists(pages) ? filesUnder(pages) : [])
+  failures.push(
+    `${file} is in ${pages}, which is retired. Move it into its feature (src/web/features/<name>) and list that folder under "current" in ${mapPath}, or into src/web/app when the shell owns it.`,
+  );
 
 for (const [id, flow] of flows) {
   const at = `Flow "${id}" in ${mapPath}`;

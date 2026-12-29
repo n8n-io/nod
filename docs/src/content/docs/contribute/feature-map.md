@@ -20,11 +20,10 @@ flowchart LR
 
 The map is [`scripts/feature-map.json`](https://github.com/n8n-io/nod/blob/main/scripts/feature-map.json). It has three parts.
 
-| Part       | Holds                                                                                    |
-| ---------- | ---------------------------------------------------------------------------------------- |
-| `features` | Each screen or area a user can name, with the web files that belong to it                |
-| `flows`    | Each core thing a user does, with every file it runs through and how to prove it works   |
-| `shared`   | Page files that two or more features use, with the folder each one is planned to move to |
+| Part       | Holds                                                                                  |
+| ---------- | -------------------------------------------------------------------------------------- |
+| `features` | Each screen or area a user can name, with the web files that belong to it              |
+| `flows`    | Each core thing a user does, with every file it runs through and how to prove it works |
 
 Names in the code and names on the screen differ. The `bots` feature is **Nods** in the interface, and `scheduled` lives in `tasks.tsx`. The map gives both.
 
@@ -109,8 +108,8 @@ A test file can cover more than one flow, so a run also includes cases for other
 
 `pnpm run lint` runs `scripts/check-feature-map.mjs`. It fails, and names the fix, when:
 
-- a file under `src/web/pages` belongs to no feature, or to two
-- a path under `current`, `code`, `verify.tests` or `shared` doesn't exist
+- a file is under `src/web/pages`, which is retired: a page lives in its feature's folder, and what the shell owns lives in `src/web/app`
+- a path under `current`, `code` or `verify.tests` doesn't exist
 - a `planned` folder exists, which means the code moved and the map didn't
 - a flow names a feature that isn't in `features`, or lacks its code, tests, address, steps or expected result
 

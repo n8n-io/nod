@@ -6,7 +6,7 @@ import './ui/tabs.css';
 import './components/model-failure.css';
 import './theme.css';
 import './tones.css';
-import './pages/secondary-pages.css';
+import './app/secondary-pages.css';
 import './app/desktop-update-toast.css';
 import './components/connect-row.css';
 import './ui/select.css';

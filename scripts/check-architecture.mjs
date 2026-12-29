@@ -101,8 +101,8 @@ function upwardFix(folder, targetFolder) {
   if (targetFolder === 'features')
     return 'Move this file into the feature when only that feature uses it, or move the piece both need down into web/components.';
   if (folder === 'features')
-    return 'Move the shared piece down into web/components, or have the page or root file that uses the feature pass it in.';
-  return 'Move the shared piece down into one of them, or have the page pass it in.';
+    return 'Move the shared piece down into web/components, or have the shell file that uses the feature pass it in.';
+  return 'Move the shared piece down into one of them, or have the shell file that uses it pass it in.';
 }
 
 function usersOf(file, seen = new Set()) {
@@ -113,7 +113,7 @@ function usersOf(file, seen = new Set()) {
     const [, , folder, entry] = importer.split('/');
     if (!importer.startsWith('src/web/')) users.add(layerOf(importer));
     else if (entry === undefined) users.add(folder);
-    else if (folder === 'features' || folder === 'pages') users.add(`${folder}/${entry}`);
+    else if (folder === 'features') users.add(`${folder}/${entry}`);
     else if (folder !== 'style-guide') for (const user of usersOf(importer, seen)) users.add(user);
   }
   return users;
@@ -356,7 +356,7 @@ for (const file of scannedFiles) {
             feature !== targetFeature
           )
             problem(
-              `Import of ${dependency} reaches from web/features/${feature} into web/features/${targetFeature}. A feature never imports another feature. Move what both need down into web/components, or have the page or root file that uses both pass it in.`,
+              `Import of ${dependency} reaches from web/features/${feature} into web/features/${targetFeature}. A feature never imports another feature. Move what both need down into web/components, or have the shell file that uses both pass it in.`,
             );
         }
       }
@@ -380,8 +380,8 @@ for (const file of [...runtimeGraph.keys()].sort()) {
   if (users.length > 1 || known(file)) continue;
   failures.push(
     users.length
-      ? `${file}: Only ${users[0]} uses this file, and web/components holds what two or more features or pages use. Move it into the feature that uses it (src/web/features/<name>), or beside the page that uses it.`
-      : `${file}: No feature or page uses this file, and web/components holds what two or more features or pages use. Delete it, or move it into the feature it belongs to (src/web/features/<name>).`,
+      ? `${file}: Only ${users[0]} uses this file, and web/components holds what two or more features use. Move it into the feature that uses it (src/web/features/<name>), or into src/web/app when the shell uses it.`
+      : `${file}: No feature uses this file, and web/components holds what two or more features use. Delete it, or move it into the feature it belongs to (src/web/features/<name>).`,
   );
 }
 
