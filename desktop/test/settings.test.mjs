@@ -2370,8 +2370,8 @@ test('a WSL install that Nod ran reports the first ready private computer once, 
 
 test('a WSL failure after Welcome reports its WSL code once a launch, only while usage sharing is on', async (t) => {
   const failures = [
-    { code: 'NOD_WSL_REQUIRED', wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE', exitCode: 4294967295 },
-    { code: 'NOD_WSL_REQUIRED', wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE', exitCode: 4294967295 },
+    { code: 'NOD_WSL_FAILED', wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE', exitCode: 4294967295 },
+    { code: 'NOD_WSL_FAILED', wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE', exitCode: 4294967295 },
     { wslCode: 'E_ACCESSDENIED', exitCode: 4294967295, step: 'import' },
     { code: 'NOD_COMPUTER_STORAGE_FULL' },
   ];
@@ -2425,7 +2425,7 @@ test('a WSL failure after Welcome reports its WSL code once a launch, only while
         ),
         [
           {
-            failure_code: 'NOD_WSL_REQUIRED',
+            failure_code: 'NOD_WSL_FAILED',
             failure_wsl_code: 'HCS_E_SERVICE_NOT_AVAILABLE',
             failure_exit_code: 4294967295,
           },
@@ -2499,7 +2499,12 @@ test('the installer hands its WSL install to the app and markers without a trigg
 });
 
 test('a WSL install still waiting for a restart shows the restart step instead of installing again', async (t) => {
-  for (const installerHandoff of [true, false]) {
+  for (const [installerHandoff, failure] of [
+    [true, { code: 'NOD_WSL_REQUIRED' }],
+    [true, { code: 'NOD_WSL_FAILED', wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE' }],
+    [false, { code: 'NOD_WSL_REQUIRED' }],
+    [true, { wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE' }],
+  ]) {
     let installs = 0;
     const f = await runningDesktop(
       t,
@@ -2515,7 +2520,7 @@ test('a WSL install still waiting for a restart shows the restart step instead o
           installs++;
         },
         prepareRuntime: async () => {
-          throw Object.assign(new Error('Synthetic WSL missing'), { code: 'NOD_WSL_REQUIRED' });
+          throw Object.assign(new Error('Synthetic WSL failure'), failure);
         },
       },
     );
@@ -2538,7 +2543,7 @@ test('a WSL install still waiting for a restart shows the restart step instead o
                   ?.error,
               ),
             ),
-            { code: 'NOD_WSL_REQUIRED', message: f.status().runtime.message },
+            { ...(failure.code && { code: failure.code }), message: f.status().runtime.message },
           );
         },
         { attempts: 80, interval: 10 },
@@ -2554,7 +2559,7 @@ test('a WSL install still waiting for a restart shows the restart step instead o
   }
 });
 
-test('a failed WSL install names the Windows exit code and offers Install WSL again', async (t) => {
+test('a failed WSL install names the Windows exit code, offers Install WSL once more and then only Try again', async (t) => {
   for (const exitCode of [1, 1223, undefined]) {
     let installs = 0;
     const f = await runningDesktop(
@@ -2617,6 +2622,90 @@ test('a failed WSL install names the Windows exit code and offers Install WSL ag
         /synthetic/,
       );
       assert.equal(installs, 2);
+      assert.equal(f.status().runtime.phase, 'error');
+      assert.equal(f.status().runtime.needsWsl, false);
+      await f.prepare({ retry: true });
+      await waitFor(() => assert.equal(f.status().runtime.needsWsl, false), {
+        attempts: 80,
+        interval: 10,
+      });
+      assert.equal(installs, 2);
+    } finally {
+      await f.close();
+    }
+  }
+});
+
+test('a PC that has WSL is never asked to install it, and gets the real reason and a retry', async (t) => {
+  for (const [failure, needsWsl, installedBefore] of [
+    [{ code: 'NOD_WSL_FAILED', wslCode: 'HCS_E_HYPERV_NOT_INSTALLED' }, false, false],
+    [{ code: 'NOD_WSL_FAILED', wslCode: 'HCS_E_SERVICE_NOT_AVAILABLE' }, false, true],
+    [{ name: 'TimeoutError', step: 'wsl' }, false, false],
+    [{ code: 'NOD_WSL_FAILED', wslCode: 'E_FAIL' }, true, false],
+    [{ code: 'NOD_WSL_REQUIRED' }, true, true],
+  ]) {
+    let installs = 0;
+    let attempts = 0;
+    const f = await runningDesktop(
+      t,
+      async (resource, options) =>
+        new URL(resource).pathname === '/api/account' && options?.method === 'PATCH'
+          ? Response.json({ settings: { usageData: true } })
+          : Response.json({ ok: true }),
+      {
+        initialState: 'fresh',
+        platform: 'win32',
+        allowStart: true,
+        installWsl: async () => {
+          installs++;
+        },
+        prepareRuntime: async () => {
+          attempts++;
+          if (attempts === 3) return { environment: {} };
+          throw Object.assign(new Error('Synthetic Windows reason'), failure);
+        },
+      },
+    );
+    const settled = (count) =>
+      waitFor(
+        () => {
+          assert.equal(attempts, count);
+          assert.equal(f.status().runtime?.phase, 'error');
+          const runtime = f.status().runtime;
+          assert.equal(runtime.needsWsl, needsWsl);
+          assert.equal(runtime.message, 'Synthetic Windows reason');
+          assert.equal(
+            f.children[0].sent.filter((message) => message.type === 'nod-runtime').at(-1)?.error
+              ?.message,
+            runtime.message,
+          );
+        },
+        { attempts: 80, interval: 10 },
+      );
+    try {
+      await mkdir(f.profileRoot, { recursive: true });
+      if (installedBefore)
+        await writeFile(
+          join(f.profileRoot, 'wsl-install.json'),
+          JSON.stringify({
+            requestedAt: '2020-01-01T10:00:00.000Z',
+            installedAt: '2020-01-01T10:05:00.000Z',
+            trigger: 'manual',
+          }),
+        );
+      await f.storage.store.save({ welcome: { usageData: true, continued: true } });
+      await f.launch();
+      await f.prepare();
+      await settled(1);
+      await f.prepare({ retry: true });
+      await settled(2);
+      await f.prepare({ retry: true });
+      await waitFor(() => assert.equal(f.status().runtime?.phase, 'ready'), {
+        attempts: 80,
+        interval: 10,
+      });
+      assert.equal(f.status().runtime.needsWsl, false);
+      assert.equal(installs, 0);
     } finally {
       await f.close();
     }
@@ -4399,6 +4488,85 @@ test('a database that cannot open keeps its error on screen while Nod tries agai
     assert.equal(opens, 2);
   } finally {
     await f.close();
+  }
+});
+
+test('a task starts a failed computer, a lost one is prepared again, and automatic attempts never raise the administrator prompt', async (t) => {
+  let attempts = 0;
+  let installs = 0;
+  let alive = true;
+  const pause = setTimeout;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const environment = { DOCKER_HOST: 'unix://synthetic-docker' };
+  const missing = Object.assign(new Error('Synthetic WSL missing'), { code: 'NOD_WSL_REQUIRED' });
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    platform: 'win32',
+    initialState: 'upgrade',
+    allowStart: true,
+    installWsl: async () => installs++,
+    prepareRuntime: async () => {
+      if (++attempts === 1) throw new Error('Synthetic first failure');
+      if (attempts < 5 || attempts === 6) throw missing;
+      return {
+        environment,
+        notice: 'Synthetic replaced computer',
+        check: async () => {
+          if (!alive) throw new Error('connection refused');
+        },
+      };
+    },
+  });
+  const until = async (check) => {
+    for (let turn = 0; turn < 4000 && !check(); turn++) {
+      t.mock.timers.tick(1);
+      await new Promise((done) => pause(done, 1));
+    }
+    assert.ok(check());
+  };
+  const states = () => f.children[0].sent.filter((message) => message.type === 'nod-runtime');
+  const ask = (need) => f.children[0].emit('message', { type: 'nod-runtime-request', need });
+  try {
+    void f.launch();
+    void f.prepare();
+    await until(() => f.children[0] && states().at(-1)?.error);
+    assert.equal(attempts, 1);
+    for (const expected of [2, 3, 4]) {
+      if (expected < 4) ask('start');
+      else t.mock.timers.tick(120_000);
+      await until(() => attempts === expected && states().at(-1).error);
+      assert.equal(states().at(-1).error.code, 'NOD_WSL_REQUIRED');
+      assert.equal(states().at(-2).preparing, true);
+      assert.equal(f.status().phase, 'ready');
+      assert.equal(f.status().runtime.phase, 'error');
+    }
+    t.mock.timers.tick(120_000);
+    await until(() => states().at(-1).environment);
+    assert.equal(attempts, 5);
+    assert.equal(f.status().runtime.phase, 'ready');
+    assert.equal(f.status().runtime.notice, 'Synthetic replaced computer');
+    ask('check');
+    await until(() => states().at(-1).environment);
+    assert.equal(attempts, 5);
+    alive = false;
+    ask('check');
+    assert.equal(states().at(-1).preparing, true);
+    for (let tries = 0; tries < 3; tries++) {
+      await new Promise(setImmediate);
+      t.mock.timers.tick(2_000);
+    }
+    await until(() => attempts === 6 && states().at(-1).error);
+    ask('start');
+    await until(() => attempts === 7 && states().at(-1).environment);
+    assert.equal(installs, 0);
+    assert.equal(f.children.length, 1);
+  } finally {
+    let closed = false;
+    const closing = f.close().finally(() => (closed = true));
+    while (!closed) {
+      t.mock.timers.tick(100);
+      await new Promise(setImmediate);
+    }
+    await closing;
   }
 });
 

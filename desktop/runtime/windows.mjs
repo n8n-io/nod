@@ -15,6 +15,7 @@ import {
   statfs,
   writeFile,
 } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -105,50 +106,53 @@ async function removeStaging(saved, distribution) {
   delete saved.staging;
 }
 
-const unrepairableWslCodes = new Set([
-  'ERROR_FILE_EXISTS',
-  'ERROR_ALREADY_EXISTS',
-  'E_ILLEGAL_STATE_CHANGE',
-  'E_ACCESSDENIED',
-  'ERROR_ACCESS_DENIED',
-  'ERROR_DISK_FULL',
-  'WSL_E_IMPORT_FAILED',
-  '0x80072747',
-  '0x800705b4',
-  'ERROR_TIMEOUT',
-  'WSAETIMEDOUT',
-]);
+const wslAdvice = {
+  HCS_E_HYPERV_NOT_INSTALLED:
+    'WSL is installed, but Windows can’t start virtual machines. Turn on virtualization in your PC’s firmware (BIOS or UEFI) settings and the Virtual Machine Platform Windows feature. If Windows runs in a virtual machine, turn on nested virtualization for it. Then restart your PC.',
+  HCS_E_SERVICE_NOT_AVAILABLE:
+    'WSL is installed, but Windows can’t start its virtual machine. Restart your PC. If that doesn’t help, check that the Virtual Machine Platform Windows feature is on and that the Hyper-V Host Compute Service (vmcompute) can start.',
+  ERROR_SERVICE_DISABLED:
+    'The Windows Subsystem for Linux service (WslService) is turned off. Open Services in Windows and set it to Manual.',
+};
 
-async function runWsl(wsl, args, options, source = 'host') {
+async function runWsl(wsl, args, options) {
   try {
     return await execute(wsl, args, options);
   } catch (error) {
     options.signal?.throwIfAborted();
-    const wslCode = startupWslCode(error.details?.match(/\bWsl\/(?:\w+\/)*(\w+)\b/)?.[1]);
+    const details = error.details ?? '';
+    const wslCode = startupWslCode(details.match(/\bWsl\/(?:\w+\/)*(\w+)\b/)?.[1]);
     if (wslCode) error.wslCode = wslCode;
-    if (wslCode === 'E_ACCESSDENIED' && /\bWsl\/CallMsi\//.test(error.details))
-      error.message = `Windows denied WSL access while WSL was installing or updating itself (E_ACCESSDENIED). A device policy or missing administrator rights can cause this. Run wsl.exe --update in a terminal opened as administrator, or ask whoever manages this PC. Then select Try again. ${error.message}`;
-    if (
-      unrepairableWslCodes.has(wslCode) ||
-      (source === 'guest'
-        ? error.exitCode !== 4294967295
-        : source === 'host' && !Number.isInteger(error.exitCode))
+    const explain = (message, code) =>
+      Object.assign(error, { message: `${message} ${error.message}` }, code && { code });
+    const inGuest = args[0] === '--distribution' && !/\/CreateVm\//.test(details);
+    if (!inGuest && failureReason(error) === 'timeout')
+      explain(
+        'WSL did not answer in time. Nod tries again by itself. If this continues, restart your PC.',
+        'NOD_WSL_FAILED',
+      );
+    else if (
+      (error.exitCode === 50 && !inGuest) ||
+      error.errno === 'ENOENT' ||
+      ['WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED', '0x8007019e'].includes(wslCode)
     )
-      throw error;
-    throw Object.assign(
-      new Error(
-        `Nod could not start WSL 2. Select Install WSL, then restart Windows and open Nod. ${error.message}`,
-      ),
-      {
-        code: 'NOD_WSL_REQUIRED',
-        wslReason: error.message,
-        exitCode: error.exitCode,
-        ...(wslCode && { wslCode }),
-        details: [error.code, error.stack || error.message, error.details]
-          .filter(Boolean)
-          .join('\n'),
-      },
-    );
+      explain('Nod needs WSL 2, which isn’t installed on this PC.', 'NOD_WSL_REQUIRED');
+    else if (wslAdvice[wslCode]) explain(wslAdvice[wslCode], 'NOD_WSL_FAILED');
+    else if (wslCode === 'ERROR_SHARING_VIOLATION')
+      explain(
+        'Another program, such as a backup or a virus scan, has the disk of Nod’s private computer open. Nod continues by itself once that program is done.',
+      );
+    else if (/\bWsl\/CallMsi\//.test(details))
+      explain(
+        'Windows could not finish installing or updating WSL. A device policy or missing administrator rights can cause this. Select Install WSL to try it as an administrator, or ask whoever manages this PC.',
+        'NOD_WSL_FAILED',
+      );
+    else if (/^--(?:status|list)$/.test(args[0]) || /\/CreateVm\//.test(details))
+      explain(
+        'WSL is installed but doesn’t work. Select Install WSL to repair it.',
+        'NOD_WSL_FAILED',
+      );
+    throw error;
   }
 }
 
@@ -162,18 +166,33 @@ async function distributions(wsl, env, signal) {
   return { ready, registered: [...new Set([...ready, ...(await list('--all'))])] };
 }
 
-export async function installWsl({ signal } = {}) {
+export async function installWsl({ signal, update = false } = {}) {
   const env = windowsEnvironment();
-  await execute(
-    join(env.SYSTEMROOT, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      "$ErrorActionPreference='Stop'; try { $p=Start-Process -FilePath (Join-Path $env:SYSTEMROOT 'System32/wsl.exe') -ArgumentList '--install','--no-distribution','--web-download' -Verb RunAs -Wait -PassThru } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1223 }; exit $p.ExitCode",
-    ],
-    { env, signal, timeout: 1_200_000 },
-  );
+  const folder = await mkdtemp(join(tmpdir(), 'nod-wsl-'));
+  const log = join(folder, 'install.log');
+  try {
+    await execute(
+      join(env.SYSTEMROOT, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$ErrorActionPreference='Stop'; $system = Join-Path $env:SYSTEMROOT 'System32'; try { $p=Start-Process -FilePath (Join-Path $system 'cmd.exe') -ArgumentList ('/d /s /c ""' + (Join-Path $system 'wsl.exe') + '" ${update ? '--update' : '--install --no-distribution'} --web-download > "' + $env:NOD_WSL_LOG + '" 2>&1"') -Verb RunAs -WindowStyle Hidden -Wait -PassThru } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1223 }; exit $p.ExitCode`,
+      ],
+      { env: { ...env, NOD_WSL_LOG: log }, signal, timeout: 1_200_000 },
+    );
+  } catch (error) {
+    const output = await readFile(log).catch(() => Buffer.alloc(0));
+    const text = output.toString(output.includes(0) ? 'utf16le' : 'utf8').replace(/\s+/g, ' ');
+    throw text.trim()
+      ? Object.assign(error, {
+          message: `Windows could not install WSL (${error.exitCode}). ${text.trim().slice(-500)}`,
+          details: text.trim(),
+        })
+      : error;
+  } finally {
+    await rm(folder, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 async function download(
@@ -342,8 +361,9 @@ async function prepareWindows(options, onComputerStart, progress) {
   const status = (value) => onStatus({ stage: 'computer', ...value });
   const hostEnvironment = windowsEnvironment();
   const wsl = join(hostEnvironment.SYSTEMROOT, 'System32/wsl.exe');
-  const host = (args, extra) => runWsl(wsl, args, { env: hostEnvironment, signal, ...extra });
-  await runWsl(wsl, ['--status'], { env: hostEnvironment, signal, timeout: 15_000 }, 'probe');
+  const host = (args, extra) =>
+    runWsl(wsl, args, { env: hostEnvironment, signal, timeout: 300_000, ...extra });
+  await host(['--status']);
   progress.step = 'profile';
   await protectWindowsProfile(dataRoot, resourcesPath);
   progress.step = 'assets';
@@ -431,8 +451,7 @@ async function prepareWindows(options, onComputerStart, progress) {
       ? resolve(options.computerDirectory)
       : controlRoot;
   const guestArgs = ['--distribution', distribution, '--user', 'root', '--exec'];
-  const guest = (command, extra) =>
-    runWsl(wsl, [...guestArgs, ...command], { env: hostEnvironment, signal, ...extra }, 'guest');
+  const guest = (command, extra) => host([...guestArgs, ...command], extra);
   const temporaryState = `${configPath}.${randomBytes(6).toString('hex')}.tmp`;
   const save = async () => {
     await writeFile(temporaryState, JSON.stringify(saved), { flag: 'wx' });

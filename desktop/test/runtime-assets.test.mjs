@@ -5574,13 +5574,12 @@ process.exit(code);
     );
     await wsl({ ready: [], registered: [distribution], broken: true });
     await assert.rejects(prepare(), (error) => {
-      assert.equal(error.code, 'NOD_WSL_REQUIRED');
+      assert.equal(error.code, 'NOD_WSL_FAILED');
       assert.equal(error.step, 'import');
       assert.equal(error.exitCode, 1);
       assert.equal(error.wslCode, 'HCS_E_SERVICE_NOT_AVAILABLE');
       assert.match(error.message, /HCS_E_SERVICE_NOT_AVAILABLE/);
       assert.match(error.message, /une fonctionnalité requise n’est pas installée/);
-      assert.match(error.wslReason, /une fonctionnalité requise n’est pas installée/);
       assert.equal(error.message.includes('\0'), false);
       return true;
     });
@@ -5627,7 +5626,6 @@ process.exit(code);
         dev: path === dirname(configPath) ? 1 : 2,
       })),
       (error) => {
-        assert.equal(error.code, undefined);
         assert.equal(error.step, 'start');
         assert.equal(error.exitCode, 7);
         assert.match(error.message, /synthetic guest stop/);
@@ -5834,7 +5832,6 @@ process.exit(code);
     ]) {
       await wsl({ ready: [], registered: [], broken: code });
       await assert.rejects(prepare(elsewhere), (error) => {
-        assert.equal(error.code, undefined);
         assert.equal(error.wslCode, code);
         assert.equal(startupErrorFacts(error).wslCode, code);
         assert.equal(error.step, 'import');
@@ -5844,24 +5841,6 @@ process.exit(code);
       });
       if (failedPath) await assert.rejects(stat(failedPath), { code: 'ENOENT' });
       failedPath = (await saved()).computerPath;
-    }
-    for (const [broken, explained] of [
-      ['CallMsi/E_ACCESSDENIED', true],
-      ['Service/RegisterDistro/E_ACCESSDENIED', false],
-    ]) {
-      await wsl({ ready: [], registered: [], broken });
-      await assert.rejects(prepare(elsewhere), (error) => {
-        assert.equal(error.code, undefined);
-        assert.equal(error.wslCode, 'E_ACCESSDENIED');
-        assert.match(error.message, /Wsl\/.*E_ACCESSDENIED/);
-        assert.equal(
-          /^Windows denied WSL access while WSL was installing or updating itself \(E_ACCESSDENIED\)\. A device policy or missing administrator rights can cause this\. Run wsl\.exe --update in a terminal opened as administrator, or ask whoever manages this PC\. Then select Try again\. /.test(
-            error.message,
-          ),
-          explained,
-        );
-        return true;
-      });
     }
   },
 );
