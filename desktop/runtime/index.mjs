@@ -32,6 +32,7 @@ import {
 import {
   bootLog,
   cloneDisk,
+  virtualDisk,
   computerDisk,
   computerFolders,
   computerIdentity,
@@ -70,6 +71,7 @@ export { execute } from './commands.mjs';
 
 const preparing = new Map();
 const rescued = new Set();
+const grown = new Set();
 const spaceNeeded = new Map();
 const rebuilt = new Set();
 const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
@@ -289,12 +291,19 @@ async function prepare(options, onComputerStart, progress = {}) {
   if (spaceNeeded.has(limaHome)) await repairSpace(spaceNeeded.get(limaHome));
   let stalled = false;
   let writable = 0;
+  let growth = 0;
   const startComputer = async (old) => {
     progress.step = 'check';
     const disk = await computerDisk(instance);
     const fresh = saved.initializing === true || !disk || (await guestDiskIsEmpty(disk, signal));
     if (fresh && !old && saved.initializing !== true && options.database?.pendingMove)
       throw savedDataMissing(instance);
+    await requireSpace(
+      limaHome,
+      (fresh ? 2 : 1) * 1024 ** 3,
+      'to run its private computer',
+      options.inspectDisk,
+    );
     if (fresh) {
       progress.step = 'create';
       status('preparing', 'Preparing your private computer…');
@@ -304,6 +313,7 @@ async function prepare(options, onComputerStart, progress = {}) {
       await stopComputer(instance, { force: true });
       await removePath(instance);
     }
+    const { bytes } = old || !fresh ? await virtualDisk(old ?? disk) : { bytes: 0 };
     const config = {
       ...guestConfiguration({
         assets,
@@ -314,8 +324,10 @@ async function prepare(options, onComputerStart, progress = {}) {
           : Math.max(3, Math.min(6, Math.floor(totalmem() / 1024 ** 3 / 2))),
         cpus: Math.max(2, Math.min(4, hostCpus().length)),
       }),
+      disk: `${Math.max(64, Math.ceil(bytes / 1024 ** 3)) + growth}GiB`,
       ...(old && { additionalDisks: [{ name: 'rescue', format: false }] }),
     };
+    growth = 0;
     const vmConfigPath = join(instance, 'lima.yaml');
     const running = (await computerProcesses(instance)).some(({ agent }) => agent);
     const current = await readFile(vmConfigPath, 'utf8').catch(() => undefined);
@@ -526,6 +538,16 @@ async function prepare(options, onComputerStart, progress = {}) {
     stopGuest,
     mayRestart: (error) => !(writable && error.code === 'NOD_COMPUTER_BOOT_STALLED'),
     repairs: [
+      {
+        name: 'disk-grow',
+        when: (error) => repairable(error, signal) && guestFull(error) && !grown.has(limaHome),
+        run: async () => {
+          await repairSpace(6 * 1024 ** 3);
+          grown.add(limaHome);
+          await stopGuest();
+          growth = 16;
+        },
+      },
       {
         name: 'volume-rescue',
         when: (error) =>

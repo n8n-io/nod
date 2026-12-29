@@ -4497,6 +4497,88 @@ test('a disk that a full drive left read-only boots again after one change to it
   });
 });
 
+test('the private computer starts only when the host has room for it', async (t) => {
+  const { requireSpace } = await import('../runtime/assets.mjs');
+  const { ownerAction } = await import('../../src/shared/failures.mjs');
+  const gigabyte = 1024 ** 3;
+  let free = gigabyte;
+  const inspect = async () => ({ bavail: free, bsize: 1 });
+  await requireSpace('/synthetic', gigabyte, 'to run', inspect);
+  await assert.rejects(requireSpace('/synthetic', 2 * gigabyte, 'to run', inspect), (error) => {
+    assert.equal(ownerAction(error), 'free-space');
+    return true;
+  });
+  const fixture = await computerFixture(t);
+  const { instance, disk } = await fixture.establish();
+  fixture.machine.space = async (...args) => requireSpace(...args.slice(0, 3), inspect);
+  fixture.machine.session = { rescued: new Set(), spaceNeeded: new Map() };
+  fixture.machine.stalls = 9;
+  await assert.rejects(fixture.open(), { code: 'RUNTIME_DISK_SPACE' });
+  assert.deepEqual(fixture.machine.calls, ['start', 'kill', 'start']);
+  assert.equal(await readFile(join(instance, 'disk'), 'utf8'), disk);
+  fixture.machine.calls = [];
+  await assert.rejects(fixture.open(), { code: 'RUNTIME_DISK_SPACE' });
+  assert.deepEqual(fixture.machine.calls, []);
+  free = 100 * gigabyte;
+  Object.assign(fixture.machine, { stalls: 2, running: undefined });
+  assert.ok((await fixture.open()).notice);
+  fixture.machine.running = undefined;
+  fixture.machine.calls = [];
+  free = 0;
+  await assert.rejects(fixture.open(), { code: 'RUNTIME_DISK_SPACE' });
+  assert.deepEqual(fixture.machine.calls, []);
+});
+
+test('a private computer whose own disk is full gets a larger one, or a new computer, never an endless reload', async (t) => {
+  const { requireSpace } = await import('../runtime/assets.mjs');
+  const gigabyte = 1024 ** 3;
+  for (const [name, room, enough] of [
+    ['more room helps', 10, (bytes) => bytes >= 80 * gigabyte],
+    ['only a new computer helps', 100, (bytes, moved) => moved && bytes >= 80 * gigabyte],
+    ['no room on this computer', 4, () => false],
+  ])
+    await t.test(name, async (t) => {
+      const fixture = await computerFixture(t);
+      const { machine } = fixture;
+      const { folder } = await fixture.establish();
+      let free = room * gigabyte;
+      machine.space = async (...args) =>
+        requireSpace(...args.slice(0, 3), async () => ({ bavail: free, bsize: 1 }));
+      machine.session = { rescued: new Set(), grown: new Set(), spaceNeeded: new Map() };
+      machine.finish = async () => {
+        if (!enough(machine.bytes, (await fixture.state()).keptPaths?.length))
+          throw Object.assign(new Error('Synthetic load'), {
+            exitCode: 1,
+            details: 'write /var/lib/docker/tmp/layer: no space left on device',
+          });
+      };
+      if (room === 4) {
+        for (let start = 0; start < 2; start++) {
+          machine.calls = [];
+          await assert.rejects(fixture.open(), (error) => {
+            assert.equal(ownerAction(error), 'free-space');
+            assert.equal(error.freeBytes, free);
+            return true;
+          });
+          assert.deepEqual(machine.calls, start ? [] : ['start', 'start']);
+        }
+        free = 100 * gigabyte;
+        machine.finish = undefined;
+        machine.running = undefined;
+        assert.equal(await fixture.open(), 'ready');
+        return;
+      }
+      const opened = await fixture.open();
+      assert.equal(machine.bytes, 80 * gigabyte);
+      const moved = name === 'only a new computer helps';
+      assert.equal(opened === 'ready', !moved);
+      assert.equal((await readdir(folder)).length, moved ? 2 : 1);
+      machine.running = undefined;
+      assert.equal(await fixture.open(), 'ready');
+      assert.equal(machine.bytes, 80 * gigabyte);
+    });
+});
+
 test('Linux guests run under QEMU for the host architecture with only the read-only asset mount', async () => {
   const { guestConfiguration } = await import('../runtime/guest-config.mjs');
   for (const [hostArch, guestArch] of [

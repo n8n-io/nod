@@ -89,7 +89,6 @@ export function guestConfiguration({
     images: [{ location: `${assets}/guest.img`, arch, digest: `sha256:${imageDigest}` }],
     cpus,
     memory: typeof memory === 'string' ? memory : `${memory}GiB`,
-    disk: '24GiB',
     mountType: platform === 'linux' ? '9p' : 'virtiofs',
     mounts: [{ location: assets, mountPoint: '/opt/nod-assets', writable: false }],
     user: { name: 'nod', uid: 1000, home: '/home/nod', shell: '/bin/bash' },

@@ -162,11 +162,17 @@ On macOS, unlock your Mac keychain, then quit and reopen Nod. On Windows, sign i
 
 ### Not enough free space to install the runtime
 
-On a Mac, the message says how much free space Nod needs and how much more to free. Nod needs room for the extracted runtime plus 512 MiB. Free that space, then retry. Your conversations and settings are kept.
+On a Mac, the message says how much free space Nod needs and how much more to free. Nod needs room for the extracted runtime plus 512 MiB. Free that space, and Nod continues by itself. Your conversations and settings are kept.
 
 On Windows, allow at least 20 GB. The message names the drive, how much free space Nod needs there and how much is free. Free that space, and Nod continues by itself. For a new private computer, you can also select **Choose folder** to use another drive.
 
 A private computer that already exists needs more space only when an update brings new container images. Nod checks the drive that holds the computer and counts the unused space inside the computer's disk.
+
+On a Mac or Linux, Nod also checks your drive before it loads a container image into the private computer (`RUNTIME_DISK_SPACE`). The message says how much space to free. Nod continues by itself once there is room.
+
+### The disk inside the private computer is full
+
+The private computer has its own disk. If it fills up, Nod removes the container images it no longer needs and rebuilds the rest. Your files stay. If there is still no room, Nod on a Mac or Linux makes that disk 16 GB larger, or moves your files to a new private computer. This needs at least 6 GB of free space on your drive, and more if you have many files to move. If there is less, Nod says how much it needs and continues by itself once you have freed it. If Nod still shows `NOD_GUEST_STORAGE_FULL`, [report a bug](#report-a-bug-with-a-diagnostic-report) before you select **Reset private computer…**, because a reset deletes your workspace files, installed tools and browser profiles.
 
 ### Setup fails or stops partway
 
