@@ -9,6 +9,5 @@ export function setPaymentEntry(next: ComponentType<PaymentEntryProps>) {
 }
 
 export function paymentEntry() {
-  if (!view) throw new Error('The payment page was not handed to the private entry.');
   return view;
 }

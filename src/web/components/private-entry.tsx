@@ -21,7 +21,8 @@ const VaultItemForm = lazy(() =>
 );
 
 function Payment(props: PaymentEntryProps) {
-  return createElement(paymentEntry(), props);
+  const view = paymentEntry();
+  return view ? createElement(view, props) : null;
 }
 
 type Entry = { kind: 'payment' | 'card'; id: string; path: string; serial: number };
@@ -48,7 +49,7 @@ function privateRequest(href: string) {
     /^\/payments\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/?$/i.exec(
       url.pathname,
     );
-  return payment
+  return payment && paymentEntry()
     ? { kind: 'payment' as const, id: payment[1], path: `/payments/${payment[1]}` }
     : null;
 }
