@@ -3185,6 +3185,33 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
       [other.text, add.text],
     );
   });
+  for (const merge of ['restate', 'repair', 'edit after merge']) {
+    await t.test('Bring back rejects replay after ' + merge, async () => {
+      const service = await corrected();
+      await service.restore(previous);
+      if (merge === 'repair') {
+        await service.edit((tree) => {
+          tree.entries.push({ ...original, slug: 'duplicate', origin: 'inferred' });
+          repair(tree, new Date(when));
+        });
+      } else {
+        const note = { area: 'preferences', slug: 'calls' };
+        await service.restate([{ ...note, text: 'Prefers calls.' }]);
+        await service.restate([{ ...note, text: original.text }]);
+      }
+      if (merge === 'edit after merge') await service.change(previous.path, { text: 'Email me.' });
+      const before = await service.load();
+      const replacement = archiveView(before).find((item) => item.text === add.text);
+      assert.equal(replacement?.recovery, 'copy');
+      await repeat(ids[1], service);
+      assert.deepEqual(await service.load(), before);
+      await repeat(ids[2], service);
+      assert.deepEqual(
+        (await service.load()).entries.map((item) => item.text),
+        [other.text, add.text],
+      );
+    });
+  }
   await t.test('a new supporting message counts even when the old one is also cited', async () => {
     const service = await corrected();
     const { area, slug, text } = original;

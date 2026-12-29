@@ -236,6 +236,33 @@ export const slugFor = (tree: Tree, target: Area, text: string) =>
 export const areaEntries = (tree: Tree, target: Area) =>
   tree.entries.filter((entry) => entry.area === target);
 
+export function replacedBy(item: Archived, next: Entry) {
+  const revision = item.successor ?? item.forgetWith;
+  return revision ? revision === next.revision : item.by === pathOf(next);
+}
+
+export function versionHistory(tree: Tree, entry: Entry, purpose: 'forget' | 'replay') {
+  const versions = new Set<Entry>([entry]);
+  if (purpose === 'forget' && !entry.revision) {
+    for (const item of tree.archive)
+      if (
+        !item.revision &&
+        !item.successor &&
+        !item.forgetWith &&
+        !item.by &&
+        pathOf(item) === pathOf(entry)
+      )
+        versions.add(item);
+  }
+  for (const version of versions) {
+    for (const item of tree.archive) {
+      if (purpose === 'replay' && !item.successor && !item.forgetWith) continue;
+      if (replacedBy(item, version)) versions.add(item);
+    }
+  }
+  return versions;
+}
+
 export function archiveRecovery(tree: Tree) {
   const revisions = new Map<string, Entry | Archived | undefined>();
   for (const note of [...tree.entries, ...tree.archive]) {

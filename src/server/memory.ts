@@ -27,13 +27,14 @@ import {
   path,
   pathOf,
   render,
+  replacedBy,
   same,
   sameKey,
   slug,
   slugFor,
   unsafe,
   view as memoryView,
-  type Archived,
+  versionHistory,
   type Area,
   type Entry,
   type Tree,
@@ -81,11 +82,6 @@ function archivedNote(tree: Tree, input: z.infer<typeof archivedInput>) {
   if (!item) fail('This note is no longer in the archive.', 404);
   if (ambiguous) fail('More than one archived version matches this note.', 409);
   return item;
-}
-
-function replacedBy(item: Archived, next: Entry) {
-  const revision = item.successor ?? item.forgetWith;
-  return revision ? revision === next.revision : item.by === pathOf(next);
 }
 
 export async function importMemoryFile(store: PrivateObjectStore, directory: string) {
@@ -301,20 +297,7 @@ export function createMemoryService(options: {
           fail('The note changed. Review it before asking again.', 409);
         const entry = locate(tree, target) ?? tree.archive.find((item) => pathOf(item) === target);
         if (!entry) fail('This note is no longer in memory.', 404);
-        const versions = new Set<Entry>([entry]);
-        if (!entry.revision) {
-          for (const item of tree.archive)
-            if (
-              !item.revision &&
-              !item.successor &&
-              !item.forgetWith &&
-              !item.by &&
-              pathOf(item) === target
-            )
-              versions.add(item);
-        }
-        for (const version of versions)
-          for (const item of tree.archive) if (replacedBy(item, version)) versions.add(item);
+        const versions = versionHistory(tree, entry, 'forget');
         tree.archive = tree.archive.filter((item) => !versions.has(item));
         tree.entries = tree.entries.filter((item) => item !== entry);
         return { ok: true };

@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   archive,
-  archiveRecovery,
   area,
   areaEntries,
   fits,
@@ -16,6 +15,7 @@ import {
   same,
   slugFor,
   unsafe,
+  versionHistory,
   type Entry,
   type Tree,
 } from './memory-tree.ts';
@@ -100,9 +100,8 @@ export function applyOps(
       const entry = locate(tree, previous);
       if (!entry || previous === target) continue;
       if (entry.revision) {
-        const recover = archiveRecovery(tree);
-        const history = tree.archive.flatMap((item) =>
-          item.corrections && recover(item).successor === entry ? item.corrections : [],
+        const history = [...versionHistory(tree, entry, 'replay')].flatMap((item) =>
+          item !== entry && item.corrections ? item.corrections : [],
         );
         if (!fresh(history)) return false;
       }
