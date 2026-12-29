@@ -37,7 +37,7 @@ import { describeModelFailure, modelFailureAlternative } from '../../../shared/m
 import { ModelFailureCard, type ModelRecovery } from '../model-failure';
 import { LiveLine } from '../live-line';
 import { reactionEmoji } from '../../../shared/emoji';
-import { usePresentations } from '../../hooks/use-presentations';
+import { usePresentations } from '../use-presentations';
 import { Button } from '../../ui/button';
 import { Loading } from '../../ui/loading';
 import { Notice } from '../../ui/notice';

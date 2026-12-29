@@ -31,7 +31,6 @@ import {
   scheduleWeekDays,
   type ScheduleFrequency,
 } from '../lib/schedules';
-import '../pages/plan-controls.css';
 import './plan-controls.css';
 
 async function patchSchedule(id: string, body: Record<string, unknown>) {

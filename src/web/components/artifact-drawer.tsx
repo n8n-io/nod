@@ -43,7 +43,7 @@ import { SharedMessageCard } from './shared-message-card';
 import { AudioPlayer, StickerPlayer } from './media-players';
 import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analytics';
 import { AttachmentVideo } from './attachment-video';
-import { usePresentations } from '../hooks/use-presentations';
+import { usePresentations } from './use-presentations';
 import './artifact-drawer.css';
 
 const viewModes = [

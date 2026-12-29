@@ -35,7 +35,7 @@ import { appPages } from '../../../shared/app-links';
 import { choiceAnswerText } from '../../../shared/answer-text';
 import type { QuestionAnswer } from '../../../shared/answer-choices';
 import { integrationServices } from '../../../shared/integrations';
-import { usePresentations } from '../../hooks/use-presentations';
+import { usePresentations } from '../../components/use-presentations';
 import { ChatTools } from './chat-tools';
 import { Composer, type ComposerHandle, type ComposerSendResult } from './composer';
 import type { Bot } from '../../lib/bots';

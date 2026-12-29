@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from 'react';
 
-type Presentations = typeof import('../components/message-presentation');
+type Presentations = typeof import('./message-presentation');
 let loaded: Presentations | null | undefined;
 let pending: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  pending ??= import('../components/message-presentation')
+  pending ??= import('./message-presentation')
     .then(
       (module) => {
         loaded = module;
