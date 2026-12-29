@@ -6886,38 +6886,90 @@ describe('memory evidence resend through the runtime', () => {
   });
 });
 
-test('ownerContext reports computer use independently of localFiles availability', async () => {
-  const { ownerContext } = await import('../src/runtime/prompt.ts');
-  const base = {
-    threadId: 't',
-    sessionId: 's',
-    turnId: 'u',
-    prompt: '',
-    history: [],
-    workspacePath: '/tmp',
-    signal: new AbortController().signal,
-    attachments: [],
-    emit: async () => {},
-    reply: async () => {},
-    delta: () => {},
-    publish: async () => ({ id: '', name: '', mimeType: 'text/plain', size: 0, url: '' }),
-    requestCredential: async () => ({ handoff: true as const }),
-    integration: async () => ({}),
-    manage: async () => ({}),
+test('desktop tools and both owner contexts follow the work origin and helper role', async () => {
+  const capabilities = {
+    files: 'localFiles',
+    computer: 'computerUse',
+    chrome: 'chromeBrowser',
+  } as const;
+  const all = Object.keys(capabilities);
+  const scheduled = { background: true, scheduledRun: true };
+  const task = {
+    background: true,
+    taskContext: {
+      id: randomUUID(),
+      title: 'Owner task',
+      brief: 'Check files',
+      doneWhen: 'Checked',
+      revision: 1,
+    },
   };
-  const computerOnly = ownerContext({ ...base, computerUse: true });
-  assert.match(computerOnly, /use apps on it with the computer tool/);
-  assert.doesNotMatch(computerOnly, /cannot reach the owner's computer/);
-  const computerOffOnly = ownerContext({ ...base, computerUseOff: true });
-  assert.match(computerOffOnly, /Settings → Computer use/);
-  assert.doesNotMatch(computerOffOnly, /cannot reach the owner's computer/);
-  const neither = ownerContext(base);
-  assert.match(neither, /cannot reach the owner's computer/);
-  const both = ownerContext({ ...base, localFiles: true, computerUse: true });
-  assert.match(
-    both,
-    /work with files on the owner's computer.*use apps on it with the computer tool/,
-  );
+  const modes: [Partial<RuntimeContext>, string[]][] = [
+    [{}, all],
+    [task, all],
+    [{ ...task, automatic: true, resumed: true }, all],
+    [{ ...scheduled, automatic: true, scheduleCache: 'long' }, ['files', 'computer']],
+    [{ ...scheduled, automatic: false, resumed: true }, ['files', 'computer']],
+    [{ background: true, automatic: true }, []],
+    [
+      {
+        background: true,
+        proactivity: {
+          instructions: 'Check synthetic sources.',
+          issues: [],
+          sources: [],
+          read: async () => ({}),
+          update: async () => ({}),
+        },
+      },
+      [],
+    ],
+  ];
+  for (const [mode, allowed] of modes) {
+    const capture = async (devices: Partial<RuntimeContext>) => {
+      const sessions: AgentSessionOptions[] = [];
+      await fixture(
+        async (tools, emit, options) => {
+          sessions.push(options);
+          if (!options.parentRunId && !mode.proactivity)
+            await call(tools, 'delegate', { title: 'Check', instruction: 'Read the fixture.' });
+          emit({
+            type: 'final',
+            text: mode.background && !mode.taskContext ? 'NO_REPLY' : 'Checked the fixture.',
+          });
+        },
+        { runtimeHost: 'desktop', ...mode, ...devices },
+      );
+      assert.equal(sessions.length, mode.proactivity ? 1 : 2);
+      return sessions;
+    };
+    const baseline = await capture({});
+    for (const [name, flag] of Object.entries(capabilities)) {
+      const sessions = await capture({ [flag]: true });
+      for (const [index, session] of sessions.entries()) {
+        const expected = allowed.includes(name) && (index === 0 || name === 'files');
+        assert.equal(
+          session.tools.some((tool) => tool.name === name),
+          expected,
+          name,
+        );
+        if (name === 'chrome') {
+          for (const prompt of [session, session.compactInstructions!])
+            assert.equal(
+              /\bchrome\b/.test(prompt.systemPrompt + '\n' + prompt.ownerContext),
+              expected,
+            );
+        }
+        const initial = baseline[index]!;
+        assert.equal(session.ownerContext !== initial.ownerContext, expected, name);
+        assert.equal(
+          session.compactInstructions?.ownerContext !== initial.compactInstructions?.ownerContext,
+          expected,
+          name,
+        );
+      }
+    }
+  }
 });
 
 test('apps passes an action name in upper case and keeps local and Chrome names out in any case', async () => {
@@ -6926,18 +6978,8 @@ test('apps passes an action name in upper case and keeps local and Chrome names 
     async (tools) => {
       const apps = tools.get('apps')!;
       await apps.execute({ action: 'googlecalendar_List_events', args: {} });
-      await assert.rejects(
-        apps.execute({ action: 'chrome_click', args: {} }),
-        /Use the chrome tool/,
-      );
-      await assert.rejects(
-        apps.execute({ action: 'Computer_press', args: {} }),
-        /Use the computer tool/,
-      );
-      await assert.rejects(
-        apps.execute({ action: 'local_files_read', args: {} }),
-        /Use the files tool/,
-      );
+      for (const action of ['chrome_click', 'Computer_press', 'local_files_read'])
+        await assert.rejects(apps.execute({ action, args: {} }));
     },
     {
       integration: async (action) => {

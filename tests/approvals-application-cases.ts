@@ -196,6 +196,9 @@ export const approvalCases = inParts(
     const smallReplies: object[] = [];
     const executedApps: string[] = [];
     const draftReadArgs: Array<Record<string, unknown>> = [];
+    const sendArgs: Array<Record<string, unknown>> = [];
+    const fetchArgs: Array<Record<string, unknown>> = [];
+    let fetchReview: ((args: Record<string, unknown>, rules: unknown) => unknown) | undefined;
     const workspaceDispatches: string[] = [];
     let workspaceReview: ((input: object) => Promise<unknown>) | undefined;
     const uploads: string[] = [];
@@ -224,7 +227,11 @@ export const approvalCases = inParts(
     let sourceReads = 0;
     let toolSearch: Record<string, unknown> | undefined;
     const readOnlyActions = new Set<string>();
-    const readOnlySeenSchemas: Array<{ action: string; schema: Record<string, unknown> }> = [];
+    const readOnlySeenSchemas: Array<{
+      action: string;
+      schema: Record<string, unknown>;
+      varies?: string;
+    }> = [];
     let appOutage = false;
     let connectionWait: IntegrationBackoff | undefined;
     let identityFailure: Error | undefined;
@@ -248,6 +255,7 @@ export const approvalCases = inParts(
     let workflowUpdate: { workflowId: string; threshold: number } | undefined;
     const repeatChecks: Record<string, unknown>[] = [];
     const prompts = new Map<string, string>();
+    const fileToolAvailable = new Map<string, boolean>();
     const runtimeCommands = new Map<string, AgentSessionOptions['runTool']>();
     const advertisedMcp = new Map<string, string>();
     const opened: Array<{ turnId: string; model?: string; helper: boolean }> = [];
@@ -275,7 +283,7 @@ export const approvalCases = inParts(
     const fixtureCurator: MemoryCurator = {
       id: 'fixture',
       configured: true,
-      curate: async ({ task, input, instructions, responseSchema }, _signal, report) => {
+      curate: async ({ task, input, instructions, responseSchema, varies }, _signal, report) => {
         curatedInputs.push(JSON.stringify(input));
         if (task === 'review' && Object(input).action?.name === 'GOOGLECALENDAR_EVENTS_GET')
           await calendarReadReview?.();
@@ -372,7 +380,10 @@ export const approvalCases = inParts(
           readOnlySeenSchemas.push({
             action: String(actionSpec.name ?? ''),
             schema: actionSpec.schema ?? {},
+            varies,
           });
+          if (actionSpec.name === 'GMAIL_FETCH_EMAILS' && fetchReview)
+            return fetchReview(Object(input.action).arguments, Object(input).userRules);
           return { readOnly: readOnlyActions.has(String(actionSpec.name)) };
         }
         if (
@@ -452,6 +463,10 @@ export const approvalCases = inParts(
         agent: {
           async open(options) {
             runtimeCommands.set(options.turnId, options.runTool);
+            fileToolAvailable.set(
+              options.turnId,
+              options.tools.some((tool) => tool.name === 'files'),
+            );
             for (const tool of options.tools)
               if (tool.name.startsWith('mcp__')) advertisedMcp.set(tool.name, tool.description);
             opened.push({
@@ -809,6 +824,8 @@ export const approvalCases = inParts(
             session.execute = async (...input) => {
               executedApps.push(input[0]);
               if (input[0] === 'GMAIL_GET_DRAFT') draftReadArgs.push({ ...input[1] });
+              if (input[0] === 'GMAIL_SEND_EMAIL') sendArgs.push({ ...input[1] });
+              if (input[0] === 'GMAIL_FETCH_EMAILS') fetchArgs.push({ ...input[1] });
               if (appRefusal && (!appRefusal.draft || appRefusal.draft === input[1]?.draft_id))
                 throw Object.assign(
                   new Error(
@@ -1794,6 +1811,53 @@ export const approvalCases = inParts(
           const again = await click(clickCard.id);
           assert.equal(again.statusCode, 409, again.body);
           assert.equal(sends(), 1);
+        },
+      );
+
+      await inPart(
+        'a reviewer citing the consumed Yes cannot authorize a different email recipient',
+        async (t) => {
+          const action = 'GMAIL_SEND_EMAIL';
+          const original = {
+            recipient_email: 'first@example.test',
+            subject: 'Synthetic report',
+            body: 'Synthetic figures.',
+          };
+          const changed = { ...original, recipient_email: 'second@example.test' };
+          const before = sendArgs.length;
+          const held = await propose(action, original, 'apps');
+          const [first] = await approvalsFor(held);
+          assert.equal(first.status, 'pending');
+          assert.equal(sendArgs.length, before);
+          t.after(() => {
+            repeatAfterConfirm = undefined;
+            cleared.delete(changed.recipient_email);
+          });
+          cleared.add(changed.recipient_email);
+          repeatAfterConfirm = { action, args: changed };
+          const confirm = async (replyToMessageId: string) => {
+            const yes = await request('POST', '/api/messages', {
+              text: 'Yes',
+              replyToMessageId,
+              clientMessageId: randomUUID(),
+            });
+            assert.equal(yes.statusCode, 200, yes.body);
+            await waitFor(yes.json().turnId, 'waiting|succeeded');
+            return yes.json().turnId as string;
+          };
+          const resumed = await confirm(first.confirmation_message_id);
+          assert.equal((await approvalsFor(held))[0].status, 'completed');
+          assert.deepEqual(sendArgs.slice(before), [original]);
+          const cards = await approvalsFor(resumed);
+          assert.equal(cards.length, 1);
+          const [second] = cards;
+          assert.equal(second.status, 'pending');
+          assert.equal(second.action, action);
+          assert.deepEqual(second.args, { ...changed, connectionId: first.args.connectionId });
+          assert.equal(second.details.trustCheck.rejection, 'not_authorizable');
+          await confirm(second.confirmation_message_id);
+          assert.equal((await approvalsFor(resumed))[0].status, 'completed');
+          assert.deepEqual(sendArgs.slice(before), [original, changed]);
         },
       );
 
@@ -3470,6 +3534,7 @@ export const approvalCases = inParts(
                 );
                 assert.ok(seen && Object.keys(seen.schema).length > 0);
                 assert.equal(seen.schema.description, 'Read one Gmail draft by ID.');
+                assert.equal(seen.varies, 'action.arguments');
               },
             );
 
@@ -3724,7 +3789,15 @@ export const approvalCases = inParts(
                   inputSchema: schema('recipient_email'),
                 },
               };
-              readOnlyActions.add('GMAIL_FETCH_EMAILS');
+              const rule = 'Ask before searching sent mail.';
+              const reviewed = new Set<unknown>();
+              const fetched = fetchArgs.length;
+              fetchReview = ({ query, connectionId }, rules) => {
+                if (connectionId !== connection.id || rules !== rule) return { readOnly: false };
+                reviewed.add(query);
+                if (query === 'in:drafts') return { readOnly: 'true' };
+                return { readOnly: query === 'invoice' || query === 'indexed' };
+              };
               const writes = integrationFixture.writes.length;
               const executed = executedApps.length;
               const read = async (args: Record<string, unknown>) => {
@@ -3752,11 +3825,10 @@ export const approvalCases = inParts(
                   : turn.error;
               };
               try {
-                await application.triage.updatePreferences({ proactivePaused: false });
-                assert.match(
-                  await read({ tool: 'GMAIL_FETCH_EMAILS', args: { query: 'invoice' } }),
-                  /Search this source/,
-                );
+                await application.triage.updatePreferences({ proactivePaused: false, rules: rule });
+                const fetchEmails = (query: string) =>
+                  read({ tool: 'GMAIL_FETCH_EMAILS', args: { query } });
+                assert.match(await fetchEmails('invoice'), /Search this source/);
                 assert.match(await read({ query: 'email' }), /GMAIL_SEND_EMAIL/);
                 assert.match(
                   await read({
@@ -3766,8 +3838,18 @@ export const approvalCases = inParts(
                   /not a read/,
                 );
                 assert.equal(executedApps.length, executed);
-                await read({ tool: 'GMAIL_FETCH_EMAILS', args: { query: 'invoice' } });
-                assert.deepEqual(executedApps.slice(executed), ['GMAIL_FETCH_EMAILS']);
+                await fetchEmails('invoice');
+                await fetchEmails('invoice');
+                assert.deepEqual(fetchArgs.slice(fetched), [
+                  { query: 'invoice' },
+                  { query: 'invoice' },
+                ]);
+                const afterReads = executedApps.length;
+                for (const query of ['in:sent', 'in:drafts']) {
+                  assert.match(await fetchEmails(query), /not a read/);
+                  assert.ok(reviewed.has(query));
+                }
+                assert.equal(executedApps.length, afterReads);
                 assert.equal(integrationFixture.writes.length, writes);
                 assert.equal(
                   (
@@ -3792,17 +3874,15 @@ export const approvalCases = inParts(
                 };
                 assert.match(await read({ query: 'email' }), /GMAIL_FETCH_EMAILS/);
                 const beforeLookup = executedApps.length;
-                assert.match(
-                  await read({ tool: 'GMAIL_FETCH_EMAILS', args: { query: 'indexed' } }),
-                  /Search this source/,
-                );
+                assert.match(await fetchEmails('indexed'), /Search this source/);
                 assert.equal(executedApps.length, beforeLookup);
                 await read({ query: 'GMAIL_FETCH_EMAILS' });
-                await read({ tool: 'GMAIL_FETCH_EMAILS', args: { query: 'indexed' } });
+                await fetchEmails('indexed');
+                assert.deepEqual(fetchArgs.at(-1), { query: 'indexed' });
                 assert.deepEqual(executedApps.slice(beforeLookup), ['GMAIL_FETCH_EMAILS']);
               } finally {
                 toolSearch = undefined;
-                readOnlyActions.clear();
+                fetchReview = undefined;
                 await application.triage.updatePreferences(previous);
               }
             },
@@ -7476,14 +7556,9 @@ export const approvalCases = inParts(
           await writeFile(join(folder, 'contract.txt'), 'Synthetic contract');
           const text = (id: string) => JSON.stringify(results.get(id));
           const eventPrompt = `Synthetic event ${randomUUID()}`;
-          plans.set(eventPrompt, { tool: 'files', action: 'list', args: { path: folder } });
           const event = await enqueueTurn(eventPrompt, { source: 'event', background: true });
-          await waitFor(event, 'succeeded|failed');
-          assert.match(
-            text(event) ??
-              (await pool.query('SELECT error FROM turns WHERE id=$1', [event])).rows[0].error,
-            /work the owner started/,
-          );
+          await waitFor(event, 'succeeded');
+          assert.equal(fileToolAvailable.get(event), false);
           assert.deepEqual(await approvalsFor(event), []);
           const observer = await enqueueTurn(`Synthetic observer ${randomUUID()}`, {
             source: 'event',
@@ -7492,19 +7567,15 @@ export const approvalCases = inParts(
           });
           await waitFor(observer, 'succeeded|failed');
           const taskPrompt = `Synthetic observer task ${randomUUID()}`;
-          plans.set(taskPrompt, { tool: 'files', action: 'list', args: { path: folder } });
           const task = await enqueueTurn(taskPrompt, {
             source: 'task',
             background: true,
             parentTurnId: observer,
             proactive: false,
           });
-          await waitFor(task, 'succeeded|failed');
-          assert.match(
-            text(task) ??
-              (await pool.query('SELECT error FROM turns WHERE id=$1', [task])).rows[0].error,
-            /work the owner started/,
-          );
+          await waitFor(task, 'succeeded');
+          assert.equal(fileToolAvailable.get(task), false);
+          assert.deepEqual(await approvalsFor(task), []);
           const readText = `Summarize contract.txt ${randomUUID()}`;
           assert.equal((await request('GET', '/api/preferences')).json().localFilesEnabled, false);
           const opening = await propose(
@@ -7580,6 +7651,7 @@ export const approvalCases = inParts(
             return turnId;
           }, pool);
           await waitFor(scheduled, 'waiting|succeeded');
+          assert.equal(fileToolAvailable.get(scheduled), true);
           assert.doesNotMatch(text(scheduled), /work the owner started/);
           const keepText = `Never touch the sorted folder ${randomUUID()}`;
           const keptOut = await propose(

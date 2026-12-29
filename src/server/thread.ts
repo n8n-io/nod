@@ -90,6 +90,8 @@ import {
 import { attachmentKind } from '../shared/attachment-kind.ts';
 import { inlineAppResult, noMailCheck, type MailCheck } from './integration-result.ts';
 import { saveIntegrationFiles } from './integration-files.ts';
+import { IntegrationError } from './integration-connection.ts';
+import { assertStartedByOwner } from './owner-started.ts';
 import { spendingLimitReached, spendingLimitText } from './ledger.ts';
 import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames, type ModelSelection, type WorkKind } from '../shared/models.ts';
@@ -2445,6 +2447,45 @@ async function loadMessage(messageId: string | null) {
   };
 }
 
+async function deviceOrigin(
+  turn: {
+    id: string;
+    thread_id: string;
+    source: TurnSource;
+    message_id: string | null;
+    parent_turn_id: string | null;
+    proactive: boolean;
+  },
+  dependencies: ThreadDependencies,
+) {
+  if (
+    turn.proactive ||
+    !(dependencies.localFiles || dependencies.computerUse || dependencies.chromeBrowser)
+  )
+    return;
+  if (!turn.parent_turn_id && turn.source !== 'schedule')
+    return turn.source === 'user' && turn.message_id ? 'user' : undefined;
+  const root = await assertStartedByOwner(
+    pool,
+    ownerId,
+    { turnId: turn.id, threadId: turn.thread_id },
+    'This work cannot use personal device tools.',
+  ).catch((error: unknown) => {
+    if (error instanceof IntegrationError && error.statusCode === 403) return;
+    if (error instanceof Error && 'code' in error && error.code === 'owner_instruction_unavailable')
+      return;
+    throw error;
+  });
+  if (!root) return;
+  if (root === turn.id) return turn.source;
+  return (
+    await pool.query<{ source: string }>(
+      'SELECT source FROM turns WHERE id=$1 AND owner_id=$2 AND thread_id=$3',
+      [root, ownerId, turn.thread_id],
+    )
+  ).rows[0]?.source;
+}
+
 async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
   const threadId = turn.thread_id as string;
   const sourceMessageId: string | null = turn.message_id ?? null;
@@ -2463,6 +2504,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
     language,
     team,
     approvals,
+    origin,
   ] = await Promise.all([
     loadMessage(sourceMessageId),
     pool.query(
@@ -2533,6 +2575,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
          ORDER BY a.created_at DESC,a.id DESC LIMIT 10`,
       [ownerId, threadId, turn.bot_id ?? null],
     ),
+    deviceOrigin(turn, dependencies),
   ]);
   const preference = preferences.rows[0];
   const bot = team.rows.find((row) => row.id === turn.bot_id);
@@ -2593,13 +2636,13 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       conversationLanguage: language,
       ...(learnedSkills?.length ? { learnedSkills } : {}),
       ...(connectedApps ? { connectedApps } : {}),
-      ...(dependencies.localFiles ? { localFiles: true } : {}),
-      ...(dependencies.computerUse
+      ...(origin && dependencies.localFiles ? { localFiles: true } : {}),
+      ...(origin && dependencies.computerUse
         ? preference?.computer_use
           ? { computerUse: true }
           : { computerUseOff: true }
         : {}),
-      ...(dependencies.chromeBrowser
+      ...(origin === 'user' && dependencies.chromeBrowser
         ? preference?.chrome_browser
           ? { chromeBrowser: true }
           : { chromeBrowserOff: true }

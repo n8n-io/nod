@@ -3317,6 +3317,69 @@ test(
         },
       );
 
+      await t.test(
+        'personal device tools follow owner and schedule authority across turns',
+        async (t) => {
+          const { ownerEdit } = await import('../src/server/owner-instructions.ts');
+          const { localFiles, computerUse, chromeBrowser } = dependencies;
+          Object.assign(dependencies, { localFiles: true, computerUse: true, chromeBrowser: true });
+          const schedule = randomUUID();
+          const prompt = 'Synthetic desktop check';
+          t.after(async () => {
+            Object.assign(dependencies, { localFiles, computerUse, chromeBrowser });
+            await db.pool.query('DELETE FROM schedule_runs WHERE schedule_id=$1', [schedule]);
+            await db.pool.query('DELETE FROM schedules WHERE id=$1', [schedule]);
+          });
+          await db.pool.query(
+            "INSERT INTO schedules(id,owner_id,title,prompt,cron,time_zone) VALUES($1,$2,'Synthetic',$3,'*/3 * * * *','UTC')",
+            [schedule, ownerId, prompt],
+          );
+          const devices = async (id: string) => {
+            await waitFor(settled(id));
+            const context = ran(id)!;
+            return [
+              !!context.localFiles,
+              !!(context.computerUse || context.computerUseOff),
+              !!(context.chromeBrowser || context.chromeBrowserOff),
+            ];
+          };
+          const child = (parentTurnId: string, planned = false) =>
+            thread.enqueueTurn(prompt, {
+              source: 'resume',
+              ...(planned ? { sourceId: `task-check:${randomUUID()}:1` } : {}),
+              parentTurnId,
+              sessionId: parentTurnId,
+              background: true,
+            });
+          const owner = await thread.submitUserMessage(prompt);
+          assert.deepEqual(await devices(owner.turnId), [true, true, true]);
+          assert.deepEqual(await devices(await child(owner.turnId)), [true, true, true]);
+          const planned = await child(owner.turnId, true);
+          assert.deepEqual(await devices(planned), [true, true, true]);
+          assert.equal(ran(planned)?.automatic, true);
+          const event = await thread.enqueueTurn(prompt, { source: 'event' });
+          assert.deepEqual(await devices(event), [false, false, false]);
+          assert.deepEqual(await devices(await child(event)), [false, false, false]);
+          const unowned = await child(event, true);
+          assert.deepEqual(await devices(unowned), [false, false, false]);
+          for (const authority of [null, ownerEdit({ prompt })]) {
+            const id = await transaction(async (client) => {
+              const turn = await thread.enqueueTurn(prompt, { source: 'schedule', client });
+              await client.query(
+                "INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone,authority) VALUES($1,$2,$3,0,$4,'Synthetic',$5,now(),'UTC',$6)",
+                [randomUUID(), ownerId, schedule, randomUUID(), turn, authority],
+              );
+              return turn;
+            }, db.pool);
+            const expected = [!!authority, !!authority, false];
+            assert.deepEqual(await devices(id), expected);
+            assert.deepEqual(await devices(await child(id)), expected);
+            const scheduledCheck = await child(id, true);
+            assert.deepEqual(await devices(scheduledCheck), expected);
+          }
+        },
+      );
+
       await t.test('a scheduled turn continues when cache policy lookup fails', async (t) => {
         const previous = dependencies.scheduleCache;
         dependencies.scheduleCache = async () => {
