@@ -24,17 +24,7 @@ import {
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import {
-  access,
-  appendFile,
-  mkdir,
-  open,
-  readFile,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { access, appendFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { homedir, uptime } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -94,6 +84,7 @@ import {
 } from './login-item.mjs';
 import { createStartupFeedbackClient } from './feedback-client.mjs';
 import { createSystemAwake } from './system-awake.mjs';
+import { readState, setAside, writeState } from '../runtime/files.mjs';
 
 const certificatesFailure = trustSystemCertificates();
 
@@ -251,6 +242,12 @@ const settings = createSettingsStore(
   process.platform === 'darwin' && app.isPackaged && !testInstall
     ? createMacEncryption(safeStorage)
     : safeStorage,
+  process.platform,
+  () =>
+    void writeDiagnostic('Damaged settings replaced.', {
+      event: 'repair',
+      repair: 'settings-reset',
+    }).catch(() => {}),
 );
 const analyticsConfiguration = createDesktopAnalytics(join(profileRoot, 'analytics-id'), {
   packaged: app.isPackaged,
@@ -309,7 +306,6 @@ let computerState;
 let enginePreferencesReady = false;
 let preparing;
 let onboardingCompleted = false;
-let nativePreferencesPending = false;
 let guidedStartup = false;
 let quitting = false;
 let reopening = false;
@@ -434,8 +430,9 @@ let appPreferences = createAppPreferencesStore(join(profileRoot, 'preferences.js
   request: (path, options) => engineRequest(path, options),
   isReady: () => Boolean(engine) && enginePreferencesReady && !closingEngine && !quitting,
 });
+let localOwner;
 let chatReadCursors = createChatReadCursorStore(join(profileRoot, 'chat-read-cursors.json'), {
-  owner: async () => JSON.parse(await readFile(join(profileRoot, 'profile.json'), 'utf8')).ownerId,
+  owner: async () => localOwner,
 });
 
 const loggedFailures = new Set();
@@ -1218,9 +1215,8 @@ function synchronizeNotifications() {
     const badge = createUnreadBadge({
       initialCount: unreadBadge?.count,
       request: (path, options) => engineRequest(path, options),
-      readCursor: async (threadId) => cursors.get(owner ?? (await profileOwner()), threadId),
-      writeCursor: async (threadId, cursor) =>
-        cursors.set(owner ?? (await profileOwner()), threadId, cursor),
+      readCursor: (threadId) => cursors.get(owner ?? localOwner, threadId),
+      writeCursor: (threadId, cursor) => cursors.set(owner ?? localOwner, threadId, cursor),
       onCount: (count) => {
         if (unreadBadge === badge)
           app.dock?.setBadge(count ? (count >= 100 ? '99+' : String(count)) : '');
@@ -1905,13 +1901,11 @@ function showEngine({ focus = true } = {}) {
     if (resumeChatAfterFeedback === presentChat) resumeChatAfterFeedback = undefined;
     if (engineWindow === window) engineWindow = undefined;
   });
-  const destination = nativePreferencesPending
-    ? `${engineOrigin}/onboarding?preferences=required`
-    : welcomeNavigation
-      ? `${engineOrigin}/onboarding?welcome=complete`
-      : replayingProductOnboarding
-        ? `${engineOrigin}/onboarding?replay=1`
-        : engineOrigin;
+  const destination = welcomeNavigation
+    ? `${engineOrigin}/onboarding?welcome=complete`
+    : replayingProductOnboarding
+      ? `${engineOrigin}/onboarding?replay=1`
+      : engineOrigin;
   welcomeNavigation = false;
   replayingProductOnboarding = false;
   const loaded = openPage(window, destination, {
@@ -2130,49 +2124,52 @@ async function moveToTrash(child, { id, path }) {
     child.postMessage({ type: 'nod-trash-result', id, ...(error ? { error } : {}) });
 }
 
-async function profileOwner() {
+async function profileOwner(database) {
+  if (localOwner) return localOwner;
   const path = join(profileRoot, 'profile.json');
-  async function published() {
-    if (process.platform === 'win32') return;
-    const directory = await open(profileRoot, 'r');
-    try {
-      await directory.sync();
-    } finally {
-      await directory.close();
-    }
-  }
+  const saved = await readState(path, ({ ownerId }) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(ownerId),
+  ).catch((error) => ({ error }));
+  if (saved?.ownerId) return (localOwner = saved.ownerId);
+  const known = await database.owner();
+  if (!known && saved?.error) throw saved.error;
+  const ownerId = known ?? randomUUID();
   try {
-    const file = await open(path, 'r+');
-    try {
-      const value = JSON.parse(await file.readFile('utf8'));
-      if (
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.ownerId)
-      )
-        throw new Error('The local profile identity is invalid.');
-      await file.sync();
-      await published();
-      return value.ownerId;
-    } finally {
-      await file.close();
-    }
+    await setAside(path);
+    await writeState(path, { ownerId });
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    const ownerId = randomUUID();
-    const temporary = join(profileRoot, `.profile-${randomUUID()}`);
+    if (!known) throw error;
+    await writeDiagnostic(error.message, { error }).catch(() => {});
+  }
+  return (localOwner = ownerId);
+}
+
+async function vaultEnvironment(database, signal) {
+  for (;;) {
     try {
-      const file = await open(temporary, 'wx', 0o600);
-      try {
-        await file.writeFile(JSON.stringify({ ownerId }));
-        await file.sync();
-      } finally {
-        await file.close();
-      }
-      await rename(temporary, path);
-      await published();
-    } finally {
-      await rm(temporary, { force: true });
+      return await settings.environment({ sealed: () => database.sealed() });
+    } catch (error) {
+      if (error.code !== 'NOD_VAULT_KEY_LOST') throw error;
+      const parent = setupWindow && !setupWindow.isDestroyed() ? [setupWindow] : [];
+      const { response } = await Promise.race([
+        dialog.showMessageBox(...parent, {
+          type: 'warning',
+          message: 'Nod can’t read the key that protects your saved logins.',
+          detail:
+            'Your conversations, files and memories are safe. If you just refused access to your key store, choose Cancel, open Nod again and allow it.\n\nWith a new key, you connect your models, apps and channels again. Your saved logins and cards stay in the list, but you enter their secrets again.',
+          buttons: ['Try again', 'Create a new key', 'Cancel'],
+          defaultId: 0,
+          cancelId: 2,
+          noLink: true,
+          signal,
+        }),
+        new Promise((accept) =>
+          signal.addEventListener('abort', () => accept({ response: 2 }), { once: true }),
+        ),
+      ]);
+      if (signal.aborted || response === 2) throw error;
+      if (response === 1) await settings.replaceVaultKey();
     }
-    return ownerId;
   }
 }
 
@@ -3008,7 +3005,6 @@ async function saveRendererSettings(event, value) {
   }
   if (value.welcome?.usageData === false) deferAppOpening();
   if (value.welcome?.continued === false) captureStartupPath('local');
-  if (onboardingCompleted) nativePreferencesPending = false;
   const confirmNotifications = value.notifications === true && !preferences.notifications;
   applyPreferences(saved);
   if (confirmNotifications) showNotificationConfirmation();
@@ -3034,19 +3030,12 @@ async function reconcileLocalSetup(required = false) {
   const saved = await settings.get();
   if (quitting || engine !== activeEngine || remoteConnection)
     throw new Error(engineFailure || 'Local setup stopped before it could be checked.');
-  const preferencesComplete = saved.onboardingPreferenceStep === 'complete' || saved.launchAtLogin;
-  if (required && (!completed || !preferencesComplete))
-    throw new Error('Finish onboarding before continuing.');
-  if (completed && saved.launchAtLogin && saved.onboardingPreferenceStep !== 'complete')
+  if (required && !completed) throw new Error('Finish onboarding before continuing.');
+  if (completed && saved.onboardingPreferenceStep !== 'complete')
     await settings.save({ onboardingPreferenceStep: 'complete' });
   if (quitting || engine !== activeEngine || remoteConnection)
     throw new Error(engineFailure || 'Local setup stopped before it could be checked.');
-  onboardingCompleted = completed && preferencesComplete;
-  nativePreferencesPending = completed && !preferencesComplete;
-  if (nativePreferencesPending) {
-    welcomePassed = true;
-    welcomeNavigation = false;
-  }
+  onboardingCompleted = completed;
   updateReadinessNotice();
 }
 
@@ -3974,8 +3963,9 @@ async function startEngine({ database, signal }) {
   });
   await new Promise((accept) => setTimeout(accept, 50));
   if (quitting || signal.aborted) throw new Error('Nod is closing.');
-  const providerEnvironment = await settings.environment();
-  const owner = await profileOwner();
+  const providerEnvironment = await vaultEnvironment(database, signal);
+  if (quitting || signal.aborted) throw new Error('Nod is closing.');
+  const owner = await profileOwner(database);
   if (providerEnvironment.NOD_VAULT_KEY) knownSecrets.add(providerEnvironment.NOD_VAULT_KEY);
   knownSecrets.add(database.url);
   const { computerNames } = await import(

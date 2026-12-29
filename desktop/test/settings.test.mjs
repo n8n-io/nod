@@ -54,6 +54,7 @@ import { createMacEncryption } from '../main/mac-encryption.mjs';
 import { computerNames, replaceComputer, waitFor } from '../runtime/index.mjs';
 import { execute } from '../runtime/commands.mjs';
 import { failureReason, ownerAction, resettable } from '../../src/shared/failures.mjs';
+import { readState, setAside, writeState } from '../runtime/files.mjs';
 import { appOpenPath, appWindowPath } from '../main/app-links.mjs';
 import { trustSystemCertificates } from '../main/system-certificates.mjs';
 import { createStartupFeedbackClient } from '../main/feedback-client.mjs';
@@ -377,6 +378,8 @@ function syntheticDatabase(events = [], pendingMove = false) {
     moved: async () => {
       database.pendingMove = false;
     },
+    owner: async () => undefined,
+    sealed: async () => false,
     close: async () => events.push('database closed'),
   };
   return database;
@@ -827,7 +830,6 @@ async function runningDesktop(
     loginItemStatus = () => ({}),
     webPreferences = { quietHoursEnabled: false },
     createFiles = createArtifactFiles,
-    openFile = open,
     appendDiagnostic = appendFile,
     environment = {},
     platform = process.platform === 'win32' ? 'win32' : 'darwin',
@@ -1063,7 +1065,10 @@ async function runningDesktop(
               JSON.stringify({ nodBuild: buildMetadata }),
             )
           : readFile(file, ...args),
-    open: openFile,
+    open,
+    readState,
+    setAside,
+    writeState,
     rename,
     stat,
     writeFile,
@@ -3254,45 +3259,100 @@ test('native startup preserves saved metadata failures until retry without repla
   }
 });
 
-test('native owner identity survives interrupted durable publication without inventing another owner', async (t) => {
-  for (const failure of process.platform === 'win32' ? ['file'] : ['file', 'directory']) {
-    await t.test(failure, async (t) => {
-      let failing = true;
-      const f = await runningDesktop(
-        t,
-        async () => assert.fail('Identity persistence needs no network.'),
-        {
-          initialState: 'fresh',
-          openFile: async (path, flags, mode) => {
-            const file = await open(path, flags, mode);
-            return {
-              readFile: (...args) => file.readFile(...args),
-              writeFile: (...args) => file.writeFile(...args),
-              close: () => file.close(),
-              sync: async () => {
-                if (failing && (failure === 'file' ? flags === 'wx' : flags === 'r'))
-                  throw Object.assign(new Error('Synthetic persistence failure.'), { code: 'EIO' });
-                await file.sync();
-              },
-            };
-          },
-        },
-      );
+test('a lost or damaged owner identity is found again in the database and never replaced while it has data', async (t) => {
+  const saved = randomUUID();
+  const known = randomUUID();
+  const damaged = ['', '\0'.repeat(64), '{"ownerId":', JSON.stringify({ ownerId: 'synthetic' })];
+  for (const [name, contents, inDatabase, expected] of [
+    ['valid', JSON.stringify({ ownerId: saved }), known, saved],
+    ['missing', undefined, known, known],
+    ['missing on a new computer', undefined, undefined, undefined],
+    ['damaged on a new computer', damaged[0], undefined, undefined],
+    ...damaged.map((contents, index) => [`damaged ${index}`, contents, known, known]),
+  ])
+    await t.test(name, async (t) => {
+      const f = await runningDesktop(t, async () => assert.fail('No network is needed.'), {
+        initialState: 'fresh',
+      });
       await mkdir(f.profileRoot, { recursive: true });
       const path = join(f.profileRoot, 'profile.json');
-      await assert.rejects(f.profileOwner(), { code: 'EIO' });
-      let published;
-      if (failure === 'file') await assert.rejects(readFile(path), { code: 'ENOENT' });
-      else published = JSON.parse(await readFile(path, 'utf8')).ownerId;
-      assert.ok((await readdir(f.profileRoot)).every((name) => !name.startsWith('.profile-')));
-      failing = false;
-      const owner = await f.profileOwner();
-      if (published) assert.equal(owner, published);
+      if (contents !== undefined) await writeFile(path, contents);
+      if (!contents || expected !== saved) {
+        const unreachable = { owner: () => Promise.reject(new Error('Synthetic lost connection')) };
+        await assert.rejects(f.profileOwner(unreachable), /lost connection/);
+        if (contents === undefined) await assert.rejects(readFile(path), { code: 'ENOENT' });
+        else assert.equal(await readFile(path, 'utf8'), contents);
+      }
+      const owner = await f.profileOwner({ owner: async () => inDatabase });
+      if (expected) assert.equal(owner, expected);
       assert.equal(JSON.parse(await readFile(path, 'utf8')).ownerId, owner);
-      assert.equal(await f.profileOwner(), owner);
+      const kept = (await readdir(f.profileRoot)).filter((file) => file.includes('.damaged-'));
+      assert.deepEqual(
+        await Promise.all(kept.map((file) => readFile(join(f.profileRoot, file), 'utf8'))),
+        contents === undefined || expected === saved ? [] : [contents],
+      );
       await f.close();
     });
-  }
+});
+
+test('a lost Vault key is replaced only when the owner asks for it', async (t) => {
+  for (const choice of [2, 1])
+    await t.test(choice === 1 ? 'new key' : 'cancelled', async (t) => {
+      const storedProfile = await fixture(t);
+      await storedProfile.store.save({ onboardingPreferenceStep: 'complete' });
+      const { NOD_VAULT_KEY: original } = await storedProfile.store.environment();
+      const saved = JSON.parse(await readFile(storedProfile.path, 'utf8'));
+      const lost = Buffer.from(saved.secrets.vaultKey, 'base64');
+      lost[14] ^= 1;
+      saved.secrets.vaultKey = lost.toString('base64');
+      await writeFile(storedProfile.path, JSON.stringify(saved));
+      const prompts = [];
+      const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+        initialState: 'fresh',
+        allowStart: true,
+        platform: 'win32',
+        storedProfile,
+        openDatabase: async () => ({ ...syntheticDatabase(), sealed: async () => true }),
+        prompt: (options) => {
+          prompts.push(options);
+          return { response: choice };
+        },
+      });
+      try {
+        await f.launch();
+        await f.prepare();
+        assert.equal(prompts.length, 1);
+        assert.equal(prompts[0].cancelId, 2);
+        const files = (await readdir(dirname(storedProfile.path))).filter((file) =>
+          file.startsWith('settings.json'),
+        );
+        if (choice === 2) {
+          assert.equal(f.status().phase, 'error');
+          assert.equal(f.children.length, 0);
+          assert.deepEqual(files, ['settings.json']);
+          assert.deepEqual(JSON.parse(await readFile(storedProfile.path, 'utf8')), saved);
+          return;
+        }
+        assert.equal(f.children.length, 1);
+        const { NOD_VAULT_KEY, NOD_VAULT_KEY_REPLACED } = f.children[0].environment;
+        assert.equal(Buffer.from(NOD_VAULT_KEY, 'base64').length, 32);
+        assert.notEqual(NOD_VAULT_KEY, original);
+        assert.equal(NOD_VAULT_KEY_REPLACED, 'true');
+        const kept = files.find((file) => file.startsWith('settings.json.damaged-'));
+        assert.deepEqual(
+          JSON.parse(await readFile(join(dirname(storedProfile.path), kept), 'utf8')),
+          saved,
+        );
+        for (const file of files)
+          assert.ok(
+            !(await readFile(join(dirname(storedProfile.path), file), 'utf8')).includes(
+              NOD_VAULT_KEY,
+            ),
+          );
+      } finally {
+        await f.close();
+      }
+    });
 });
 
 test('quitting while macOS keychain access is pending never forks a late setup process', async (t) => {
@@ -4328,34 +4388,36 @@ test('partial onboarding restart keeps acknowledged consent and normal app progr
   }
 });
 
-test('completed backend onboarding resumes required native preferences without changing consent', async (t) => {
-  const f = await runningDesktop(
-    t,
-    async (url, options) => {
-      assert.notEqual(options?.method, 'PATCH');
-      return Response.json(
-        url.endsWith('/api/session')
-          ? { settings: { onboardingCompleted: true, usageData: false } }
-          : { ok: true },
+test('an account that finished setup opens chat when the saved settings are lost', async (t) => {
+  for (const welcome of [undefined, { usageData: true, continued: true }])
+    await t.test(welcome ? 'with a saved Welcome' : 'without any setting', async (t) => {
+      const f = await runningDesktop(
+        t,
+        async (url, options) => {
+          assert.notEqual(options?.method, 'PATCH');
+          return Response.json(
+            url.endsWith('/api/session')
+              ? { settings: { onboardingCompleted: true, usageData: false } }
+              : { ok: true },
+          );
+        },
+        { initialState: 'fresh', allowStart: true },
       );
-    },
-    { initialState: 'fresh', allowStart: true },
-  );
-  await f.storage.store.save({ welcome: { usageData: true, continued: true } });
-  try {
-    await f.launch();
-    await f.settle();
-    assert.equal((await f.storage.store.get()).onboardingPreferenceStep, 'launchAtLogin');
-    assert.equal((await f.storage.store.get()).notifications, false);
-    const recovery = f.windows.find(
-      (window) => window.url && new URL(window.url).pathname === '/onboarding',
-    );
-    assert.ok(recovery);
-    assert.equal(new URL(recovery.url).searchParams.get('preferences'), 'required');
-    assert.ok(f.windows.every((window) => !window.url?.includes('welcome=complete')));
-  } finally {
-    await f.close();
-  }
+      if (welcome) await f.storage.store.save({ welcome });
+      try {
+        await f.launch();
+        await f.prepare();
+        assert.equal(f.status().phase, 'ready');
+        const chat = f.windows.filter((window) => window.url);
+        assert.deepEqual(
+          chat.map((window) => new URL(window.url).pathname + new URL(window.url).search),
+          ['/'],
+        );
+        assert.equal((await f.storage.store.get()).onboardingPreferenceStep, 'complete');
+      } finally {
+        await f.close();
+      }
+    });
 });
 
 test('computer failures report nested network causes, remove secrets and start again on an explicit retry', async (t) => {
@@ -8372,10 +8434,9 @@ test('macOS settings unlock asynchronously without rewriting existing ciphertext
     };
     const fresh = join(dirname(f.path), 'fresh.json');
     for (const path of [fresh, f.path])
-      await assert.rejects(
-        createSettingsStore(path, storage, 'darwin').environment(),
-        /quit and reopen/,
-      );
+      await assert.rejects(createSettingsStore(path, storage, 'darwin').environment(), {
+        code: 'NOD_KEY_STORE_UNAVAILABLE',
+      });
     await assert.rejects(readFile(fresh), { code: 'ENOENT' });
     assert.equal(await readFile(f.path, 'utf8'), bytes);
     assert.deepEqual(await f.reopen().environment(), previous);
@@ -8475,10 +8536,9 @@ test('macOS settings reject async decryption through a key other than the OS key
       };
     },
   };
-  await assert.rejects(
-    createSettingsStore(f.path, storage, 'darwin').environment(),
-    /quit and reopen/,
-  );
+  await assert.rejects(createSettingsStore(f.path, storage, 'darwin').environment(), {
+    code: 'NOD_VAULT_KEY_LOST',
+  });
   assert.equal(await readFile(f.path, 'utf8'), previous);
 });
 
@@ -8700,35 +8760,88 @@ test('unavailable or plaintext key stores refuse secret persistence and decrypti
     });
 });
 
-test('unsupported saved schemas fail closed without rewriting or unlocking their contents', async (t) => {
-  const f = await fixture(t);
-  await f.store.environment();
-  const saved = JSON.parse(await readFile(f.path, 'utf8'));
-  const variants = [
-    { ...saved, version: 3 },
-    { ...saved, notifications: undefined },
-    { ...saved, secrets: null },
-    { ...saved, secrets: { vaultKey: 123 } },
-    { ...saved, secrets: { ...saved.secrets, vaultKey: '' } },
-    null,
-    [],
-  ];
-  for (const value of variants) {
-    const disk = JSON.stringify(value);
-    await writeFile(f.path, disk);
-    const store = createSettingsStore(
-      f.path,
-      {
-        ...f.encryption,
-        isEncryptionAvailable: () => assert.fail('Invalid storage must not access the key store.'),
-      },
-      'win32',
-    );
-    await assert.rejects(store.get());
-    await assert.rejects(store.environment());
-    await assert.rejects(store.save({ theme: 'dark' }));
-    assert.equal(await readFile(f.path, 'utf8'), disk);
-  }
+test('damaged settings keep every readable field, the server and the encrypted keys', async (t) => {
+  const connection = {
+    url: 'https://assistant.example.test',
+    token: randomBytes(32).toString('base64url'),
+  };
+  for (const [name, damage, lost = []] of [
+    ['newer version', (saved) => JSON.stringify({ ...saved, version: 3, later: 'kept' }), []],
+    ['one bad field', (saved) => JSON.stringify({ ...saved, zoomFactor: 'large' }), ['zoomFactor']],
+    ['a missing field', (saved) => JSON.stringify({ ...saved, theme: undefined }), ['theme']],
+    ['a trailing comma', (saved) => JSON.stringify(saved).replace(/}$/, ',}')],
+    ['a missing end', (saved) => JSON.stringify(saved).slice(0, -1)],
+    ['a bad server', (saved) => JSON.stringify({ ...saved, serverUrl: 'nowhere' }), ['server']],
+    [
+      'a missing server token',
+      ({ secrets, ...saved }) =>
+        JSON.stringify({ ...saved, secrets: { vaultKey: secrets.vaultKey } }),
+      ['server'],
+    ],
+    [
+      'bad secrets',
+      (saved) => JSON.stringify({ ...saved, secrets: { vaultKey: 123, serverToken: '' } }),
+      ['server', 'key'],
+    ],
+    ['no secrets', (saved) => JSON.stringify({ ...saved, secrets: null }), ['server', 'key']],
+    ['another value', () => '[]', ['everything']],
+    ['empty bytes', () => '\0'.repeat(200), ['everything']],
+    ['no bytes', () => '', ['everything']],
+  ])
+    await t.test(name, async (t) => {
+      const f = await fixture(t);
+      const environment = await f.store.environment();
+      await f.store.save({ theme: 'dark', zoomFactor: 1.5, onboardingPreferenceStep: 'complete' });
+      await f.store.saveConnection(connection);
+      const contents = damage(JSON.parse(await readFile(f.path, 'utf8')));
+      await writeFile(f.path, contents);
+      const everything = lost.includes('everything');
+      const store = f.reopen();
+      const value = await store.get();
+      assert.equal(value.theme, everything || lost.includes('theme') ? 'system' : 'dark');
+      assert.equal(value.zoomFactor, everything || lost.includes('zoomFactor') ? 1 : 1.5);
+      assert.equal(value.onboardingPreferenceStep, everything ? 'launchAtLogin' : 'complete');
+      if (everything) assert.equal(await store.connection(), null);
+      else if (lost.includes('server'))
+        await assert.rejects(store.connection(), { code: 'NOD_SERVER_TOKEN_UNAVAILABLE' });
+      else assert.deepEqual(await store.connection(), connection);
+      const sealed = { sealed: async () => true };
+      if (everything || lost.includes('key'))
+        await assert.rejects(store.environment(sealed), { code: 'NOD_VAULT_KEY_LOST' });
+      else assert.deepEqual(await store.environment(sealed), environment);
+      const kept = (await readdir(dirname(f.path))).filter((file) => file !== 'settings.json');
+      if (kept.length)
+        assert.equal(await readFile(join(dirname(f.path), kept[0]), 'utf8'), contents);
+      else assert.ok(['newer version', 'a missing field', 'a missing server token'].includes(name));
+      assert.ok(kept.length < 2);
+      await store.save({ theme: 'light' });
+      const reopened = f.reopen();
+      assert.equal((await reopened.get()).theme, 'light');
+      if (!lost.length) assert.deepEqual(await reopened.connection(), connection);
+      if (!lost.length) assert.deepEqual(await reopened.environment(sealed), environment);
+      assert.equal(
+        (await readdir(dirname(f.path))).filter((file) => file !== 'settings.json').length,
+        kept.length,
+      );
+    });
+});
+
+test('a locked key store never loses the Vault key, and a readable key is never replaced', async (t) => {
+  for (const platform of ['darwin', 'win32'])
+    await t.test(platform, async (t) => {
+      const f = await fixture(t, platform);
+      const environment = await f.store.environment();
+      const saved = await readFile(f.path, 'utf8');
+      const available = f.encryption.isEncryptionAvailable;
+      f.encryption.isEncryptionAvailable = () => false;
+      for (const action of ['environment', 'replaceVaultKey'])
+        await assert.rejects(f.reopen()[action](), { code: 'NOD_KEY_STORE_UNAVAILABLE' });
+      f.encryption.isEncryptionAvailable = available;
+      await f.reopen().replaceVaultKey();
+      assert.equal(await readFile(f.path, 'utf8'), saved);
+      assert.deepEqual(await readdir(dirname(f.path)), ['settings.json']);
+      assert.deepEqual(await f.reopen().environment(), environment);
+    });
 });
 
 test('a keyless installation creates one persistent encrypted vault across concurrent startup and preference changes', async (t) => {
@@ -9059,6 +9172,7 @@ async function chatReadFixture(t) {
     ownerId: identity.ownerId,
     threadId: randomUUID(),
     store: createChatReadCursorStore(path, options),
+    reopen: () => createChatReadCursorStore(path, options),
   };
 }
 
@@ -9083,6 +9197,32 @@ test('native chat read positions reject cross-owner and malformed metadata witho
   await assert.rejects(f.store.get(f.ownerId, f.threadId));
   await assert.rejects(f.store.get(f.identity.ownerId, f.threadId));
   assert.equal(await readFile(f.path, 'utf8'), saved);
+});
+
+test('damaged preferences and chat read positions start again and keep the damaged file', async (t) => {
+  const f = await chatReadFixture(t);
+  const position = { createdAt: '2026-10-02T10:00:00.000Z', messageIds: [randomUUID()] };
+  const preferences = await preferencesFixture(t);
+  await preferences.store.save({ quietStart: '21:00' });
+  await f.store.set(f.ownerId, f.threadId, position);
+  for (const [path, contents] of [
+    [f.path, '\0'.repeat(40)],
+    [preferences.path, '{"version":1,"cached":{"locale":7},"pending":{}}'],
+  ])
+    await writeFile(path, contents);
+  const positions = f.reopen();
+  assert.equal(await positions.get(f.ownerId, f.threadId), null);
+  await positions.set(f.ownerId, f.threadId, position);
+  assert.deepEqual(await f.reopen().get(f.ownerId, f.threadId), position);
+  const store = preferences.reopen();
+  assert.deepEqual((await store.get()).pending, false);
+  await store.save({ quietStart: '20:00' });
+  assert.equal((await preferences.reopen().get()).preferences.quietStart, '20:00');
+  for (const path of [f.path, preferences.path])
+    assert.equal(
+      (await readdir(dirname(path))).filter((file) => file.includes('.json.damaged-')).length,
+      1,
+    );
 });
 
 async function preferencesFixture(t) {

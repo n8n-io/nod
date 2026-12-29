@@ -27,6 +27,8 @@ type HostDatabase = {
   url: string;
   pendingMove: boolean;
   replaced?: string;
+  owner(): Promise<string | undefined>;
+  sealed(): Promise<boolean>;
   told(): Promise<void>;
   moved(): Promise<void>;
   close(): Promise<void>;
@@ -733,5 +735,31 @@ test(
       assert.doesNotMatch(message, new RegExp(basename(root)));
       return true;
     });
+  },
+);
+
+test(
+  'the database names the owner of its conversations and says whether it holds sealed data',
+  { skip: !existsSync(binaries) },
+  async (t) => {
+    const host = await hostDatabase(t, 'database-owner');
+    const database = await host.open();
+    assert.equal(await database.owner(), undefined);
+    assert.equal(await database.sealed(), false);
+    await host.query(
+      database,
+      `CREATE TABLE threads (owner_id text); CREATE TABLE messages (owner_id text);
+       CREATE TABLE channel_settings (ciphertext text); CREATE TABLE vault_entries (ciphertext text);
+       INSERT INTO channel_settings VALUES (NULL)`,
+    );
+    assert.equal(await database.owner(), undefined);
+    assert.equal(await database.sealed(), false);
+    await host.query(database, "INSERT INTO threads VALUES ('empty'), ('used'), ('used')");
+    await host.query(database, "INSERT INTO messages VALUES ('used'), ('used')");
+    await host.query(database, "INSERT INTO vault_entries VALUES ('sealed')");
+    assert.equal(await database.owner(), 'used');
+    assert.equal(await database.sealed(), true);
+    await database.close();
+    await assert.rejects(database.owner());
   },
 );

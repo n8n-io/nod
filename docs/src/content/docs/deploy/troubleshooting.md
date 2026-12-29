@@ -160,6 +160,24 @@ Your assistant, chats, files and connected accounts are on the server. Reconnect
 
 On macOS, unlock your Mac keychain, then quit and reopen Nod. On Windows, sign in to the same Windows account that saved the token and retry. Your saved token stays in place.
 
+### Nod can't read the key that protects your saved logins
+
+Your operating system's key store keeps the key for your saved logins, cards, model connections and connected apps. If the key store is only locked, or you refused access, unlock it or allow access and open Nod again. Nod never replaces the key in that case.
+
+The key can also be lost, for example after you move the profile to another computer or reset the key store. Then Nod asks what to do. Your conversations, files and memories don't depend on this key.
+
+1. Select **Try again** if you can still unlock or restore the key store.
+2. Otherwise, select **Create a new key**. Nod keeps a copy of the old settings file and starts. You don't go through setup again.
+3. Connect your models, apps and channels again. Saved logins and cards stay in **Vault** as a list, but Nod can't open them. Delete each one and add it again.
+
+### Nod's own files are damaged
+
+Nod repairs its small files in the profile when a disk error or a cleanup tool damaged them. It keeps the damaged file beside the new one, with `.damaged-` and the time in its name.
+
+- **Settings:** Nod keeps every setting it can still read, including your server connection and the encrypted keys. The others go back to their defaults. If the server address or token is gone, Nod asks you to reconnect instead of opening a new local assistant.
+- **Profile identity:** Nod finds the owner of your conversations in the database again. It creates a new owner only when the database is empty.
+- **Preferences and read positions:** Nod starts them again. Your preferences come back from the database.
+
 ### Not enough free space to install the runtime
 
 On a Mac, the message says how much free space Nod needs and how much more to free. Nod needs room for the extracted runtime plus 512 MiB. Free that space, and Nod continues by itself. Your conversations and settings are kept.

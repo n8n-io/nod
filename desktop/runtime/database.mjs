@@ -328,6 +328,18 @@ async function resetPassword({ root, data, password, tool, env, signal }) {
 const tablesExist =
   "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')) AS value";
 
+const ownerQuery = `SELECT owner_id FROM (SELECT DISTINCT owner_id FROM threads) owners
+  ORDER BY (SELECT count(*) FROM messages WHERE messages.owner_id = owners.owner_id) DESC LIMIT 1`;
+
+const sealedData = [
+  'vault_entries',
+  'vault_cards',
+  'vault_app_grants',
+  "channel_settings WHERE ciphertext <> ''",
+  'channel_session_keys',
+  'integration_identities',
+];
+
 async function openHostDatabase({ dataRoot, resourcesPath, signal, onEvent }) {
   const root = join(resolve(dataRoot), 'database');
   const statePath = join(root, 'state.json');
@@ -530,6 +542,11 @@ async function openHostDatabase({ dataRoot, resourcesPath, signal, onEvent }) {
       await client.end().catch(() => {});
     }
   };
+  const saved = (text) =>
+    query(text).catch((error) => {
+      if (error.code === '42P01') return [];
+      throw error;
+    });
   await launch();
   try {
     const client = await login('postgres').catch(async (error) => {
@@ -588,6 +605,12 @@ async function openHostDatabase({ dataRoot, resourcesPath, signal, onEvent }) {
   return {
     url: `postgresql://nod:${password}@127.0.0.1:${port}/nod`,
     password,
+    owner: async () => (await saved(ownerQuery))[0]?.owner_id,
+    async sealed() {
+      for (const source of sealedData)
+        if ((await saved(`SELECT 1 FROM ${source} LIMIT 1`)).length) return true;
+      return false;
+    },
     replaced: untold.length ? join(root, untold.at(-1)) : undefined,
     told: () => save({ told: kept }),
     get pendingMove() {

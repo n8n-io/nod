@@ -575,7 +575,10 @@ export function createDefaultAdapters(
   const keyStore = checkedKeyStore(
     pool,
     env.NOD_VAULT_KEY
-      ? createEnvironmentKeyStore(env.NOD_VAULT_KEY)
+      ? {
+          ...createEnvironmentKeyStore(env.NOD_VAULT_KEY),
+          replaced: desktopMode && env.NOD_VAULT_KEY_REPLACED === 'true',
+        }
       : desktopMode
         ? createEnvironmentKeyStore()
         : process.platform === 'darwin'

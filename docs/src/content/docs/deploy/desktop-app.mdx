@@ -170,7 +170,7 @@ If a download isn't available, you can import the matching `nod-Runtime-darwin-<
 
 The server listens on a loopback port that needs a token, created again at every launch. Only the app's own windows receive it, so a website in your normal browser can't reach Nod. The app sends the token only after the server it started reports that port, so another program that takes the port first never gets it.
 
-Electron `safeStorage` encrypts the Vault key. It uses the macOS key store on a Mac, DPAPI on Windows and the desktop's Secret Service, such as GNOME Keyring or KWallet, on Linux. Model connections and saved logins are encrypted with the Vault key. The key and model credentials stay in the server. A saved website login reaches the browser only through the private sign-in flow.
+Electron `safeStorage` encrypts the Vault key. It uses the macOS key store on a Mac, DPAPI on Windows and the desktop's Secret Service, such as GNOME Keyring or KWallet, on Linux. Model connections and saved logins are encrypted with the Vault key. The key and model credentials stay in the server. A saved website login reaches the browser only through the private sign-in flow. If the key store loses the key, Nod asks before it creates a new one. See [Nod can't read the key that protects your saved logins](/deploy/troubleshooting/#nod-cant-read-the-key-that-protects-your-saved-logins).
 
 App connections use Nod's connection service. The private installation identity is encrypted with the Vault key and retained in your profile. Notion, Linear and the other hosted [custom apps](/connect/community-apps/) connect directly to their MCP servers, and n8n to your instance's MCP server. See [Apps](/connect/apps/).
 
