@@ -11691,7 +11691,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
       window.HTMLElement.prototype.getClientRects = function() { return [{ top: 0, bottom: 40, left: 0, right: 640 }]; };
       let preferences = { quietHoursEnabled: true, quietStart: '22:00', quietEnd: '08:00',
-        proactivePaused: true, locale: 'en-GB', timeZone: 'Europe/Lisbon', hourCycle: 'h23', speechReply: 'auto', speechVoice: null };
+        proactivePaused: true, locale: 'en-GB', timeZone: 'Europe/Lisbon', hourCycle: 'h23', speechReply: 'auto', speechVoice: null,
+        notificationRule: '', rules: '', localFilesEnabled: false };
       globalThis.fetch = async (path, options = {}) => {
         if (path === '/api/preferences') {
           if (options.method === 'PATCH') preferences = { ...preferences, ...JSON.parse(options.body) };
