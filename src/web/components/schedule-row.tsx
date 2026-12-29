@@ -48,6 +48,13 @@ export function scheduleAskText(
   return `Help me adjust the schedule ${JSON.stringify(schedule.title)}, ${schedule.kind === 'once' && schedule.runAt ? date(schedule.runAt) : label} (${schedule.timeZone}). Ask me what I want to change.`;
 }
 
+function stateLabel(schedule: Schedule, ranOnce: boolean | null) {
+  if (ranOnce) return runState(schedule.lastRun!).label;
+  if (!schedule.enabled) return 'Paused';
+  if (schedule.kind === 'once') return 'One time';
+  return null;
+}
+
 function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: () => void) {
   const dateFormat = useDateFormat();
   const [starting, setStarting] = useState(false);
@@ -176,13 +183,7 @@ function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: (
     }
   }
   const timing = [
-    ranOnce
-      ? runState(schedule.lastRun!).label
-      : !schedule.enabled
-        ? 'Paused'
-        : schedule.kind === 'once'
-          ? 'One time'
-          : null,
+    stateLabel(schedule, ranOnce),
     schedule.needsInstruction ? 'Review instruction' : null,
     schedule.kind === 'once'
       ? schedule.runAt

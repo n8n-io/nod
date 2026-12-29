@@ -143,16 +143,19 @@ const webCode = (path) => path.startsWith('src/web/') && code.test(path);
 const effect = /(?<![\w$])use(?:Layout)?Effect\s*(?:\(|as\s)/g;
 const countEffects = ({ text }) => codeOnly(text).match(effect)?.length ?? 0;
 
-const effectLintRules = {
-  'effect-set-state': 'set-state-in-effect',
-  'effect-deps': 'exhaustive-deps',
+const countedLintRules = {
+  'effect-set-state': 'react/set-state-in-effect',
+  'effect-deps': 'react/exhaustive-deps',
+  'nested-ternary': 'no-nested-ternary',
 };
-const effectLintCommand = (name) => `pnpm exec oxlint -A all -D react/${name} src/web`;
-const effectLintIn = new WeakMap();
+const lintRuleName = (rule) => rule.slice(rule.lastIndexOf('/') + 1);
+const lintCommand = (rule, where) => `pnpm exec oxlint -A all -D ${rule} ${where}`;
+const countedLintIn = new WeakMap();
 
-function effectLint(tree) {
-  if (!effectLintIn.has(tree)) {
-    const names = Object.values(effectLintRules);
+function countedLint(tree) {
+  if (!countedLintIn.has(tree)) {
+    const rules = Object.values(countedLintRules);
+    const names = rules.map(lintRuleName);
     const result = spawnSync(
       process.execPath,
       [
@@ -160,16 +163,15 @@ function effectLint(tree) {
         '--react-plugin',
         '-A',
         'all',
-        ...names.flatMap((name) => ['-D', `react/${name}`]),
+        ...rules.flatMap((rule) => ['-D', rule]),
         '--format',
         'json',
-        'src/web',
       ],
       { cwd: tree.root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     );
     if (result.error || !result.stdout.trimStart().startsWith('{'))
       throw new Error(
-        `Oxlint could not check ${names.join(' and ')} under src/web (exit ${result.status}): ${result.error?.message ?? result.stderr.trim()}`,
+        `Oxlint could not count ${rules.join(', ')} (exit ${result.status}): ${result.error?.message ?? result.stderr.trim()}`,
       );
     const found = Object.fromEntries(names.map((name) => [name, {}]));
     for (const { code = '', filename = '' } of JSON.parse(result.stdout).diagnostics) {
@@ -177,15 +179,15 @@ function effectLint(tree) {
       const path = filename.replaceAll('\\', '/');
       if (counts) counts[path] = (counts[path] ?? 0) + 1;
     }
-    effectLintIn.set(tree, found);
+    countedLintIn.set(tree, found);
   }
-  return effectLintIn.get(tree);
+  return countedLintIn.get(tree);
 }
 
-const countEffectLint =
+const countLint =
   (id) =>
   ({ path, tree }) =>
-    effectLint(tree)[effectLintRules[id]][path] ?? 0;
+    countedLint(tree)[lintRuleName(countedLintRules[id])][path] ?? 0;
 
 const testCode = (path) => /(?:^|\/)tests?\//.test(path) || /\.test\.[cm]?[jt]sx?$/.test(path);
 const timerCall = /(?:(?<![\w$.])|(?<=(?:window|globalThis|self)\.))set(?:Timeout|Interval)\s*\(/g;
@@ -478,15 +480,21 @@ export const rules = [
   },
   {
     id: 'effect-set-state',
-    fix: `Do not call a state setter directly in an effect: the component renders twice and the copy can go stale. Derive the value from props or state while rendering, pass the first value to useState, or set the state in the event handler that caused the change. To start again when an identity changes, give the component a key. When the effect follows something outside React, move it into a named hook in src/web/hooks that sets state from the subscription callback. Oxlint's react/set-state-in-effect counts these; see each line with: ${effectLintCommand('set-state-in-effect')}`,
+    fix: `Do not call a state setter directly in an effect: the component renders twice and the copy can go stale. Derive the value from props or state while rendering, pass the first value to useState, or set the state in the event handler that caused the change. To start again when an identity changes, give the component a key. When the effect follows something outside React, move it into a named hook in src/web/hooks that sets state from the subscription callback. Oxlint's react/set-state-in-effect counts these; see each line with: ${lintCommand('react/set-state-in-effect', 'src/web')}`,
     files: (path) => webCode(path) && linted(path),
-    measure: countEffectLint('effect-set-state'),
+    measure: countLint('effect-set-state'),
   },
   {
     id: 'effect-deps',
-    fix: `List every prop, state value and function the effect, memo or callback reads in its dependency array, and do not leave one out to stop a re-run. When the full list runs too often, fix the cause: declare the function inside the effect, compute the value while rendering, or move the effect into a shared hook in src/web/hooks, such as useWindowEvent, useFocusWhen, useTimeout or useResizeObserver, which keeps the latest callback itself. Oxlint's react/exhaustive-deps counts these; see each line with: ${effectLintCommand('exhaustive-deps')}`,
+    fix: `List every prop, state value and function the effect, memo or callback reads in its dependency array, and do not leave one out to stop a re-run. When the full list runs too often, fix the cause: declare the function inside the effect, compute the value while rendering, or move the effect into a shared hook in src/web/hooks, such as useWindowEvent, useFocusWhen, useTimeout or useResizeObserver, which keeps the latest callback itself. Oxlint's react/exhaustive-deps counts these; see each line with: ${lintCommand('react/exhaustive-deps', 'src/web')}`,
     files: (path) => webCode(path) && linted(path),
-    measure: countEffectLint('effect-deps'),
+    measure: countLint('effect-deps'),
+  },
+  {
+    id: 'nested-ternary',
+    fix: `Do not put a ternary inside another ternary: the reader has to hold every branch at once. Name the choice instead: a small function with one early return per case, a lookup object keyed by the value, or if and else before the expression. In JSX, compute the value above the return or render a small component. Do not swap the nest for a chain of && and ||. Oxlint's no-nested-ternary counts every ternary in a nest, the outer one and each one inside it; see each line with: ${lintCommand('no-nested-ternary', '<file>')}`,
+    files: linted,
+    measure: countLint('nested-ternary'),
   },
   {
     id: 'timer-instant',
