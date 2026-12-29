@@ -6,7 +6,6 @@ import type {
   AgentEvent,
   AgentImage,
   AgentSession,
-  AgentTool,
   Documentation,
   RuntimeContext,
   RuntimeObservation,
@@ -15,31 +14,16 @@ import type {
 } from '../ports/agent.ts';
 import type { Computer, Workspace } from '../ports/computer.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
-import {
-  compactOwnerContext,
-  helperPrompt,
-  observerGuide,
-  ownerContext,
-  systemPrompt,
-  type SentMemoryStore,
-} from './prompt.ts';
+import { type SentMemoryStore } from './prompt.ts';
 import { currentUserTime } from './time-context.ts';
-import { connectedTools, mcpToolNames } from './tools.ts';
-import type { Turn } from './turn.ts';
+import { mcpToolNames } from './tools.ts';
 import type { ExecutionScope } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
-import {
-  classifyToolFailure,
-  toolProgress,
-  maxChildSteps,
-  childTimeoutMs,
-  inlineChars,
-  webTarget,
-} from './turn-tools.ts';
-import { bindTools, runHelper } from './tool-binding.ts';
+import { classifyToolFailure, toolProgress, inlineChars, webTarget } from './turn-tools.ts';
 import { appNames } from './app-names.ts';
 import { turnAttachments } from './turn-attachments.ts';
-import { turnAdmission, turnGates } from './turn-gates.ts';
+import { turnGates } from './turn-gates.ts';
+import { turnWiring } from './turn-wiring.ts';
 import { endTurn, turnSettle } from './turn-ending.ts';
 import { turnUsage } from './turn-usage.ts';
 import { prepareTurn } from './turn-prepare.ts';
@@ -47,7 +31,6 @@ import { firstPrompt } from './turn-prompt.ts';
 import { turnGuard } from './turn-guard.ts';
 import { turnReply } from './turn-reply.ts';
 import { openSession } from './turn-session.ts';
-import { sharedTurn } from './turn-shared.ts';
 import { turnState } from './turn-state.ts';
 
 export { classifyToolFailure, webTarget };
@@ -221,117 +204,35 @@ export function createAgentRuntime(dependencies: {
       });
       if ('status' in prepared) return prepared;
       const { sourceReads, workspace } = prepared;
-      const browser: Computer = {
-        ...computer,
-        act: (id, action, actionSignal) =>
-          computer.act(
-            id,
-            { ...action, timeZone: context.timeZone, locale: context.locale },
-            actionSignal,
-          ),
-      };
-      const { admission, sandboxTool } = turnAdmission({
-        answerFirst,
-        readFirst,
-        guard,
-        assertActive,
-        signal,
-        progress,
-      });
-      const bind = (turn: Turn, take: () => Promise<unknown>, tracker = progress): AgentTool[] =>
-        bindTools(
-          {
-            progress,
-            skills,
-            dependencies,
-            connections,
-            context,
-            assertActive,
-            admission,
-            guard,
-            admissions,
-          },
-          turn,
-          take,
-          tracker,
-        );
-      const instructions = (compact: boolean) =>
-        context.proactivity
-          ? { systemPrompt: context.proactivity.instructions + '\n' + observerGuide }
-          : systemPrompt(
-              workspace,
-              dependencies.skills,
-              context.taskContext,
-              context.background,
-              compact,
-            );
-      const system = instructions(false);
-      const owner = ownerContext(context, catalog);
-      const compactInstructions = {
-        ...instructions(true),
-        ownerContext: compactOwnerContext(context, catalog),
-      };
-      const shared = sharedTurn({
+      const { system, owner, compactInstructions, tools, sandboxTool } = turnWiring({
         state,
         context,
         dependencies,
+        agent,
+        computer,
+        skills,
+        execution,
         signal,
+        browserId,
+        progress,
         admissions,
         nestedCalls,
         appOutages,
         failedEmails,
         sites,
-        browser,
+        catalog,
+        workspace,
         answerFirst,
         readFirst,
         deliverReply,
         pause,
         confirm,
         overBudget,
+        countUsage,
+        children,
+        guard,
+        assertActive,
       });
-      const connections = context.proactivity ? [] : connectedTools(shared, catalog);
-      const helper = {
-        systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000),
-        ownerContext: owner,
-        compactInstructions: {
-          systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000, true),
-          ownerContext: compactInstructions.ownerContext,
-        },
-      };
-      const delegate = (title: string, instruction: string) =>
-        runHelper(
-          {
-            assertActive,
-            execution,
-            workspace,
-            sandboxTool,
-            context,
-            agent,
-            helper,
-            bind,
-            shared,
-            stopped: () => state.stopped,
-            overBudget,
-            countUsage,
-            children,
-            dependencies,
-            computer,
-            signal,
-          },
-          title,
-          instruction,
-        );
-      const tools = bind(
-        {
-          ...shared,
-          execution,
-          delegate,
-        },
-        async () => {
-          if (!state.browsed) await computer.hold(browserId, false).catch(() => {});
-          state.browsed = true;
-        },
-      );
       const instruct = (instruction: string) =>
         `${currentUserTime(context.timeZone)}\n${instruction}`;
       const { takeMessages } = context;
