@@ -67,6 +67,7 @@ iptables -w 10 -C DOCKER-USER -i nod-control -m conntrack --ctstate NEW -j REJEC
 `;
 
 const protectBoot = `#!/bin/bash
+grep -q '^#LIMA-START' /etc/environment || printf '#LIMA-START\\n#LIMA-END\\n' >> /etc/environment
 command -v iptables >/dev/null || exit 0
 iptables -w 10 -N DOCKER-USER 2>/dev/null || true
 bash -s <<'NOD'
