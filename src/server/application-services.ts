@@ -37,7 +37,7 @@ import type { environmentSecrets } from './redaction.ts';
 import type { createSpeech } from './speech.ts';
 import type { createTaskClassification } from './task-classification.ts';
 import type { createTasks } from './tasks.ts';
-import type { TurnRef } from './thread.ts';
+import type { TurnRef, createUserMessageService, reactToAssistantMessage } from './thread.ts';
 import type { createTriage } from './triage.ts';
 import type { TrustBasis } from './trust-basis.ts';
 import type { createTrust } from './trust.ts';
@@ -126,4 +126,12 @@ export interface ApplicationServices {
   safeIntegrationFailure(error: unknown, limit?: number): string;
   onboardingSuggestions: ReturnType<typeof createOnboardingSuggestions>;
   stopConnectionInventory(): void;
+  userMessages: ReturnType<typeof createUserMessageService>;
+  reactToMessage(
+    messageId: string,
+    reaction: Parameters<typeof reactToAssistantMessage>[1],
+    wake?: boolean,
+    replyChannel?: string,
+  ): ReturnType<typeof reactToAssistantMessage>;
+  ownerMessageAccepted(): (channel: string) => void;
 }

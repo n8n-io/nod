@@ -159,12 +159,11 @@ import { createObservationSources } from './observation-sources.ts';
 import { createTaskObservations } from './task-observations.ts';
 import type { TrustBasis } from './trust-basis.ts';
 import { localArtifacts } from './artifacts.ts';
-import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
-import { channelReplyBot, createChannels } from './channels.ts';
+import { createChannelWiring } from './channel-wiring.ts';
+import { createChannels } from './channels.ts';
 import { createPhoneOffer } from './phone-offer.ts';
 import { createSleepNotice } from './sleep-notice.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
-import { createChannelMedia } from './channel-media.ts';
 import { createChannelSessionStore } from './channel-session.ts';
 import {
   configuration,
@@ -184,7 +183,7 @@ import { createPostgresObjectStore } from './object-storage.ts';
 import { loadPrivacyNoticeFile, registerPrivacyNotice } from './privacy.ts';
 import { createDocumentation } from './documentation.ts';
 import { cancellationTransaction, initializeDatabase, pool } from './db.ts';
-import { events, refresh } from './events.ts';
+import { refresh } from './events.ts';
 import { createIntegrations } from './integrations.ts';
 import { createApprovalTargetVerifier } from './approval-targets.ts';
 import { createThreadDependencies } from './thread-dependencies.ts';
@@ -198,7 +197,6 @@ import {
 import { createLedger, limitsInput } from './ledger.ts';
 import { createActivityLog } from './activity-log.ts';
 import { actionTarget, objectIds } from './action-presentation.ts';
-import { usageFileName, usagePdf } from './usage-report.ts';
 import { buildFeedbackReport, type FeedbackReportOptions } from './bug-report.ts';
 import { registerFeedback } from './feedback.ts';
 import { feedbackContext } from './feedback-context.ts';
@@ -225,7 +223,6 @@ import {
   resumeAfterConnection,
   resumeAfterPayment,
   startThreadWorkers,
-  stopSignal,
   abortTurns,
   sweepTurns,
   turnWorkspaceDir,
@@ -2579,6 +2576,9 @@ async function initializeApplication(
     safeIntegrationFailure,
     onboardingSuggestions,
     stopConnectionInventory,
+    userMessages,
+    reactToMessage,
+    ownerMessageAccepted,
   };
   let startThreadConsumers: (() => Promise<void>) | undefined;
   if (options.workers !== false) {
@@ -2752,191 +2752,17 @@ async function initializeApplication(
   bots.registerRoutes(app);
   triage.registerRoutes(app);
   let channelSettings: Awaited<ReturnType<typeof createChannelSettings>> | undefined;
-  let lastChannelObservation: { consentVersion: number; signature: string } | undefined;
-  if (options.channels !== false && adapters.messagingSetup) {
-    const setup = adapters.messagingSetup;
-    channelSettings = await createChannelSettings(pool, {
-      ownerId,
-      keyStore: adapters.keyStore,
-      verifier: setup.verifier,
-      managed: setup.managed,
-      linkStatus: async () => {
-        if (!channels) throw new Error('Messaging is not ready.');
-        return channels.pairing();
+  if (options.channels !== false && adapters.messagingSetup)
+    await createChannelWiring(app, services, adapters.messagingSetup, {
+      channelSettings: (value) => {
+        channelSettings = value;
       },
-      unlink: async () => {
-        await channels?.unlink();
+      channels: (value) => {
+        channels = value;
       },
-      cancelPairing: async (pairingId, restart) =>
-        (await channels?.cancelPairing(pairingId, restart)) ?? false,
-      apply: async (environment) => {
-        if (!channels) throw new Error('Messaging is not ready.');
-        await channels.replaceTransport(await setup.create(environment));
-      },
-      observed: () => {
-        const consent = analytics.consent(ownerId);
-        return (states) => {
-          if (
-            !consent.enabled ||
-            consent.signal.aborted ||
-            consent.version !== analytics.consent(ownerId).version
-          )
-            return;
-          const signature = JSON.stringify(states);
-          if (
-            lastChannelObservation?.consentVersion === consent.version &&
-            lastChannelObservation.signature === signature
-          )
-            return;
-          for (const properties of states)
-            captureAnalytics(
-              { event: 'channel_connection_observed', properties },
-              { consentRevision: consent.revision },
-            );
-          lastChannelObservation = { consentVersion: consent.version, signature };
-        };
+      observeChannels: (value) => {
+        observeChannels = value;
       },
     });
-    channelSettings.registerRoutes(app);
-    const messaging = await setup.create(await channelSettings.environment());
-    const relayBot = (channel: string, id?: string, client: Pick<typeof pool, 'query'> = pool) =>
-      channelReplyBot(client, ownerId, channel, id);
-    channels = await createChannels(pool, {
-      admission,
-      ownerId,
-      present: communication.present,
-      resolveAttachments: artifacts.readThreadArtifacts,
-      media: createChannelMedia({ artifacts, speech }),
-      modelConfigured: () => adapters.model.configured,
-      verificationPending: async (channel) => (await chatVerification.pending(channel)).length > 0,
-      attributeMediaUsage: ledger.attributeMediaUsage,
-      pair: channelSettings.pair,
-      transport: messaging,
-      isRetirableScheduleConfirmation: approvals.isRetirableScheduleConfirmation,
-      classifyRetiredReply: (reply, expired) =>
-        ledger.forOwner(() => trust.classifyRetiredReply(reply, expired)),
-      acceptVerification: (text, input) => chatVerification.accept(text, input),
-      reacted: (messageId, reaction) => reactToMessage(messageId, reaction),
-      activeThread: (client) => lockThread(client),
-      activity: activity.read,
-      taskCommand: tasks.chatCommand,
-      commandReply: async (command) => {
-        const now = new Date();
-        if (command === 'usage') {
-          const report = await ledger.report();
-          const pdf = usagePdf(report, now);
-          const name = usageFileName(now);
-          return async (client, threadId) => {
-            const file = threadId
-              ? await artifacts.storeArtifact(pdf, name, 'application/pdf', threadId, client)
-              : null;
-            return {
-              text: '',
-              presentation: {
-                kind: 'command',
-                command,
-                data: {
-                  week: report.view.week,
-                  month: report.view.month,
-                  limit: report.view.limit,
-                  timeZone: report.timeZone,
-                },
-              },
-              attachments: file ? [file] : [],
-            };
-          };
-        }
-        const view = await personal.memoryView();
-        const markdown = Buffer.from(memoryMarkdown(view, now));
-        const name = memoryFileName(now);
-        return async (client, threadId) => {
-          const file = threadId
-            ? await artifacts.storeArtifact(markdown, name, 'text/markdown', threadId, client)
-            : null;
-          return {
-            text: '',
-            presentation: { kind: 'command', command: 'memory', data: view },
-            attachments: file ? [file] : [],
-          };
-        };
-      },
-      refresh,
-      subscribe(listener) {
-        const onEvent = (event: { type?: string }) => {
-          if (event.type === 'refresh') listener();
-        };
-        events.on('event', onEvent);
-        return () => {
-          events.off('event', onEvent);
-        };
-      },
-      submit: async (
-        text,
-        sourceId,
-        client,
-        channel,
-        messageId,
-        answer,
-        replyToMessageId,
-        attachments,
-        onInserted,
-        stopSignal,
-      ) =>
-        (
-          await userMessages.submit(text, attachments, {
-            botId: await relayBot(channel, replyToMessageId, client),
-            sourceId,
-            channel,
-            client,
-            clientMessageId: messageId,
-            replyToMessageId,
-            answer,
-            onInserted,
-            stopSignal,
-          })
-        ).turnId,
-      stopSignal,
-      messageAccepted: ownerMessageAccepted,
-      answer: async (text, channel, replyToMessageId) =>
-        userMessages.answer(text, {
-          channel,
-          replyToMessageId,
-          botId: await relayBot(channel, replyToMessageId),
-        }),
-      acceptApproval: async (client, input) => {
-        const { threadId, messageId, approvalId, approved, channel, label, stopSignal } = input;
-        await userMessages.submit(label ?? (approved ? 'Approve' : 'Cancel'), [], {
-          botId: await relayBot(channel, messageId, client),
-          client,
-          threadId,
-          channel,
-          replyToMessageId: messageId,
-          approvalAnswer: { approvalId, approved },
-          stopSignal,
-        });
-      },
-      acceptInteraction: async (client, input) =>
-        (
-          await userMessages.submit(input.text, [], {
-            botId: await relayBot(input.channel, input.replyToMessageId, client),
-            threadId: input.threadId,
-            sourceId: input.sourceId,
-            channel: input.channel,
-            client,
-            clientMessageId: input.messageId,
-            replyToMessageId: input.replyToMessageId,
-            questionAnswer: { choiceIds: input.choiceIds },
-            stopSignal: input.stopSignal,
-          })
-        ).turnId,
-    });
-    channels.registerRoutes(app);
-    await channelSettings.recover();
-    const settings = channelSettings;
-    observeChannels = async () => {
-      await settings.status().catch(() => {});
-    };
-    void observeChannels();
-  }
   return startApplication(app, services, startThreadConsumers);
 }
