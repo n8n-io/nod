@@ -47,6 +47,7 @@ import {
   IntegrationCatalogAccessDenied,
   IntegrationCatalogFailure,
   IntegrationConnectionError,
+  IntegrationInboxCursorExpired,
   IntegrationInboxTransientError,
   IntegrationPermissionError,
   ScheduledAppReadError,
@@ -8869,11 +8870,9 @@ test(
           inbox_cursor: string | null;
           inbox_poll_at: Date;
           inbox_failed: boolean;
-          inbox_reconnect_required: boolean;
-        }>(
-          'SELECT inbox_cursor,inbox_poll_at,inbox_failed,inbox_reconnect_required FROM app_connections WHERE id=$1',
-          [selected.connectionId],
-        )
+        }>('SELECT inbox_cursor,inbox_poll_at,inbox_failed FROM app_connections WHERE id=$1', [
+          selected.connectionId,
+        ])
       ).rows[0];
     const assertShortRetry = (pollAt: Date) => {
       const waitMs = pollAt.getTime() - Date.now();
@@ -8897,7 +8896,6 @@ test(
     assert.deepEqual(cursors, [null, 'baseline', 'remaining']);
     assert.equal((await row()).inbox_cursor, 'remaining');
     assert.equal((await row()).inbox_failed, true);
-    assert.equal((await row()).inbox_reconnect_required, false);
     assertShortRetry((await row()).inbox_poll_at);
     await f.service.pollInboxes();
     assert.deepEqual(cursors, [null, 'baseline', 'remaining']);
@@ -8909,6 +8907,45 @@ test(
     assert.equal((await row()).inbox_cursor, 'complete');
     assert.equal((await row()).inbox_failed, false);
     assert.equal((await f.pool.query('SELECT id FROM integration_events')).rowCount, 2);
+  },
+);
+
+test(
+  'an expired inbox history starts a new watch by itself and says so once',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t);
+    f.provider.webhooksConfigured = false;
+    const selected = await f.connect('gmail');
+    const cursors: Array<string | null> = [];
+    let expired = false;
+    f.provider.pollInbox = async (_account, cursor) => {
+      cursors.push(cursor);
+      if (expired && cursor) throw new IntegrationInboxCursorExpired();
+      return { cursor: 'baseline', hasMore: false, messages: [] };
+    };
+    const later = async () => {
+      await f.pool.query('UPDATE app_connections SET inbox_poll_at=NULL WHERE id=$1', [
+        selected.connectionId,
+      ]);
+      await f.service.pollInboxes();
+    };
+    await f.service.pollInboxes();
+    expired = true;
+    await later();
+    const gmail = (await f.service.list()).find(
+      (row) => row.connectionId === selected.connectionId,
+    )!;
+    assert.deepEqual([gmail.status, gmail.reconnectRequired], ['connected', false]);
+    expired = false;
+    await f.service.pollInboxes();
+    await later();
+    assert.deepEqual(cursors, [null, 'baseline', null, 'baseline']);
+    const { rows } = await f.pool.query('SELECT inbox_failed FROM app_connections WHERE id=$1', [
+      selected.connectionId,
+    ]);
+    assert.deepEqual(rows, [{ inbox_failed: false }]);
+    assert.equal((await f.pool.query('SELECT id FROM integration_events')).rowCount, 1);
   },
 );
 
@@ -9642,9 +9679,9 @@ async function managedReconnectFixture(
   const inserted = await pool.query<{ id: string }>(
     `INSERT INTO app_connections(owner_id,slug,account_id,provider_id,account_active,account_checked_at,
      account_email,account_name,watch_requested,watch_attempted,watch_revision,trigger_id,triggers_enabled,
-     inbox_cursor,inbox_claim_id,inbox_failed,inbox_reconnect_required,configuration_id)
+     inbox_cursor,inbox_claim_id,inbox_failed,configuration_id)
      VALUES($1,$4,'old-account','composio',false,now(),'work@example.test','Work', $2,true,7,
-     NULL,false,'old-cursor','old-claim',true,true,$3) RETURNING id`,
+     NULL,false,'old-cursor','old-claim',true,$3) RETURNING id`,
     [ownerId, watchRequested, provider.configurationId, service],
   );
   const connectionId = inserted.rows[0].id;
@@ -9773,7 +9810,7 @@ test(
           (row) => row.connectionId === f.connectionId,
         )!;
         assert.equal(saved.canReconnect, true);
-        assert.equal(saved.reconnectRequired, true);
+        assert.equal(saved.reconnectRequired, !active);
         assert.equal(saved.status, active ? 'connected' : 'disconnected');
         assert.equal(connectedGmail(saved), active);
         const response = await f.reconnect();
@@ -9820,7 +9857,6 @@ test(
         ])
           assert.equal(after[key], null, key);
         assert.equal(after.inbox_failed, false);
-        assert.equal(after.inbox_reconnect_required, false);
         assert.equal(
           (await f.integrations.list()).find((row) => row.connectionId === f.connectionId)
             ?.reconnectRequired,
@@ -16522,12 +16558,7 @@ test(
     assert.equal(degraded.changeToken, undefined);
     assert.equal(degraded.eventDriven, false);
     await f.pool.query(
-      'UPDATE app_connections SET inbox_failed=false,inbox_reconnect_required=true WHERE id=$1',
-      [connected.connectionId],
-    );
-    assert.equal((await f.service.activitySources())[0].changeToken, undefined);
-    await f.pool.query(
-      'UPDATE app_connections SET inbox_reconnect_required=false,watch_requested=false WHERE id=$1',
+      'UPDATE app_connections SET inbox_failed=false,watch_requested=false WHERE id=$1',
       [connected.connectionId],
     );
     assert.equal((await f.service.activitySources())[0].active, false);
