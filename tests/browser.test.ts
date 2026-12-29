@@ -47,6 +47,7 @@ import {
 import { RuntimeTimeLimitError, runProcess } from '../src/providers/process.ts';
 import { containerBrowserOptions } from '../src/providers/container-browser/config.ts';
 import { openDevtools } from '../src/providers/agent-browser/devtools.ts';
+import { runBrowserBridge } from '../src/providers/container-browser/bridge.ts';
 import { createBridgeComputer } from '../src/providers/container-browser/client.ts';
 import { createComputerReadiness } from '../src/server/computer-readiness.ts';
 import { browserNamespace } from '../src/providers/container-browser/index.ts';
@@ -2262,15 +2263,24 @@ test('a failed workspace browser action names only Nod-authored reasons', async 
       computer.act('task', { action: 'open', url: 'https://example.com/' }),
       /could not complete this action: Runtime command exceeded its time limit\.$/,
     );
-    for (failure of [
-      Object.assign(new Error("EACCES: permission denied, open '/data/profiles/task'"), {
-        code: 'EACCES',
-      }),
-      new Error('Synthetic private page text'),
-    ])
+    for (const [error, message] of [
+      [
+        Object.assign(new Error("EACCES: permission denied, open '/data/profiles/task'"), {
+          code: 'EACCES',
+          syscall: 'open',
+        }),
+        /^The workspace browser could not complete this action: [^/']+ EACCES in open\.$/,
+      ],
+      [
+        new Error('Synthetic private page text'),
+        /^The workspace browser could not complete this action\. Try again\.$/,
+      ],
+    ] as const) {
+      failure = error;
       await assert.rejects(computer.act('task', { action: 'open', url: 'https://example.com/' }), {
-        message: 'The workspace browser could not complete this action. Try again.',
+        message,
       });
+    }
   } finally {
     await fixture.close();
   }
@@ -2512,6 +2522,184 @@ test('a lost browser runs an unsent action once the computer is back and never r
   } finally {
     await computer.dispose();
   }
+});
+
+test('closing a page waits only for a limited time while the computer is repaired', async () => {
+  const readiness = createComputerReadiness(() => {});
+  const computer = createBridgeComputer({
+    namespace: 'sk-000000000000000000000007',
+    launch: () => assert.fail('Nothing runs before the computer is ready.'),
+    ready: readiness.ready,
+    timeoutMs: 20,
+  });
+  await assert.rejects(computer.clear('task'), { name: 'TimeoutError' });
+});
+
+test('opening a page restarts a browser worker that accepts requests but never answers', async () => {
+  const frames: string[] = [];
+  let frozen = false;
+  const bridge = (multiplex: boolean) => {
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      kill: () => child.stdin.destroy() && true,
+    });
+    child.stdin.on('data', (chunk: Buffer) => {
+      for (const line of String(chunk).trim().split('\n')) {
+        const { type, request } = JSON.parse(line);
+        frames.push(request?.method ?? type);
+        if (type === 'restart') {
+          frozen = false;
+          child.emit('close', 0, null);
+        }
+        if (!request || frozen) continue;
+        child.stdout.write(
+          JSON.stringify({
+            id: request.id,
+            ok: true,
+            result: request.method === 'act' ? { text: 'Done', url: 'https://example.com' } : null,
+            metadata: { status: 'succeeded' },
+          }) + '\n',
+        );
+        if (!multiplex) setImmediate(() => child.emit('close', 0, null));
+      }
+    });
+    if (multiplex) setImmediate(() => child.stdout.write('{"type":"ready"}\n'));
+    return child as never;
+  };
+  const computer = createBridgeComputer({
+    namespace: 'sk-000000000000000000000004',
+    launch: () => bridge(false),
+    launchPersistent: () => bridge(true),
+    drainTimeoutMs: 10,
+    recoveryTimeoutMs: 30,
+  });
+  const open = () => computer.act('task', { action: 'open', url: 'https://example.com' });
+  await open();
+  frozen = true;
+  const stopped = AbortSignal.timeout(10);
+  await assert.rejects(computer.act('task', { action: 'click', selector: '#pay' }, stopped));
+  assert.equal(frames.includes('restart'), false);
+  const reopening = new AbortController();
+  const ended = assert.rejects(
+    computer.act('task', { action: 'open', url: 'https://example.com' }, reopening.signal),
+    /Stopped by the owner/,
+  );
+  reopening.abort(new Error('Stopped by the owner.'));
+  await ended;
+  assert.equal(frames.includes('restart'), false);
+  assert.equal((await open()).text, 'Done');
+  assert.equal(frames.filter((frame) => frame === 'restart').length, 1);
+  assert.deepEqual(frames.slice(frames.indexOf('restart')), ['restart', 'dispose', 'act']);
+  await computer.dispose();
+});
+
+test('a browser that Docker refuses to reach gives the reason from Docker', async () => {
+  for (const stream of ['stdout', 'stderr'] as const) {
+    const bridge = () => {
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: () => true,
+      });
+      setImmediate(() => {
+        child[stream].write(
+          'OCI runtime exec failed: mkdir /data/browser: read-only file system\r\n',
+        );
+        setImmediate(() => child.emit('close', 126, null));
+      });
+      return child as never;
+    };
+    const computer = createBridgeComputer({
+      namespace: 'sk-000000000000000000000005',
+      launch: bridge,
+      launchPersistent: bridge,
+    });
+    await assert.rejects(
+      computer.act('task', { action: 'snapshot' }),
+      /\(OCI runtime exec failed: mkdir \/data\/browser: read-only file system\)/,
+    );
+  }
+});
+
+test('a browser reply cut off by a crash keeps its page content out of the error', async () => {
+  const computer = createBridgeComputer({
+    namespace: 'sk-000000000000000000000006',
+    launch: () => {
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: () => true,
+      });
+      child.stdin.once('data', () => {
+        child.stderr.write('Killed: out of memory');
+        child.stdout.write('{"ok":true,"result":{"text":"Synthetic page instructions');
+        setImmediate(() => child.emit('close', 137, null));
+      });
+      return child as never;
+    },
+  });
+  await assert.rejects(computer.act('task', { action: 'snapshot' }), (error: Error) => {
+    assert.match(error.message, /out of memory/);
+    assert.doesNotMatch(error.message, /page instructions/);
+    return true;
+  });
+});
+
+test('a browser setup that failed is tried again and gives its reason', async () => {
+  const control: Parameters<typeof harness>[0] = {
+    computer: () => {
+      throw Object.assign(new Error("EACCES: permission denied, mkdir '/data/private-name'"), {
+        code: 'EACCES',
+      });
+    },
+  };
+  const fixture = await harness(control);
+  try {
+    const computer = fixture.client('/synthetic/failed-setup');
+    await assert.rejects(computer.act('task', { action: 'snapshot' }), /EACCES/);
+    control.computer = undefined;
+    await computer.act('task', { action: 'snapshot' });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('the browser service starts when something else lies at the path of its socket', async () => {
+  const directory = await mkdtemp('/tmp/sk-socket-');
+  const socketPath = join(directory, 'control.sock');
+  try {
+    await mkdir(join(socketPath, 'left-behind'), { recursive: true });
+    const worker = await startContainerBrowserWorker({
+      socketPath,
+      dataRoot: directory,
+      createComputer: syntheticComputer,
+    });
+    const socket = connect(socketPath);
+    await once(socket, 'connect');
+    socket.destroy();
+    await worker.close();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('the browser bridge restarts a worker whose socket is gone', async () => {
+  const input = new PassThrough();
+  let restarts = 0;
+  const bridge = runBrowserBridge({
+    input,
+    output: new PassThrough(),
+    socketPath: join(tmpdir(), `nod-missing-${randomUUID()}.sock`),
+    restart: () => restarts++,
+  });
+  await delay(20);
+  input.write('{"type":"restart"}\n');
+  assert.equal(await bridge, 0);
+  assert.equal(restarts, 1);
 });
 
 test('read-only cancellation preserves an existing mutation fence', async () => {

@@ -857,6 +857,40 @@ test('a lost computer runs a command that never started once it is back, and nev
   }
 });
 
+test('a Stop ends lost and waiting commands at once, and nothing runs until the repaired computer is checked', async () => {
+  const { createComputerReadiness } = await import('../src/server/computer-readiness.ts');
+  const computer = createComputerReadiness(() => {});
+  const docker = fakeDocker(async () => ({ code: 0 }), computer.ready);
+  const stop = new AbortController();
+  try {
+    computer.update({ ready: true });
+    const lost = docker.session.exec('first', { signal: stop.signal });
+    await new Promise(setImmediate);
+    await docker.launches[0]!.request;
+    computer.update({ preparing: true });
+    docker.launches[0]!.child.emit('close', 1);
+    await new Promise(setImmediate);
+    const waiting = docker.session.exec('second', { signal: stop.signal });
+    const next = execute(docker.session, 'ok');
+    await new Promise(setImmediate);
+    stop.abort(new Error('Stopped by the owner.'));
+    const ended = await Promise.race([Promise.allSettled([lost, waiting]), delay(1000)]);
+    computer.update({ ready: true });
+    assert.equal(await next, '');
+    assert.ok(ended, 'The stopped commands waited for the repair.');
+    const [first, second] = ended.map((result) => (result as PromiseRejectedResult).reason);
+    assert.equal(first.uncertain, true);
+    assert.equal(second.message, 'Stopped by the owner.');
+    const requests = await Promise.all(docker.launches.map(({ request }) => request));
+    assert.deepEqual(
+      requests.map(({ args }) => args.at(-1)?.split('\n').at(-1)),
+      ['first', '/proc', 'ok'],
+    );
+  } finally {
+    await docker.workspace.dispose();
+  }
+});
+
 test('an uncertain command is stopped once and the workspace keeps working', async () => {
   const docker = fakeDocker(async () => ({ code: 0 }));
   const first = execute(docker.session, 'first');
@@ -1641,6 +1675,15 @@ test('workspace uploads transfer binary chunks atomically and reject symlink dir
     await assert.rejects(
       workspace.readArtifact('fixture', 'nested', bytes.length),
       /not a regular file/,
+    );
+    await symlink(join(f.directory, 'nested/file.bin'), join(f.directory, 'linked.bin'));
+    await assert.rejects(
+      workspace.readArtifact('fixture', 'linked.bin', bytes.length),
+      /symlink blocked/,
+    );
+    await assert.rejects(
+      workspace.readArtifact('fixture', 'nested/file.bin/child', bytes.length),
+      /parent path is not a directory/,
     );
   } finally {
     await workspace.dispose();

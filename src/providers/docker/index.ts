@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ConnectedCli, Workspace } from '../../ports/computer.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
+import { abortable } from '../../shared/abortable.ts';
 import {
   botAccount,
   neverStarted,
@@ -40,7 +41,16 @@ const artifactReadFailures = new Map([
   ['missing_base', 'The workspace file operation failed (workspace directory missing).'],
 ]);
 
-export const artifactReadProgram = `import os,sys,json,stat
+const artifactFailure = `except OSError as e:
+ codes={errno.ENOSPC:'no_space',errno.EDQUOT:'no_space',errno.EROFS:'read_only',errno.EACCES:'permission',errno.EPERM:'permission',errno.ENAMETOOLONG:'name_too_long',errno.EISDIR:'is_directory',errno.ENOTDIR:'not_directory',errno.ELOOP:'symlink'}
+ code=codes.get(e.errno)
+ if code: fail(code)
+ sys.stderr.write(errno.errorcode.get(e.errno,''))
+ sys.exit(1)
+except Exception:
+ sys.exit(1)`;
+
+export const artifactReadProgram = `import os,sys,json,stat,errno
 r=json.load(sys.stdin)
 fds=[]
 def fail(reason):
@@ -74,8 +84,7 @@ try:
  sys.stdout.buffer.write(identity.encode()+b'\\n'+data)
 except FileNotFoundError:
  fail('missing')
-except Exception:
- sys.exit(1)
+${artifactFailure}
 finally:
  for fd in reversed(fds): os.close(fd)
 `;
@@ -121,13 +130,7 @@ try:
    os.fsync(file)
    os.replace(temporary,parts[-1],src_dir_fd=fd,dst_dir_fd=fd)
    os.fsync(fd)
-except OSError as e:
- codes={errno.ENOSPC:'no_space',errno.EDQUOT:'no_space',errno.EROFS:'read_only',errno.EACCES:'permission',errno.EPERM:'permission',errno.ENAMETOOLONG:'name_too_long',errno.EISDIR:'is_directory',errno.ENOTDIR:'not_directory',errno.ELOOP:'symlink'}
- code=codes.get(e.errno)
- if code: fail(code)
- sys.exit(1)
-except Exception:
- sys.exit(1)
+${artifactFailure}
 finally:
  for fd in reversed(fds): os.close(fd)
 `;
@@ -284,13 +287,12 @@ export function createCommandWorkspace(options: {
     });
     return current;
   }
-  async function confirm(message: string, stops: Stop[], signal: AbortSignal) {
+  async function confirm(message: string, stops: Stop[]) {
     try {
-      for (const stop of stops) await stop(signal);
+      for (const stop of stops) await stop(shutdown.signal);
       fence = undefined;
       lifecycle = new AbortController();
     } catch (cause) {
-      if (fence && signal.aborted && !shutdown.signal.aborted) return;
       fence = {
         message,
         stops,
@@ -310,7 +312,7 @@ export function createCommandWorkspace(options: {
     };
     if (!join())
       await guarded(async () => {
-        if (!join()) await confirm(error.message, [stop], shutdown.signal);
+        if (!join()) await confirm(error.message, [stop]);
       });
     return fence?.reason;
   }
@@ -321,17 +323,14 @@ export function createCommandWorkspace(options: {
     let waited = false;
     while (recovery) {
       waited = true;
-      await recovery;
+      await abortable(recovery, signal);
     }
     if (disposed) throw new Error('The workspace is unavailable. Restart Nod before continuing.');
     if (fence && !waited) {
       const { message, stops } = fence;
-      await guarded(() =>
-        confirm(
-          message,
-          stops,
-          signal ? AbortSignal.any([signal, shutdown.signal]) : shutdown.signal,
-        ),
+      await abortable(
+        guarded(() => confirm(message, stops)),
+        signal,
       );
     }
     signal?.throwIfAborted();
@@ -344,7 +343,10 @@ export function createCommandWorkspace(options: {
       if (!(error instanceof WorkspaceCommandError && error.uncertain)) throw error;
       throw new WorkspaceCommandError(
         true,
-        (await recover(error)) ??
+        (await abortable(recover(error), signal).catch(
+          () =>
+            `${error.message} Nod still checks that its processes stopped and runs nothing until the check passes.`,
+        )) ??
           `${error.message} Its processes are confirmed stopped and its result is unknown. The workspace is available.`,
       );
     } finally {
@@ -358,11 +360,13 @@ export function createCommandWorkspace(options: {
       ...input,
       input: JSON.stringify(request),
     });
-    if (result.exitCode)
+    if (result.exitCode) {
+      const reason = result.stderr.toString().trim();
       throw new Error(
-        artifactReadFailures.get(result.stderr.toString().trim()) ??
-          'The workspace file operation failed.',
+        artifactReadFailures.get(reason) ??
+          `The workspace file operation failed${/^E[A-Z0-9]+$/.test(reason) ? ` (${reason})` : ''}.`,
       );
+    }
     return result;
   }
   const available = () => !disposed && !fence && options.available?.() !== false;
