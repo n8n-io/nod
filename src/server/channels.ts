@@ -2212,12 +2212,20 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       [messageId, ownerId],
     );
     if (presenceUnavailable()) return;
-    const sent =
-      Boolean(free.rowCount) &&
-      (await sendReaction(messageId, reaction, AbortSignal.timeout(5000), { channel })) === 'sent';
+    const result = free.rowCount
+      ? await sendReaction(messageId, reaction, AbortSignal.timeout(5000), { channel }).catch(
+          (cause) => {
+            if (reaction && cause instanceof MessagingRefusedError && !cause.sentIds.length)
+              return 'refused' as const;
+            throw cause;
+          },
+        )
+      : 'unsupported';
+    const sent = result === 'sent';
     if (reaction) {
-      acknowledged.set(messageId, sent);
       if (sent) return;
+      if (result === 'refused' || result === 'cancelled') acknowledged.delete(messageId);
+      else acknowledged.set(messageId, false);
     } else {
       if (!sent && presenceUnavailable()) return;
       acknowledged.delete(messageId);

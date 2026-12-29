@@ -14,7 +14,7 @@ import type {
   InboundMessage,
   MessagingTransport,
 } from '../src/ports/messaging.ts';
-import { MessagingConnectionError } from '../src/ports/messaging.ts';
+import { MessagingConnectionError, MessagingRefusedError } from '../src/ports/messaging.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
 import { createChatSdkSetupVerifier } from '../src/providers/chat-sdk/settings.ts';
 import {
@@ -4931,6 +4931,50 @@ test(
         await until(() => calls.includes(type === 'tool_start' ? 'next:👀' : 'next:null'));
       }
       assert.deepEqual(calls, ['typing', 'next:👀', 'next:null']);
+    } finally {
+      activity.close();
+      await channels.close();
+    }
+  },
+);
+
+test(
+  'WhatsApp retries a refused working reaction after reconnecting but never repeats an uncertain send',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { pool, transport, receive, create } = await outboxFixture(t, undefined, 'whatsapp');
+    const activity = await liveActivity(pool);
+    const calls: string[] = [];
+    let connected = false;
+    transport.react = async ({ messageId }) => {
+      calls.push(messageId);
+      if (messageId === 'uncertain') throw new Error('No receipt.');
+      if (!connected) throw new MessagingRefusedError('Disconnected.', { sentIds: [] });
+      return 'sent';
+    };
+    const channels = await create({ activity: activity.read });
+    try {
+      for (const id of ['first', 'uncertain', 'disconnected']) receive('111', id, 'chat');
+      await channels.drain();
+      await linkIncomingMessages(pool);
+      await pool.query(
+        "UPDATE turns SET status='running',started_at=now() WHERE id=(SELECT turn_id FROM channel_inbox WHERE source_id LIKE '%:first')",
+      );
+      await channels.drain();
+      await until(() => calls.includes('disconnected'));
+      const claims = async () =>
+        (
+          await pool.query(
+            'SELECT source_id FROM channel_inbox WHERE working_reaction ORDER BY source_id',
+          )
+        ).rows.map(({ source_id }) => source_id.split(':').at(-1));
+      await until(async () => (await claims()).length === 1);
+      assert.deepEqual(await claims(), ['uncertain']);
+      connected = true;
+      await channels.drain();
+      await until(() => calls.filter((id) => id === 'disconnected').length === 2);
+      assert.equal(calls.filter((id) => id === 'uncertain').length, 1);
+      assert.deepEqual(await claims(), ['disconnected', 'uncertain']);
     } finally {
       activity.close();
       await channels.close();
