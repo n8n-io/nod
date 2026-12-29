@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useRef, useState, type ComponentProps } from 'react';
 import {
   artifactSorts,
   artifactTypes,
@@ -32,6 +32,7 @@ import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { FilterChips } from '../../ui/filter-chips';
 import { usePageData } from '../../hooks/use-page-data';
+import { useTimeout } from '../../hooks/use-timeout';
 import { useWindowEvent } from '../../hooks/use-window-event';
 import { api, apiRead, errorMessage } from '../../lib/api';
 import { artifactListSchema, artifactVersionsSchema } from '../../../shared/artifact-entries';
@@ -186,10 +187,7 @@ export function Artifacts({
 }) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  useEffect(() => {
-    const timer = setTimeout(() => setSearch(query.trim()), 200);
-    return () => clearTimeout(timer);
-  }, [query]);
+  useTimeout(() => setSearch(query.trim()), 200, query);
   const [type, setType] = useState<ArtifactType | null>(null);
   const [sort, setSort] = useState<ArtifactSort>(
     () => artifactSorts.find((item) => item === readUiPreference('nod.artifacts-sort')) ?? 'newest',
