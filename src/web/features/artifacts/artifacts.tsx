@@ -4,36 +4,42 @@ import {
   artifactTypes,
   type ArtifactSort,
   type ArtifactType,
-} from '../../shared/attachment-kind';
-import type { Artifact, ArtifactEntry, ArtifactVersion } from '../../shared/contracts';
-import type { Bot } from '../lib/bots';
+} from '../../../shared/attachment-kind';
+import type { Artifact, ArtifactEntry, ArtifactVersion } from '../../../shared/contracts';
+import type { Bot } from '../../lib/bots';
 import { Menu } from '@base-ui/react/menu';
-import { ActionMenu, ActionMenuItem, ActionMenuRadioItem } from '../ui/action-menu';
-import { useArtifactDrawer } from '../components/artifact-context';
-import { ArtifactWorkspace } from '../components/artifact-workspace';
-import { AttachTargets } from '../components/file-actions';
-import { DataThumbnail, thumbnailKinds } from '../components/attachment-card';
-import { FileGlyph } from '../components/attachment-glyph';
-import type { ImagePreview } from '../components/attachment-images';
-import { DotsThreeIcon, GridFourIcon, ListBulletsIcon, FilterIcon, TrashIcon } from '../ui/icons';
-import { PageHeader } from '../components/page-title';
-import { Button } from '../ui/button';
-import { AlertDialog, DialogActions, DialogContent, DialogTitle } from '../ui/dialog';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import { SearchField } from '../ui/search-field';
+import { ActionMenu, ActionMenuItem, ActionMenuRadioItem } from '../../ui/action-menu';
+import { useArtifactDrawer } from '../../components/artifact-context';
+import { ArtifactWorkspace } from '../../components/artifact-workspace';
+import { AttachTargets } from '../../components/file-actions';
+import { DataThumbnail, thumbnailKinds } from '../../components/attachment-card';
+import { FileGlyph } from '../../components/attachment-glyph';
+import type { ImagePreview } from '../../components/attachment-images';
+import {
+  DotsThreeIcon,
+  GridFourIcon,
+  ListBulletsIcon,
+  FilterIcon,
+  TrashIcon,
+} from '../../ui/icons';
+import { PageHeader } from '../../components/page-title';
+import { Button } from '../../ui/button';
+import { AlertDialog, DialogActions, DialogContent, DialogTitle } from '../../ui/dialog';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import { SearchField } from '../../ui/search-field';
 import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
-import { FilterChips } from '../ui/filter-chips';
-import { usePageData } from '../hooks/use-page-data';
-import { api, apiRead, errorMessage } from '../lib/api';
-import { artifactListSchema, artifactVersionsSchema } from '../../shared/artifact-entries';
-import { attachmentKind } from '../lib/attachment-kind';
-import { formatDateTime, useDateFormat } from '../lib/date-format';
-import { navigate } from '../lib/navigation';
-import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
+import { FilterChips } from '../../ui/filter-chips';
+import { usePageData } from '../../hooks/use-page-data';
+import { api, apiRead, errorMessage } from '../../lib/api';
+import { artifactListSchema, artifactVersionsSchema } from '../../../shared/artifact-entries';
+import { attachmentKind } from '../../lib/attachment-kind';
+import { formatDateTime, useDateFormat } from '../../lib/date-format';
+import { navigate } from '../../lib/navigation';
+import { readUiPreference, writeUiPreference } from '../../lib/ui-preferences';
 import './artifacts.css';
-import '../components/artifact-preview.css';
+import '../../components/artifact-preview.css';
 
 type ThumbnailKind = ComponentProps<typeof DataThumbnail>['kind'];
 

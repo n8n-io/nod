@@ -42,8 +42,7 @@
     "artifacts": {
       "name": "Artifacts",
       "where": "Sidebar, Artifacts (/artifacts): files Nod made",
-      "current": ["src/web/pages/artifacts.tsx", "src/web/pages/artifacts.css"],
-      "planned": "src/web/features/artifacts"
+      "current": ["src/web/features/artifacts"]
     },
     "payment": {
       "name": "Payment",
@@ -353,7 +352,7 @@
       "name": "Find and open a file Nod made",
       "feature": "artifacts",
       "code": [
-        "src/web/pages/artifacts.tsx",
+        "src/web/features/artifacts/artifacts.tsx",
         "src/web/components/artifact-workspace.tsx",
         "src/web/components/artifact-drawer.tsx",
         "src/web/components/artifact-context.tsx",

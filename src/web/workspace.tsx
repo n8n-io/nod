@@ -39,7 +39,9 @@ const Apps = lazy(() => import('./features/apps/apps').then((m) => ({ default: m
 const Channels = lazy(() =>
   import('./features/channels/channels').then((m) => ({ default: m.Channels })),
 );
-const Artifacts = lazy(() => import('./pages/artifacts').then((m) => ({ default: m.Artifacts })));
+const Artifacts = lazy(() =>
+  import('./features/artifacts/artifacts').then((m) => ({ default: m.Artifacts })),
+);
 const Scheduled = lazy(() =>
   import('./features/scheduled/tasks').then((m) => ({ default: m.Scheduled })),
 );
