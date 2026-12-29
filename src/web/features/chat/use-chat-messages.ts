@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import type { Message } from '../../../shared/contracts';
+import type { AppState, Message } from '../../../shared/contracts';
 import type { Bot } from '../../lib/bots';
 import type { ImagePreview } from '../../components/attachment-images';
 import { errorMessage, post } from '../../lib/api';
@@ -76,5 +76,85 @@ export function useChatSendQueue({
     outstandingSends,
     activeReplySends,
     stop,
+  };
+}
+
+export function useChatMessages<Anchor>({
+  state,
+  latestScrollUpdate,
+}: {
+  state: AppState;
+  latestScrollUpdate: { current: () => void };
+}) {
+  const threadId = state.threadId;
+  const [optimistic, setOptimistic] = useState<
+    Array<{ threadId: string; message: Message; audio?: ImagePreview }>
+  >([]);
+  const historyVersion = useRef(0);
+  const [historyPage, setHistoryPage] = useState<{
+    threadId: string;
+    epoch: number;
+    messages: Message[];
+    hasMore?: boolean;
+  }>({
+    threadId,
+    epoch: 0,
+    messages: [],
+  });
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const historyRequest = useRef<{
+    version: number;
+    cursor: string;
+    controller: AbortController;
+  } | null>(null);
+  const historyReload = useRef<{ epoch: number; controller: AbortController } | null>(null);
+  const historyCursor = useRef<string | null>(null);
+  const historyAnchor = useRef<Anchor | null>(null);
+  useEffect(() => {
+    const ids = new Set(state.messages.map((message) => message.id));
+    setOptimistic((current) => {
+      const next = current.filter(
+        (item) => item.threadId === threadId && !ids.has(item.message.id),
+      );
+      return next.length === current.length ? current : next;
+    });
+  }, [state.messages, threadId, setOptimistic]);
+  function cancelHistory() {
+    const request = historyRequest.current;
+    if (!request) return;
+    request.controller.abort();
+    historyRequest.current = null;
+    if (historyCursor.current === request.cursor) historyCursor.current = null;
+    historyAnchor.current = null;
+    setLoadingHistory(false);
+  }
+  useEffect(() => {
+    const changed = () => {
+      if (document.visibilityState !== 'visible') cancelHistory();
+      else latestScrollUpdate.current();
+    };
+    document.addEventListener('visibilitychange', changed);
+    return () => {
+      document.removeEventListener('visibilitychange', changed);
+      historyRequest.current?.controller.abort();
+      historyRequest.current = null;
+    };
+  }, [latestScrollUpdate, historyRequest]);
+  return {
+    optimistic,
+    setOptimistic,
+    historyVersion,
+    historyPage,
+    setHistoryPage,
+    loadingHistory,
+    setLoadingHistory,
+    historyError,
+    setHistoryError,
+    historyRequest,
+    historyReload,
+    historyCursor,
+    historyAnchor,
+    cancelHistory,
   };
 }

@@ -64,7 +64,7 @@ import {
 import { formatDayLabel, isSameDay, useDateFormat } from '../../lib/date-format';
 import { HelperChoices, SenderOffer, TaskCards } from './chat-cards';
 import { sendChatMessage, type ChatSendOptions, type ComposerReply } from './chat-send';
-import { useChatSendQueue } from './use-chat-messages';
+import { useChatMessages, useChatSendQueue } from './use-chat-messages';
 import { Working } from './working';
 import { recordingSource } from '../../lib/recording';
 import { money } from '../../lib/money';
@@ -418,9 +418,31 @@ export function Chat({
     pages: number;
     taskId?: string;
   } | null>(() => (initialFocusMessageId ? { id: initialFocusMessageId, pages: 0 } : null));
-  const [optimistic, setOptimistic] = useState<
-    Array<{ threadId: string; message: Message; audio?: ImagePreview }>
-  >([]);
+  const latestScrollUpdate = useRef(updateAway);
+  latestScrollUpdate.current = updateAway;
+  const latestCancelFocusedMessage = useRef(cancelFocusedMessage);
+  latestCancelFocusedMessage.current = cancelFocusedMessage;
+  const {
+    optimistic,
+    setOptimistic,
+    historyVersion,
+    historyPage,
+    setHistoryPage,
+    loadingHistory,
+    setLoadingHistory,
+    historyError,
+    setHistoryError,
+    historyRequest,
+    historyReload,
+    historyCursor,
+    historyAnchor,
+    cancelHistory,
+  } = useChatMessages<{
+    version: number;
+    position: ReturnType<typeof scrollPosition>;
+    height: number;
+    following: boolean;
+  }>({ state, latestScrollUpdate });
   const composer = useRef<ComposerHandle>(null);
   const emptyChat = Boolean(chat) && state.messages.length === 0;
   useEffect(() => {
@@ -449,7 +471,6 @@ export function Chat({
   const recordingIds = useRef(new WeakMap<File, string>());
   const handledRequest = useRef<string | null>(null);
   const requestedSends = useRef<Array<{ text: string; result?: ComposerSendResult }>>([]);
-  const historyVersion = useRef(0);
   const threadId = state.threadId;
   const hiddenCount = state.hiddenMessageCount ?? state.hiddenMessageIds?.length ?? 0;
   const hiddenIds = useMemo(() => new Set(state.hiddenMessageIds ?? []), [state.hiddenMessageIds]);
@@ -574,31 +595,6 @@ export function Chat({
     activeReplySends,
     stop,
   } = useChatSendQueue({ optimistic, threadId, threadRef, chat, refresh, setError });
-  const [historyPage, setHistoryPage] = useState<{
-    threadId: string;
-    epoch: number;
-    messages: Message[];
-    hasMore?: boolean;
-  }>({
-    threadId,
-    epoch: 0,
-    messages: [],
-  });
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [historyError, setHistoryError] = useState('');
-  const historyRequest = useRef<{
-    version: number;
-    cursor: string;
-    controller: AbortController;
-  } | null>(null);
-  const historyReload = useRef<{ epoch: number; controller: AbortController } | null>(null);
-  const historyCursor = useRef<string | null>(null);
-  const historyAnchor = useRef<{
-    version: number;
-    position: ReturnType<typeof scrollPosition>;
-    height: number;
-    following: boolean;
-  } | null>(null);
   const focusLoading = useRef(false);
   const [away, setAway] = useState<{ since: number } | null>(null);
   const returning = useRef(false);
@@ -609,8 +605,6 @@ export function Chat({
   const [canReturn, setCanReturn] = useState(false);
   const stickToBottom = useRef(true);
   const scrollSize = useRef({ content: 0, viewport: 0 });
-  const latestScrollUpdate = useRef(updateAway);
-  latestScrollUpdate.current = updateAway;
   const streamTimes = useRef(new Map<string, string>());
   const known = useRef<{ threadId: string; messages: Message[] }>({ threadId, messages: [] });
   const hiddenHistory = useRef<{
@@ -634,7 +628,7 @@ export function Chat({
   }
   useEffect(() => {
     if (!state.chatClearedAt) return;
-    cancelFocusedMessage();
+    latestCancelFocusedMessage.current();
     setReplyTo(null);
     setOptimistic((current) => current.filter((item) => item.threadId !== threadId));
     const previous = retry.current;
@@ -1151,15 +1145,6 @@ export function Chat({
     };
   }, [visible, covered, threadId, onReadLatest, focusTarget]);
   useEffect(() => {
-    const ids = new Set(state.messages.map((message) => message.id));
-    setOptimistic((current) => {
-      const next = current.filter(
-        (item) => item.threadId === threadId && !ids.has(item.message.id),
-      );
-      return next.length === current.length ? current : next;
-    });
-  }, [state.messages, threadId, setOptimistic]);
-  useEffect(() => {
     if (initializedThread.current === threadId) return;
     initializedThread.current = threadId;
     returnPosition.current = null;
@@ -1444,15 +1429,6 @@ export function Chat({
       : null;
     setHistoryPage(update);
   }
-  function cancelHistory() {
-    const request = historyRequest.current;
-    if (!request) return;
-    request.controller.abort();
-    historyRequest.current = null;
-    if (historyCursor.current === request.cursor) historyCursor.current = null;
-    historyAnchor.current = null;
-    setLoadingHistory(false);
-  }
   useEffect(() => {
     if (historyEpoch === 0 || hiddenHistory.current.threadId !== threadId) return;
     historyVersion.current++;
@@ -1681,18 +1657,6 @@ export function Chat({
   useEffect(() => {
     if (!visible || historyRequest.current?.version !== historyVersion.current) cancelHistory();
   });
-  useEffect(() => {
-    const changed = () => {
-      if (document.visibilityState !== 'visible') cancelHistory();
-      else latestScrollUpdate.current();
-    };
-    document.addEventListener('visibilitychange', changed);
-    return () => {
-      document.removeEventListener('visibilitychange', changed);
-      historyRequest.current?.controller.abort();
-      historyRequest.current = null;
-    };
-  }, [latestScrollUpdate, historyRequest]);
   async function history(retryHistory = false) {
     const first = persistedMessages[0];
     const element = scroll.current;
