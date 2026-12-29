@@ -1,5 +1,5 @@
 import { posthog } from 'posthog-js/no-external';
-import { setAnalyticsClient } from './analytics';
+import { setAnalyticsClient } from './analytics-sdk';
 
 setAnalyticsClient(posthog);
 

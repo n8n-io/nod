@@ -1,15 +1,8 @@
 import './ui/dialog.css';
-import './ui/motion.css';
+import './ui/glyph.css';
 import './components/setup-progress.css';
 import './styles.css';
-import './ui/tabs.css';
-import './components/model-failure.css';
 import './theme.css';
-import './tones.css';
-import './pages/secondary-pages.css';
-import './components/desktop-update-toast.css';
-import './components/connect-row.css';
-import './ui/select.css';
 import './ui/action-menu.css';
 import './ui/tooltip.css';
 import { accessReady } from './bootstrap';
@@ -32,6 +25,7 @@ function currentAnalytics() {
 async function loadAnalytics() {
   loading = true;
   try {
+    await import('./lib/analytics-sdk');
     const { session } = sessionStore.getSnapshot();
     if (!client && session?.settings?.onboardingCompleted && location.pathname === '/')
       await loadWorkspace().catch(() => {});

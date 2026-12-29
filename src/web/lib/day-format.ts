@@ -1,0 +1,249 @@
+import { useSyncExternalStore } from 'react';
+import type { HourCycle, Preferences } from '../../shared/contracts';
+import {
+  clockOptions,
+  formattingLocale,
+  localeRegion,
+  regionTimeZones,
+} from '../../shared/date-locale';
+
+export interface DateFormat {
+  locale: string;
+  hourCycle: HourCycle;
+  timeZone: string;
+}
+
+export const regions = [
+  'GB',
+  'US',
+  'IE',
+  'CA',
+  'AU',
+  'NZ',
+  'IN',
+  'ZA',
+  'PT',
+  'BR',
+  'ES',
+  'MX',
+  'AR',
+  'FR',
+  'BE',
+  'CH',
+  'DE',
+  'AT',
+  'IT',
+  'NL',
+  'SE',
+  'DK',
+  'NO',
+  'FI',
+  'PL',
+  'CZ',
+  'RO',
+  'HU',
+  'GR',
+  'TR',
+  'UA',
+  'IL',
+  'JP',
+  'KR',
+  'CN',
+  'TW',
+];
+
+const browserRegions = new Map<string, string | null>();
+
+export function browserRegion() {
+  const region = browserRegions.get(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if (region) return region;
+  const languages =
+    typeof navigator === 'undefined' ? [] : [...navigator.languages, navigator.language];
+  return languages.map(localeRegion).find(Boolean) ?? 'GB';
+}
+
+function savedFormattingLocale(saved: string | null | undefined) {
+  return formattingLocale(localeRegion(saved) ?? browserRegion());
+}
+
+export function validTimeZone(value: string | null | undefined) {
+  if (!value) return null;
+  try {
+    return new Intl.DateTimeFormat('en', { timeZone: value }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
+
+let current: DateFormat = {
+  locale: savedFormattingLocale(null),
+  hourCycle: 'auto',
+  timeZone: validTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? 'UTC',
+};
+const listeners = new Set<() => void>();
+
+export const currentDateFormat = () => current;
+
+export function browserTimeZone() {
+  return validTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? current.timeZone;
+}
+
+export function* resolveBrowserRegion() {
+  const timeZone = browserTimeZone();
+  if (!browserRegions.has(timeZone)) {
+    let match = null;
+    if (timeZone !== 'UTC' && !timeZone.startsWith('Etc/')) {
+      let start = performance.now();
+      for (const [region, zones] of regionTimeZones([browserRegion(), ...regions])) {
+        if (zones.includes(timeZone)) {
+          match = region;
+          break;
+        }
+        if (performance.now() - start >= 3) {
+          yield;
+          start = performance.now();
+        }
+      }
+    }
+    browserRegions.set(timeZone, match);
+  }
+  for (const listener of listeners) listener();
+}
+
+export function dateFormatFrom(
+  preferences: Pick<Preferences, 'locale' | 'hourCycle' | 'timeZone'>,
+): DateFormat {
+  return {
+    locale: savedFormattingLocale(preferences.locale),
+    hourCycle: preferences.hourCycle ?? 'auto',
+    timeZone: validTimeZone(preferences.timeZone) ?? current.timeZone,
+  };
+}
+
+export function setDateFormat(preferences: Pick<Preferences, 'locale' | 'hourCycle' | 'timeZone'>) {
+  const next = dateFormatFrom(preferences);
+  if (
+    next.locale === current.locale &&
+    next.hourCycle === current.hourCycle &&
+    next.timeZone === current.timeZone
+  )
+    return;
+  current = next;
+  for (const listener of listeners) listener();
+}
+
+export function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useDateFormat() {
+  return useSyncExternalStore(
+    subscribe,
+    () => current,
+    () => current,
+  );
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
+function formatterKey(format: DateFormat, options: Intl.DateTimeFormatOptions, timeZone?: string) {
+  const tz = timeZone ?? format.timeZone;
+  return `${format.locale}|${format.hourCycle}|${tz}|${options.dateStyle ?? ''}|${options.timeStyle ?? ''}|${options.weekday ?? ''}|${options.year ?? ''}|${options.month ?? ''}|${options.day ?? ''}|${options.hour ?? ''}|${options.minute ?? ''}|${options.second ?? ''}|${options.hour12 ?? ''}|${options.hourCycle ?? ''}`;
+}
+export function formatter(
+  format: DateFormat,
+  options: Intl.DateTimeFormatOptions,
+  timeZone?: string,
+) {
+  const key = formatterKey(format, options, timeZone);
+  let value = formatters.get(key);
+  if (!value) {
+    value = new Intl.DateTimeFormat(format.locale, {
+      ...options,
+      timeZone: timeZone ?? format.timeZone,
+      ...((options.hour || options.timeStyle) && format.hourCycle !== 'auto'
+        ? { hourCycle: format.hourCycle }
+        : {}),
+    });
+    if (formatters.size >= 128) formatters.clear();
+    formatters.set(key, value);
+  }
+  return value;
+}
+function relativeFormatter(locale: string) {
+  let value = relativeFormatters.get(locale);
+  if (!value) {
+    value = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+    if (relativeFormatters.size >= 32) relativeFormatters.clear();
+    relativeFormatters.set(locale, value);
+  }
+  return value;
+}
+
+export function date(value: string | number | Date) {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function capitalized(value: string, locale: string) {
+  return value.charAt(0).toLocaleUpperCase(locale) + value.slice(1);
+}
+
+export function dayKey(value: string | number | Date, format: DateFormat) {
+  return formatter(
+    { ...format, locale: 'en-CA' },
+    {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    },
+  ).format(date(value));
+}
+
+export function sameYear(value: string | number | Date, format: DateFormat, now: Date) {
+  return dayKey(value, format).slice(0, 4) === dayKey(now, format).slice(0, 4);
+}
+
+export function clock(format: DateFormat) {
+  return clockOptions(format.locale, format.hourCycle);
+}
+
+export function formatTime(
+  value: string | number | Date,
+  format = current,
+  options: { seconds?: boolean } = {},
+) {
+  return formatter(
+    format,
+    options.seconds ? { ...clock(format), second: '2-digit' } : clock(format),
+  ).format(date(value));
+}
+
+export function formatFullDateTime(value: string | number | Date, format = current) {
+  return formatter(format, { dateStyle: 'full', timeStyle: 'short' }).format(date(value));
+}
+
+export function isSameDay(
+  first: string | number | Date,
+  second: string | number | Date,
+  format = current,
+) {
+  return dayKey(first, format) === dayKey(second, format);
+}
+
+export function formatDayLabel(value: string | number | Date, format = current, now = new Date()) {
+  const days = Math.round(
+    (Date.parse(dayKey(now, format)) - Date.parse(dayKey(value, format))) / 86_400_000,
+  );
+  if (days === 0 || days === 1)
+    return capitalized(relativeFormatter(format.locale).format(-days, 'day'), format.locale);
+  if (days > 1 && days < 7)
+    return capitalized(formatter(format, { weekday: 'long' }).format(date(value)), format.locale);
+  return formatter(format, {
+    day: 'numeric',
+    month: 'long',
+    ...(sameYear(value, format, now) ? {} : { year: 'numeric' }),
+  }).format(date(value));
+}

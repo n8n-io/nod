@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PaymentRequest } from '../../shared/contracts';
 import { api } from '../lib/api';
 import { originLabel } from '../lib/vault-name';
-import { returnToChat } from '../lib/navigation';
+import { returnToChat } from '../lib/return-to-chat';
 import { subscribeAppEvents } from '../lib/app-events';
 import { Button, ButtonLink } from '../ui/button';
 import { Field } from '../ui/field';

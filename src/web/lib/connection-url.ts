@@ -1,8 +1,7 @@
 import type { AppSetupStatus, Connection } from '../../shared/contracts';
 import { managedAddress } from '../../shared/managed-callback';
 import { api, post } from './api';
-
-const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+import { isConnectionBridge, loopback } from './safe-link';
 
 export function openSignInWindow(connection: Connection | undefined, url: string, name: string) {
   if (
@@ -19,21 +18,6 @@ function sameInstance(url: URL, instance?: string) {
   if (!typed || url.port !== typed.port || url.protocol !== typed.protocol) return false;
   return (
     url.hostname === typed.hostname || (loopback.has(url.hostname) && loopback.has(typed.hostname))
-  );
-}
-
-export function isConnectionBridge(url: URL) {
-  return (
-    ((url.protocol === 'http:' &&
-      url.hostname === '127.0.0.1' &&
-      Boolean(url.port) &&
-      /^\/[A-Za-z0-9_-]{43}$/.test(url.pathname)) ||
-      ((url.protocol === 'https:' || (url.protocol === 'http:' && loopback.has(url.hostname))) &&
-        /^\/api\/apps\/connect\/[A-Za-z0-9_-]{43}$/.test(url.pathname))) &&
-    !url.username &&
-    !url.password &&
-    !url.href.includes('?') &&
-    !url.href.includes('#')
   );
 }
 

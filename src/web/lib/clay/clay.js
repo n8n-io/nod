@@ -1,26 +1,27 @@
 import { rgb, ORANGE, WHITE, BLACK as BLACK_CARD } from './palette.js';
-import { build, seeded } from './mesh.js';
-import { MODELS, FLOOR } from './models.js';
+import { build, clouds, seeded, FLOOR } from './mesh.js';
+import { monoFolded } from './mono-folded.js';
 
-const VERT = `#version 300 es
+const SCENE = `#version 300 es
 precision highp float;
+const vec3 LAMP = vec3(-0.49057344, 0.70642576, 0.51019638);
+const vec3 FILL = normalize(vec3(0.62, 0.10, 0.60));
+const vec4 LIGHT = vec4(0.62, 0.16, 0.17, 0.09);
+`;
+
+const VERT = SCENE + `
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNormal;
-layout(location=2) in vec3 aCentre;
-layout(location=3) in vec3 aEdge;
-layout(location=4) in vec3 aHeight;
-layout(location=5) in vec4 aSway;
-layout(location=6) in vec4 aFace;
-layout(location=7) in vec3 aSheet;
+layout(location=2) in vec3 aEdge;
+layout(location=3) in vec3 aHeight;
+layout(location=4) in vec4 aSway;
+layout(location=5) in vec4 aFace;
+layout(location=6) in vec3 aSheet;
 
-uniform mat3 uRot, uCam;
+uniform mat3 uRot;
 uniform vec2 uOffset, uScale, uSway;
 uniform vec3 uView;
-uniform float uGrow, uFloor, uPivot;
 uniform int uPass;
-uniform vec3 uLamp;
-uniform vec4 uLight;
-uniform float uNear;
 
 out vec3 vObj, vBary, vEdge, vHeight, vShade;
 out vec4 vFace;
@@ -28,20 +29,16 @@ out vec3 vSheet;
 out vec2 vLight;
 out vec3 vPos, vNorm;
 
-const vec3 FILL = normalize(vec3(0.62, 0.10, 0.60));
+const mat3 CAMERA = mat3(1.0, 0.0, 0.0, 0.0, 0.99155839, 0.12966094, 0.0, -0.12966094, 0.99155839);
+const vec3 PIVOT = vec3(0.0, -0.22, 0.0);
 vec3 lamp(vec3 p){
-  vec3 lx = normalize(cross(vec3(0.0, 1.0, 0.0), uLamp));
-  vec3 ly = cross(uLamp, lx);
-  return vec3(dot(p, lx) / 0.98, dot(p, ly) / 0.98, -dot(p, uLamp) / 1.6);
+  vec3 lx = normalize(cross(vec3(0.0, 1.0, 0.0), LAMP));
+  vec3 ly = cross(LAMP, lx);
+  return vec3(dot(p, lx) / 0.98, dot(p, ly) / 0.98, -dot(p, LAMP) / 1.6);
 }
 
 void main(){
-  float g = clamp(uGrow * 1.7 - aFace.y * 0.7, 0.0, 1.0);
-  g = g * g * (3.0 - 2.0 * g);
-  vec3 local = aPos - aCentre;
-  float spin = (1.0 - g) * (aFace.x - 0.5) * 4.0;
-  vec3 turned = (local * cos(spin) + cross(aNormal, local) * sin(spin)) * g;
-  vec3 p = aPos + (turned - local) + aNormal * (1.0 - g) * 0.26;
+  vec3 p = aPos;
   vec3 n = aNormal;
 
   if(aSway.w > 0.0){
@@ -54,14 +51,13 @@ void main(){
     n.xy = mat2(c, s, -s, c) * n.xy;
   }
 
-  p.y = uFloor + (p.y - uFloor) * uScale.y;
+  p.y = (p.y + 0.48) * uScale.y - 0.48;
   p.xz *= uScale.x;
 
-  vec3 pivot = vec3(0.0, uPivot, 0.0);
-  p = uRot * (p - pivot) + pivot;
+  p = uRot * (p - PIVOT) + PIVOT;
   p.xy += uOffset;
-  p = uCam * p;
-  n = normalize(uCam * (uRot * n));
+  p = CAMERA * p;
+  n = normalize(CAMERA * (uRot * n));
 
   if(uPass == 1){
     gl_Position = vec4(lamp(p), 1.0);
@@ -71,10 +67,10 @@ void main(){
 
   vPos = p;
   vNorm = n;
-  float key = max(dot(n, uLamp), 0.0);
+  float key = max(dot(n, LAMP), 0.0);
   float sky = 0.5 + 0.5 * n.y;
   float fill = max(dot(n, FILL), 0.0);
-  vLight = vec2(uLight.x * key, uLight.y + uLight.z * sky + uLight.w * fill);
+  vLight = vec2(LIGHT.x * key, LIGHT.y + LIGHT.z * sky + LIGHT.w * fill);
 
   vObj = aPos;
   int corner = gl_VertexID % 3;
@@ -84,12 +80,11 @@ void main(){
   vFace = vec4(aFace.xy, aFace.z * step(0.02, aNormal.z), aFace.w);
   vSheet = aSheet;
 
-  float w = 1.0 - p.z * uNear;
+  float w = 1.0 - p.z * 0.14;
   gl_Position = vec4((p.xy - uView.xy) / uView.z, -p.z * 0.5 * w, w);
 }`;
 
-const FRAG = `#version 300 es
-precision highp float;
+const FRAG = SCENE + `
 in vec3 vObj, vBary, vEdge, vHeight, vShade;
 in vec4 vFace;
 in vec3 vSheet;
@@ -98,8 +93,6 @@ in vec3 vPos, vNorm;
 
 uniform sampler2D uGrain;
 uniform sampler2D uLie;
-uniform vec3 uLamp;
-uniform vec4 uLight;
 uniform highp sampler2DShadow uShade;
 uniform vec2 uLamp2;
 uniform vec3 uRamp[4];
@@ -114,18 +107,10 @@ uniform vec2 uMood;
 uniform vec2 uScrunch;
 uniform float uEyeScale, uSeen;
 uniform float uFlat;
-uniform float uFade;
 uniform float uSticker;
 uniform float uPrint;
-uniform vec4 uTone;
-uniform vec4 uPaper;
-uniform vec4 uFolds;
-uniform vec2 uDrawn;
-uniform vec4 uWrinkle;
-uniform float uCrimp;
+uniform float uWrinkle;
 out vec4 outColor;
-
-const vec3 FILL = normalize(vec3(0.62, 0.10, 0.60));
 
 vec3 ramp(vec3 r[4], float t){
   vec3 c = mix(r[0], r[1], clamp(t / 0.33, 0.0, 1.0));
@@ -189,7 +174,7 @@ void main(){
   float t = 0.64 + own, light = 0.4545, tooth = 0.0;
 
   if(!plain){
-    vec2 at = vSheet.xy / uPaper.w;
+    vec2 at = vSheet.xy;
     vec3 g1 = texture(uGrain, at).rgb;
     vec3 g2 = texture(uGrain, at * 2.63 + 0.37).rgb;
     tooth = (g1.r - 0.5) * 0.6 + (g2.r - 0.5) * 0.4;
@@ -201,8 +186,8 @@ void main(){
 
     vec2 from = vLight;
     float waver = 0.0;
-    if(uWrinkle.y + uWrinkle.z + uWrinkle.w > 0.0){
-      vec2 on = vSheet.xy / uWrinkle.x;
+    if(uWrinkle > 0.0){
+      vec2 on = vSheet.xy / 1.6;
       vec4 broad = texture(uLie, on) * 2.0 - 1.0;
       vec4 fine = texture(uLie, on * 2.3 + 0.31) * 2.0 - 1.0;
       vec3 n = normalize(vNorm);
@@ -218,24 +203,24 @@ void main(){
       for(int i = 0; i < 3; i++){
         vec2 beside = vec2(ay[i] * sx.x - ax[i] * sy.x, ay[i] * sx.y - ax[i] * sy.y) * per;
         float along = dot(on, beside);
-        float pinch = step(0.5, vEdge[i]) * exp(-above[i] / uCrimp);
+        float pinch = step(0.5, vEdge[i]) * exp(-above[i] / 0.05);
         float rise = texture(uLie, vec2(along * 1.4 + float(i) * 0.37, above[i] * 1.2 + 0.11)).b * 2.0 - 1.0;
         pleats += beside * rise * pinch;
-        waver += rise * pinch * uWrinkle.w;
+        waver += rise * pinch * 0.3 * uWrinkle;
       }
-      vec2 slope = broad.rg * uWrinkle.y + fine.ba * uWrinkle.z + pleats * uWrinkle.w;
+      vec2 slope = (broad.rg * 0.25 + fine.ba * 0.02 + pleats * 0.3) * uWrinkle;
       if(abs(det) > 0.0){
         n = normalize(abs(det) * n - sign(det) * (slope.x * (sx.x * r1 + sy.x * r2) + slope.y * (sx.y * r1 + sy.y * r2)));
-        from = vec2(uLight.x * max(dot(n, uLamp), 0.0), uLight.y + uLight.z * (0.5 + 0.5 * n.y) + uLight.w * max(dot(n, FILL), 0.0));
+        from = vec2(LIGHT.x * max(dot(n, LAMP), 0.0), LIGHT.y + LIGHT.z * (0.5 + 0.5 * n.y) + LIGHT.w * max(dot(n, FILL), 0.0));
       }
     }
-    light = from.x * mix(1.0 - uTone.x, 1.0, lit / 16.0) + from.y;
+    light = from.x * mix(0.22, 1.0, lit / 16.0) + from.y;
 
-    t = light + (vFace.x - 0.5) * uPaper.x + own;
+    t = light + (vFace.x - 0.5) * 0.1 + own;
     float turn = vFace.y * 6.2832;
-    t += dot(vObj, vec3(cos(turn), sin(turn), cos(turn * 1.7))) * uPaper.y;
+    t += dot(vObj, vec3(cos(turn), sin(turn), cos(turn * 1.7))) * 0.07;
     t += vObj.y * 0.05;
-    t *= mix(1.0 - uTone.y, 1.0, vFace.w);
+    t *= mix(0.42, 1.0, vFace.w);
 
     vec3 d = vBary * vHeight + waver * 0.006;
     vec3 f = max(fwidth(d), vec3(1e-5));
@@ -244,38 +229,33 @@ void main(){
       float kind = vEdge[i];
       if(kind > 2.5){
         valley = max(valley, 1.0 - smoothstep(0.0, 0.07, d[i]));
-        seam = max(seam, line(d[i], 0.0030 * uDrawn.x, f[i]));
+        seam = max(seam, line(d[i], 0.0030, f[i]));
       } else if(kind > 1.5){
-        float w = 0.0034 * uDrawn.x * (0.55 + 0.9 * g1.b);
+        float w = 0.0034 * (0.55 + 0.9 * g1.b);
         seam = max(seam, line(d[i], w, f[i]));
         lip = max(lip, line(d[i] - 0.012, 0.006, f[i] * 1.5));
       } else if(kind > 0.5){
-        fold = max(fold, line(d[i], 0.0032 * uDrawn.x, f[i]));
+        fold = max(fold, line(d[i], 0.0032, f[i]));
       }
     }
-    t -= valley * uFolds.z;
-    t += lip * uFolds.w;
-    t += fold * uFolds.x;
-    t -= seam * uFolds.y;
+    t += lip * 0.035 + fold * 0.11 - valley * 0.1 - seam * 0.3;
 
-    t += (tooth * mix(0.15, 0.085, clamp(light, 0.0, 1.0)) + mottle * 0.055 + (g2.g - 0.5) * 0.05) * uPaper.z;
+    t += (tooth * mix(0.15, 0.085, clamp(light, 0.0, 1.0)) + mottle * 0.055 + (g2.g - 0.5) * 0.05);
     if(!gl_FrontFacing) t *= 0.72;
-    t = 0.64 + (t - 0.64) * uTone.z;
   }
 
   vec3 col = ink ? uInk * (plain ? 1.0 : 0.62 + 0.62 * t) : orange ? ramp(uOrange, t) : card ? ramp(uCard, t) : pale ? ramp(uPale, t) : ramp(uRamp, t);
-  col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, uTone.w);
 
   if(uSticker > 0.5){
     float de = eye(vObj.xy);
     float aa = max(fwidth(de), 1e-5);
     float a = (1.0 - smoothstep(-aa, aa, de)) * uSeen;
     float under = eye(vObj.xy + vec2(-0.007, 0.010));
-    float sh = uDrawn.y * (1.0 - smoothstep(-aa, aa * 1.5 + 0.006, under)) * uSeen * (1.0 - uFlat);
+    float sh = 0.2 * (1.0 - smoothstep(-aa, aa * 1.5 + 0.006, under)) * uSeen * (1.0 - uFlat);
     float alpha = a + (1.0 - a) * sh;
     if(alpha < 0.002) discard;
     vec3 dot_ = (pale ? vec3(0.106) : uInk) * (0.90 + 0.22 * light) + tooth * 0.05;
-    outColor = vec4(dot_ * a, alpha) * uFade;
+    outColor = vec4(dot_ * a, alpha);
     return;
   }
 
@@ -283,13 +263,13 @@ void main(){
     float de = eye(vObj.xy);
     float aa = max(fwidth(de), 1e-5);
     float under = eye(vObj.xy + vec2(-0.007, 0.010));
-    col *= 1.0 - uDrawn.y * (1.0 - smoothstep(-aa, aa * 1.5 + 0.006, under)) * uSeen * (1.0 - uFlat);
+    col *= 1.0 - 0.2 * (1.0 - smoothstep(-aa, aa * 1.5 + 0.006, under)) * uSeen * (1.0 - uFlat);
     vec3 eyeInk = pale ? vec3(0.106) : uInk;
     if(card) eyeInk = uCard[2].r < 0.5 ? uPale[3] : vec3(0.106);
     vec3 dot_ = eyeInk * (0.90 + 0.22 * light) + tooth * 0.05;
     col = mix(col, dot_, (1.0 - smoothstep(-aa, aa, de)) * uSeen);
   }
-  outColor = vec4(col * uFade, uFade);
+  outColor = vec4(col, 1.0);
 }`;
 
 const SHADOW_VERT = `#version 300 es
@@ -302,14 +282,13 @@ precision highp float;
 uniform vec2 uRes;
 uniform vec3 uView;
 uniform vec4 uShadow;
-uniform float uSpill;
 out vec4 outColor;
 void main(){
   vec2 at = gl_FragCoord.xy / uRes * 2.0 - 1.0;
   vec2 p = at * uView.z + uView.xy;
   vec2 d = p - uShadow.xy;
   vec2 a = d / vec2(uShadow.z * 0.92, uShadow.z * 0.16);
-  vec2 b = (d - vec2(uShadow.z * uSpill, -0.012)) / vec2(uShadow.z * 1.25, uShadow.z * 0.26);
+  vec2 b = (d - vec2(uShadow.z * 0.16, -0.012)) / vec2(uShadow.z * 1.25, uShadow.z * 0.26);
   float s = (exp(-dot(a, a) * 1.5) * 0.30 + exp(-dot(b, b) * 1.3) * 0.16) * uShadow.w;
   s *= 1.0 - smoothstep(0.62, 0.98, abs(at.x));
   outColor = vec4(vec3(0.05, 0.05, 0.09) * s, s);
@@ -328,109 +307,7 @@ const LAMPS = [
 ];
 const SMALL = 120;
 
-const style = {
-  light: {
-    side: -0.5, height: 0.72,
-    lamp: 0.62, room: 0.16, sky: 0.17, fill: 0.09,
-    shadows: 0.78, creases: 0.58,
-  },
-  paper: {
-    contrast: 1, saturation: 1,
-    variation: 0.1, drift: 0.07,
-    grain: 1, grainSize: 1,
-  },
-  folds: {
-    foldLines: 0.11, seams: 0.3, valleys: 0.1, edgeLift: 0.035,
-    lineWidth: 1,
-  },
-  eyes: {
-    size: 1, spacing: 1, height: 0, shadow: 0.2,
-  },
-  ground: {
-    shadow: 1, width: 1,
-  },
-  camera: {
-    tilt: 7.45, perspective: 0.14, zoom: 1,
-  },
-  wrinkles: {
-    amount: 0.25, size: 1.6, crumple: 0.02, crimp: 0.3, crimpReach: 0.05,
-    fromSize: 110,
-  },
-};
-function clouds(rand, cells) {
-  const grid = Float32Array.from({ length: cells * cells }, () => rand());
-  const g = (x, y) => grid[((y + cells) % cells) * cells + ((x + cells) % cells)];
-  return (u, v) => {
-    const fx = u * cells, fy = v * cells;
-    const ix = Math.floor(fx), iy = Math.floor(fy);
-    let ux = fx - ix, uy = fy - iy;
-    ux = ux * ux * (3 - 2 * ux);
-    uy = uy * uy * (3 - 2 * uy);
-    return (g(ix, iy) * (1 - ux) + g(ix + 1, iy) * ux) * (1 - uy) + (g(ix, iy + 1) * (1 - ux) + g(ix + 1, iy + 1) * ux) * uy;
-  };
-}
-
-let lie = null;
-function wrinkles() {
-  if (lie) return;
-  const S = 512;
-  const rand = seeded('wrinkles');
-  const at = (x, y) => ((y + S) % S) * S + ((x + S) % S);
-  const bow = new Float32Array(S * S), crease = new Float32Array(S * S), crumple = new Float32Array(S * S);
-  const slow = clouds(rand, 2), mid = clouds(rand, 5), tight = clouds(rand, 21), tighter = clouds(rand, 46);
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const u = x / S, v = y / S;
-      bow[y * S + x] = slow(u, v) / 2 + mid(u, v) / 9;
-      crumple[y * S + x] = (1 - Math.abs(2 * tight(u, v) - 1)) / 21 + (1 - Math.abs(2 * tighter(u, v) - 1)) / 80;
-    }
-  }
-  for (let k = 0; k < 46; k++) {
-    const cx = Math.floor(rand() * S), cy = Math.floor(rand() * S);
-    const a = rand() * Math.PI, half = 0.07 + rand() * 0.2, wide = 0.025 + rand() * 0.06, up = (rand() < 0.5 ? -1 : 1) * (0.5 + rand() * 0.5);
-    const dx = Math.cos(a), dy = Math.sin(a);
-    const reach = Math.ceil((half + wide) * S);
-    for (let j = -reach; j <= reach; j++) {
-      for (let i = -reach; i <= reach; i++) {
-        const across = Math.abs((-i * dy + j * dx) / S) / wide;
-        const along = Math.abs((i * dx + j * dy) / S) / half;
-        if (across >= 1 || along >= 1) continue;
-        crease[at(cx + i, cy + j)] += up * wide * (1 - across) ** 2 * (1 - along * along) ** 2;
-      }
-    }
-  }
-  const slopes = (h) => {
-    const gx = new Float32Array(S * S), gy = new Float32Array(S * S);
-    let sum = 0;
-    for (let y = 0; y < S; y++) {
-      for (let x = 0; x < S; x++) {
-        const i = y * S + x;
-        gx[i] = h[at(x + 1, y)] - h[at(x - 1, y)];
-        gy[i] = h[at(x, y + 1)] - h[at(x, y - 1)];
-        sum += gx[i] * gx[i] + gy[i] * gy[i];
-      }
-    }
-    const even = 1 / Math.sqrt(sum / (S * S) || 1);
-    return [gx.map((g) => g * even), gy.map((g) => g * even)];
-  };
-  const [bx, by] = slopes(bow), [kx, ky] = slopes(crease), [fx, fy] = slopes(crumple);
-  const byte = (g) => Math.round(Math.max(0, Math.min(1, 0.5 + g / 8)) * 255);
-  const px = new Uint8Array(S * S * 4);
-  for (let i = 0; i < S * S; i++) {
-    px[i * 4] = byte(bx[i] * 0.45 + kx[i] * 0.9);
-    px[i * 4 + 1] = byte(by[i] * 0.45 + ky[i] * 0.9);
-    px[i * 4 + 2] = byte(fx[i]);
-    px[i * 4 + 3] = byte(fy[i]);
-  }
-  gl.activeTexture(gl.TEXTURE2);
-  lie = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, lie);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, S, S, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.activeTexture(gl.TEXTURE0);
-}
+const WRINKLED = 110;
 
 function grain() {
   const S = 256;
@@ -548,10 +425,10 @@ const folded = new Map();
 function fold(id, spec) {
   if (folded.has(spec)) return folded.get(spec);
   const made = spec.parts();
-  const mesh = build(spec.openFace ? made.filter((part) => !part.face) : made, id, FLOOR);
+  const mesh = build(made, id);
   const { vao } = upload(mesh, mesh.data, gl.STATIC_DRAW);
-  const model = { vao, mesh, count: mesh.count, eye: spec.eye, reach: reachOf(spec.eye, made), shadow: mesh.shadow, faces: mesh.faces, black: spec.black === true, lift: spec.lift ?? 0 };
-  model.stickers = stickersOf(spec.eye, made, mesh.stride, spec.openFace);
+  const model = { vao, mesh, count: mesh.count, eye: spec.eye, reach: reachOf(spec.eye, made), shadow: mesh.shadow, black: spec.black === true, lift: spec.lift ?? 0 };
+  model.stickers = stickersOf(spec.eye, made, mesh.stride);
   folded.set(spec, model);
   return model;
 }
@@ -567,7 +444,7 @@ function reachOf([x, y, size, tall], parts) {
   return [Math.max(0.03, (room - size * 1.1) * 0.9), Math.max(0.026, (room - size * tall * 1.1) * 0.9)];
 }
 
-function stickersOf([, , size], parts, stride, openFace) {
+function stickersOf([, , size], parts, stride) {
   const whites = parts.filter((part) => part.face && part.pale);
   if (!whites.length) return null;
   const data = [];
@@ -586,8 +463,7 @@ function stickersOf([, , size], parts, stride, openFace) {
       return [x + n[0] * 0.004, y + n[1] * 0.004, z + n[2] * 0.004];
     };
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].map(([i, j]) => at(c[0] + i * r, c[1] + j * r));
-    const mid = at(c[0], c[1]);
-    for (const p of corners) data.push(...p, ...n, ...mid, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0.5, 0.5, 1, 1, p[0], p[1], openFace ? 0 : 5);
+    for (const p of corners) data.push(...p, ...n, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0.5, 0.5, 1, 1, p[0], p[1], 5);
   }
   const vao = upload({ stride }, Float32Array.from(data), gl.STATIC_DRAW).vao;
   return { vao, count: data.length / stride };
@@ -600,7 +476,7 @@ function upload(mesh, data, usage) {
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, data, usage);
   let offset = 0;
-  [3, 3, 3, 3, 3, 4, 4, 3].forEach((size, loc) => {
+  [3, 3, 3, 3, 4, 4, 3].forEach((size, loc) => {
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, size, gl.FLOAT, false, mesh.stride * 4, offset * 4);
     offset += size;
@@ -620,20 +496,27 @@ function rising(model, t) {
   return vao;
 }
 
+const models = { nod: monoFolded };
+let others, wrinkled;
+export async function prepare(frames, flat) {
+  if (frames.some(({ layers }) => layers.some(({ id }) => id !== 'nod')))
+    await (others ??= import('./models.js').then(({ MODELS }) => Object.assign(models, MODELS)));
+  if (!flat && frames.some(({ size }) => size > WRINKLED))
+    await (wrinkled ??= import('./wrinkles.js').then(({ wrinkles }) => wrinkles(gl)));
+}
+
 const FRAME = [0, 0.02, 0.74];
 const FRAME_GROUND = [0, -0.02, 0.80];
 export function draw(ctx, { px, layers, sheet, pose: p, opts, eyes, size }, dark, flat) {
   if (ctx.canvas.width !== px || ctx.canvas.height !== px) ctx.canvas.width = ctx.canvas.height = px;
   for (const layer of layers) {
-    const id = Object.hasOwn(MODELS, layer.id) ? layer.id : 'drop';
-    layer.model = fold(id, (dark && MODELS[id].dark) || MODELS[id]);
+    const id = Object.hasOwn(models, layer.id) ? layer.id : 'drop';
+    layer.model = fold(id, (dark && models[id].dark) || models[id]);
   }
-  const { light, paper, folds, eyes: eye, ground, camera, wrinkles: wrinkle } = style;
-  const large = flat ? 0 : within((size - wrinkle.fromSize) / Math.max(1, wrinkle.fromSize));
+  const large = flat ? 0 : within((size - WRINKLED) / WRINKLED);
   const shows = large * large * (3 - 2 * large);
-  if (shows > 0) wrinkles();
   const frame = opts.ground ? FRAME_GROUND : FRAME;
-  const view = [frame[0], frame[1], (frame[2] / Math.max(0.1, camera.zoom)) * (opts.bleed || 1)];
+  const view = [frame[0], frame[1], frame[2] * (opts.bleed || 1)];
   const unit = (frame[2] * 2) / 120;
   gl.viewport(0, 0, px, px);
   gl.clearColor(0, 0, 0, 0);
@@ -648,8 +531,7 @@ export function draw(ctx, { px, layers, sheet, pose: p, opts, eyes, size }, dark
     gl.enable(gl.BLEND);
     gl.uniform2f(shadowUni.uRes, px, px);
     gl.uniform3fv(shadowUni.uView, view);
-    gl.uniform4f(shadowUni.uShadow, model.shadow[0] + p.shake * unit, FLOOR - 0.035, Math.max(0.2, model.shadow[1]) * (0.8 + 0.2 * up) * (1 + 0.08 * p.squash) * ground.width, up * lead.grow * ground.shadow);
-    gl.uniform1f(shadowUni.uSpill, -0.32 * light.side);
+    gl.uniform4f(shadowUni.uShadow, model.shadow[0] + p.shake * unit, FLOOR - 0.035, Math.max(0.2, model.shadow[1]) * (0.8 + 0.2 * up) * (1 + 0.08 * p.squash), up);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
@@ -658,18 +540,7 @@ export function draw(ctx, { px, layers, sheet, pose: p, opts, eyes, size }, dark
   gl.useProgram(prog);
   gl.uniform1f(uni.uFlat, flat ? 1 : 0);
   gl.uniform3fv(uni.uView, view);
-  const tilt = (camera.tilt * Math.PI) / 180;
-  gl.uniformMatrix3fv(uni.uCam, false, [1, 0, 0, 0, Math.cos(tilt), Math.sin(tilt), 0, -Math.sin(tilt), Math.cos(tilt)]);
-  gl.uniform1f(uni.uNear, camera.perspective);
-  const far = Math.hypot(light.side, light.height, 0.52);
-  gl.uniform3f(uni.uLamp, light.side / far, light.height / far, 0.52 / far);
-  gl.uniform4f(uni.uLight, light.lamp, light.room, light.sky, light.fill);
-  gl.uniform4f(uni.uTone, light.shadows, light.creases, paper.contrast, paper.saturation);
-  gl.uniform4f(uni.uPaper, paper.variation, paper.drift, paper.grain, Math.max(0.05, paper.grainSize));
-  gl.uniform4f(uni.uFolds, folds.foldLines, folds.seams, folds.valleys, folds.edgeLift);
-  gl.uniform2f(uni.uDrawn, folds.lineWidth, eye.shadow);
-  gl.uniform4f(uni.uWrinkle, Math.max(0.05, wrinkle.size), wrinkle.amount * shows, wrinkle.crumple * shows, wrinkle.crimp * shows);
-  gl.uniform1f(uni.uCrimp, Math.max(0.002, wrinkle.crimpReach));
+  gl.uniform1f(uni.uWrinkle, shows);
   gl.uniform3fv(uni.uRamp, sheet.subarray(0, 12));
   gl.uniform3fv(uni.uInk, sheet.subarray(12, 15));
 
@@ -691,11 +562,9 @@ export function draw(ctx, { px, layers, sheet, pose: p, opts, eyes, size }, dark
   gl.uniform4f(uni.uEye, p.eyeX, -p.eyeY, p.openL, p.openR);
   gl.uniform2f(uni.uMood, p.moodL ?? p.mood, p.moodR ?? p.mood);
   gl.uniform2f(uni.uScrunch, p.scrunchL ?? 0, p.scrunchR ?? 0);
-  gl.uniform1f(uni.uEyeScale, p.eyeScale * eyes * eye.size);
+  gl.uniform1f(uni.uEyeScale, p.eyeScale * eyes);
   const RAD = Math.PI / 180;
   gl.uniform2f(uni.uSway, p.swing * RAD, Math.max(-0.3, Math.min(0.3, 1.1 * p.lift * RAD)));
-  gl.uniform1f(uni.uFloor, FLOOR);
-  gl.uniform1f(uni.uPivot, -0.22);
   const vaos = layers.map(({ model, fold }) => (fold !== undefined && fold < 1 ? rising(model, fold) : model.vao));
 
   const lamp = lamps[px < SMALL ? 1 : 0];
@@ -713,23 +582,17 @@ export function draw(ctx, { px, layers, sheet, pose: p, opts, eyes, size }, dark
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, px, px);
     }
-    for (const [i, { model, grow, seen = 1, fade = 1 }] of layers.entries()) {
-      if (grow <= 0 || fade <= 0) continue;
-      if (pass && fade < 1) continue;
-      if (fade < 1) gl.enable(gl.BLEND);
-      gl.uniform1f(uni.uFade, fade);
+    for (const [i, { model, seen = 1 }] of layers.entries()) {
       gl.uniform3f(uni.uView, view[0], view[1] - (opts.ground ? 0 : model.lift), view[2]);
       gl.bindVertexArray(vaos[i]);
-      gl.uniform4f(uni.uEyeAt, model.eye[0] * eye.spacing, model.eye[1] + eye.height, model.eye[2], model.eye[3]);
+      gl.uniform4f(uni.uEyeAt, ...model.eye);
       const k = p.reach ?? 0;
       gl.uniform2f(uni.uReach, 0.03 + (model.reach[0] - 0.03) * k, 0.026 + (model.reach[1] - 0.026) * k);
-      gl.uniform1f(uni.uGrow, grow);
-      gl.uniform1f(uni.uSeen, Math.max(0, grow * 3 - 2) * seen);
+      gl.uniform1f(uni.uSeen, seen);
       gl.uniform3fv(uni.uCard, model.black ? BLACK : sheet.subarray(15, 27));
       gl.uniform1f(uni.uPrint, model.stickers ? 0 : 1);
       gl.drawArrays(gl.TRIANGLES, 0, model.count);
-      gl.disable(gl.BLEND);
-      if (!pass && model.stickers && seen > 0 && grow * 3 - 2 > 0) {
+      if (!pass && model.stickers && seen > 0) {
         gl.uniform1f(uni.uSticker, 1);
         gl.enable(gl.BLEND);
         gl.depthMask(false);

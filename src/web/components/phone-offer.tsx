@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChannelProvider, PhoneOffer } from '../../shared/contracts';
-import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analytics';
+import { analyticsForCurrentSession } from '../lib/analytics';
+import { observeAnalyticsView } from '../lib/analytics-views';
 import { errorMessage, post } from '../lib/api';
 import { navigate } from '../lib/navigation';
 import { ChoiceBadge, ChoiceCopy } from './choice';

@@ -7282,7 +7282,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createRoot } = await import('react-dom/client');
       const { AnswerChoices } = await import('./src/web/components/answer-choices.tsx');
       const { setRequestAccount } = await import('./src/web/lib/api.ts');
-      const { setAnalyticsClient, configureAnalytics, captureAnalytics } = await import('./src/web/lib/analytics.ts');
+      const { setAnalyticsClient } = await import('./src/web/lib/analytics-sdk.ts');
+const { configureAnalytics, captureAnalytics } = await import('./src/web/lib/analytics.ts');
       const configuration = { enabled: true, distinctId: 'synthetic-installation', environment: 'development' };
       setRequestAccount('synthetic-owner-one');
       setAnalyticsClient(client);
@@ -7804,7 +7805,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createElement, useState, StrictMode, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { Composer } = await import('./src/web/components/composer/index.tsx');
-      const { MessageBubble } = await import('./src/web/components/message/index.tsx');
+      const { MessageBubble } = await import('./src/web/components/message/bubble.tsx');
       const { parseComposerMarkdown } = await import('./src/web/components/composer/markdown.ts');
       const { fileBytes } = await import('./src/shared/files.ts');
       const { ArtifactDrawerContext } = await import('./src/web/components/artifact-context.tsx');
@@ -11338,7 +11339,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { Scheduled } = await import('./src/web/pages/tasks.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       const { setRequestAccount } = await import('./src/web/lib/api.ts');
-      const { configureAnalytics, setAnalyticsClient, capturePageview } = await import('./src/web/lib/analytics.ts');
+      const { setAnalyticsClient } = await import('./src/web/lib/analytics-sdk.ts');
+const { configureAnalytics, capturePageview } = await import('./src/web/lib/analytics.ts');
       setRequestAccount('synthetic-owner');
       setAnalyticsClient(client);
       const consent = enabled => configureAnalytics({ enabled, distinctId: 'synthetic-installation', environment: 'development' }, 'web');
@@ -11483,7 +11485,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       const { setRequestAccount } = await import('./src/web/lib/api.ts');
       const { setupLinkHash } = await import('./src/web/lib/connection-url.ts');
-      const { configureAnalytics, setAnalyticsClient } = await import('./src/web/lib/analytics.ts');
+      const { setAnalyticsClient } = await import('./src/web/lib/analytics-sdk.ts');
+const { configureAnalytics } = await import('./src/web/lib/analytics.ts');
       const privateName = 'PRIVATE_CONNECTION_NAME';
       const url = 'https://example.test/sign-in';
       const hash = await setupLinkHash(url);
@@ -11606,7 +11609,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { Chat } = await import('./src/web/pages/chat/index.tsx');
       const { setRequestAccount } = await import('./src/web/lib/api.ts');
       const { setupLinkHash } = await import('./src/web/lib/connection-url.ts');
-      const { configureAnalytics, setAnalyticsClient } = await import('./src/web/lib/analytics.ts');
+      const { setAnalyticsClient } = await import('./src/web/lib/analytics-sdk.ts');
+const { configureAnalytics } = await import('./src/web/lib/analytics.ts');
       const url = 'https://example.test/sign-in';
       const hash = await setupLinkHash(url);
       const attempt = 'A'.repeat(43);
@@ -12339,7 +12343,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { composerMarkdown, composerDisplayMarkdown } = await import('./src/web/components/composer/markdown.ts');
       const { resolveMentions } = await import('./src/shared/bot-mentions.ts');
       const { ChatBots } = await import('./src/web/lib/bots.ts');
-      const { MessageBubble } = await import('./src/web/components/message/index.tsx');
+      const { MessageBubble } = await import('./src/web/components/message/bubble.tsx');
       const seed = Number(process.env.MENTION_FUZZ_SEED ?? 0x5eed2365) >>> 0;
       function mulberry32(a) {
         return () => {
@@ -12599,7 +12603,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { composerMarkdown, composerDisplayMarkdown } = await import('./src/web/components/composer/markdown.ts');
       const { resolveMentions } = await import('./src/shared/bot-mentions.ts');
       const { ChatBots } = await import('./src/web/lib/bots.ts');
-      const { MessageBubble } = await import('./src/web/components/message/index.tsx');
+      const { MessageBubble } = await import('./src/web/components/message/bubble.tsx');
       const { Composer } = await import('./src/web/components/composer/index.tsx');
       const scout = { id: crypto.randomUUID(), name: 'Scout', job: 'Research', avatar: '' };
       const penny = { id: crypto.randomUUID(), name: 'Penny', job: 'Finance', avatar: '' };

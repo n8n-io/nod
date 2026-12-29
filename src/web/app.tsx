@@ -4,26 +4,21 @@ import {
   useDeferredValue,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
 import { botIdOf } from './lib/bots';
 import { useAppState } from './hooks/use-app-state';
 import { prefetchPageData } from './hooks/use-page-data';
-import { useBrowserNotifications } from './hooks/use-browser-notifications';
 import { Button } from './ui/button';
 import { Notice } from './ui/notice';
-import { SetupProgress } from './components/setup-progress';
-import { ServerAccess } from './components/server-access';
-import { ChromeActivityBanner } from './components/chrome-activity-banner';
-import { ComputerNotice } from './components/computer-notice';
-import { DesktopUpdateToast } from './components/desktop-update-toast';
-import { SleepNotice } from './components/sleep-notice';
+import { SetupScreen } from './components/setup-screen';
+import { lazyPart } from './components/lazy-part';
+import { BrowserNotifications } from './components/notification-delivery';
 import { FeedbackDialog } from './components/feedback-dialog';
 import { loadDialog } from './ui/dialog';
 import type { WorkspaceProps } from './workspace';
-import { createFeedbackCapture } from './lib/feedback-capture';
+import type { createFeedbackCapture } from './lib/feedback-capture';
 import { navigate, replaceNavigation, sidebarItems, subscribeNavigation } from './lib/navigation';
 import { appPagePath, preparedWorkId } from '../shared/app-links';
 import { readUiPreference, writeUiPreference } from './lib/ui-preferences';
@@ -32,9 +27,7 @@ import type { useSession } from './hooks/use-session';
 import { isSettingsPage, settingsSections } from './lib/settings-sections';
 import { capturePageview } from './lib/analytics';
 import type { AccountControls, AccountTab } from './components/account-menu';
-import { finishOnboarding } from './lib/onboarding';
 import {
-  desktopRuntimeAvailable,
   desktopSettingsAvailable,
   desktopRendererReady,
   onFeedbackRequested,
@@ -42,7 +35,7 @@ import {
   subscribeDesktopNavigation,
   subscribeDesktopStatus,
   desktopStatus,
-} from './lib/desktop';
+} from './lib/desktop-bridge';
 
 let workspace: Promise<typeof import('./workspace')> | undefined;
 export const loadWorkspace = () =>
@@ -62,7 +55,17 @@ const BrowserWindow = lazy(() =>
 const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.Privacy })));
 const Onboarding = lazy(() => import('./pages/onboarding/entry'));
 const AccountSettings = lazy(() =>
-  Promise.all([import('./pages/settings'), loadDialog()]).then(([m]) => m),
+  Promise.all([
+    import('./pages/secondary-pages.css'),
+    import('./pages/settings'),
+    loadDialog(),
+  ]).then(([, m]) => m),
+);
+const ServerAccess = lazyPart('the sign-in form', () =>
+  import('./components/server-access').then((m) => m.ServerAccess),
+);
+const DesktopToasts = lazyPart('the desktop notices', () =>
+  import('./components/desktop-toasts').then((m) => m.DesktopToasts),
 );
 const SurveyCard = lazy(() =>
   import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),
@@ -73,18 +76,20 @@ function replayingOnboarding(path: string) {
 }
 function Workspace(props: WorkspaceProps) {
   const showWorkspace = useDeferredValue(true, false);
-  const progress = <SetupProgress title="Opening Nod…" />;
+  const progress = <SetupScreen title="Opening Nod…" />;
   const appState = useAppState(props.session.user!.id);
-  useBrowserNotifications(props.session.user!.id, appState.state);
   useEffect(() => {
     const { path } = props;
     if (path === '/tasks') prefetchPageData(['/api/tasks', '/api/schedules']);
     if (path === '/apps') prefetchPageData(['/api/apps', '/api/apps/catalog']);
   }, [props.path]);
   return (
-    <Suspense fallback={progress}>
-      {showWorkspace ? <WorkspaceView {...props} appState={appState} /> : progress}
-    </Suspense>
+    <>
+      <Suspense fallback={progress}>
+        {showWorkspace ? <WorkspaceView {...props} appState={appState} /> : progress}
+      </Suspense>
+      <BrowserNotifications ownerId={props.session.user!.id} state={appState.state} />
+    </>
   );
 }
 
@@ -96,7 +101,6 @@ function BrowserNotificationWindow({
   onFocusMessage(messageId: string): void;
 }) {
   const { state } = useAppState(ownerId);
-  useBrowserNotifications(ownerId, state);
   useEffect(() => {
     const focusMessage = (event: Event) => {
       const detail = (event as CustomEvent<{ messageId?: unknown }>).detail;
@@ -108,7 +112,12 @@ function BrowserNotificationWindow({
     window.addEventListener('nod:focus-message', focusMessage);
     return () => window.removeEventListener('nod:focus-message', focusMessage);
   }, [onFocusMessage]);
-  return <BrowserWindow />;
+  return (
+    <>
+      <BrowserWindow />
+      <BrowserNotifications ownerId={ownerId} state={state} />
+    </>
+  );
 }
 
 function AuthenticatedApp({
@@ -140,7 +149,7 @@ function AuthenticatedApp({
     if (feedbackOpen) setFeedbackMounted(true);
   }, [feedbackOpen]);
   const [feedbackScreenshot, setFeedbackScreenshot] = useState<File | null>(null);
-  const draftCapture = useMemo(() => createFeedbackCapture(session.user!.id), [session.user!.id]);
+  const draftCapture = useRef<ReturnType<typeof createFeedbackCapture>>(undefined);
   const feedbackCapture = useRef<Promise<File | null> | null>(null);
   const feedbackTrigger = useRef<HTMLElement | null>(null);
   const openFeedback = async () => {
@@ -148,7 +157,11 @@ function AuthenticatedApp({
     dismissFeedbackDiscovery();
     feedbackTrigger.current =
       document.activeElement !== document.body ? (document.activeElement as HTMLElement) : null;
-    const capture = draftCapture.capture();
+    const capture = import('./lib/feedback-capture').then(
+      ({ createFeedbackCapture }) =>
+        (draftCapture.current ??= createFeedbackCapture(session.user!.id)).capture(),
+      () => null,
+    );
     feedbackCapture.current = capture;
     const screenshot = await capture;
     if (feedbackCapture.current !== capture) return;
@@ -364,7 +377,7 @@ function AuthenticatedApp({
           <Payment key={payment[1]} id={payment[1]} />
         </Suspense>
       ) : onboarding ? (
-        <Suspense fallback={<SetupProgress title="Opening Nod…" />}>
+        <Suspense fallback={<SetupScreen title="Opening Nod…" />}>
           <Onboarding
             user={session.user!}
             onFeedback={openFeedback}
@@ -374,6 +387,7 @@ function AuthenticatedApp({
             onTraces={account.onTraces}
             onComplete={async () => {
               setFinishingOnboarding(true);
+              const { finishOnboarding } = await import('./lib/onboarding');
               await finishOnboarding(session.settings!.onboardingCompleted, () =>
                 onAccountUpdate({ onboardingCompleted: true }),
               );
@@ -462,7 +476,7 @@ function AuthenticatedApp({
             key={session.user!.id}
             ownerId={session.user!.id}
             screenshot={feedbackScreenshot}
-            onDraftCleared={draftCapture.reset}
+            onDraftCleared={() => draftCapture.current?.reset()}
             open={feedbackOpen}
             onOpenChange={setFeedbackOpen}
             returnFocus={() =>
@@ -554,7 +568,7 @@ function AccountApp({
           </div>
         </main>
       );
-  if (sessionState.loading) return <SetupProgress title="Opening Nod…" />;
+  if (sessionState.loading) return <SetupScreen title="Opening Nod…" />;
   if (!session?.user || !session.settings)
     return (
       <main className="initial-loading">
@@ -610,7 +624,7 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
     <>
       {desktopSettingsAvailable() && <div className="desktop-titlebar" aria-hidden="true" />}
       {updating ? (
-        <SetupProgress title="Updating Nod…" description="Nod reopens when it’s done." />
+        <SetupScreen title="Updating Nod…" description="Nod reopens when it’s done." />
       ) : /^\/privacy\/?$/.test(path) ? (
         <Suspense fallback={null}>
           <Privacy />
@@ -624,14 +638,7 @@ export function App({ sessionState }: { sessionState: ReturnType<typeof useSessi
           onFeedbackHandled={() => setFeedbackRequest(0)}
         />
       )}
-      {desktopSettingsAvailable() && !updating && (
-        <div className="desktop-toasts">
-          {desktopRuntimeAvailable() && <ComputerNotice />}
-          {desktopRuntimeAvailable() && <ChromeActivityBanner />}
-          {desktopRuntimeAvailable() && <SleepNotice />}
-          <DesktopUpdateToast />
-        </div>
-      )}
+      {desktopSettingsAvailable() && !updating && <DesktopToasts />}
     </>
   );
 }

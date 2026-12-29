@@ -1,0 +1,50 @@
+.private-entry-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  z-index: 22;
+  flex: 0 0 clamp(360px, 36%, 440px);
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-left: 1px solid var(--border);
+  background: var(--surface-raised);
+  scrollbar-gutter: stable;
+}
+.private-entry-panel:focus {
+  outline: none;
+}
+.private-entry-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: 12px 12px 0;
+  background: var(--surface-raised);
+}
+.private-entry-panel .credential-embedded,
+.private-entry-card {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 32px 24px;
+}
+:root[data-desktop='true'] .private-entry-toolbar {
+  height: var(--desktop-titlebar-height);
+  padding: 9px calc(12px + var(--window-controls-width, 0px)) 0 12px;
+  -webkit-app-region: drag;
+}
+:root[data-desktop='true'] .private-entry-toolbar button {
+  -webkit-app-region: no-drag;
+}
+.private-entry-card .vault-hero {
+  padding-top: 0;
+}
+.private-entry-card .vault-hero-title {
+  font-size: var(--font-size-title);
+}

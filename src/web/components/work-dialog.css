@@ -1,3 +1,27 @@
+.dialog-content.work-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, calc(100vw - 32px));
+  padding: 0;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--surface-base);
+}
+.work-dialog .dialog-close {
+  top: 18px;
+  right: 18px;
+}
+.work-dialog-task .task-preview-heading,
+.work-dialog-task .task-preview-body > .inline-name {
+  display: none;
+}
+.work-dialog .schedule-row {
+  border-radius: 18px;
+}
+.work-dialog .schedule-row-main {
+  min-height: 64px;
+  padding: 12px 16px;
+}
 .panel-note {
   margin: 0;
   padding: 0 2px;

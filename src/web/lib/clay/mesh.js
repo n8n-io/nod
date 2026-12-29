@@ -1,4 +1,5 @@
 export const TAU = Math.PI * 2;
+export const FLOOR = -0.48;
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
@@ -18,7 +19,20 @@ export function seeded(text) {
   };
 }
 
-function hullFaces(pts) {
+export function clouds(rand, cells) {
+  const grid = Float32Array.from({ length: cells * cells }, () => rand());
+  const g = (x, y) => grid[((y + cells) % cells) * cells + ((x + cells) % cells)];
+  return (u, v) => {
+    const fx = u * cells, fy = v * cells;
+    const ix = Math.floor(fx), iy = Math.floor(fy);
+    let ux = fx - ix, uy = fy - iy;
+    ux = ux * ux * (3 - 2 * ux);
+    uy = uy * uy * (3 - 2 * uy);
+    return (g(ix, iy) * (1 - ux) + g(ix + 1, iy) * ux) * (1 - uy) + (g(ix, iy + 1) * (1 - ux) + g(ix + 1, iy + 1) * ux) * uy;
+  };
+}
+
+export function hullFaces(pts) {
   const n = pts.length;
   const far = (score) => {
     let best = -1, at = 0;
@@ -65,7 +79,7 @@ function hullFaces(pts) {
   return faces.map((f) => f.v);
 }
 
-function nudged(points, rand, by = 2e-5) {
+export function nudged(points, rand, by = 2e-5) {
   return points.map((p) => [p[0] + (rand() - 0.5) * by, p[1] + (rand() - 0.5) * by, p[2] + (rand() - 0.5) * by]);
 }
 
@@ -74,29 +88,12 @@ export function solid(points, opts = {}) {
   return { v: points.map((p) => [...p]), f: hullFaces(nudged(points, rand)), convex: true, ...opts };
 }
 
-export function shell(points, centre = [0, 0, 0], opts = {}) {
-  const rand = seeded('shell' + points.length);
-  const dirs = points.map((p) => unit(sub(p, centre)));
-  return { v: points.map((p) => [...p]), f: hullFaces(nudged(dirs, rand, 2e-4)), convex: false, ...opts };
-}
-
-export const folded = (points, faces, opts = {}) => ({ v: points.map((p) => [...p]), f: faces, convex: false, ...opts });
-
-export function ring(y, rx, rz, n, phase = 0, cx = 0, cz = 0) {
-  return Array.from({ length: n }, (_, i) => {
-    const a = ((i + phase) / n) * TAU;
-    return [cx + rx * Math.sin(a), y, cz + rz * Math.cos(a)];
-  });
-}
-
 export function hoop(z, rx, ry, n, phase = 0, cx = 0, cy = 0) {
   return Array.from({ length: n }, (_, i) => {
     const a = ((i + phase) / n) * TAU;
     return [cx + rx * Math.sin(a), cy + ry * Math.cos(a), z];
   });
 }
-
-export const both = (points) => points.flatMap((p) => (Math.abs(p[0]) < 1e-6 ? [p] : [p, [-p[0], p[1], p[2]]]));
 
 export function wobble(points, by, seed = 'w') {
   return points.map((p) => {
@@ -107,54 +104,6 @@ export function wobble(points, by, seed = 'w') {
 }
 
 export const move = (points, by) => points.map((p) => add(p, by));
-export function turn(points, axis, angle) {
-  const c = Math.cos(angle), s = Math.sin(angle);
-  const [i, j] = { x: [1, 2], y: [2, 0], z: [0, 1] }[axis];
-  return points.map((p) => {
-    const q = [...p];
-    q[i] = p[i] * c - p[j] * s;
-    q[j] = p[i] * s + p[j] * c;
-    return q;
-  });
-}
-
-export function depthAt(parts, x, y) {
-  let front = -Infinity;
-  for (const { v, f } of parts) {
-    for (const [a, b, c] of f) {
-      const [ax, ay, az] = v[a], [bx, by, bz] = v[b], [cx, cy, cz] = v[c];
-      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-      if (Math.abs(d) < 1e-12) continue;
-      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d;
-      const w = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
-      if (u < 0 || w < 0 || u + w > 1) continue;
-      front = Math.max(front, u * az + w * bz + (1 - u - w) * cz);
-    }
-  }
-  return front;
-}
-
-export function seat(base, points, under = 0.003) {
-  const planes = base.f.map(([a, b, c]) => {
-    const n = unit(cross(sub(base.v[b], base.v[a]), sub(base.v[c], base.v[a])));
-    return [n, dot(n, base.v[a])];
-  });
-  const inside = (p) => planes.every(([n, o]) => dot(n, p) - o < 0);
-  const view = [0, Math.sin(0.13), Math.cos(0.13)];
-  const reach = (p, d) => {
-    let out = Infinity;
-    for (const [n, o] of planes) {
-      const towards = dot(n, d);
-      if (towards > 1e-9) out = Math.min(out, (o - dot(n, p)) / towards);
-    }
-    return out;
-  };
-  return points.map((p) => {
-    if (!inside(p)) return [...p];
-    const front = reach(p, view), back = reach(p, mul(view, -1));
-    return front <= back ? add(p, mul(view, front - under)) : add(p, mul(view, under - back));
-  });
-}
 
 const FLAT = 0, FOLD = 1, SEAM = 2, VALLEY = 3;
 
@@ -185,12 +134,11 @@ function cast(tri, from, to, ox, oy, oz, dx, dy, dz, near) {
   return near;
 }
 
-export function build(parts, seed, floor) {
+export function build(parts, seed) {
   const rand = seeded(seed);
   const all = [];
   const spheres = [];
   const spans = [];
-  const nets = [];
 
   parts.forEach((part, pi) => {
     const { v, f } = part;
@@ -231,15 +179,14 @@ export function build(parts, seed, floor) {
       return tree;
     };
     let tree = joins(pairs.map((pair) => pair.weight));
-    let net = unfold(faces, pairs, tree);
-    const kept = !net.overlaps;
-    for (let tries = 1; net.overlaps && tries < 400; tries++) {
+    let folds = unfolds(faces, pairs, tree);
+    for (let tries = 1; !folds && tries < 400; tries++) {
       const again = seeded(seed + ' net ' + pi + ' ' + tries);
       const next = joins(pairs.map((pair) => (pair.weight < 0 ? -1 : again())));
-      const flat = unfold(faces, pairs, next);
-      if (!flat.overlaps) [tree, net] = [next, flat];
+      folds = unfolds(faces, pairs, next);
+      if (folds) tree = next;
     }
-    if (net.overlaps) {
+    if (!folds) {
       const order = pairs.map((_, i) => i).sort((x, y) => pairs[x].weight - pairs[y].weight);
       const sheet = faces.map((_, i) => i);
       const root = (i) => (sheet[i] === i ? i : (sheet[i] = root(sheet[i])));
@@ -248,10 +195,9 @@ export function build(parts, seed, floor) {
         const r1 = root(pairs[i].f1), r2 = root(pairs[i].f2);
         if (r1 === r2) continue;
         tree.add(i);
-        if (unfold(faces, pairs, tree).overlaps) tree.delete(i);
-        else sheet[r1] = r2;
+        if (unfolds(faces, pairs, tree)) sheet[r1] = r2;
+        else tree.delete(i);
       }
-      net = unfold(faces, pairs, tree);
     }
     const plane = faces.map((_, i) => i);
     const top = (i) => (plane[i] === i ? i : (plane[i] = top(plane[i])));
@@ -261,7 +207,6 @@ export function build(parts, seed, floor) {
       faces[pair.f1].edge[pair.e1] = kind;
       faces[pair.f2].edge[pair.e2] = kind;
     });
-    nets.push({ ...net, kept, ink: part.ink === true, first: all.length });
     const looks = new Map();
     faces.forEach((face, i) => {
       const key = top(i);
@@ -297,14 +242,14 @@ export function build(parts, seed, floor) {
       const dx = t[0] * ray[0] + b[0] * ray[1] + n[0] * ray[2];
       const dy = t[1] * ray[0] + b[1] * ray[1] + n[1] * ray[2];
       const dz = t[2] * ray[0] + b[2] * ray[1] + n[2] * ray[2];
-      let near = dy < -1e-4 ? (floor - from[1]) / dy : Infinity;
+      let near = dy < -1e-4 ? (FLOOR - from[1]) / dy : Infinity;
       for (const [first, end] of within) near = cast(tri, first, end, from[0], from[1], from[2], dx, dy, dz, near);
       if (near < REACH) shut += (1 - near / REACH) ** 1.5;
     }
     return 1 - shut / RAYS.length;
   };
 
-  const STRIDE = 26;
+  const STRIDE = 23;
   const data = new Float32Array(all.length * 3 * STRIDE);
   all.forEach((face, fi) => {
     const part = parts[face.part];
@@ -319,7 +264,7 @@ export function build(parts, seed, floor) {
       const light = Math.max(0.3, shade(from, face.n, face.part));
       const x = dot(p, t), y = dot(p, b);
       data.set(
-        [...p, ...face.n, ...face.c, ...face.edge, ...heights, ...sway, tone, spin, part.face ? 1 : 0, light, x * gc - y * gs + gu, x * gs + y * gc + gv, part.ink ? 9 : (part.orange ? 16 : part.card ? 12 : part.pale ? 5 : 0) + (part.tone || 0)],
+        [...p, ...face.n, ...face.edge, ...heights, ...sway, tone, spin, part.face ? 1 : 0, light, x * gc - y * gs + gu, x * gs + y * gc + gv, part.ink ? 9 : (part.orange ? 16 : part.card ? 12 : part.pale ? 5 : 0) + (part.tone || 0)],
         (fi * 3 + k) * STRIDE,
       );
     }
@@ -331,12 +276,8 @@ export function build(parts, seed, floor) {
   const base = pts.filter((p) => p[1] < low + (high - low) * 0.45);
   const xs = base.map((p) => p[0]);
   return {
-    data, stride: STRIDE, count: all.length * 3, faces: all.length, low, high,
+    data, stride: STRIDE, count: all.length * 3,
     shadow: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.max(...xs) - Math.min(...xs)) / 2],
-    overlapping: nets.filter((net) => net.overlaps).length,
-    refolded: nets.filter((net) => !net.kept).length,
-    split: nets.filter((net) => net.roots.length > 1).length,
-    fold: folding(all, nets, STRIDE),
     rise: rising(all, STRIDE),
   };
 }
@@ -385,7 +326,7 @@ const then = (m, n) => ({
 });
 const STILL = { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], d: [0, 0, 0] };
 
-function unfold(faces, pairs, tree) {
+function unfolds(faces, pairs, tree) {
   const near = faces.map(() => []);
   for (const i of tree) {
     const { f1, e1, f2 } = pairs[i];
@@ -407,7 +348,7 @@ function unfold(faces, pairs, tree) {
   const end = reach(far(reach(0)));
   let mid = far(end);
   for (let k = Math.floor(end.depth[mid] / 2); k > 0; k--) mid = end.up[mid];
-  const order = [], parent = faces.map(() => -1), depth = faces.map(() => 0), turn = faces.map(() => null);
+  const order = [], parent = faces.map(() => -1), turn = faces.map(() => null);
   const seen = new Set();
   for (const start of [mid, ...faces.keys()]) {
     if (seen.has(start)) continue;
@@ -416,7 +357,6 @@ function unfold(faces, pairs, tree) {
       if (seen.has(f)) continue;
       seen.add(f);
       order.push(f);
-      depth[f] = r.depth[f];
       if (f === start) continue;
       const p = r.up[f];
       parent[f] = p;
@@ -432,23 +372,15 @@ function unfold(faces, pairs, tree) {
     sheet[f] = parent[f] < 0 ? f : sheet[parent[f]];
   }
   const pts = faces.map((face, f) => face.p.map((p) => place(flat[f], p)));
-  let overlaps = false;
-  const roots = order.filter((f) => parent[f] < 0).map((root) => {
-    const own = [...faces.keys()].filter((f) => sheet[f] === root);
+  return !order.filter((f) => parent[f] < 0).some((root) => {
     const n = faces[root].n;
     const t = unit(cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), b = cross(n, t);
-    const tri = own.map((f) => {
+    return overlapping([...faces.keys()].filter((f) => sheet[f] === root).map((f) => {
       const q = pts[f].map((p) => [dot(p, t), dot(p, b)]);
       const c = [(q[0][0] + q[1][0] + q[2][0]) / 3, (q[0][1] + q[1][1] + q[2][1]) / 3];
       return q.map(([x, y]) => [c[0] + (x - c[0]) * 0.995, c[1] + (y - c[1]) * 0.995]);
-    });
-    overlaps ||= overlapping(tri);
-    const corners = own.flatMap((f) => pts[f]);
-    const centre = mul(corners.reduce(add, [0, 0, 0]), 1 / corners.length);
-    const mid = mul(own.map((f) => faces[f].c).reduce(add, [0, 0, 0]), 1 / own.length);
-    return { face: root, centre, mid, wide: Math.max(...corners.map((p) => len(sub(p, centre)))) };
+    }));
   });
-  return { order, parent, depth, turn, roots, sheet, overlaps };
 }
 
 function overlapping(tri) {
@@ -478,64 +410,4 @@ function overlapping(tri) {
     if (!apart(tri[i], tri[j])) return true;
   }
   return false;
-}
-
-function folding(all, nets, stride) {
-  const within = (v) => Math.max(0, Math.min(1, v));
-  const out = (v) => 1 - (1 - within(v)) ** 3;
-  const HEAD = 0.35;
-  const folded = (v) => HEAD + (1 - HEAD) * out(v);
-  const pieces = nets.map((net, i) => ({
-    net,
-    middle: mul(net.order.map((f) => all[net.first + f].c).reduce(add, [0, 0, 0]), 1 / net.order.length),
-    most: Math.max(1, ...net.depth),
-    start: i === 0 ? 0 : 0.06 + (0.14 * (i - 1)) / Math.max(1, nets.length - 2),
-    sheets: new Map(net.roots.map(({ face, centre, mid, wide }) => {
-      const n = all[net.first + face].n;
-      const axis = cross(n, [0, 0, 1]);
-      return [face, { centre, mid, spin: Math.atan2(len(axis), n[2]), u: len(axis) > 1e-6 ? unit(axis) : [1, 0, 0], small: Math.min(1, 0.62 / wide) }];
-    })),
-  }));
-  return (t, data) => {
-    for (const { net, middle, most, start, sheets } of pieces) {
-      if (net.ink) {
-        const k = out((t - 0.8) / 0.12);
-        for (const f of net.order) {
-          const fi = net.first + f, face = all[fi];
-          for (let j = 0; j < 3; j++) data.set(add(middle, mul(sub(face.p[j], middle), k)), (fi * 3 + j) * stride);
-        }
-        continue;
-      }
-      const s = within((t - start) / (1 - start));
-      const e = folded(s);
-      const pop = out(s / 0.18);
-      const now = new Array(net.order.length);
-      for (const f of net.order) {
-        const face = all[net.first + f];
-        const { centre, mid, spin, u, small } = sheets.get(net.sheet[f]);
-        const size = (small + (1 - small) * e) * pop;
-        const at = (p) => add(mid, mul(sub(p, mid), size));
-        let m;
-        if (net.parent[f] < 0) {
-          const turn = hinge([0, 0, 0], u, spin * (1 - e));
-          m = { r: turn.r, d: mul(sub(mid, apply(turn.r, centre)), 1 - e) };
-        } else {
-          const lag = (0.12 * (net.depth[f] - 1)) / most;
-          const k = folded((s - lag) / 0.88);
-          const { o, u: axis, a } = net.turn[f];
-          m = then(now[net.parent[f]], hinge(o, axis, a * (1 - k)));
-        }
-        now[f] = m;
-        const fi = net.first + f;
-        const nrm = apply(m.r, face.n), c = at(place(m, face.c));
-        for (let k = 0; k < 3; k++) {
-          const o = (fi * 3 + k) * stride;
-          data.set(at(place(m, face.p[k])), o);
-          data.set(nrm, o + 3);
-          data.set(c, o + 6);
-        }
-      }
-    }
-    return data;
-  };
 }

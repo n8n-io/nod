@@ -1,11 +1,11 @@
-import type { Message, MessageHistoryPage } from '../../../shared/contracts';
+import type { Message } from '../../../shared/contracts';
 import {
   desktopChatReadCursor,
   saveDesktopChatReadCursor,
   type ChatReadCursor,
-} from '../../lib/desktop';
+} from '../../lib/desktop-bridge';
 
-type MessageMarker = Pick<Message, 'id' | 'role' | 'createdAt'>;
+export type MessageMarker = Pick<Message, 'id' | 'role' | 'createdAt'>;
 const epoch = '1970-01-01T00:00:00.000Z';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -63,71 +63,6 @@ export function hasUnreadHistory(
   cursor: ChatReadCursor,
 ) {
   return hasEarlier && !!messages.length && messages[0].createdAt >= cursor.createdAt;
-}
-
-export async function reconcileUnreadChat(
-  messages: MessageMarker[],
-  hasEarlier: boolean,
-  cursor: ChatReadCursor,
-  load: (before: MessageMarker, signal: AbortSignal) => Promise<MessageHistoryPage>,
-  signal: AbortSignal,
-  progress: (count: number) => void,
-) {
-  const unread = unreadChatMessageIds(messages, cursor);
-  let page = { messages, hasMore: hasEarlier };
-  while (unread.size < 100 && hasUnreadHistory(page.messages, page.hasMore, cursor)) {
-    signal.throwIfAborted();
-    const before = page.messages[0];
-    const next = await load(before, signal);
-    signal.throwIfAborted();
-    const first = next.messages[0];
-    if (
-      next.hasMore &&
-      (!first ||
-        first.createdAt > before.createdAt ||
-        (first.createdAt === before.createdAt && first.id >= before.id))
-    )
-      throw new Error('Message history did not advance.');
-    for (const id of unreadChatMessageIds(next.messages, cursor)) unread.add(id);
-    page = next;
-    progress(Math.min(unread.size, 100));
-  }
-  return Math.min(unread.size, 100);
-}
-
-export async function loadUnreadChatBoundary(
-  messages: Message[],
-  hasEarlier: boolean,
-  cursor: ChatReadCursor,
-  load: (before: MessageMarker, signal: AbortSignal) => Promise<MessageHistoryPage>,
-  signal: AbortSignal,
-) {
-  let page = { messages, hasMore: hasEarlier };
-  const collected = new Map(messages.map((message) => [message.id, message]));
-  while (hasUnreadHistory(page.messages, page.hasMore, cursor)) {
-    signal.throwIfAborted();
-    const before = page.messages[0];
-    const next = await load(before, signal);
-    signal.throwIfAborted();
-    const first = next.messages[0];
-    if (
-      next.hasMore &&
-      (!first ||
-        first.createdAt > before.createdAt ||
-        (first.createdAt === before.createdAt && first.id >= before.id))
-    )
-      throw new Error('Message history did not advance.');
-    for (const message of next.messages) collected.set(message.id, message);
-    page = next;
-  }
-  const ordered = [...collected.values()].sort(
-    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
-  );
-  return {
-    messages: ordered,
-    hasMore: page.hasMore,
-    messageId: unreadChatMessageIds(ordered, cursor).values().next().value ?? null,
-  };
 }
 
 function chatReadStorageKey(ownerId: string, threadId: string) {

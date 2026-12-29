@@ -10,7 +10,7 @@ import { PhoneOfferCard } from '../components/phone-offer';
 import { ScheduleRunTrack } from '../components/schedule-run';
 import { SurveyForm } from '../components/survey-card';
 import { ApiError } from '../lib/api';
-import type { AnalyticsSurvey, AnalyticsSurveyQuestion } from '../lib/analytics';
+import type { AnalyticsSurvey, AnalyticsSurveyQuestion } from '../lib/analytics-sdk';
 import { bot, Bubble, Thread } from './chat';
 import { Cell, Grid, Section } from './parts';
 import { bugSummary, handoffs } from './sample-server';

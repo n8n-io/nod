@@ -1,0 +1,1066 @@
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { choiceAnswerText, splitQuestion } from '../../../shared/answer-text';
+import { parseClayAvatar } from '../../../shared/clay-avatar';
+import type { Activity, Message } from '../../../shared/contracts';
+import { reactionEmoji } from '../../../shared/emoji';
+import { useModelFailures } from '../../hooks/use-model-failures';
+import { usePresentations } from '../../hooks/use-presentations';
+import {
+  analyticsForCurrentSession,
+  captureAnalytics,
+  type AnalyticsProperties,
+} from '../../lib/analytics';
+import { errorMessage, post } from '../../lib/api';
+import { ChatBots, botPath, type Bot } from '../../lib/bots';
+import { copyContent, selectedText } from '../../lib/clipboard';
+import { formatFullDateTime, formatTime, useDateFormat } from '../../lib/day-format';
+import { pointAnchor } from '../../lib/point-anchor';
+import { ActionMenuItem, ActionMenuPopup } from '../../ui/action-menu';
+import { Button } from '../../ui/button';
+import {
+  ArrowBendUpLeftIcon,
+  CheckIcon,
+  CopyIcon,
+  DotsThreeIcon,
+  SmileyIcon,
+} from '../../ui/common-icons';
+import { Loading } from '../../ui/loading';
+import { ContextMenu } from '../../ui/menu';
+import { Notice } from '../../ui/notice';
+import { Popover } from '../../ui/popover';
+import { TooltipGroup, TooltipTrigger } from '../../ui/tooltip';
+import type { AnswerChoicesProps } from '../answer-choices';
+import type { ImagePreview } from '../attachment-images';
+import { lazyPart } from '../lazy-part';
+import { messageFiles } from '../message-files';
+import type { ModelRecovery } from '../model-failure';
+import { AnswerChoices, MessageQuote, MessageText, titled } from './index';
+import { nextReaction, reactionName } from './reactions';
+import './message-actions.css';
+import './message.css';
+
+const BotAvatar = lazy(() =>
+  import('../bot-avatar').then((module) => ({ default: module.BotAvatar })),
+);
+const ChoiceAnswer = lazyPart(
+  'your answer',
+  () => import('../choice').then((m) => m.ChoiceAnswer),
+  titled,
+);
+const approvalCards = () => import('../action-card');
+const ApprovalChoiceCard = lazyPart(
+  'the approval',
+  () => approvalCards().then((m) => m.ApprovalChoiceCard),
+  ({ children }, failed) => <div aria-busy={!failed}>{children}</div>,
+);
+const ApprovalCard = lazyPart('the approval', () => approvalCards().then((m) => m.ApprovalCard));
+const ApprovalFields = lazyPart('the details', () => approvalCards().then((m) => m.ApprovalFields));
+const CodeRequestCard = lazyPart('the security code request', () =>
+  approvalCards().then((m) => m.CodeRequestCard),
+);
+const AudioPlayer = lazyPart('the recording', () =>
+  import('../media-players').then((m) => m.AudioPlayer),
+);
+const WorkLabel = lazyPart(
+  'the task',
+  () => import('./work-label').then((m) => m.WorkLabel),
+  ({ work }) => (
+    <div className="message-work">
+      <span className="message-work-title">{work.title}</span>
+    </div>
+  ),
+);
+const AttachmentList = lazy(() =>
+  import('../attachment-card').then(
+    (module) => ({ default: module.MessageAttachments }),
+    (cause) => ({
+      default: ({ attachments }: Pick<Message, 'attachments'>) => (
+        <div className="message-attachments">
+          <Notice kind="error">Nod could not load the file controls. {errorMessage(cause)}</Notice>
+          {messageFiles(attachments).map((item) => (
+            <a key={item.id} href={item.url} download={item.name}>
+              {item.name}
+            </a>
+          ))}
+        </div>
+      ),
+    }),
+  ),
+);
+function MessageAttachments({ attachments }: Pick<Message, 'attachments'>) {
+  return (
+    <Suspense fallback={<span aria-busy="true">…</span>}>
+      <AttachmentList attachments={attachments} />
+    </Suspense>
+  );
+}
+
+const BugReportCard = lazy(() =>
+  import('../bug-report-card').then((m) => ({ default: m.BugReportCard })),
+);
+const BugReportNotice = lazy(() =>
+  import('../bug-report-card').then((m) => ({ default: m.BugReportNotice })),
+);
+const ScheduleRunTrack = lazy(() =>
+  import('../schedule-run').then((m) => ({ default: m.ScheduleRunTrack })),
+);
+
+const ReactionPicker = lazy(() => import('../emoji-picker'));
+const analyticsReactions: Record<string, ReactionAnalytics['reaction']> = {
+  '👍': 'thumbs_up',
+  '❤️': 'heart',
+  '😂': 'joy',
+  '🎉': 'party',
+  '😮': 'wow',
+  '🙏': 'pray',
+  '👎': 'thumbs_down',
+};
+type ReactionAnalytics = AnalyticsProperties<'message_reaction_changed'>;
+
+function withMentions(text: string, message: Message, bots: Bot[]) {
+  if (!message.mentions?.length) return text;
+  const positions = new Map<number, number>();
+  if (message.displayText && message.mentions.some((pin) => pin.displayOffset === undefined)) {
+    const source = message.text.matchAll(/@/g);
+    for (const match of text.matchAll(/\]\([^)]*\)|@/g)) {
+      if (match[0] !== '@') continue;
+      const next = source.next();
+      if (next.done) break;
+      positions.set(next.value.index, match.index);
+    }
+  }
+  return message.mentions.reduceRight((value, pin) => {
+    const start = pin.displayOffset ?? positions.get(pin.offset) ?? pin.offset;
+    if (text[start] !== '@') return value;
+    let end = start + 1;
+    for (const char of pin.name) {
+      if (text[end] === '\\' && text.startsWith(char, end + 1)) end++;
+      if (!text.startsWith(char, end)) return value;
+      end += char.length;
+    }
+    const bot = bots.find((b) => b.id === pin.botId);
+    const label = (bot?.name ?? pin.name).replace(/([\\[\]*_`<>~&|])/g, '\\$1');
+    const href = bot ? botPath(bot.id) : `#mention-${pin.botId}`;
+    const prefix = value.slice(0, start);
+    const bang = /(?:^|[^\\])(?:\\\\)*!$/.test(prefix);
+    const slash = /(?:^|[^\\])(?:\\\\)*\\$/.test(prefix);
+    const safePrefix = bang ? `${prefix.slice(0, -1)}\\!` : slash ? `${prefix}\\` : prefix;
+    return `${safePrefix}[@${label}](${href})${value.slice(end)}`;
+  }, text);
+}
+
+type MessagePanel =
+  | { kind: 'menu'; anchor?: PointAnchor; compact: boolean }
+  | {
+      kind: 'reactions';
+      expanded: boolean;
+      keyboard: boolean;
+      fromMenu?: boolean;
+      anchor?: PointAnchor;
+    };
+type PointAnchor = ReturnType<typeof pointAnchor>;
+
+export interface MessageWork {
+  title: string;
+  status: 'needs_you' | 'working' | 'idle';
+  done?: boolean;
+  live?: Activity;
+  onOpen?(): void;
+}
+
+export const MessageBubble = memo(function MessageBubble({
+  message,
+  pendingAudio,
+  connectedAppIds,
+  grouped = false,
+  streaming = false,
+  arriving = false,
+  onReply,
+  onRetry,
+  modelRecovery,
+  onAnswer,
+  onDismiss,
+  answersDisabled,
+  onApprove,
+  onStopTask,
+  taskStopped,
+  codeRequest,
+  handoff,
+  handoffPaused,
+  work,
+  task,
+  replyFrom,
+  speakerName = 'Nod',
+  onChoose,
+  chosenText,
+  onPass,
+}: {
+  message: Message;
+  onChoose?(text: string): Promise<boolean>;
+  chosenText?: string;
+  onPass?(): Promise<{ botId: string; alreadySent: boolean }>;
+  work?: MessageWork;
+  task?: ReactNode;
+  replyFrom?: string;
+  speakerName?: string;
+  pendingAudio?: ImagePreview;
+  connectedAppIds?: ReadonlySet<string>;
+  grouped?: boolean;
+  streaming?: boolean;
+  arriving?: boolean;
+  onReply?(quote?: string): void;
+  onRetry?(): void;
+  modelRecovery?: ModelRecovery;
+  onAnswer?: AnswerChoicesProps['onAnswer'];
+  onDismiss?(): Promise<boolean>;
+  answersDisabled?: boolean;
+  onApprove?(approved: boolean, label: string): Promise<boolean | 'unavailable'>;
+  onStopTask?(): Promise<void>;
+  taskStopped?: boolean;
+  codeRequest?: boolean;
+  handoff?: boolean;
+  handoffPaused?: boolean;
+}) {
+  const dateFormat = useDateFormat();
+  const presentations = usePresentations(Boolean(message.presentation));
+  const bots = useContext(ChatBots);
+  const speaker = bots.find((b) => b.id === message.speakerBotId);
+  const speakerTone = speaker && parseClayAvatar(speaker.avatar)?.color;
+  const run =
+    message.role === 'assistant' && message.presentation?.type === 'schedule-run'
+      ? message.presentation
+      : null;
+  const visibleText =
+    (message.role === 'user' ? message.displayText : undefined) ??
+    message.audioCaption ??
+    message.text;
+  const hasCardChoices = Boolean(
+    message.role === 'assistant' &&
+    !streaming &&
+    message.answerChoices &&
+    (message.presentation?.type === 'items' || message.presentation?.type === 'compare'),
+  );
+  const card =
+    message.role !== 'assistant' || streaming
+      ? null
+      : message.approval && !message.approval.fields
+        ? 'approval'
+        : !message.answerChoices
+          ? null
+          : hasCardChoices
+            ? null
+            : message.answerChoicesPending
+              ? onAnswer
+                ? 'choices'
+                : null
+              : message.choiceAnswer
+                ? 'answered'
+                : null;
+  const outsideCard =
+    message.role === 'assistant' &&
+    !streaming &&
+    (message.presentation?.type === 'items' ||
+      message.presentation?.type === 'schedule' ||
+      message.presentation?.type === 'facts' ||
+      message.presentation?.type === 'compare' ||
+      message.presentation?.type === 'draft' ||
+      message.presentation?.type === 'pass');
+  const cardText = card ? splitQuestion(visibleText) : null;
+  const shownText =
+    message.role === 'assistant' && message.approval?.fields && message.approval.cardQuestion
+      ? message.approval.cardQuestion
+      : visibleText;
+  const cardTitle = cardText && (
+    <MessageText text={cardText.question} connectedAppIds={connectedAppIds} />
+  );
+  const canCopy = Boolean(
+    visibleText.trim() ||
+    (message.presentation &&
+      presentations?.presentationSchema.safeParse(message.presentation).success),
+  );
+  const visibleReply =
+    message.replyTo && !(message.role === 'assistant' && message.replyTo.role === 'assistant')
+      ? message.replyTo
+      : null;
+  const hasBubbleText = Boolean(
+    visibleReply ||
+    cardText?.lead ||
+    pendingAudio ||
+    (message.role === 'user' && message.attachments.length > 0) ||
+    card ||
+    shownText ||
+    (message.role === 'assistant' &&
+      !streaming &&
+      message.presentation &&
+      !outsideCard &&
+      message.presentation.type !== 'apps' &&
+      message.presentation.type !== 'schedule-run') ||
+    (message.role === 'assistant' &&
+      message.attachments.some(
+        (attachment) =>
+          !message.presentation ||
+          !presentations
+            ?.presentationImages(message.presentation)
+            .some((image) => image.artifactId === attachment.id),
+      )),
+  );
+  const cardInRow = outsideCard && !hasBubbleText;
+  const hasBubbleContent = hasBubbleText || cardInRow;
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [quote, setQuote] = useState('');
+  const [quotePoint, setQuotePoint] = useState({ left: 0, top: 0 });
+  const quoteButton = useRef<HTMLButtonElement>(null);
+  function selectQuote() {
+    const value = selectedText(articleElement.current).trim().slice(0, 4000);
+    const range = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0) : null;
+    if (value && range && typeof range.getBoundingClientRect === 'function') {
+      const box = range.getBoundingClientRect();
+      setQuotePoint({
+        left: Math.max(8, Math.min(box.left, window.innerWidth - 190)),
+        top: Math.max(8, box.top - 40),
+      });
+    }
+    setQuote(value);
+  }
+  useLayoutEffect(() => {
+    const selection = window.getSelection();
+    if (!quote || !quoteButton.current || !selection?.rangeCount) return;
+    const box = selection.getRangeAt(0).getBoundingClientRect();
+    const button = quoteButton.current.getBoundingClientRect();
+    const top = box.top - button.height - 8;
+    setQuotePoint({
+      left: Math.max(8, Math.min(box.left, window.innerWidth - button.width - 8)),
+      top: Math.max(
+        8,
+        Math.min(top >= 8 ? top : box.bottom + 8, window.innerHeight - button.height - 8),
+      ),
+    });
+  }, [quote]);
+  useEffect(() => {
+    if (!quote) return;
+    const clear = () => setQuote('');
+    const selectionChanged = () => {
+      if (selectedText(articleElement.current).trim().slice(0, 4000) !== quote) clear();
+    };
+    window.addEventListener('scroll', clear, true);
+    window.addEventListener('resize', clear);
+    document.addEventListener('selectionchange', selectionChanged);
+    return () => {
+      window.removeEventListener('scroll', clear, true);
+      window.removeEventListener('resize', clear);
+      document.removeEventListener('selectionchange', selectionChanged);
+    };
+  }, [quote]);
+  const [reaction, setReaction] = useState(message.reaction ?? null);
+  const [reacting, setReacting] = useState(false);
+  const [selectedName, setSelectedName] = useState('');
+  const [panel, setPanel] = useState<MessagePanel | null>(null);
+  const articleElement = useRef<HTMLElement>(null);
+  const messageBody = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const pickerTrigger = useRef<HTMLButtonElement>(null);
+  const menuPopup = useRef<HTMLDivElement>(null);
+  const switchingPanel = useRef(false);
+  const reactionFocus = useRef<HTMLElement | null>(null);
+  const copyTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hold = useRef<{
+    timer: ReturnType<typeof setTimeout>;
+    pointerId: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const canOpenMenu = !streaming && Boolean(onReply || canCopy || message.role === 'assistant');
+  const holdListeners = useRef(false);
+  const cancelHold = useCallback(() => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+    if (!holdListeners.current) return;
+    holdListeners.current = false;
+    document.removeEventListener('scroll', cancelHold, true);
+    document.removeEventListener('pointerup', cancelHold);
+    document.removeEventListener('pointercancel', cancelHold);
+    window.removeEventListener('blur', cancelHold);
+  }, []);
+  const attachHoldListeners = useCallback(() => {
+    if (holdListeners.current) return;
+    holdListeners.current = true;
+    document.addEventListener('scroll', cancelHold, true);
+    document.addEventListener('pointerup', cancelHold);
+    document.addEventListener('pointercancel', cancelHold);
+    window.addEventListener('blur', cancelHold);
+  }, [cancelHold]);
+  const [menuMounted, setMenuMounted] = useState(false);
+  function openMenu(point?: { x: number; y: number }) {
+    cancelHold();
+    const body = messageBody.current;
+    switchingPanel.current = false;
+    setMenuMounted(true);
+    setPanel({
+      kind: 'menu',
+      anchor: body && point ? pointAnchor(body, point) : undefined,
+      compact:
+        Boolean(body) &&
+        getComputedStyle(body!).getPropertyValue('--compact-message-actions').trim() === '1',
+    });
+  }
+  function openReactions(fromMenu: boolean, keyboard: boolean) {
+    const body = messageBody.current;
+    const menuBox = menuPopup.current?.getBoundingClientRect();
+    switchingPanel.current = fromMenu;
+    reactionFocus.current = fromMenu ? menuTrigger.current : pickerTrigger.current;
+    setPanel({
+      kind: 'reactions',
+      expanded: false,
+      keyboard,
+      fromMenu,
+      anchor:
+        fromMenu && body && menuBox
+          ? pointAnchor(body, { x: menuBox.left, y: menuBox.top })
+          : undefined,
+    });
+  }
+  const agentReaction =
+    message.role === 'user'
+      ? reactionEmoji(message.reactions?.find((item) => item.actor === 'assistant')?.reaction ?? '')
+      : '';
+  const shownReaction = reaction || agentReaction;
+  const mountedReaction = useRef(shownReaction);
+  const [leaving, setLeaving] = useState(false);
+  const reactionClass = `reaction-pin${shownReaction && shownReaction !== mountedReaction.current ? ' is-new' : ''}${leaving ? ' is-leaving' : ''}`;
+  useEffect(() => {
+    setSelectedName('');
+    setReaction(
+      message.reaction ??
+        message.reactions?.find((item) => item.actor === 'user')?.reaction ??
+        null,
+    );
+  }, [message.reaction, message.reactions]);
+  useEffect(
+    () => () => {
+      clearTimeout(copyTimeout.current);
+    },
+    [],
+  );
+  useEffect(() => () => cancelHold(), [cancelHold]);
+  async function leave(value: string, method: ReactionAnalytics['method']) {
+    if (reacting || leaving) return;
+    setLeaving(true);
+    await react(
+      value,
+      method,
+      reactionName(value),
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180,
+    );
+    setLeaving(false);
+  }
+  async function react(
+    value: string,
+    method: ReactionAnalytics['method'],
+    name = reactionName(value),
+    delay = 0,
+  ) {
+    if (reacting || message.role !== 'assistant' || streaming) return;
+    const capture = analyticsForCurrentSession();
+    const next = nextReaction(reaction, value);
+    setReacting(true);
+    setPanel(null);
+    if (panel?.kind === 'reactions') reactionFocus.current?.focus({ preventScroll: true });
+    setError('');
+    try {
+      if (delay) await new Promise((done) => setTimeout(done, delay));
+      await post(`/api/messages/${message.id}/reaction`, { reaction: next });
+      setReaction(next);
+      setSelectedName(next ? name : '');
+      capture('message_reaction_changed', {
+        operation: !next ? 'remove' : reaction ? 'change' : 'add',
+        reaction: analyticsReactions[reactionEmoji(next ?? value)] ?? 'other',
+        method,
+        role: message.role,
+      });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setReacting(false);
+    }
+  }
+  async function copy(method: 'button' | 'context_menu', markdown = false) {
+    if (!canCopy) return;
+    const capture = analyticsForCurrentSession();
+    setPanel(null);
+    try {
+      const visual = presentations?.presentationSchema.safeParse(message.presentation);
+      const content = message.audioCaption ?? message.text;
+      const text =
+        visual?.success && presentations
+          ? `${content}\n\n${presentations.presentationText(visual.data)}`
+          : content;
+      if (markdown) await navigator.clipboard.writeText(text);
+      else
+        await copyContent(
+          text,
+          visual?.success
+            ? undefined
+            : articleElement.current?.querySelector<HTMLElement>('.message-text'),
+        );
+      capture('message_action', { action: 'copy', role: message.role, method });
+      setCopied(true);
+      clearTimeout(copyTimeout.current);
+      copyTimeout.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError('The message could not be copied.');
+    }
+  }
+  function reply(method: 'button' | 'context_menu') {
+    captureAnalytics('message_action', { action: 'reply', role: message.role, method });
+    setPanel(null);
+    onReply?.(quote || undefined);
+    setQuote('');
+  }
+  const modelFailed = Boolean(
+    !run && message.role === 'assistant' && message.streamId?.startsWith('model-failure:'),
+  );
+  const modelFailures = useModelFailures(modelFailed);
+  const modelFailureLoading = modelFailed && modelFailures === undefined;
+  const modelFailure = modelFailures?.describeModelFailure(message.text);
+  const unexpectedError =
+    !run &&
+    message.role === 'assistant' &&
+    message.streamId?.startsWith('failure:') &&
+    message.presentation?.type === 'bug-report'
+      ? message.presentation
+      : undefined;
+  const visual = message.role === 'assistant' &&
+    !streaming &&
+    message.presentation &&
+    presentations && (
+      <presentations.CardPicks
+        message={message}
+        hasCardChoices={hasCardChoices}
+        answersDisabled={answersDisabled}
+        chosenText={chosenText}
+        onChoose={onChoose}
+        onAnswer={onAnswer}
+        onDismiss={onDismiss}
+        onError={setError}
+      >
+        <presentations.MessagePresentation
+          value={message.presentation}
+          messageId={message.id}
+          preferList={hasCardChoices}
+          passed={message.passed}
+          passDisabled={answersDisabled}
+          onPass={onPass}
+        />
+      </presentations.CardPicks>
+    );
+  if (message.presentation && !presentations)
+    return (
+      <article
+        data-message-id={message.id}
+        className={`message message-${message.role}`}
+        tabIndex={-1}
+      >
+        <div className="message-content">
+          {presentations === null ? (
+            <>
+              {shownText && (
+                <div className="message-text" dir="auto">
+                  {shownText}
+                </div>
+              )}
+              <Notice kind="error">Nod could not load the visual. Reload Nod to try again.</Notice>
+            </>
+          ) : (
+            <Loading />
+          )}
+        </div>
+      </article>
+    );
+  return (
+    <article
+      ref={articleElement}
+      className={`message message-${message.role}${grouped ? ' message-grouped' : ''}${arriving ? ' message-arriving' : ''}${panel ? ' message-panel-open' : ''}`}
+      aria-label={
+        streaming
+          ? `${speakerName} is responding`
+          : message.role === 'user'
+            ? 'You'
+            : (message.speakerName ?? speakerName)
+      }
+      data-message-id={streaming ? undefined : message.id}
+      onMouseUp={selectQuote}
+      onKeyUp={selectQuote}
+      tabIndex={-1}
+    >
+      <div
+        className={speakerTone ? 'message-content bot-tone' : 'message-content'}
+        data-tone={speakerTone}
+      >
+        {message.speakerBotId &&
+          (speaker ? (
+            <a className="delegated-speaker" href={botPath(speaker.id)}>
+              <Suspense fallback={null}>
+                <BotAvatar name={speaker.name} avatar={speaker.avatar} size="sm" paused />
+              </Suspense>
+              {speaker.name}
+            </a>
+          ) : (
+            <strong>{message.speakerName}</strong>
+          ))}
+        {work && <WorkLabel work={work} />}
+        {run && (
+          <Suspense fallback={null}>
+            <ScheduleRunTrack run={run} />
+          </Suspense>
+        )}
+        {modelFailures && modelFailure && (
+          <modelFailures.ModelFailureCard
+            failure={modelFailure}
+            alternative={
+              modelRecovery?.alternative
+                ? undefined
+                : modelFailures.modelFailureAlternative(message.text)
+            }
+            onRetry={modelRecovery?.tryAgain ?? (onRetry && !streaming ? onRetry : undefined)}
+            useAlternative={modelRecovery?.alternative}
+            retryDisabled={answersDisabled || modelRecovery?.disabled}
+          />
+        )}
+        {unexpectedError && (
+          <Suspense fallback={null}>
+            <BugReportNotice
+              draftId={unexpectedError.draftId}
+              title={unexpectedError.title}
+              summary={unexpectedError.summary}
+              details={message.text}
+            />
+          </Suspense>
+        )}
+        <div
+          className="message-row"
+          hidden={
+            run?.outcome === 'failed' ||
+            (run && message.text === presentations?.scheduleRunText(run)) ||
+            Boolean(modelFailure) ||
+            modelFailureLoading ||
+            Boolean(unexpectedError) ||
+            !hasBubbleContent
+          }
+        >
+          <div className={`message-bubble${!streaming && shownReaction ? ' has-reaction' : ''}`}>
+            <div
+              className="message-body"
+              ref={messageBody}
+              onPointerDown={(event) => {
+                cancelHold();
+                if (
+                  !canOpenMenu ||
+                  panel ||
+                  !event.isPrimary ||
+                  event.button !== 0 ||
+                  !['touch', 'pen'].includes(event.pointerType) ||
+                  selectedText(articleElement.current) ||
+                  (event.target as HTMLElement).closest(
+                    'a,button,audio,video,input,textarea,select,[contenteditable="true"],[role="button"],.message-presentation,.message-attachments',
+                  )
+                )
+                  return;
+                const point = { x: event.clientX, y: event.clientY };
+                attachHoldListeners();
+                hold.current = {
+                  ...point,
+                  pointerId: event.pointerId,
+                  timer: setTimeout(() => {
+                    if (!selectedText(articleElement.current)) openMenu(point);
+                    cancelHold();
+                  }, 450),
+                };
+              }}
+              onPointerMove={(event) => {
+                const current = hold.current;
+                if (
+                  current &&
+                  (current.pointerId !== event.pointerId ||
+                    Math.hypot(event.clientX - current.x, event.clientY - current.y) > 10)
+                )
+                  cancelHold();
+              }}
+              onPointerLeave={cancelHold}
+              onContextMenu={(event) => {
+                if (
+                  !canOpenMenu ||
+                  selectedText(articleElement.current) ||
+                  (event.target as HTMLElement).closest(
+                    'a,button,audio,video,input,textarea,select,[contenteditable="true"],[role="button"],.message-presentation,.message-attachments',
+                  )
+                )
+                  return;
+                event.preventDefault();
+                openMenu(
+                  event.clientX || event.clientY
+                    ? { x: event.clientX, y: event.clientY }
+                    : undefined,
+                );
+              }}
+            >
+              {visibleReply && <MessageQuote message={{ ...visibleReply, from: replyFrom }} />}
+              {cardText?.lead && (
+                <MessageText text={cardText.lead} connectedAppIds={connectedAppIds} />
+              )}
+              {pendingAudio && (
+                <div className="message-attachments">
+                  <AudioPlayer item={pendingAudio} />
+                </div>
+              )}
+              {message.role === 'user' && message.attachments.length > 0 && (
+                <MessageAttachments attachments={message.attachments} />
+              )}
+              {card === 'approval' ? (
+                <ApprovalChoiceCard
+                  approval={message.approval!}
+                  disabled={answersDisabled}
+                  onAnswer={onApprove}
+                  onStopTask={onStopTask}
+                  taskStopped={taskStopped}
+                >
+                  {cardTitle}
+                </ApprovalChoiceCard>
+              ) : card === 'choices' ? (
+                <AnswerChoices
+                  key={message.id}
+                  choices={message.answerChoices!}
+                  question={message}
+                  title={cardTitle}
+                  disabled={answersDisabled}
+                  onAnswer={onAnswer!}
+                  onDismiss={onDismiss}
+                />
+              ) : card === 'answered' ? (
+                <ChoiceAnswer
+                  choices={message.answerChoices!}
+                  answer={message.choiceAnswer!}
+                  title={cardTitle}
+                />
+              ) : (
+                shownText && (
+                  <MessageText
+                    text={withMentions(shownText, message, bots)}
+                    connectedAppIds={connectedAppIds}
+                    handoff={!streaming && handoff}
+                    handoffPaused={handoffPaused}
+                    handoffTurnId={message.turnId ?? undefined}
+                    scheduleId={streaming ? undefined : message.scheduleId}
+                  />
+                )
+              )}
+              {visual &&
+                message.presentation &&
+                (!outsideCard || cardInRow) &&
+                message.presentation.type !== 'apps' &&
+                message.presentation.type !== 'schedule-run' &&
+                !unexpectedError &&
+                (message.presentation.type === 'bug-report' ? (
+                  <Suspense fallback={null}>
+                    <BugReportCard
+                      key={message.presentation.draftId}
+                      draftId={message.presentation.draftId}
+                      title={message.presentation.title}
+                      summary={message.presentation.summary}
+                    />
+                  </Suspense>
+                ) : (
+                  visual
+                ))}
+              {message.role === 'assistant' && message.attachments.length > 0 && (
+                <MessageAttachments
+                  attachments={message.attachments.filter(
+                    (attachment) =>
+                      !message.presentation ||
+                      !presentations
+                        ?.presentationImages(message.presentation)
+                        .some((image) => image.artifactId === attachment.id),
+                  )}
+                />
+              )}
+            </div>
+            {!streaming && (
+              <TooltipGroup>
+                {canOpenMenu && (
+                  <TooltipTrigger content="More message actions">
+                    <button
+                      ref={menuTrigger}
+                      type="button"
+                      className="message-trigger message-menu-trigger"
+                      aria-label="More message actions"
+                      aria-haspopup="menu"
+                      aria-expanded={
+                        panel?.kind === 'menu' ||
+                        (panel?.kind === 'reactions' && panel.fromMenu === true)
+                      }
+                      onClick={() => openMenu()}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === 'ContextMenu' ||
+                          (event.shiftKey && event.key === 'F10')
+                        ) {
+                          event.preventDefault();
+                          openMenu();
+                        }
+                      }}
+                    >
+                      <DotsThreeIcon aria-hidden="true" />
+                    </button>
+                  </TooltipTrigger>
+                )}
+                <TooltipTrigger content={formatFullDateTime(message.createdAt, dateFormat)}>
+                  <time className="message-time" dateTime={message.createdAt}>
+                    {formatTime(message.createdAt, dateFormat)}
+                  </time>
+                </TooltipTrigger>
+                <div
+                  className="message-actions"
+                  data-size="sm"
+                  role="group"
+                  aria-label="Message actions"
+                >
+                  {onReply && (
+                    <TooltipTrigger content="Reply">
+                      <button
+                        type="button"
+                        className="message-trigger message-reply-trigger"
+                        aria-label="Reply to message"
+                        onClick={() => reply('button')}
+                      >
+                        <ArrowBendUpLeftIcon size="nav" aria-hidden="true" />
+                      </button>
+                    </TooltipTrigger>
+                  )}
+                  {message.role === 'assistant' && (
+                    <Popover.Root
+                      open={panel?.kind === 'reactions'}
+                      onOpenChange={(next, details) => {
+                        if (next)
+                          openReactions(
+                            false,
+                            !(details.event instanceof MouseEvent) || details.event.detail === 0,
+                          );
+                        else {
+                          if (details.reason === 'outside-press' || details.reason === 'focus-out')
+                            reactionFocus.current = null;
+                          setPanel(null);
+                        }
+                      }}
+                    >
+                      <TooltipTrigger content="React">
+                        <Popover.Trigger
+                          render={
+                            <button
+                              type="button"
+                              className="message-trigger message-react-trigger"
+                              ref={pickerTrigger}
+                              aria-label="React to message"
+                              disabled={reacting}
+                            />
+                          }
+                        >
+                          <SmileyIcon size="nav" aria-hidden="true" />
+                        </Popover.Trigger>
+                      </TooltipTrigger>
+                      <Popover.Portal>
+                        <Popover.Positioner
+                          anchor={panel?.kind === 'reactions' ? panel.anchor : undefined}
+                          align={panel?.kind === 'reactions' && panel.fromMenu ? 'start' : 'end'}
+                          sideOffset={4}
+                          collisionPadding={8}
+                        >
+                          <Popover.Popup
+                            className={`chat-emoji-popover${panel?.kind === 'reactions' && panel.expanded ? '' : ' is-compact'}`}
+                            aria-label="Choose a reaction"
+                            finalFocus={() => reactionFocus.current ?? false}
+                          >
+                            <Suspense fallback={<Loading label="Loading emoji…" />}>
+                              <ReactionPicker
+                                expanded={panel?.kind === 'reactions' && panel.expanded}
+                                keyboard={panel?.kind === 'reactions' && panel.keyboard}
+                                selected={reaction}
+                                onExpand={() =>
+                                  setPanel((current) =>
+                                    current?.kind === 'reactions'
+                                      ? { ...current, expanded: true }
+                                      : current,
+                                  )
+                                }
+                                onSelect={(emoji, name) =>
+                                  void react(
+                                    emoji,
+                                    panel?.kind === 'reactions' && panel.expanded
+                                      ? 'picker'
+                                      : 'quick',
+                                    name,
+                                  )
+                                }
+                              />
+                            </Suspense>
+                          </Popover.Popup>
+                        </Popover.Positioner>
+                      </Popover.Portal>
+                    </Popover.Root>
+                  )}
+                  {canCopy && (
+                    <TooltipTrigger content={copied ? 'Copied' : 'Copy message'}>
+                      <button
+                        type="button"
+                        className="message-trigger message-copy-trigger"
+                        aria-label={copied ? 'Message copied' : 'Copy message'}
+                        onClick={() => void copy('button')}
+                      >
+                        {copied ? (
+                          <CheckIcon size="nav" aria-hidden="true" />
+                        ) : (
+                          <CopyIcon size="nav" aria-hidden="true" />
+                        )}
+                      </button>
+                    </TooltipTrigger>
+                  )}
+                </div>
+                {reaction && message.role === 'assistant' ? (
+                  <TooltipTrigger
+                    content={`Your reaction: ${selectedName || reactionName(reaction)}. Click to remove`}
+                    key={reaction}
+                  >
+                    <button
+                      type="button"
+                      className={reactionClass}
+                      disabled={reacting}
+                      onClick={() => void leave(reaction, 'pin')}
+                      aria-label={`Remove your ${selectedName || reactionName(reaction)} reaction`}
+                    >
+                      <span aria-hidden="true">{reactionEmoji(reaction)}</span>
+                    </button>
+                  </TooltipTrigger>
+                ) : (
+                  agentReaction && (
+                    <TooltipTrigger
+                      content={`Nod reacted: ${reactionName(agentReaction)}`}
+                      key={agentReaction}
+                    >
+                      <span
+                        className={reactionClass}
+                        role="img"
+                        aria-label={`Nod reacted: ${reactionName(agentReaction)}`}
+                      >
+                        {agentReaction}
+                      </span>
+                    </TooltipTrigger>
+                  )
+                )}
+              </TooltipGroup>
+            )}
+          </div>
+        </div>
+        {onRetry && !streaming && !modelFailure && !modelFailureLoading && (
+          <div className="message-retry">
+            <Button type="button" variant="secondary" disabled={answersDisabled} onClick={onRetry}>
+              Retry
+            </Button>
+          </div>
+        )}
+        {task && <div className="message-task">{task}</div>}
+        {((outsideCard && !cardInRow) || message.presentation?.type === 'apps') && visual}
+        {message.role === 'assistant' && !streaming && message.approval?.fields && (
+          <ApprovalCard approval={message.approval} disabled={answersDisabled} onAnswer={onApprove}>
+            <ApprovalFields
+              fields={message.approval.fields}
+              body={message.approval.body}
+              bodyCut={message.approval.bodyCut}
+            />
+          </ApprovalCard>
+        )}
+        {message.role === 'assistant' && !streaming && codeRequest && <CodeRequestCard />}
+        {quote &&
+          onReply &&
+          createPortal(
+            <Button
+              ref={quoteButton}
+              type="button"
+              variant="secondary"
+              className="selection-reply"
+              style={{ position: 'fixed', ...quotePoint }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => reply('button')}
+            >
+              <ArrowBendUpLeftIcon size="sm" aria-hidden="true" />
+              Reply to selection
+            </Button>,
+            document.body,
+          )}
+        {error && <Notice>{error}</Notice>}
+        {copied && (
+          <span className="sr-only" role="status">
+            Copied
+          </span>
+        )}
+      </div>
+      {canOpenMenu && menuMounted && (
+        <ContextMenu.Root
+          open={panel?.kind === 'menu'}
+          onOpenChange={(next) => {
+            if (!next) setPanel((current) => (current?.kind === 'menu' ? null : current));
+          }}
+        >
+          <ActionMenuPopup
+            ref={menuPopup}
+            finalFocus={() => !switchingPanel.current && menuTrigger.current}
+            label="Message actions"
+            anchor={(panel?.kind === 'menu' && panel.anchor) || menuTrigger}
+            align="start"
+            sideOffset={0}
+          >
+            {onReply && (
+              <ActionMenuItem onClick={() => reply('context_menu')}>
+                <ArrowBendUpLeftIcon aria-hidden="true" />
+                Reply
+              </ActionMenuItem>
+            )}
+            {message.role === 'assistant' && (
+              <ActionMenuItem
+                disabled={reacting}
+                onClick={(event) => openReactions(true, event.detail === 0)}
+              >
+                <SmileyIcon aria-hidden="true" />
+                React
+              </ActionMenuItem>
+            )}
+            {canCopy && (
+              <>
+                <ActionMenuItem onClick={() => void copy('context_menu')}>
+                  {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+                  Copy
+                </ActionMenuItem>
+                {!(panel?.kind === 'menu' && panel.compact) && (
+                  <ActionMenuItem onClick={() => void copy('context_menu', true)}>
+                    <CopyIcon aria-hidden="true" />
+                    Copy Markdown
+                  </ActionMenuItem>
+                )}
+              </>
+            )}
+          </ActionMenuPopup>
+        </ContextMenu.Root>
+      )}
+    </article>
+  );
+});

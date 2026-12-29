@@ -1,6 +1,6 @@
 import type { AccountPreferences } from '../../shared/account';
 import { api } from './api';
-import { setDateFormat } from './date-format';
+import { setDateFormat } from './day-format';
 import { pageDataCache } from './page-data-cache';
 import { sessionStore } from './session';
 

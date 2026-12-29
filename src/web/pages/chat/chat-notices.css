@@ -1,0 +1,22 @@
+.chat-recovery {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.chat-model-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-body);
+}
+.chat-bottom .model-setup {
+  min-height: 0;
+  padding: 24px 0;
+}
+.chat-bottom .model-setup > .brand-glyph {
+  display: none;
+}

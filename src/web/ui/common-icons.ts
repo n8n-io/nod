@@ -1,102 +1,82 @@
-import { nodFillIcon, nodIcon, phosphorIcon } from './core-icons';
-import {
-  appsPath,
-  arrowDownPath,
-  arrowLeftPath,
-  bellPath,
-  boldPath,
-  brainPath,
-  bugPath,
-  calendarPath,
-  checklistPath,
-  checkPath,
-  chevronPath,
-  chevronRightPath,
-  copyPath,
-  downloadPath,
-  externalBoxPath,
-  externalPath,
-  gaugePath,
-  italicPath,
-  keyPath,
-  linkPath,
-  listNumberedPath,
-  listPath,
-  micPath,
-  monitorPath,
-  morePath,
-  paperclipPath,
-  pausePath,
-  pencilPath,
-  playPath,
-  plusPath,
-  replyPath,
-  resetPath,
-  routePath,
-  searchPath,
-  sendPath,
-  settingsPath,
-  sheetPath,
-  shieldCheckPath,
-  smileyPath,
-  spinnerPath,
-  stopFillPath,
-  stopPath,
-  trashPath,
-  underlinePath,
-  unlinkPath,
-  vaultPath,
-  warningPath,
-} from './nod-icons';
-import { treeStructurePath } from './phosphor-icons';
+import { nodIcon } from './core-icons';
 
 export * from './core-icons';
 
-export const ArrowBendUpLeftIcon = nodIcon(replyPath);
-export const ArrowCounterClockwiseIcon = nodIcon(resetPath);
-export const ArrowDownIcon = nodIcon(arrowDownPath);
-export const ArrowLeftIcon = nodIcon(arrowLeftPath);
-export const ArrowSquareOutIcon = nodIcon(externalBoxPath);
-export const ArrowUpRightIcon = nodIcon(externalPath);
-export const BellIcon = nodIcon(bellPath);
-export const BrainIcon = nodIcon(brainPath);
-export const BugIcon = nodIcon(bugPath);
-export const CalendarDotsIcon = nodIcon(calendarPath);
-export const CaretDownIcon = nodIcon(chevronPath);
-export const CaretRightIcon = nodIcon(chevronRightPath);
-export const CheckIcon = nodIcon(checkPath);
-export const CircleNotchIcon = nodIcon(spinnerPath);
-export const CopyIcon = nodIcon(copyPath);
-export const DotsThreeIcon = nodIcon(morePath);
-export const DownloadSimpleIcon = nodIcon(downloadPath);
-export const FileTextIcon = nodIcon(sheetPath);
-export const GaugeIcon = nodIcon(gaugePath);
-export const GearIcon = nodIcon(settingsPath);
-export const KeyIcon = nodIcon(keyPath);
-export const LinkBreakIcon = nodIcon(unlinkPath);
-export const LinkIcon = nodIcon(linkPath);
-export const ListBulletsIcon = nodIcon(listPath);
-export const ListChecksIcon = nodIcon(checklistPath);
-export const ListNumbersIcon = nodIcon(listNumberedPath);
-export const MagnifyingGlassIcon = nodIcon(searchPath);
-export const MicrophoneIcon = nodIcon(micPath);
-export const MonitorIcon = nodIcon(monitorPath);
-export const PaperPlaneTiltIcon = nodIcon(sendPath);
-export const PaperclipIcon = nodIcon(paperclipPath);
-export const PathIcon = nodIcon(routePath);
-export const PauseIcon = nodIcon(pausePath);
-export const PencilSimpleIcon = nodIcon(pencilPath);
-export const PlayIcon = nodIcon(playPath);
-export const PlusIcon = nodIcon(plusPath);
-export const ShieldCheckIcon = nodIcon(shieldCheckPath);
-export const SmileyIcon = nodIcon(smileyPath);
-export const SquaresFourIcon = nodIcon(appsPath);
-export const StopIcon = nodIcon(stopPath);
-export const StopFillIcon = nodFillIcon(stopFillPath);
-export const TextBIcon = nodIcon(boldPath);
-export const TextItalicIcon = nodIcon(italicPath);
-export const TextUnderlineIcon = nodIcon(underlinePath);
-export const TrashIcon = nodIcon(trashPath);
-export const TreeStructureIcon = phosphorIcon(treeStructurePath);
-export const VaultIcon = nodIcon(vaultPath);
-export const WarningCircleIcon = nodIcon(warningPath);
+export const ArrowCounterClockwiseIcon = nodIcon(
+  'M1.48 1.59V5.3H5.19M1.48 5.3L3.39 3.39A6.52 6.52 0 1 1 1.58 9.13',
+);
+export const ArrowSquareOutIcon = nodIcon(
+  'M6.45 3.03H5.24C2.58 3.03 1.5 4.11 1.5 6.76V10.76C1.5 13.42 2.58 14.5 5.24 14.5H9.24C11.89 14.5 12.97 13.42 12.97 10.76V9.55M7.56 8.44L14.5 1.5M9.88 1.5H14.5V6.12',
+);
+export const BellIcon = nodIcon(
+  'M8 1C10.75 1 12.43 2.84 12.43 5.58C12.43 7.56 12.75 8.22 13.45 9.1C14.53 10.47 13.94 11.73 12.21 11.73H8L3.79 11.73C2.06 11.73 1.47 10.47 2.55 9.1C3.25 8.22 3.57 7.56 3.57 5.58C3.57 2.84 5.25 1 8 1ZM5.41 11.73C5.41 13.93 6.27 15 8 15C9.73 15 10.59 13.93 10.59 11.73',
+);
+export const BrainIcon = nodIcon(
+  'M8 3.61C8 2.35 9 1.55 10.25 1.55C11.73 1.55 12.66 2.5 12.66 3.94C14.14 4.43 15 5.81 15 7.5C15 9.32 14.14 10.63 12.66 11.13C12.66 13.21 11.73 14.45 10.25 14.45C9 14.45 8 13.6 8 12.28C8 13.6 7 14.45 5.75 14.45C4.27 14.45 3.34 13.21 3.34 11.13C1.86 10.63 1 9.32 1 7.5C1 5.81 1.86 4.43 3.34 3.94C3.34 2.5 4.27 1.55 5.75 1.55C7 1.55 8 2.35 8 3.61ZM8 3.61V12.28M12.66 11.13C11.62 11.13 11 10.63 10.85 9.76M3.34 11.13C4.38 11.13 5 10.63 5.15 9.76',
+);
+export const CalendarDotsIcon = nodIcon(
+  'M4.8 2.6H11.2C13.51 2.6 14.5 3.59 14.5 5.9V11.2C14.5 13.51 13.51 14.5 11.2 14.5H4.8C2.49 14.5 1.5 13.51 1.5 11.2V5.9C1.5 3.59 2.49 2.6 4.8 2.6ZM5 2.6V1M11 2.6V1M1.5 6.8H14.5',
+);
+export const CaretDownIcon = nodIcon('M3.6 5.8L8 10.2L12.4 5.8');
+export const CaretRightIcon = nodIcon('M5.8 3.6L10.2 8L5.8 12.4');
+export const DownloadSimpleIcon = nodIcon(
+  'M8 1.62V10.42M4.04 6.46L8 10.42L11.96 6.46M3.05 14.05H12.95',
+);
+export const EyeIcon = nodIcon(
+  'M8 3C11.18 3 13.38 4.67 14.58 6.82C15.02 7.59 15.02 8.41 14.58 9.18C13.38 11.33 11.18 13 8 13C4.82 13 2.62 11.33 1.42 9.18C0.98 8.41 0.98 7.59 1.42 6.82C2.62 4.67 4.82 3 8 3ZM5.5 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0Z',
+);
+export const EyeSlashIcon = nodIcon(
+  'M6.78 3.08C7.18 3.03 7.58 3 8 3C11.18 3 13.38 4.67 14.58 6.82C15.02 7.59 15.02 8.41 14.58 9.18C14.44 9.44 14.28 9.7 14.1 9.95M9.22 12.92C8.82 12.97 8.42 13 8 13C4.82 13 2.62 11.33 1.42 9.18C0.98 8.41 0.98 7.59 1.42 6.82C1.56 6.56 1.72 6.3 1.9 6.05M9.76 9.78C9.31 10.23 8.68 10.5 8 10.5C6.62 10.5 5.5 9.38 5.5 8C5.5 7.31 5.78 6.69 6.24 6.24M2 2L14 14',
+);
+export const GaugeIcon = nodIcon(
+  'M8 2C12.05 2 15 5.05 15 9.1V10.74C15 12.71 14.14 13.5 12.16 13.5H3.83C1.85 13.5 1 12.71 1 10.74V9.1C1 5.05 3.93 2 8 2ZM7.56 10.19L10.74 6.69',
+);
+export const KeyIcon = nodIcon(
+  'M7.82 11.04A5.21 5.21 0 1 0 4.96 8.18L1.71 11.41C1.22 11.91 1 12.29 1 12.95V13.68C1 14.63 1.37 15 2.32 15H3.37C4.25 15 4.58 14.67 4.58 13.79V12.5H6C6.38 12.5 6.5 12.37 6.76 12.11L7.82 11.04ZM11.21 4.79L11.38 4.62',
+);
+export const LinkBreakIcon = nodIcon(
+  'M6.89 4.42L8.74 2.57C10.08 1.23 12.1 1.23 13.43 2.57C14.77 3.9 14.77 5.92 13.43 7.26L11.58 9.11M9.11 11.58L7.26 13.43C5.92 14.77 3.9 14.77 2.57 13.43C1.23 12.1 1.23 10.08 2.57 8.74L4.42 6.89M4.24 1.04V2.58M1.04 4.24H2.58M11.76 13.42V14.96M13.42 11.76H14.96',
+);
+export const LinkIcon = nodIcon(
+  'M6.04 5.27L8.74 2.57C10.08 1.23 12.1 1.23 13.43 2.57C14.77 3.9 14.77 5.92 13.43 7.26L12.22 8.46M9.96 10.73L7.26 13.43C5.92 14.77 3.9 14.77 2.57 13.43C1.23 12.1 1.23 10.08 2.57 8.74L3.78 7.54M6.36 9.64L9.64 6.36',
+);
+export const ListBulletsIcon = nodIcon(
+  'M1.03 3a0.42 0.42 0 1 0 0.84 0a0.42 0.42 0 1 0 -0.84 0ZM1.45 3h.01M5.6 3H15M1.03 8a0.42 0.42 0 1 0 0.84 0a0.42 0.42 0 1 0 -0.84 0ZM1.45 8h.01M5.6 8H15M1.03 13a0.42 0.42 0 1 0 0.84 0a0.42 0.42 0 1 0 -0.84 0ZM1.45 13h.01M5.6 13H15',
+);
+export const ListChecksIcon = nodIcon(
+  'M1 4.5L2.6 6.1L5.8 2.6M9.2 4.5H15M1 11.9L2.6 13.5L5.8 10M9.2 11.9H15',
+);
+export const ListNumbersIcon = nodIcon(
+  'M1.5 3.3L3 2.4V6.6M8 4.5H15M1.3 10.7C1.3 9.1 4.2 9.1 4.2 10.7C4.2 11.7 2.8 12.4 1.3 13.6H4.4M8 11.5H15',
+);
+export const MonitorIcon = nodIcon(
+  'M4.1 2H11.9C14.07 2 15 2.93 15 5.1V8.15C15 10.32 14.07 11.25 11.9 11.25H4.1C1.93 11.25 1 10.32 1 8.15V5.1C1 2.93 1.93 2 4.1 2ZM8 11.25V14M5 14H11',
+);
+export const PauseIcon = nodIcon(
+  'M4.35 1.5H4.65C5.77 1.5 6.25 1.98 6.25 3.1V12.9C6.25 14.02 5.77 14.5 4.65 14.5H4.35C3.23 14.5 2.75 14.02 2.75 12.9V3.1C2.75 1.98 3.23 1.5 4.35 1.5ZM11.35 1.5H11.65C12.77 1.5 13.25 1.98 13.25 3.1V12.9C13.25 14.02 12.77 14.5 11.65 14.5H11.35C10.23 14.5 9.75 14.02 9.75 12.9V3.1C9.75 1.98 10.23 1.5 11.35 1.5Z',
+);
+export const PencilSimpleIcon = nodIcon(
+  'M11.2 2.25C12 1.45 13.1 1.4 13.85 2.15C14.6 2.9 14.55 4 13.75 4.8L5.7 12.85C5.35 13.2 5.05 13.4 4.6 13.5L2.1 14.25C1.5 14.45 1.55 14.5 1.75 13.9L2.5 11.4C2.6 10.95 2.8 10.65 3.15 10.3ZM9.25 4.2L11.8 6.75',
+);
+export const PlayIcon = nodIcon(
+  'M3.5 3.6C3.5 1.4 5.05 0.65 6.85 1.7L13.65 5.85C15.45 6.95 15.45 9.05 13.65 10.15L6.85 14.3C5.05 15.35 3.5 14.6 3.5 12.4Z',
+);
+export const ShieldCheckIcon = nodIcon(
+  'M8 1.26H10.46C12.86 1.26 13.74 2.17 13.74 4.65V6.96C13.74 10.7 11.95 13.07 9.44 14.34C8.91 14.61 8.5 14.76 8 14.76C7.5 14.76 7.09 14.61 6.56 14.34C4.05 13.07 2.26 10.7 2.26 6.96L2.26 4.65C2.26 2.17 3.14 1.26 5.54 1.26L8 1.26ZM5.6 7.62L7.25 9.33L10.4 5.75',
+);
+export const StopIcon = nodIcon(
+  'M4.8 1.5H11.2C13.51 1.5 14.5 2.49 14.5 4.8V11.2C14.5 13.51 13.51 14.5 11.2 14.5H4.8C2.49 14.5 1.5 13.51 1.5 11.2V4.8C1.5 2.49 2.49 1.5 4.8 1.5Z',
+);
+export const TextBIcon = nodIcon(
+  'M3.73 2.08H8.22C10.2 2.08 11.41 3.16 11.41 4.92C11.41 6.68 10.2 7.78 8.22 7.78H3.73ZM3.73 7.78H9C11.19 7.78 12.5 8.88 12.5 10.86C12.5 12.84 11.19 13.92 9 13.92H3.73Z',
+);
+export const TextItalicIcon = nodIcon('M6.79 2.08H12.5M3.5 13.92H9.21M9.76 2.08L6.24 13.92');
+export const TextUnderlineIcon = nodIcon(
+  'M3.73 1.84V6.68C3.73 9.43 5.25 10.86 8 10.86C10.75 10.86 12.27 9.43 12.27 6.68V1.84M2.94 14.05H13.06',
+);
+export const TrashIcon = nodIcon(
+  'M2 4.02H14M5.27 4.02V3.72C5.27 1.91 6.14 1 8 1C9.86 1 10.73 1.91 10.73 3.72V4.02M3.36 4.02L3.85 12.05C4 14.14 4.89 15 6.91 15H9.09C11.11 15 12 14.14 12.15 12.05L12.64 4.02',
+);
+export const VaultIcon = nodIcon(
+  'M4.8 1.5H11.2C13.51 1.5 14.5 2.49 14.5 4.8V9.7C14.5 12.01 13.51 13 11.2 13H4.8C2.49 13 1.5 12.01 1.5 9.7V4.8C1.5 2.49 2.49 1.5 4.8 1.5ZM6.3 7.25a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0 -4.6 0ZM10.9 7.25H14.5M4.5 13V14.5M11.5 13V14.5',
+);

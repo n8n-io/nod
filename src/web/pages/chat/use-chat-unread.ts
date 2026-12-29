@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppState, MessageHistoryPage } from '../../../shared/contracts';
-import type { ChatReadCursor } from '../../lib/desktop';
-import { api } from '../../lib/api';
+import type { AppState } from '../../../shared/contracts';
+import type { ChatReadCursor } from '../../lib/desktop-bridge';
 import {
   hasUnreadHistory,
   latestChatReadCursor,
   mergeChatReadCursor,
   readChatReadCursor,
-  reconcileUnreadChat,
   unreadChatMessageIds,
   writeChatReadCursor,
 } from './chat-unread';
@@ -103,21 +101,17 @@ export function useChatUnread(ownerId: string, state: AppState | null) {
       if (!controller.signal.aborted && current.current === scope)
         setHistory({ scope, cursor, messages, count, pending });
     };
-    void reconcileUnreadChat(
-      messages,
-      earlier,
-      cursor,
-      (before, signal) => {
-        const query = new URLSearchParams({
-          threadId: scope.threadId,
-          before: before.createdAt,
-          beforeId: before.id,
-        });
-        return api<MessageHistoryPage>(`/api/messages?${query}`, { signal });
-      },
-      signal,
-      (count) => update(count, count < 100),
-    )
+    void import('./unread-history')
+      .then((history) =>
+        history.reconcileUnreadChat(
+          messages,
+          earlier,
+          cursor,
+          history.historyPages('/api/messages', scope.threadId),
+          signal,
+          (count) => update(count, count < 100),
+        ),
+      )
       .then((count) => update(count, false))
       .catch(() => {});
     return () => controller.abort();

@@ -1,4 +1,4 @@
-import { desktopSettingsAvailable } from './desktop';
+import { desktopSettingsAvailable } from './desktop-bridge';
 import mono from '../fonts/GeistMono-Core.woff2?url';
 
 function register(family: string, url: string, options: FontFaceDescriptors) {

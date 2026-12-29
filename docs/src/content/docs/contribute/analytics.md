@@ -12,7 +12,7 @@ Change the event schema, collectors, privacy checks, and dashboards together.
 ## Collection rules
 
 - **Honor both switches.** New owners share usage by default; existing choices remain. The deployment gate and owner's saved preference must both allow capture.
-- **Use the capture boundary.** Server events use `CaptureAnalytics` from [`src/server/analytics.ts`](https://github.com/n8n-io/nod/blob/main/src/server/analytics.ts). UI events use `captureAnalytics`, and surveys use `captureSurvey`, from [`src/web/lib/analytics.ts`](https://github.com/n8n-io/nod/blob/main/src/web/lib/analytics.ts). Don't call PostHog directly.
+- **Use the capture boundary.** Server events use `CaptureAnalytics` from [`src/server/analytics.ts`](https://github.com/n8n-io/nod/blob/main/src/server/analytics.ts). UI events use `captureAnalytics` from [`src/web/lib/analytics.ts`](https://github.com/n8n-io/nod/blob/main/src/web/lib/analytics.ts), and surveys use `captureSurvey` from [`src/web/lib/analytics-sdk.ts`](https://github.com/n8n-io/nod/blob/main/src/web/lib/analytics-sdk.ts). Don't call PostHog directly.
 - **Exclude private content.** No conversations, tool arguments/results, names, contact details, private IDs, URLs/domains, file names/paths, purchase amounts, or raw errors. Answers the owner chooses to submit in a [survey](#surveys) are the content exception. Survey text is sent as entered, so it can contain personal details. A separately consented onboarding email is the only contact detail Nod asks for; it goes on a PostHog person profile and through an internal workflow to Customer.io, never on an event.
 - **Use bounded facts.** Prefer enums, booleans, counts, and milliseconds. Public model/app names require catalog validation; custom values become `custom`.
 - **Count the observed result.** Save/change events follow committed writes or successful responses. Record clicks and requests separately when those are the actual measurement.
@@ -55,7 +55,7 @@ Cache classification results by owned origin, taxonomy version, and consent revi
 
 ### UI events
 
-1. Add the event to `AnalyticsEvents` and `eventProperties` in `src/web/lib/analytics.ts`. The sanitizer keeps only allowlisted values.
+1. Add the event to `AnalyticsEvents` in `src/web/lib/analytics.ts` and its values to `eventProperties` in `src/web/lib/analytics-sdk.ts`, which loads only when analytics is on. The sanitizer keeps only allowlisted values.
 2. Use `captureAnalytics`. For asynchronous work, capture `analyticsForCurrentSession()` before starting, then use it after success.
 3. Let the sanitizer set `surface`, `route`, schema, environment, and version.
 4. For impressions, use `observeAnalyticsView` through `useAnalyticsView`. It checks viewport intersection and document visibility and deduplicates within the capture period.

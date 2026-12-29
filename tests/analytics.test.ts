@@ -330,7 +330,8 @@ const client={
 };
 const analytics=await import('./src/web/lib/analytics.ts');
 const {setRequestAccount}=await import('./src/web/lib/api.ts');
-const {setAnalyticsClient,configureAnalytics,capturePageview,captureAnalytics,analyticsForCurrentSession}=analytics;
+const {configureAnalytics,capturePageview,captureAnalytics,analyticsForCurrentSession}=analytics;
+const {setAnalyticsClient}=await import('./src/web/lib/analytics-sdk.ts');
 const checks=[];const check=(id,pass)=>checks.push({id,pass});
 const appOpens=()=>captured.filter(event=>event.event==='app_opened');
 const configuration={enabled:true,distinctId:'local:synthetic-owner-one',environment:'production',appVersion:'1.2.3'};
@@ -447,7 +448,8 @@ const client={
  },
  _send_request(){},reset(){},set_config(options){this.options={...this.options,...options}},
 };
-const {setAnalyticsClient,configureAnalytics,captureAnalytics}=await import('./src/web/lib/analytics.ts');
+const { setAnalyticsClient } = await import('./src/web/lib/analytics-sdk.ts');
+const { configureAnalytics, captureAnalytics } = await import('./src/web/lib/analytics.ts');
 const {setRequestAccount}=await import('./src/web/lib/api.ts');
 const settle=async()=>{for(let i=0;i<12;i++)await new Promise(setImmediate)};
 const distinctId='local:00000000-0000-4000-8000-000000000001';
@@ -759,7 +761,8 @@ import {legacyOnboardingChoiceProperties} from './src/shared/onboarding-analytic
 
 const dom=new JSDOM('<!doctype html>',{url:'https://app.example/onboarding'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document});
-const {setAnalyticsClient,configureAnalytics,captureAnalytics}=await import('./src/web/lib/analytics.ts');
+const { setAnalyticsClient } = await import('./src/web/lib/analytics-sdk.ts');
+const { configureAnalytics, captureAnalytics } = await import('./src/web/lib/analytics.ts');
 const captured=[];
 const personRequests=[];
 globalThis.fetch=async (url,options)=>{
@@ -1756,12 +1759,8 @@ test('deferred analytics client loading flushes cold-load events, drops opted-ou
             localStorage: dom.window.localStorage,
           });
           const { setRequestAccount } = await import('./src/web/lib/api.ts');
-          const {
-            configureAnalytics,
-            setAnalyticsClient,
-            capturePageview,
-            captureAnalytics,
-          } = await import('./src/web/lib/analytics.ts');
+          const { setAnalyticsClient } = await import('./src/web/lib/analytics-sdk.ts');
+const { configureAnalytics, capturePageview, captureAnalytics } = await import('./src/web/lib/analytics.ts');
           const captured = [];
           const client = {
             options: undefined,
@@ -1864,8 +1863,8 @@ test('buffered analytics keep their fire timestamp and flush sanitized on page h
             value: dom.window.navigator,
           });
           const { setRequestAccount } = await import('./src/web/lib/api.ts');
-          const { configureAnalytics, setAnalyticsClient, capturePageview, captureAnalytics } =
-            await import('./src/web/lib/analytics.ts');
+          const { setAnalyticsClient } = await import('./src/web/lib/analytics-sdk.ts');
+const { configureAnalytics, capturePageview, captureAnalytics } = await import('./src/web/lib/analytics.ts');
           const captured = [];
           const client = {
             options: undefined,

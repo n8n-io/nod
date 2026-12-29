@@ -1,4 +1,5 @@
-import { apiBytes, requestAccountVersion } from './api';
+import { requestAccountVersion } from './api';
+import { apiBytes } from './api-stream';
 import { ownedArtifactUrl } from './attachment-url';
 
 const oggCrc = Uint32Array.from({ length: 256 }, (_, index) => {

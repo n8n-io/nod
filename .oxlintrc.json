@@ -73,7 +73,7 @@
         "patterns": [
           {
             "group": ["@phosphor-icons/react", "@phosphor-icons/react/*", "lucide-react"],
-            "message": "Don't add an icon package. Use the icons in src/web/ui/icons.tsx, and draw new ones in src/web/ui/nod-icons.ts."
+            "message": "Don't add an icon package. Use the icons in src/web/ui/icons.tsx, and draw new ones there."
           }
         ]
       }

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
-import { observeAnalyticsView, type AnalyticsProperties } from '../lib/analytics';
+import type { AnalyticsProperties } from '../lib/analytics';
+import { observeAnalyticsView } from '../lib/analytics-views';
 
 export function useAnalyticsView<
   Element extends HTMLElement,

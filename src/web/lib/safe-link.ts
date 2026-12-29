@@ -1,4 +1,3 @@
-import { isConnectionBridge } from './connection-url';
 import { appPagePath } from '../../shared/app-links';
 
 export type SetupKind = 'vault' | 'app';
@@ -16,6 +15,23 @@ const renamedPaths = new Map([
   ['/trust?add=card', '/vault?add=card'],
 ]);
 const localPath = /^\/(?:api\/artifacts|payments)\/[A-Za-z0-9_-]+\/?$/;
+export const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export function isConnectionBridge(url: URL) {
+  return (
+    ((url.protocol === 'http:' &&
+      url.hostname === '127.0.0.1' &&
+      Boolean(url.port) &&
+      /^\/[A-Za-z0-9_-]{43}$/.test(url.pathname)) ||
+      ((url.protocol === 'https:' || (url.protocol === 'http:' && loopback.has(url.hostname))) &&
+        /^\/api\/apps\/connect\/[A-Za-z0-9_-]{43}$/.test(url.pathname))) &&
+    !url.username &&
+    !url.password &&
+    !url.href.includes('?') &&
+    !url.href.includes('#')
+  );
+}
+
 export function safeMessageLink(link: string, origin: string): SafeLink | null {
   const path = link.startsWith(`${origin}/`) ? link.slice(origin.length) : link;
   const value = renamedPaths.get(path) ?? link;

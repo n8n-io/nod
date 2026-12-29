@@ -27,6 +27,8 @@ export {
   scheduleRunText,
 } from '../../shared/presentation';
 
+export { CardPicks } from './message/card-pick';
+
 const BotAvatar = lazy(() => import('./bot-avatar').then((m) => ({ default: m.BotAvatar })));
 const ConnectApps = lazy(() =>
   import('./presentation-apps').then((m) => ({ default: m.ConnectApps })),

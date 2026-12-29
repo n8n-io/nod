@@ -1,16 +1,17 @@
 import { Tooltip } from '../../ui/tooltip';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { GlobeIcon, KeyIcon, LinkIcon } from '../../ui/icons';
 import type { AppSetupStatus } from '../../../shared/contracts';
 import { api, ApiError } from '../../lib/api';
-import { appConnectionAnalytics, captureAnalytics } from '../../lib/analytics';
+import { captureAnalytics } from '../../lib/analytics';
+import { appConnectionAnalytics } from '../../lib/analytics-views';
 import type { SetupKind } from '../../lib/message-links';
 import { setupLinkHash } from '../../lib/connection-url';
 import { desktopLinksAvailable, openConnection } from '../../lib/desktop';
 import { AppConnectionDialog, type AppSignIn } from '../app-connection-dialog';
 import { ServiceLogo } from '../service-logo';
-import { usePrivateEntry } from '../private-entry';
+import { PrivateEntryContext } from '../private-entry-context';
 import { Button } from '../../ui/button';
 import './setup-link.css';
 
@@ -158,7 +159,7 @@ function SetupAction({
   onConnect(href: string, trigger: HTMLButtonElement): void;
 }) {
   const Icon = icons[setup];
-  const entry = usePrivateEntry();
+  const entry = useContext(PrivateEntryContext);
   if (setup === 'app')
     return (
       <div className="setup-app-card">

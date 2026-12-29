@@ -1,7 +1,8 @@
 import type { Schedule } from '../../shared/contracts';
 import { api, ApiError, requestAccountVersion } from './api';
+import { schedulesPath } from './work-order';
 
-export const schedulesPath = '/api/schedules';
+export { schedulesPath };
 
 export function uncertainScheduleMutation(cause: unknown) {
   return !(

@@ -51,28 +51,6 @@ button svg,
 a svg {
   flex-shrink: 0;
 }
-.server-access-page {
-  display: grid;
-  place-items: center;
-  min-height: 100dvh;
-  padding: 48px 24px;
-}
-
-.server-access {
-  display: grid;
-  gap: 24px;
-  width: min(100%, 400px);
-  text-align: left;
-}
-
-.server-access-header {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
-  text-align: center;
-}
-
 .brand-glyph {
   display: inline-flex;
   width: 32px;
@@ -86,30 +64,4 @@ a svg {
 .brand-glyph img {
   width: 100%;
   height: 100%;
-}
-
-.server-access-header > .brand-glyph {
-  width: 72px;
-  height: 72px;
-  margin-bottom: 12px;
-}
-
-.server-access-header h1 {
-  color: var(--color-text);
-  font-size: var(--font-size-display);
-  font-weight: 500;
-  line-height: 1.2;
-}
-
-.server-access-header p {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-body);
-  line-height: 1.5;
-}
-
-.server-access-note {
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-body);
-  line-height: 1.5;
-  text-align: center;
 }

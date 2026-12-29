@@ -1,3 +1,50 @@
+.work-section-head h3,
+.work-group h3 {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  font-weight: 500;
+}
+.work-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface-raised);
+}
+.work-row,
+.work-more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.work-more {
+  padding: 10px 12px;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-body);
+  justify-content: space-between;
+}
+@media (hover: hover) and (pointer: fine) {
+  .work-row:hover,
+  .work-more:hover {
+    background: var(--fill-hover);
+  }
+}
+.work-more svg[data-open='true'] {
+  transform: rotate(180deg);
+}
 .work-section {
   display: flex;
   flex-direction: column;

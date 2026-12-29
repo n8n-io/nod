@@ -1,5 +1,6 @@
 import { accessReady } from './bootstrap';
-import { connectToServer, sessionStore } from './lib/session';
+import { connectToServer } from './lib/server-connection';
+import { sessionStore } from './lib/session';
 import { desktopSettingsAvailable } from './lib/desktop';
 import './access.css';
 

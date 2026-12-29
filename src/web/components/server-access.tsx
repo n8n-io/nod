@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { EyeSlashIcon } from '../ui/core-icons';
-import { connectToServer, sessionStore } from '../lib/session';
+import { EyeSlashIcon } from '../ui/common-icons';
+import { connectToServer } from '../lib/server-connection';
+import { sessionStore } from '../lib/session';
 import { BrandMark } from './brand';
 import { Button } from '../ui/button';
 import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
+import './server-access.css';
 
 export function ServerAccess({ onConnected }: { onConnected(): Promise<boolean> }) {
   const [key, setKey] = useState('');

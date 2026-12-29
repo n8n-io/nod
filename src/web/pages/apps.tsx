@@ -25,11 +25,8 @@ import {
   removeConnection,
 } from '../lib/secondary-pages';
 import { usePageData } from '../hooks/use-page-data';
-import {
-  analyticsForCurrentSession,
-  appConnectionAnalytics,
-  captureAnalytics,
-} from '../lib/analytics';
+import { analyticsForCurrentSession, captureAnalytics } from '../lib/analytics';
+import { appConnectionAnalytics } from '../lib/analytics-views';
 import { Button, buttonVariants } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { Loading } from '../ui/loading';

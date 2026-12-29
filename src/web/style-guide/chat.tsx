@@ -5,7 +5,7 @@ import { MessageAttachments } from '../components/attachment-card';
 import { StatusPill, WorkRow } from '../components/bot-work';
 import { Composer, type ComposerHandle } from '../components/composer';
 import { VoiceRecorder } from '../components/composer/voice-recorder';
-import { MessageBubble } from '../components/message';
+import { MessageBubble } from '../components/message/bubble';
 import { TaskChip } from '../components/task-stack';
 import { ChatBots, type Bot } from '../lib/bots';
 import { Button } from '../ui/button';

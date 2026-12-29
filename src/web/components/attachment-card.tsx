@@ -1,16 +1,16 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { FileActions, fileDrag, prepareFile } from './file-actions';
 import type { Artifact } from '../../shared/contracts';
-import { messageFiles } from './attachment-files';
+import { messageFiles } from './message-files';
 import { attachmentKind, fileSize, fileType } from '../lib/attachment-kind';
 import { FileGlyph } from './attachment-glyph';
 import { AudioPlayer } from './media-players';
 import { SharedMessageCard } from './shared-message-card';
 import { useArtifactDrawer } from './artifact-context';
-import { observeAnalyticsView } from '../lib/analytics';
+import { observeAnalyticsView } from '../lib/analytics-views';
 import { ImageGallery, type AttachmentTrigger, type ImagePreview } from './attachment-images';
 import type { loadPreviewPdf, PreviewPdfDocument, PreviewPdfLoading } from './attachment-pdf';
-import './attachment-card.css';
+import './attachment-styles';
 
 type LoadPdf = typeof loadPreviewPdf;
 const defaultLoadPdf: LoadPdf = async (...args) =>

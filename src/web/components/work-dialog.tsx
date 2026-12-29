@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Activity, Schedule, Task } from '../../shared/contracts';
 import { taskHeadline } from '../../shared/task-status';
 import { usePageData } from '../hooks/use-page-data';
-import { schedulesPath } from '../lib/schedule-reconciliation';
+import { schedulesPath, sortSchedules, sortWork } from '../lib/work-order';
 import { ScheduleDetail, ScheduleRow } from '../pages/schedule';
 import { TaskCard } from '../pages/tasks';
 import { NewPlan } from './plan-controls';
@@ -12,14 +12,7 @@ import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
-import {
-  StatusPill,
-  WorkRow,
-  scheduleWhen,
-  sortSchedules,
-  sortWork,
-  type WorkView,
-} from './bot-work';
+import { StatusPill, WorkRow, scheduleWhen, type WorkView } from './bot-work';
 import { useDateFormat } from '../lib/date-format';
 import './work-dialog.css';
 import '../pages/tasks.css';

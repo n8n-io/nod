@@ -30,60 +30,59 @@ import type {
   Connection,
   Message,
   MessageHistoryPage,
-  SubmitMessageResponse,
   Task,
 } from '../../../shared/contracts';
-import type { SuggestedTask, TaskSuggestions } from '../../../shared/onboarding';
 import type { TrustView } from '../../../shared/trust';
-import { describeModelFailure } from '../../../shared/model-quota';
-import { appPages } from '../../../shared/app-links';
 import { choiceAnswerText } from '../../../shared/answer-text';
 import type { QuestionAnswer } from '../../../shared/answer-choices';
-import { integrationMetadata, integrationServices } from '../../../shared/integrations';
-import { moreIdeasLead, senderApps, senderOfferClose } from '../../../shared/sender-apps';
-import { reconnectable } from '../../../shared/onboarding';
-import { SignInActions, signInIssue } from '../../components/connect-row';
-import { useAppSignIn } from '../../hooks/use-app-sign-in';
-import { navigate } from '../../lib/navigation';
+import { useModelFailures } from '../../hooks/use-model-failures';
 import { usePresentations } from '../../hooks/use-presentations';
-import { classifyVerificationReply, securityCodeIn } from '../../../shared/verification-code';
 import { ChatTools } from './chat-tools';
-import { ServiceLogo } from '../../components/service-logo';
 import { Composer, type ComposerHandle, type ComposerSendResult } from '../../components/composer';
 import type { Bot } from '../../lib/bots';
 import { usePanel } from '../../components/bots';
-import { AnswerChoices, MessageBubble, type MessageWork } from '../../components/message';
-import { conversationFiles, reuseFile } from '../../components/attachment-files';
+import { lazyPart } from '../../components/lazy-part';
+import { MessageBubble, type MessageWork } from '../../components/message/bubble';
+import { reuseDroppedFile } from '../../components/dropped-file';
+import { conversationFiles } from '../../components/message-files';
 import { ArtifactWorkspace } from '../../components/artifact-workspace';
 import { PrivateEntryWorkspace } from '../../components/private-entry';
-import { BrandMark } from '../../components/brand';
 import { NodAvatar } from '../../components/bot-avatar';
 import { FeedbackLauncher } from '../../components/feedback-discovery';
 import { Tooltip } from '../../ui/tooltip';
-import { Button, ButtonLink } from '../../ui/button';
+import { Button } from '../../ui/button';
 import { Notice } from '../../ui/notice';
 import type { ModelSelection } from '../../../shared/models';
-import { desktopSettingsAvailable, type ChatReadCursor } from '../../lib/desktop';
+import { desktopSettingsAvailable, type ChatReadCursor } from '../../lib/desktop-bridge';
 import { usePageData } from '../../hooks/use-page-data';
-import { api, apiResponse, ApiError, errorMessage, post, responseError } from '../../lib/api';
+import { api, ApiError, errorMessage, post } from '../../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../../lib/analytics';
 import {
   collapseScreenshotMessages,
   mergeMessages,
   messagesAreGrouped,
-  suggestedTaskStatus,
+  replyTarget,
 } from './chat-messages';
-import { formatDayLabel, isSameDay, useDateFormat } from '../../lib/date-format';
-import { Rise, prefersReducedMotion } from '../../ui/motion';
-import { openTask, Working } from './working';
+import { formatDayLabel, isSameDay, useDateFormat } from '../../lib/day-format';
+import { openTask } from '../../lib/open-task';
 import { recordingSource } from '../../lib/recording';
-import { money } from '../../lib/money';
+import { onDemand } from '../../lib/module-hook';
+import type {
+  ChatContext,
+  ComposerReply,
+  FocusTarget,
+  HistoryPage,
+  HistoryReload,
+  HistoryRequest,
+  OptimisticMessage,
+  SendOptions,
+  SendResult,
+  UnreadVisit,
+} from './context';
 import type { ImagePreview } from '../../components/attachment-images';
-import { ownedArtifactUrl } from '../../lib/attachment-url';
-import { hasUnreadHistory, loadUnreadChatBoundary, unreadChatMessageIds } from './chat-unread';
+import { hasUnreadHistory, unreadChatMessageIds } from './chat-unread';
 import './chat-layout.css';
 import './chat.css';
-import '../../components/schedule-ideas.css';
 
 const ResetChat = lazy(() => import('./reset-chat').then((m) => ({ default: m.ResetChat })));
 const TraceDrawer = lazy(() =>
@@ -92,30 +91,28 @@ const TraceDrawer = lazy(() =>
 const PhoneOfferCard = lazy(() =>
   import('../../components/phone-offer').then((m) => ({ default: m.PhoneOfferCard })),
 );
+const Working = lazyPart('the progress', () => import('./working').then((m) => m.Working));
+const suggestions = () => import('./suggestions');
+const SenderOffer = lazyPart('the suggestions', () => suggestions().then((m) => m.SenderOffer));
+const HelperChoices = lazyPart('the suggestions', () => suggestions().then((m) => m.HelperChoices));
+const TaskCards = lazyPart('the suggestions', () => suggestions().then((m) => m.TaskCards));
+const notices = () => import('./chat-notices');
+const ModelSetup = lazyPart('the model setup', () => notices().then((m) => m.ModelSetup));
+const RecoveryNotice = lazyPart('the restart button', () =>
+  notices().then((m) => m.RecoveryNotice),
+);
+const ModelCheck = lazyPart('the model status', () => notices().then((m) => m.ModelCheck));
+const ModelNotice = lazyPart('the model status', () => notices().then((m) => m.ModelNotice));
+const SpendingNotice = lazyPart('the spending limit', () =>
+  notices().then((m) => m.SpendingNotice),
+);
 const TaskChip = lazy(() =>
   import('../../components/task-stack').then((m) => ({ default: m.TaskChip })),
 );
 
-type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true; from?: string };
-type UnreadVisit = {
-  ownerId: string;
-  threadId: string;
-  chatClearedAt: string | null;
-  cursor: ChatReadCursor | null;
-  messages: Message[];
-  hasEarlier: boolean;
-};
+type Actions = typeof import('./actions');
+const actions = onDemand<Actions>(() => import('./actions'));
 
-function verificationFailure(
-  status: SubmitMessageResponse['verificationStatus'],
-  ambiguous: boolean,
-) {
-  if (ambiguous)
-    return 'More than one payment needs a security code. Reply to the payment request you want to complete.';
-  if (status === 'unavailable')
-    return 'The result could not be confirmed. Check the payment before trying again.';
-  return 'The security code could not be confirmed. Check the payment request and try again.';
-}
 function scrollBehavior(): ScrollBehavior {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
 }
@@ -150,13 +147,6 @@ function positionInView(element: HTMLElement, position: ReturnType<typeof scroll
   const rect = anchor.getBoundingClientRect();
   return rect.bottom > viewport.top && rect.top < viewport.bottom;
 }
-function atOrBefore(
-  message: Pick<Message, 'id' | 'createdAt'>,
-  boundary: Pick<Message, 'id' | 'createdAt'>,
-) {
-  const difference = Date.parse(message.createdAt) - Date.parse(boundary.createdAt);
-  return difference < 0 || (difference === 0 && message.id <= boundary.id);
-}
 function Welcome() {
   return (
     <div className="welcome">
@@ -166,256 +156,6 @@ function Welcome() {
   );
 }
 
-function SenderOffer({ apps, standalone }: { apps: string[]; standalone?: boolean }) {
-  const connections = usePageData<Connection[]>('/api/apps');
-  const catalog = usePageData<Connection[]>('/api/apps/catalog');
-  const signIn = useAppSignIn({
-    entry: 'suggestions',
-    connection: (slug) => connections.data?.find((item) => item.slug === slug),
-    name: (slug) => senderApps[slug]?.name ?? slug,
-    onSettled: () => void connections.refresh(),
-    onSetup: (url) => navigate(url),
-  });
-  const offered = connections.data
-    ? apps
-        .filter(
-          (slug) =>
-            Object.hasOwn(senderApps, slug) &&
-            catalog.data?.some((entry) => entry.slug === slug) &&
-            !connections.data!.some(
-              (entry) =>
-                entry.slug === slug && entry.status === 'connected' && !entry.reconnectRequired,
-            ),
-        )
-        .slice(0, 3)
-    : [];
-  if (!offered.length) return standalone ? null : <p className="task-bubble">{moreIdeasLead}</p>;
-  const start = (slug: string) =>
-    void signIn.connect({
-      service: slug,
-      connectionId: connections.data?.find((item) => item.slug === slug && reconnectable(item))
-        ?.connectionId,
-    });
-  const issue = signInIssue(signIn) || signIn.error;
-  const content = (
-    <>
-      <p className="task-bubble">
-        {!standalone && `${moreIdeasLead} `}You also get email from{' '}
-        {offered.map((slug, index) => (
-          <Fragment key={slug}>
-            {index > 0 && (index === offered.length - 1 ? ' and ' : ', ')}
-            <button
-              type="button"
-              className="sender-app"
-              aria-label={`Connect ${senderApps[slug]!.name}`}
-              disabled={Boolean(signIn.pending)}
-              onClick={() => start(slug)}
-            >
-              <ServiceLogo
-                slug={slug}
-                logoUrl={catalog.data?.find((entry) => entry.slug === slug)?.logoUrl}
-                size="sm"
-              />
-              {senderApps[slug]!.name}
-            </button>
-          </Fragment>
-        ))}
-        . {senderOfferClose(offered.length)}
-      </p>
-      {signIn.pending && signIn.service && (
-        <SignInActions signIn={signIn} onRestart={() => start(signIn.service!)} />
-      )}
-      {issue && (
-        <p className="sender-offer-issue" role="alert">
-          {issue}
-        </p>
-      )}
-    </>
-  );
-  return standalone ? (
-    <article className="message message-assistant message-grouped" aria-label="Nod">
-      <div className="task-suggestions">{content}</div>
-    </article>
-  ) : (
-    content
-  );
-}
-
-const helperQuestion = 'What should I help with most?';
-
-function HelperChoices({
-  id,
-  grouped,
-  speakerName = 'Nod',
-  suggestions,
-  answered,
-  disabled,
-  onPick,
-}: {
-  id: string;
-  grouped: boolean;
-  speakerName?: string;
-  suggestions: TaskSuggestions;
-  answered: boolean;
-  disabled: boolean;
-  onPick(text: string, position: number): Promise<boolean>;
-}) {
-  const choices = {
-    multiple: false,
-    options: suggestions.tasks.map((task) => ({ id: task.id, label: task.title })),
-  };
-  return (
-    <article
-      className={`message message-assistant${grouped ? ' message-grouped' : ''}`}
-      aria-label={speakerName}
-      data-message-id={id}
-      tabIndex={-1}
-    >
-      <div className="task-suggestions">
-        <p className="task-bubble">{suggestions.intro}</p>
-        {!answered && (
-          <AnswerChoices
-            choices={choices}
-            question={{ id, text: helperQuestion }}
-            title={helperQuestion}
-            disabled={disabled}
-            track={false}
-            onAnswer={(text, selection) =>
-              onPick(
-                text,
-                'choiceIds' in selection
-                  ? choices.options.findIndex((option) => option.id === selection.choiceIds[0])
-                  : -1,
-              )
-            }
-          />
-        )}
-      </div>
-    </article>
-  );
-}
-
-function TaskCards({
-  id,
-  grouped,
-  suggestions,
-  connections,
-  status,
-  disabled,
-  onStart,
-}: {
-  id: string;
-  grouped: boolean;
-  suggestions: TaskSuggestions;
-  connections: Connection[];
-  status(task: SuggestedTask): 'idle' | 'working' | 'needs_you' | 'waiting' | 'sent' | 'done';
-  disabled: boolean;
-  onStart(task: SuggestedTask, position: number): void;
-}) {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setShown(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const card = (task: SuggestedTask, index: number) => {
-    const state = status(task);
-    const connection = connections.find((entry) => entry.slug === task.source);
-    const label =
-      state === 'working'
-        ? 'On it…'
-        : state === 'needs_you'
-          ? 'Waiting for you'
-          : state === 'waiting'
-            ? 'Waiting'
-            : state === 'sent'
-              ? 'Request sent'
-              : task.kind === 'ongoing'
-                ? 'Set up'
-                : 'Done';
-    return (
-      <Rise key={task.id} show={shown} index={index} className="task-card-rise">
-        <button
-          type="button"
-          className="task-card"
-          data-state={state}
-          disabled={disabled || state !== 'idle'}
-          onClick={() => onStart(task, suggestions.tasks.indexOf(task))}
-        >
-          <span className="task-title">{task.title}</span>
-          {(task.source !== 'web' || task.kind === 'ongoing' || state !== 'idle') && (
-            <span className="task-meta">
-              {task.source !== 'web' && (
-                <Tooltip
-                  content={
-                    task.source === 'telegram'
-                      ? 'Telegram'
-                      : integrationMetadata(task.source, connection).name
-                  }
-                >
-                  <span className="task-card-logo">
-                    <ServiceLogo
-                      slug={task.source}
-                      logoUrl={
-                        task.source === 'telegram' ? '/logos/telegram.svg' : connection?.logoUrl
-                      }
-                      connectionId={connection?.connectionId}
-                      size="md"
-                    />
-                    <span className="sr-only">
-                      {task.source === 'telegram'
-                        ? 'Telegram'
-                        : integrationMetadata(task.source, connection).name}
-                    </span>
-                  </span>
-                </Tooltip>
-              )}
-              {task.source !== 'web' && task.kind === 'ongoing' && (
-                <span className="task-dot" aria-hidden="true" />
-              )}
-              {task.kind === 'ongoing' && 'Repeats'}
-              {state !== 'idle' && (
-                <>
-                  {(task.source !== 'web' || task.kind === 'ongoing') && (
-                    <span className="task-dot" aria-hidden="true" />
-                  )}
-                  <span className="task-state">
-                    {(state === 'done' || state === 'sent') && (
-                      <CheckIcon size="xs" aria-hidden="true" />
-                    )}
-                    {label}
-                  </span>
-                </>
-              )}
-            </span>
-          )}
-        </button>
-        <span className="sr-only" aria-live="polite">
-          {state === 'idle' ? '' : `${task.title}: ${label}`}
-        </span>
-      </Rise>
-    );
-  };
-  return (
-    <article
-      className={`message message-assistant${grouped ? ' message-grouped' : ''}`}
-      aria-label="Nod"
-      data-message-id={id}
-      tabIndex={-1}
-    >
-      <div className="task-suggestions">
-        <p className="task-bubble">{suggestions.intro}</p>
-        <div className="task-cards">{suggestions.tasks.map(card)}</div>
-        <Rise show={shown} index={suggestions.tasks.length} className="task-follow-up">
-          {suggestions.apps?.length ? (
-            <SenderOffer apps={suggestions.apps} />
-          ) : (
-            <p className="task-bubble">{moreIdeasLead}</p>
-          )}
-        </Rise>
-      </div>
-    </article>
-  );
-}
 type MessageRowActions = {
   stopTask(taskId: string): Promise<void>;
   retry(message: Message): void;
@@ -647,19 +387,7 @@ export function Chat({
   const { data: trust, refresh: refreshTrust } = usePageData<TrustView>('/api/trust');
   const trustRefreshKey = state.turns.map((turn) => `${turn.id}:${turn.status}`).join(',');
   const spendingPaused = trust?.limit?.reached === true;
-  const modelSetup = (
-    <div className="welcome model-setup">
-      <BrandMark />
-      <h2>
-        {state.configuration.modelReconnect
-          ? 'Reconnect your model to keep chatting'
-          : 'Choose a model to start chatting'}
-      </h2>
-      <ButtonLink variant="secondary" href="/settings/models">
-        Open {appPages['/settings/models']}
-      </ButtonLink>
-    </div>
-  );
+  const modelSetup = <ModelSetup reconnect={state.configuration.modelReconnect} />;
   useEffect(() => {
     void refreshTrust();
     if (!spendingPaused) return;
@@ -689,14 +417,10 @@ export function Chat({
   const [replyNotice, setReplyNotice] = useState('');
   const [unavailableQuestions, setUnavailableQuestions] = useState<ReadonlySet<string>>(new Set());
   const taskReply = useRef<string | null>(null);
-  const [focusTarget, setFocusTarget] = useState<{
-    id: string;
-    pages: number;
-    taskId?: string;
-  } | null>(() => (initialFocusMessageId ? { id: initialFocusMessageId, pages: 0 } : null));
-  const [optimistic, setOptimistic] = useState<
-    Array<{ threadId: string; message: Message; audio?: ImagePreview }>
-  >([]);
+  const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(() =>
+    initialFocusMessageId ? { id: initialFocusMessageId, pages: 0 } : null,
+  );
+  const [optimistic, setOptimistic] = useState<OptimisticMessage[]>([]);
   const audioPreviews = useRef(new Map<string, string>());
   const [stopping, setStopping] = useState(false);
   const composer = useRef<ComposerHandle>(null);
@@ -716,7 +440,6 @@ export function Chat({
   const sendQueue = useRef(Promise.resolve(true));
   const sendCount = useRef(0);
   const pendingSends = useRef(0);
-  const outstandingSends = useRef(0);
   const retry = useRef<{
     id: string;
     threadId: string;
@@ -844,24 +567,15 @@ export function Chat({
   const initializedThread = useRef(threadId);
   const threadRef = useRef(threadId);
   threadRef.current = threadId;
-  const [historyPage, setHistoryPage] = useState<{
-    threadId: string;
-    epoch: number;
-    messages: Message[];
-    hasMore?: boolean;
-  }>({
+  const [historyPage, setHistoryPage] = useState<HistoryPage>({
     threadId,
     epoch: 0,
     messages: [],
   });
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState('');
-  const historyRequest = useRef<{
-    version: number;
-    cursor: string;
-    controller: AbortController;
-  } | null>(null);
-  const historyReload = useRef<{ epoch: number; controller: AbortController } | null>(null);
+  const historyRequest = useRef<HistoryRequest | null>(null);
+  const historyReload = useRef<HistoryReload | null>(null);
   const historyCursor = useRef<string | null>(null);
   const historyAnchor = useRef<{
     version: number;
@@ -1008,28 +722,6 @@ export function Chat({
     !targetValidation.current.persistedIds.has(id) &&
     !targetValidation.current.confirmedTargetIds.has(id) &&
     !hiddenMessageIds.current.has(id);
-  function confirmReplyTarget(id: string, epoch: number) {
-    if (threadRef.current !== threadId || hiddenHistory.current.epoch !== epoch) return;
-    if (targetValidation.current.confirmedTargetIds.has(id)) return;
-    const confirmedTargetIds = new Set(targetValidation.current.confirmedTargetIds);
-    confirmedTargetIds.add(id);
-    const active = new Set([
-      replyTo?.id,
-      taskReply.current,
-      retry.current?.replyId,
-      focusTarget?.id,
-      ...optimistic
-        .filter((item) => item.threadId === threadId)
-        .map((item) => item.message.replyToMessageId),
-      ...activeReplySends.current.keys(),
-    ]);
-    for (const candidate of confirmedTargetIds) {
-      if (confirmedTargetIds.size <= 150) break;
-      if (!active.has(candidate)) confirmedTargetIds.delete(candidate);
-    }
-    targetValidation.current = { ...targetValidation.current, confirmedTargetIds };
-    setConfirmedReplyTargets({ threadId, epoch, ids: confirmedTargetIds });
-  }
   const acknowledgedIds = useRef(persistedIds);
   acknowledgedIds.current = persistedIds;
   const retiredHistoryEpoch = useRef({ threadId, epoch: historyEpoch });
@@ -1090,8 +782,11 @@ export function Chat({
     !beforeLast.cardAnswer
       ? beforeLast.text
       : undefined;
+  const modelFailures = useModelFailures(modelFailed);
   const cardRecovery =
-    modelFailed && !state.configuration.modelIssue && describeModelFailure(lastMessage.text)
+    modelFailed &&
+    !state.configuration.modelIssue &&
+    modelFailures?.describeModelFailure(lastMessage.text)
       ? {
           tryAgain: Boolean(failedRequest),
           ...(modelAdvice && state.configuration.modelAlternative
@@ -1499,23 +1194,11 @@ export function Chat({
     const outcome = url.searchParams.get('connection');
     if (!outcome) return;
     const slug = url.searchParams.get('service');
-    const name =
-      slug && Object.hasOwn(integrationServices, slug)
-        ? integrationServices[slug as keyof typeof integrationServices].name
-        : 'App';
-    setConnectionNotice(
-      outcome === 'continued'
-        ? null
-        : {
-            text:
-              outcome === 'connected'
-                ? `${name} connected.`
-                : outcome === 'cancelled'
-                  ? `${name} connection cancelled. Try again in chat.`
-                  : `${name} could not connect. Try again in chat.`,
-            kind: outcome === 'connected' ? 'success' : 'error',
-          },
-    );
+    if (outcome !== 'continued')
+      void actions.use(
+        (module) => module.connectionNotice(outcome, slug).then(setConnectionNotice),
+        (cause) => setError(errorMessage(cause)),
+      );
     url.searchParams.delete('connection');
     url.searchParams.delete('service');
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
@@ -1532,6 +1215,10 @@ export function Chat({
     window.addEventListener('nod:file-notice', notice);
     return () => window.removeEventListener('nod:file-notice', notice);
   }, []);
+  const forgetReturn = () => {
+    returnPosition.current = null;
+    setCanReturn(false);
+  };
   useEffect(() => {
     const focusMessage = (event: Event) => {
       const detail = (
@@ -1546,47 +1233,22 @@ export function Chat({
         setFocusTarget(null);
         focusLoading.current = true;
         setCanReturn(shown);
-        const expectedThread = threadRef.current;
-        const expectedEpoch = hiddenHistory.current.epoch;
         const version = ++focusRequest.current;
-        const id = detail.messageId;
-        const taskId = typeof detail.taskId === 'string' ? detail.taskId : undefined;
-        void api<Message[]>(`/api/messages/around/${id}${aroundScope}`)
-          .then((messages) => {
-            if (
-              expectedThread !== threadRef.current ||
-              expectedEpoch !== hiddenHistory.current.epoch ||
-              version !== focusRequest.current
-            )
-              return;
+        const { messageId, taskId } = detail;
+        void actions.use(
+          (module) =>
+            module.findMessage(
+              chatContext(),
+              messageId,
+              typeof taskId === 'string' ? taskId : undefined,
+              version,
+            ),
+          (cause) => {
+            if (version !== focusRequest.current) return;
             focusLoading.current = false;
-            anchorHistoryPage((current) => ({
-              threadId: expectedThread,
-              epoch: expectedEpoch,
-              messages: mergeMessages(
-                current.threadId === expectedThread && current.epoch === expectedEpoch
-                  ? current.messages
-                  : [],
-                messages,
-                hiddenMessageIds.current,
-              ),
-              hasMore:
-                current.threadId === expectedThread && current.epoch === expectedEpoch
-                  ? current.hasMore
-                  : undefined,
-            }));
-            setFocusTarget({ id, pages: 0, taskId });
-          })
-          .catch((cause) => {
-            if (
-              expectedThread === threadRef.current &&
-              expectedEpoch === hiddenHistory.current.epoch &&
-              version === focusRequest.current
-            ) {
-              focusLoading.current = false;
-              setError(errorMessage(cause));
-            }
-          });
+            setError(errorMessage(cause));
+          },
+        );
       }
     };
     window.addEventListener('nod:focus-message', focusMessage);
@@ -1596,8 +1258,7 @@ export function Chat({
     if (!visible || !focusTarget || loadingHistory) return;
     if (hiddenIds.has(focusTarget.id)) {
       setFocusTarget(null);
-      setCanReturn(false);
-      returnPosition.current = null;
+      forgetReturn();
       return;
     }
     if (replyNeedsValidation(focusTarget.id)) return;
@@ -1619,10 +1280,8 @@ export function Chat({
           scroll.current &&
           returnPosition.current &&
           positionInView(scroll.current, returnPosition.current)
-        ) {
-          returnPosition.current = null;
-          setCanReturn(false);
-        }
+        )
+          forgetReturn();
         target.focus({ preventScroll: true });
         target.classList.add('message-focused');
         setTimeout(() => target.classList.remove('message-focused'), 1600);
@@ -1636,7 +1295,7 @@ export function Chat({
     }
     if (hasEarlier && persistedMessages.length && focusTarget.pages < 5) {
       setFocusTarget({ ...focusTarget, pages: focusTarget.pages + 1 });
-      void history();
+      history();
       return;
     }
     setFocusTarget(null);
@@ -1654,7 +1313,7 @@ export function Chat({
             effort: selection.effort,
           }),
         });
-      if (failedRequest) await send(failedRequest, [], null);
+      if (failedRequest) await send(failedRequest, [], { reply: null });
       else setRecovered(lastMessage?.id);
     } catch (error) {
       setError(errorMessage(error));
@@ -1663,464 +1322,114 @@ export function Chat({
     }
   }
 
-  async function send(
+  const chatContext = (): ChatContext => ({
+    chat,
+    state,
+    threadId,
+    aroundScope,
+    messagesUrl,
+    allMessages,
+    persistedMessages,
+    unavailableQuestions,
+    historyEpoch,
+    replyTo,
+    focusTarget,
+    optimistic,
+    composer,
+    unreadPositioned,
+    currentUnreadVisit,
+    historyRequest,
+    historyReload,
+    historyCursor,
+    focusRequest,
+    focusLoading,
+    taskReply,
+    targetValidation,
+    recordingIds,
+    retry,
+    acknowledgedIds,
+    audioPreviews,
+    sendQueue,
+    sendCount,
+    historyVersion,
+    stickToBottom,
+    activeReplySends,
+    clearedHistory,
+    hiddenMessageIds,
+    hiddenHistory,
+    threadRef,
+    setError,
+    setReplyTo,
+    setOptimistic,
+    setLoadingHistory,
+    setUnavailableQuestions,
+    setConfirmedReplyTargets,
+    setFailedReplyValidation,
+    setHistoryError,
+    setUnreadHistory,
+    setUnreadFailure,
+    setFocusTarget,
+    forgetReturn,
+    anchorHistoryPage,
+    releaseRead,
+    replyNeedsValidation,
+    retireReplyTarget,
+    refresh,
+    send,
+  });
+  function send(
     value: string,
     attachments: Artifact[],
-    reply: ComposerReply | null | undefined = replyTo,
-    source:
-      | 'composer'
-      | 'task_card'
-      | 'ask_nod'
-      | 'pass'
-      | 'task_reply'
-      | 'answer_choice'
-      | 'approval_card' = reply && reply.id === taskReply.current ? 'task_reply' : 'composer',
-    recording?: File,
-    questionAnswer?: QuestionAnswer,
-    displayText?: string,
-    approvalAnswer?: { approvalId: string; approved: boolean },
-    inlineError = false,
-    mentions?: Message['mentions'],
-  ): Promise<ComposerSendResult & { error?: string; questionUnavailable?: true }> {
-    if (welcoming) return { sent: false, restoreText: true };
-    if (value.trim().toLowerCase() === '/clear' && (attachments.length || recording)) {
+    { reply = replyTo, ...options }: SendOptions = {},
+  ): Promise<SendResult> {
+    if (welcoming) return Promise.resolve({ sent: false, restoreText: true });
+    if (value.trim().toLowerCase() === '/clear' && (attachments.length || options.recording)) {
       setError('Send /clear as a text message without attachments or a recording.');
-      return { sent: false, restoreText: true, restoreRecording: true };
+      return Promise.resolve({ sent: false, restoreText: true, restoreRecording: true });
     }
-    unreadPositioned.current = currentUnreadVisit.current;
-    const replyId = reply?.id;
-    questionAnswer ??=
-      !approvalAnswer &&
-      reply &&
-      !unavailableQuestions.has(reply.id) &&
-      (reply.answerQuestion ||
-        allMessages.some((message) => message.id === replyId && message.answerChoicesPending) ||
-        state.pendingAnswerChoiceMessageIds?.includes(reply.id))
-        ? { custom: true }
-        : undefined;
-    const cardChoice =
-      source === 'answer_choice' && !questionAnswer && !approvalAnswer && Boolean(replyId);
-    const directAnswer = source === 'answer_choice' || source === 'approval_card';
-    const silentError = directAnswer || inlineError;
-    const captureAnalytics = analyticsForCurrentSession();
-    const sentThread = threadId;
-    const sentChatClearedAt = state.chatClearedAt ?? null;
-    const activeReply = { retired: false };
-    const replyRetired = () => activeReply.retired;
-    const verificationRequests = (
-      (questionAnswer && !('custom' in questionAnswer)) || approvalAnswer
-        ? []
-        : (state.verificationRequests ?? [])
-    ).filter(
-      (request) =>
-        !reply || request.turnId === allMessages.find((message) => message.id === replyId)?.turnId,
-    );
-    const explicitVerification =
-      classifyVerificationReply(value).kind !== 'ordinary' || Boolean(securityCodeIn(value));
-    let privateVerification = Boolean(securityCodeIn(value)) && verificationRequests.length > 0;
-    const verificationRequestId =
-      privateVerification && verificationRequests.length === 1
-        ? verificationRequests[0].id
-        : undefined;
-    let verificationStatus: SubmitMessageResponse['verificationStatus'];
-    const masked = 'Security code sent securely.';
-    const recordingKey = recording && recordingSource(recording);
-    if (recordingKey && !recordingIds.current.has(recordingKey))
-      recordingIds.current.set(recordingKey, crypto.randomUUID());
-    const attachmentIds = attachments.map((item) => item.id);
-    const recordingId = recordingKey ? recordingIds.current.get(recordingKey) : null;
-    const plainSignature = privateVerification
-      ? null
-      : JSON.stringify([value, attachmentIds, null, null, false, recordingId, null, displayText]);
-    const signature = privateVerification
-      ? null
-      : JSON.stringify([
-          value,
-          attachmentIds,
-          reply?.id ?? null,
-          reply?.text ?? null,
-          reply?.isQuote === true,
-          recordingId,
-          questionAnswer ?? null,
-          displayText,
-          approvalAnswer ?? null,
-        ]);
-    if (privateVerification) retry.current = null;
-    const unresolvedReply =
-      !reply &&
-      retry.current?.threadId === sentThread &&
-      (retry.current.replyId || retry.current.retired)
-        ? retry.current
-        : null;
-    if (unresolvedReply) {
-      if (acknowledgedIds.current.has(unresolvedReply.id) || unresolvedReply.warned)
-        retry.current = null;
-      else {
-        retry.current = { ...unresolvedReply, warned: true };
-        setError(
-          'The previous reply may have been sent. Check this chat before sending a new message.',
-        );
-        return { sent: false, restoreText: true, restoreRecording: true };
-      }
-    }
-    const previousAttempt =
-      signature !== null &&
-      retry.current?.threadId === sentThread &&
-      retry.current.retired !== true &&
-      retry.current.signature === signature
-        ? retry.current
-        : null;
-    const id = previousAttempt?.id ?? crypto.randomUUID();
-    const submittedRecording = previousAttempt?.recording ?? recording;
-    let audio: ImagePreview | undefined;
-    if (submittedRecording && !privateVerification) {
-      const previousUrl = audioPreviews.current.get(id);
-      if (previousUrl) URL.revokeObjectURL(previousUrl);
-      const url = URL.createObjectURL(submittedRecording);
-      audioPreviews.current.set(id, url);
-      audio = {
-        id,
-        name: submittedRecording.name,
-        mimeType: submittedRecording.type,
-        size: submittedRecording.size,
-        url,
-      };
-    }
-    const previous = sendQueue.current;
-    let finished!: (sent: boolean) => void;
-    sendQueue.current = new Promise<boolean>((resolve) => {
-      finished = resolve;
-    });
-    const sequence = ++sendCount.current;
-    pendingSends.current++;
-    outstandingSends.current++;
-    let failed = false;
-    let retryableFailure = false;
-    let questionUnavailable = false;
-    let replyUnavailable = false;
-    let responseConflict = false;
-    let submittedBody = previousAttempt?.body;
-    if (reply && !directAnswer) {
+    const source =
+      options.source ?? (reply && reply.id === taskReply.current ? 'task_reply' : 'composer');
+    const context = chatContext();
+    if (reply && source !== 'answer_choice' && source !== 'approval_card') {
       taskReply.current = null;
       setReplyTo(null);
     }
-    const message: Message = {
-      id,
-      role: 'user',
-      text: privateVerification ? masked : value,
-      ...(!privateVerification && mentions?.length ? { mentions } : {}),
-      ...(!privateVerification && displayText ? { displayText } : {}),
-      attachments,
-      turnId: null,
-      createdAt: new Date().toISOString(),
-      ...((questionAnswer || approvalAnswer) && value.trim() && !attachments.length && !recording
-        ? { cardAnswer: true as const }
-        : {}),
-      ...(cardChoice ? { cardChoice: true as const } : {}),
-      ...(reply
-        ? {
-            replyToMessageId: reply.id,
-            replyTo: { id: reply.id, role: reply.role, text: reply.text, isQuote: reply.isQuote },
-          }
-        : {}),
+    const waiting = {
+      threadId,
+      message: {
+        id: crypto.randomUUID(),
+        role: 'user' as const,
+        text: value,
+        displayText: options.displayText,
+        attachments,
+        turnId: null,
+        createdAt: new Date().toISOString(),
+      },
     };
-    setOptimistic((current) => [
-      ...current.filter((item) => item.message.id !== id),
-      { threadId: sentThread, message, audio },
-    ]);
-    historyVersion.current++;
-    setLoadingHistory(false);
+    if (!options.recording && !state.verificationRequests?.length)
+      setOptimistic((current) => [...current, waiting]);
+    const arrived = () => setOptimistic((current) => current.filter((item) => item !== waiting));
+    pendingSends.current++;
     setSending(true);
-    if (!silentError) setError('');
-    stickToBottom.current = true;
-    releaseRead();
-    const seenMessageId = persistedMessages.findLast((item) => item.role === 'assistant')?.id;
-    if (replyId) {
-      const sends = activeReplySends.current.get(replyId) ?? new Set<{ retired: boolean }>();
-      sends.add(activeReply);
-      activeReplySends.current.set(replyId, sends);
-    }
-    try {
-      if (!(await previous)) {
-        failed = true;
-        setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        return {
-          sent: false,
-          restoreText: !privateVerification || !explicitVerification,
-          restoreRecording: !privateVerification,
-        };
-      }
-      if (!replyId && (clearedHistory.current.at ?? null) !== sentChatClearedAt) {
-        failed = true;
-        retry.current = null;
-        if (recordingKey) recordingIds.current.delete(recordingKey);
-        setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        setError('This message was cancelled when the chat was cleared.');
-        return { sent: false, restoreText: true, restoreRecording: true };
-      }
-      if (replyId && (hiddenMessageIds.current.has(replyId) || replyRetired())) {
-        failed = true;
-        retry.current = previousAttempt
-          ? { ...previousAttempt, replyId: undefined, body: undefined, retired: true }
-          : null;
-        setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        setError('The reply is unavailable in this conversation.');
-        return {
-          sent: false,
-          restoreText: !privateVerification || !explicitVerification,
-          restoreRecording: !privateVerification,
-        };
-      }
-      if (replyId && replyNeedsValidation(replyId)) {
-        const expectedEpoch = hiddenHistory.current.epoch;
-        try {
-          const nearby = await api<Message[]>(
-            `/api/messages/around/${encodeURIComponent(replyId)}${aroundScope}`,
-            { signal: AbortSignal.timeout(15_000) },
-          );
-          if (threadRef.current !== sentThread) return { sent: true };
-          if (hiddenHistory.current.epoch !== expectedEpoch) {
-            failed = true;
-            setOptimistic((current) => current.filter((item) => item.message.id !== id));
-            setError('The reply changed while sending. Try again.');
-            return { sent: false, restoreText: true, restoreRecording: true };
-          }
-          if (!nearby.some((message) => message.id === replyId)) {
-            replyUnavailable = true;
-            retireReplyTarget(replyId);
-          } else confirmReplyTarget(replyId, expectedEpoch);
-        } catch (cause) {
-          if (threadRef.current !== sentThread) return { sent: true };
-          if (cause instanceof ApiError && cause.status === 404) {
-            replyUnavailable = true;
-            retireReplyTarget(replyId);
-          } else setError(errorMessage(cause));
-          failed = true;
-          setOptimistic((current) => current.filter((item) => item.message.id !== id));
-          if (replyUnavailable) setError('The reply is unavailable in this conversation.');
-          return { sent: false, restoreText: true, restoreRecording: true };
-        }
-        if (replyUnavailable) {
-          failed = true;
-          setOptimistic((current) => current.filter((item) => item.message.id !== id));
-          setError('The reply is unavailable in this conversation.');
-          return { sent: false, restoreText: true, restoreRecording: true };
-        }
-      }
-      const messageBody =
-        submittedBody ??
-        JSON.stringify({
-          threadId: sentThread,
-          ...(chat ? { botId: chat.id } : {}),
-          chatClearedAt: sentChatClearedAt,
-          clientMessageId: id,
-          text: value,
-          ...(displayText ? { displayText } : {}),
-          ...(mentions?.length ? { mentions } : {}),
-          attachmentIds,
-          ...(replyId
-            ? {
-                replyToMessageId: replyId,
-                ...(reply?.isQuote ? { replyQuote: reply.text.slice(0, 4000) } : {}),
-              }
-            : {}),
-          ...(seenMessageId ? { seenMessageId } : {}),
-          ...(verificationRequestId ? { verificationRequestId } : {}),
-          ...(questionAnswer ? { questionAnswer } : {}),
-          ...(cardChoice ? { cardChoice: true } : {}),
-          ...(approvalAnswer ? { approvalAnswer } : {}),
-        });
-      submittedBody = messageBody;
-      let body: string | FormData = messageBody;
-      if (submittedRecording) {
-        body = new FormData();
-        body.append('message', messageBody);
-        body.append('file', submittedRecording);
-      }
-      const response = await apiResponse(recording ? '/api/messages/audio' : '/api/messages', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: recording ? undefined : { 'Content-Type': 'application/json' },
-        body,
-      });
-      const result = (await response
-        .clone()
-        .json()
-        .catch(() => ({}))) as Partial<SubmitMessageResponse> & {
-        error?: string;
-        attachments?: Artifact[];
-        retryable?: boolean;
-        code?: string;
-      };
-      verificationStatus = result.verificationStatus;
-      privateVerification ||= verificationStatus !== undefined;
-      if (!response.ok) {
-        retryableFailure = result.retryable === true;
-        responseConflict = response.status === 409;
-        replyUnavailable =
-          Boolean(replyId) &&
-          (response.status === 404 ||
-            (response.status === 400 &&
-              result.error === 'The reply is unavailable in this conversation.'));
-        questionUnavailable =
-          response.status === 409 &&
-          (result.code === 'question_unavailable' || result.code === 'approval_unavailable') &&
-          Boolean((questionAnswer || approvalAnswer) && replyId) &&
-          !privateVerification;
-        if (response.status === 409 && verificationStatus === undefined)
-          void refresh().catch(() => {});
-        throw await responseError(response);
-      }
-      if (threadRef.current !== sentThread) return { sent: true };
-      if (result.messageId !== id || typeof result.turnId !== 'string')
-        throw new Error('The message could not be confirmed. Try sending it again.');
-      const turnId = result.turnId;
-      if (!privateVerification)
-        captureAnalytics('chat_message_sent', {
-          has_attachments: attachments.length > 0 || Boolean(recording),
-          input: recording ? 'voice' : 'text',
-          is_reply: Boolean(replyId),
-          source,
-        });
-      const messageText =
-        typeof result.messageText === 'string'
-          ? result.messageText
-          : privateVerification
-            ? masked
-            : message.text;
-      retry.current = null;
-      setOptimistic((current) =>
-        current.map((item) =>
-          item.message.id === id
-            ? {
-                ...item,
-                audio:
-                  privateVerification ||
-                  result.attachments?.some((attachment) => attachment.mimeType.startsWith('audio/'))
-                    ? undefined
-                    : item.audio,
-                message: {
-                  ...item.message,
-                  turnId,
-                  text: messageText,
-                  ...(privateVerification
-                    ? { displayText: undefined }
-                    : typeof result.displayText === 'string'
-                      ? { displayText: result.displayText }
-                      : {}),
-                  ...(typeof result.audioCaption === 'string'
-                    ? { audioCaption: result.audioCaption }
-                    : {}),
-                  ...(result.attachments ? { attachments: result.attachments } : {}),
-                },
-              }
-            : item,
-        ),
-      );
-      if (verificationStatus === 'unavailable')
-        setError(verificationFailure(verificationStatus, false));
-      await refresh().catch(() => {});
-      return { sent: true };
-    } catch (cause) {
-      if (threadRef.current !== sentThread) return { sent: true };
-      const acknowledged = acknowledgedIds.current.has(id);
-      if (acknowledged && !responseConflict) {
-        retry.current = null;
-        return { sent: true };
-      }
-      failed = true;
-      const retiredReply = Boolean(
-        replyId && (replyUnavailable || hiddenMessageIds.current.has(replyId) || replyRetired()),
-      );
-      if (questionUnavailable && replyId && !retiredReply) {
-        retry.current = null;
-        setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        setUnavailableQuestions((current) => new Set([...current, replyId]));
-        if (reply) reply = { ...reply, answerQuestion: undefined };
-        setReplyTo((current) =>
-          current?.id === replyId ? { ...current, answerQuestion: undefined } : current,
-        );
-        return {
-          sent: false,
-          restoreText: true,
-          restoreRecording: true,
-          questionUnavailable: true,
-        };
-      }
-      if (retryableFailure && recordingKey && !retiredReply)
-        recordingIds.current.delete(recordingKey);
-      if (retiredReply && replyId) retireReplyTarget(replyId);
-      retry.current =
-        responseConflict && acknowledged
-          ? null
-          : retiredReply &&
-              !replyUnavailable &&
-              !questionUnavailable &&
-              !privateVerification &&
-              signature !== null &&
-              plainSignature !== null &&
-              submittedBody
-            ? {
-                id,
-                threadId: sentThread,
-                signature,
-                plainSignature,
-                retired: true,
-                recording: submittedRecording,
-              }
-            : !retiredReply &&
-                !privateVerification &&
-                !retryableFailure &&
-                signature !== null &&
-                plainSignature !== null &&
-                submittedBody
-              ? {
-                  id,
-                  threadId: sentThread,
-                  signature,
-                  plainSignature,
-                  replyId,
-                  recording: submittedRecording,
-                  body: submittedBody,
-                }
-              : null;
-      setOptimistic((current) => current.filter((item) => item.message.id !== id));
-      const failure = privateVerification
-        ? attachments.length
-          ? 'Send the security code by itself, without attachments.'
-          : verificationFailure(verificationStatus, verificationRequests.length > 1)
-        : errorMessage(cause);
-      if (!silentError) setError(failure);
-      captureAnalytics('ui_error', { area: 'chat', action: 'send' });
-      return {
-        sent: false,
-        restoreText: !privateVerification || !explicitVerification,
-        restoreRecording: !privateVerification,
-        error: failure,
-      };
-    } finally {
-      if (replyId) {
-        const sends = activeReplySends.current.get(replyId);
-        sends?.delete(activeReply);
-        if (!sends?.size) activeReplySends.current.delete(replyId);
-      }
-      outstandingSends.current--;
-      finished(!failed);
-      if (
-        failed &&
-        reply &&
-        !directAnswer &&
-        !replyUnavailable &&
-        !hiddenMessageIds.current.has(reply.id) &&
-        !replyRetired() &&
-        sequence === sendCount.current
+    return actions
+      .use(
+        (module) => {
+          arrived();
+          return module.sendMessage(context, value, attachments, { ...options, reply, source });
+        },
+        (cause) => {
+          arrived();
+          const error = `Your message was not sent. ${errorMessage(cause)}`;
+          setError(error);
+          setReplyTo((current) => current ?? reply);
+          return { sent: false, restoreText: true, restoreRecording: true, error };
+        },
       )
-        setReplyTo((current) => current ?? reply);
-      if (threadRef.current === sentThread && --pendingSends.current === 0) {
+      .finally(() => {
+        if (threadRef.current !== threadId || --pendingSends.current) return;
         sendQueue.current = Promise.resolve(true);
         setSending(false);
-      }
-    }
+      });
   }
   useEffect(() => {
     if (!requestedMessage || !state.configuration.llmReady || welcoming) return;
@@ -2133,7 +1442,7 @@ export function Chat({
       text: requestedMessage.text,
     };
     requestedSends.current.push(request);
-    void send(requestedMessage.text, [], null, 'ask_nod').then((result) => {
+    void send(requestedMessage.text, [], { reply: null, source: 'ask_nod' }).then((result) => {
       if (threadRef.current !== requestedThread) return;
       request.result = result;
       if (requestedSends.current.some((item) => !item.result)) return;
@@ -2184,47 +1493,15 @@ export function Chat({
     const request = { epoch: historyEpoch, controller };
     historyReload.current = request;
     setLoadingHistory(true);
-    void (async () => {
-      let before = state.messages[0];
-      let messages: Message[] = [];
-      let hasMore = false;
-      for (let page = 0; before && page < 5; page++) {
-        const query = new URLSearchParams({
-          threadId,
-          before: before.createdAt,
-          beforeId: before.id,
-        });
-        const result = await api<MessageHistoryPage>(`${messagesUrl}?${query}`, {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted || hiddenHistory.current.epoch !== historyEpoch) return;
-        messages = mergeMessages(messages, result.messages, hiddenMessageIds.current);
-        hasMore = result.hasMore;
-        const first = messages[0];
-        if (!first || !hasMore || atOrBefore(first, oldest) || atOrBefore(before, first)) break;
-        before = first;
-      }
-      if (controller.signal.aborted || hiddenHistory.current.epoch !== historyEpoch) return;
-      anchorHistoryPage((current) => ({
-        threadId,
-        epoch: historyEpoch,
-        messages: mergeMessages(
-          current.threadId === threadId && current.epoch === historyEpoch ? current.messages : [],
-          messages,
-          hiddenMessageIds.current,
-        ),
-        hasMore,
-      }));
-    })()
-      .catch((cause) => {
-        if (!controller.signal.aborted && hiddenHistory.current.epoch === historyEpoch)
-          setHistoryError(errorMessage(cause));
-      })
-      .finally(() => {
+    void actions.use(
+      (module) => module.reloadHistory(chatContext(), request, oldest, state.messages[0]),
+      (cause) => {
         if (historyReload.current !== request) return;
         historyReload.current = null;
-        if (hiddenHistory.current.epoch === historyEpoch) setLoadingHistory(false);
-      });
+        setLoadingHistory(false);
+        setHistoryError(errorMessage(cause));
+      },
+    );
     return () => controller.abort();
   }, [historyEpoch, threadId]);
   useEffect(() => {
@@ -2244,64 +1521,16 @@ export function Chat({
     if (!unchecked.length) return;
     const controller = new AbortController();
     const focusVersion = focusRequest.current;
-    for (const id of unchecked)
-      void api<Message[]>(`/api/messages/around/${encodeURIComponent(id)}${aroundScope}`, {
-        signal: controller.signal,
-      })
-        .then((messages) => {
-          if (
-            controller.signal.aborted ||
-            threadRef.current !== threadId ||
-            hiddenHistory.current.epoch !== historyEpoch
-          )
-            return;
-          if (!messages.some((message) => message.id === id)) {
-            retireReplyTarget(id);
-            return;
-          }
-          confirmReplyTarget(id, historyEpoch);
-          if (
-            (focusTarget?.id === id && focusRequest.current === focusVersion) ||
-            replyTo?.id === id
-          )
-            anchorHistoryPage((current) => ({
-              threadId,
-              epoch: historyEpoch,
-              messages: mergeMessages(
-                current.threadId === threadId && current.epoch === historyEpoch
-                  ? current.messages
-                  : [],
-                messages,
-                hiddenMessageIds.current,
-              ),
-              hasMore:
-                current.threadId === threadId && current.epoch === historyEpoch
-                  ? current.hasMore
-                  : undefined,
-            }));
-        })
-        .catch((cause) => {
-          if (
-            controller.signal.aborted ||
-            threadRef.current !== threadId ||
-            hiddenHistory.current.epoch !== historyEpoch
-          )
-            return;
-          if (cause instanceof ApiError && cause.status === 404) {
-            retireReplyTarget(id);
-            if (focusTarget?.id === id && focusRequest.current === focusVersion) {
-              setFocusTarget((current) => (current?.id === id ? null : current));
-              setCanReturn(false);
-              returnPosition.current = null;
-            }
-          } else {
-            if (replyTo?.id === id) setFailedReplyValidation({ threadId, epoch: historyEpoch, id });
-            if (focusTarget?.id === id && focusRequest.current === focusVersion) {
-              setFocusTarget((current) => (current?.id === id ? null : current));
-              setError(errorMessage(cause));
-            }
-          }
-        });
+    void actions.use(
+      (module) =>
+        module.checkReplyTargets(chatContext(), unchecked, focusVersion, controller.signal),
+      (cause) => {
+        if (controller.signal.aborted) return;
+        if (replyTo) setFailedReplyValidation({ threadId, epoch: historyEpoch, id: replyTo.id });
+        if (focusTarget) setFocusTarget(null);
+        setError(errorMessage(cause));
+      },
+    );
     return () => controller.abort();
   }, [
     threadId,
@@ -2317,8 +1546,6 @@ export function Chat({
     if (!foreground || !unreadVisit?.cursor || !unreadPending || unreadError) return;
     cancelHistory();
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-    const epoch = historyEpoch;
     const cursor = unreadVisit.cursor;
     const capped = hiddenCount > (state.hiddenMessageIds?.length ?? 0);
     const filteredSnapshot = unreadVisit.messages.filter(
@@ -2329,58 +1556,21 @@ export function Chat({
     const seedHasEarlier = filteredSnapshot.length
       ? unreadVisit.hasEarlier
       : state.hasEarlierMessages === true;
-    void loadUnreadChatBoundary(
-      seedMessages,
-      seedHasEarlier,
-      cursor,
-      (before, signal) => {
-        const query = new URLSearchParams({
-          threadId,
-          before: before.createdAt,
-          beforeId: before.id,
-        });
-        return api<MessageHistoryPage>(`${messagesUrl}?${query}`, { signal });
-      },
-      signal,
-    )
-      .then((result) => {
-        if (
-          controller.signal.aborted ||
-          currentUnreadVisit.current !== unreadVisit ||
-          hiddenHistory.current.epoch !== epoch
-        )
-          return;
-        flushSync(() => {
-          anchorHistoryPage((current) => {
-            const previous =
-              current.threadId === threadId && current.epoch === epoch ? current.messages : [];
-            const messages = mergeMessages(previous, result.messages, hiddenMessageIds.current);
-            return {
-              threadId,
-              epoch,
-              messages,
-              hasMore:
-                messages[0]?.id === result.messages[0]?.id
-                  ? result.hasMore
-                  : current.threadId === threadId && current.epoch === epoch
-                    ? current.hasMore
-                    : undefined,
-            };
-          });
-          setUnreadHistory({
-            visit: unreadVisit,
-            messageIds: [...unreadChatMessageIds(result.messages, cursor)],
-          });
-        });
-      })
-      .catch((cause) => {
-        if (
-          !controller.signal.aborted &&
-          currentUnreadVisit.current === unreadVisit &&
-          hiddenHistory.current.epoch === epoch
-        )
+    void actions.use(
+      (module) =>
+        module.findUnread(
+          chatContext(),
+          unreadVisit,
+          cursor,
+          seedMessages,
+          seedHasEarlier,
+          controller.signal,
+        ),
+      (cause) => {
+        if (!controller.signal.aborted)
           setUnreadFailure({ visit: unreadVisit, error: errorMessage(cause) });
-      });
+      },
+    );
     return () => controller.abort();
   }, [
     unreadVisit,
@@ -2406,7 +1596,7 @@ export function Chat({
       historyRequest.current = null;
     };
   }, []);
-  async function history(retryHistory = false) {
+  function history(retryHistory = false) {
     const first = persistedMessages[0];
     const element = scroll.current;
     if (
@@ -2428,56 +1618,18 @@ export function Chat({
       cursor,
       controller: new AbortController(),
     };
-    const epoch = historyEpoch;
     historyRequest.current = request;
     historyCursor.current = cursor;
     setLoadingHistory(true);
     setHistoryError('');
-    try {
-      const query = new URLSearchParams({ threadId, before: first.createdAt, beforeId: first.id });
-      const result = await api<MessageHistoryPage>(`${messagesUrl}?${query}`, {
-        signal: request.controller.signal,
-      });
-      if (
-        request.controller.signal.aborted ||
-        request.version !== historyVersion.current ||
-        hiddenHistory.current.epoch !== epoch ||
-        threadRef.current !== threadId
-      )
-        return;
-      const progressed =
-        mergeMessages(persistedMessages, result.messages, hiddenMessageIds.current)[0]?.id !==
-        first.id;
-      historyRequest.current = null;
-      flushSync(() => {
-        anchorHistoryPage((current) => ({
-          threadId,
-          epoch,
-          messages: mergeMessages(
-            current.threadId === threadId && current.epoch === epoch ? current.messages : [],
-            result.messages,
-            hiddenMessageIds.current,
-          ),
-          hasMore: result.hasMore && progressed,
-        }));
-        setLoadingHistory(false);
-      });
-    } catch (cause) {
-      if (
-        !request.controller.signal.aborted &&
-        request.version === historyVersion.current &&
-        hiddenHistory.current.epoch === epoch &&
-        threadRef.current === threadId
-      )
+    void actions.use(
+      (module) => module.loadEarlier(chatContext(), request),
+      (cause) => {
+        if (historyRequest.current !== request) return;
+        cancelHistory();
         setHistoryError(errorMessage(cause));
-    } finally {
-      if (historyRequest.current === request) {
-        historyRequest.current = null;
-        if (request.controller.signal.aborted || request.version !== historyVersion.current)
-          historyCursor.current = null;
-        if (hiddenHistory.current.epoch === epoch) setLoadingHistory(false);
-      }
-    }
+      },
+    );
   }
   function loadHistoryNearTop() {
     const element = scroll.current;
@@ -2493,7 +1645,7 @@ export function Chat({
       element.scrollTop > 160
     )
       return;
-    void history();
+    history();
   }
   function releaseRead() {
     if (!readHeld.current) return;
@@ -2608,16 +1760,13 @@ export function Chat({
     const frame = requestAnimationFrame(() => updateAwayRef.current());
     return () => cancelAnimationFrame(frame);
   }, [streams, visible]);
-  const ensureNoReplyDraft = (messageId: string) => {
-    if (replyTo?.id === messageId && composer.current?.hasDraft()) {
-      composer.current.focus();
-      throw new Error('Send your answer from the composer to include your edits.');
-    }
-  };
-  const clearUneditedReply = (messageId: string) => {
-    if (replyTo?.id === messageId && !composer.current?.hasDraft())
-      setReplyTo((current) => (current?.id === messageId ? null : current));
-  };
+  const act = <Result,>(run: (module: Actions, context: ChatContext) => Promise<Result>) =>
+    actions.use<Result>(
+      (module) => run(module, chatContext()),
+      (cause) => {
+        throw cause;
+      },
+    );
   const messageRowActionsRef = useRef<MessageRowActions>(null!);
   messageRowActionsRef.current = {
     async stopTask(taskId) {
@@ -2628,136 +1777,15 @@ export function Chat({
       void recover(useAlternative ? state.configuration.modelAlternative : undefined);
     },
     retry(message) {
-      void send(
-        'Continue',
-        [],
-        { id: message.id, role: 'assistant', text: message.text },
-        'composer',
-      );
+      void send('Continue', [], { reply: replyTarget(message), source: 'composer' });
     },
-    async choose(message, value) {
-      ensureNoReplyDraft(message.id);
-      const result = await send(
-        value,
-        [],
-        { id: message.id, role: 'assistant', text: message.text },
-        'answer_choice',
-      );
-      if (!result.sent && result.error) throw new Error(result.error);
-      if (result.sent) clearUneditedReply(message.id);
-      return result.sent;
-    },
-    async answer(message, value, answer) {
-      ensureNoReplyDraft(message.id);
-      if (
-        message.interaction?.id &&
-        message.interaction.status === 'open' &&
-        'choiceIds' in answer &&
-        !answer.custom
-      ) {
-        try {
-          await post(`/api/interactions/${message.interaction.id}/select`, {
-            optionIds: answer.choiceIds,
-          });
-          clearUneditedReply(message.id);
-          return true;
-        } catch (caught) {
-          const code = (caught as { code?: string })?.code;
-          if (code === 'interaction_closed' || code === 'interaction_expired') return 'unavailable';
-          throw caught;
-        }
-      }
-      const result = await send(
-        value,
-        [],
-        { id: message.id, role: 'assistant', text: message.text },
-        'answer_choice',
-        undefined,
-        answer,
-      );
-      if (result.questionUnavailable) return 'unavailable';
-      if (!result.sent && result.error) throw new Error(result.error);
-      if (result.sent) clearUneditedReply(message.id);
-      return result.sent;
-    },
-    async dismiss(message) {
-      const clearReply = () => {
-        setUnavailableQuestions((current) => new Set([...current, message.id]));
-        setReplyTo((current) => {
-          if (current?.id !== message.id) return current;
-          if (!composer.current?.hasDraft()) return null;
-          if (!current?.answerQuestion) return current;
-          const { answerQuestion: _, ...rest } = current;
-          return rest;
-        });
-      };
-      const interactionId = message.interaction?.id;
-      const endpoint = interactionId
-        ? message.interaction?.status === 'open'
-          ? `/api/interactions/${interactionId}/dismiss`
-          : null
-        : message.answerChoicesPending
-          ? `/api/messages/${message.id}/dismiss`
-          : null;
-      if (!endpoint) {
-        clearReply();
-        return true;
-      }
-      try {
-        await post(endpoint, {});
-        clearReply();
-        return true;
-      } catch (caught) {
-        const code = (caught as { code?: string })?.code;
-        if (
-          code === 'interaction_closed' ||
-          code === 'interaction_not_found' ||
-          code === 'question_not_found' ||
-          code === 'question_unavailable'
-        ) {
-          clearReply();
-          return true;
-        }
-        throw caught;
-      }
-    },
-    async approve(message, approved, label) {
-      const result = await send(
-        label,
-        [],
-        { id: message.id, role: 'assistant', text: message.text },
-        'approval_card',
-        undefined,
-        undefined,
-        undefined,
-        { approvalId: message.approval!.id, approved },
-      );
-      if (result.questionUnavailable) return 'unavailable';
-      if (!result.sent && result.error) throw new Error(result.error);
-      return result.sent;
-    },
-    async pass(message) {
-      const capture = analyticsForCurrentSession();
-      const result = await post<{ botId: string; alreadySent: boolean }>(
-        `/api/messages/${message.id}/pass`,
-        {},
-      );
-      if (!result.alreadySent) {
-        capture('presentation_action', {
-          kind: 'pass',
-          location: 'message',
-          action: 'pass',
-        });
-        capture('chat_message_sent', {
-          has_attachments: false,
-          input: 'text',
-          is_reply: false,
-          source: 'pass',
-        });
-      }
-      await refresh().catch(() => {});
-      return result;
-    },
+    choose: (message, value) => act((module, context) => module.choose(context, message, value)),
+    answer: (message, value, answer) =>
+      act((module, context) => module.answer(context, message, value, answer)),
+    dismiss: (message) => act((module, context) => module.dismiss(context, message)),
+    approve: (message, approved, label) =>
+      act((module, context) => module.approve(context, message, approved, label)),
+    pass: (message) => act((module, context) => module.pass(context, message)),
     reply(message, quote) {
       taskReply.current = null;
       const preview =
@@ -2856,17 +1884,11 @@ export function Chat({
                   )}
                 disabled={sending || !state.configuration.llmReady || welcoming || spendingPaused}
                 onPick={async (text, position) => {
-                  const result = await send(
-                    text,
-                    [],
-                    null,
-                    position >= 0 ? 'task_card' : 'composer',
-                    undefined,
-                    undefined,
-                    undefined,
-                    undefined,
-                    true,
-                  );
+                  const result = await send(text, [], {
+                    reply: null,
+                    source: position >= 0 ? 'task_card' : 'composer',
+                    inlineError: true,
+                  });
                   if (!result.sent && result.error) throw new Error(result.error);
                   if (result.sent && position >= 0)
                     captureAnalytics('task_card_started', {
@@ -2885,14 +1907,8 @@ export function Chat({
                 }
                 suggestions={message.suggestions}
                 connections={connections ?? []}
-                status={(task) =>
-                  suggestedTaskStatus(
-                    { messages: allMessages, tasks: state.tasks, turns: state.turns },
-                    task.title,
-                    allMessages.findIndex((item) => item.id === message.id),
-                    persistedIds,
-                  )
-                }
+                chat={{ messages: allMessages, tasks: state.tasks, turns: state.turns }}
+                persistedIds={persistedIds}
                 disabled={!state.configuration.llmReady || welcoming || spendingPaused}
                 onStart={(task, position) => {
                   captureAnalytics('task_card_started', {
@@ -2902,7 +1918,7 @@ export function Chat({
                     origin: task.origin ?? 'learned',
                     position,
                   });
-                  void send(task.title, [], null, 'task_card');
+                  void send(task.title, [], { reply: null, source: 'task_card' });
                 }}
               />
             ) : (
@@ -3066,7 +2082,7 @@ export function Chat({
     </>
   );
   return (
-    <PrivateEntryWorkspace key={`${ownerId}.${threadId}`} active={visible}>
+    <PrivateEntryWorkspace key={`${ownerId}.${threadId}`} active={visible} onError={setError}>
       <ArtifactWorkspace
         className="chat-page"
         files={files}
@@ -3111,10 +2127,7 @@ export function Chat({
             const artifact = event.dataTransfer.getData('application/x-nod-artifact');
             if (artifact) {
               event.preventDefault();
-              try {
-                const item = JSON.parse(artifact);
-                if (item && ownedArtifactUrl(item.url)) reuseFile(item, 'composer');
-              } catch {}
+              reuseDroppedFile(artifact);
             } else if (event.dataTransfer.files.length) {
               event.preventDefault();
               composer.current?.upload(Array.from(event.dataTransfer.files));
@@ -3166,7 +2179,7 @@ export function Chat({
                         {historyError}
                       </span>
                     </Tooltip>
-                    <Button variant="ghost" onClick={() => void history(true)}>
+                    <Button variant="ghost" onClick={() => history(true)}>
                       Retry
                     </Button>
                   </>
@@ -3233,14 +2246,16 @@ export function Chat({
                   }
                 />
               ) : (
-                <Working
-                  bot={chat}
-                  items={connected ? (holding && finishing ? [finishing, ...live] : live) : []}
-                  sending={sending}
-                  writing={Boolean(streamEntries.length) && finishing?.doing !== 'tool'}
-                  quiet={!streamEntries.length}
-                  tasks={openTasks}
-                />
+                (sending || live.length > 0 || holding || openTasks.length > 0) && (
+                  <Working
+                    bot={chat}
+                    items={connected ? (holding && finishing ? [finishing, ...live] : live) : []}
+                    sending={sending}
+                    writing={Boolean(streamEntries.length) && finishing?.doing !== 'tool'}
+                    quiet={!streamEntries.length}
+                    tasks={openTasks}
+                  />
+                )
               )}
             </div>
             <div ref={bottom} />
@@ -3311,38 +2326,31 @@ export function Chat({
             </Notice>
           )}
           {state.chatRecovery && (
-            <Notice kind="info">
-              <div className="chat-recovery">
-                <span>This chat needs a restart. Your messages, files and tasks stay.</span>
-                <Button
-                  variant="secondary"
-                  disabled={!connected || sending || Boolean(chatWork) || recovering}
-                  onClick={async () => {
-                    const expectedThread = threadId;
-                    setRecovering(true);
-                    setError('');
-                    try {
-                      await post('/api/conversation/restart-context', {
-                        threadId,
-                        turnId: state.chatRecovery!.turnId,
-                      });
-                      await refresh();
-                      if (threadRef.current === expectedThread) {
-                        setReplyTo(null);
-                        setReplyNotice('Chat restarted. Send your request again.');
-                        composer.current?.focus();
-                      }
-                    } catch (cause) {
-                      if (threadRef.current === expectedThread) setError(errorMessage(cause));
-                    } finally {
-                      setRecovering(false);
-                    }
-                  }}
-                >
-                  {recovering ? 'Restarting…' : 'Restart chat'}
-                </Button>
-              </div>
-            </Notice>
+            <RecoveryNotice
+              busy={!connected || sending || Boolean(chatWork) || recovering}
+              recovering={recovering}
+              onRestart={async () => {
+                const expectedThread = threadId;
+                setRecovering(true);
+                setError('');
+                try {
+                  await post('/api/conversation/restart-context', {
+                    threadId,
+                    turnId: state.chatRecovery!.turnId,
+                  });
+                  await refresh();
+                  if (threadRef.current === expectedThread) {
+                    setReplyTo(null);
+                    setReplyNotice('Chat restarted. Send your request again.');
+                    composer.current?.focus();
+                  }
+                } catch (cause) {
+                  if (threadRef.current === expectedThread) setError(errorMessage(cause));
+                } finally {
+                  setRecovering(false);
+                }
+              }}
+            />
           )}
           {error && <Notice>{error}</Notice>}
           {connectionNotice && (
@@ -3352,63 +2360,27 @@ export function Chat({
           )}
           {state.configuration.llmReady &&
             state.configuration.modelChecking &&
-            !state.configuration.modelIssue && (
-              <div className="chat-model-check" role="status">
-                <CircleNotchIcon size="sm" className="spin" aria-hidden="true" />
-                Checking your model connection…
-              </div>
-            )}
+            !state.configuration.modelIssue && <ModelCheck />}
           {state.configuration.llmReady &&
             !state.chatRecovery &&
             !cardRecovery &&
             (state.configuration.modelIssue ||
               (modelFailed &&
-                (failedRequest || (modelAdvice && state.configuration.modelAlternative)))) &&
-            (() => {
-              const issueSummary = state.configuration.modelIssue
-                ? describeModelFailure(state.configuration.modelIssue.reason)
-                : undefined;
-              return (
-                <Notice kind="info">
-                  {state.configuration.modelIssue
-                    ? issueSummary
-                      ? `Your model connection needs attention: ${issueSummary.title}.`
-                      : `Your model connection needs attention: ${state.configuration.modelIssue.reason.replace(/(?<![.!?])$/, '.')}`
-                    : 'Your model’s last request failed.'}
-                  <span className="notice-actions">
-                    {modelAdvice && state.configuration.modelAlternative && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={recovering || working || sending}
-                        onClick={() => void recover(state.configuration.modelAlternative)}
-                      >
-                        Use {state.configuration.modelAlternative.label}
-                      </Button>
-                    )}
-                    {failedRequest && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={recovering || working || sending}
-                        onClick={() => void recover()}
-                      >
-                        Try again
-                      </Button>
-                    )}
-                    {modelAdvice && <a href="/settings/models">{appPages['/settings/models']}</a>}
-                  </span>
-                </Notice>
-              );
-            })()}
-          {spendingPaused && trust?.limit && (
-            <Notice kind="info">
-              You reached your {money(trust.limit.monthlyUsd)} monthly spending limit. Raise or
-              remove it in <a href="/usage">Usage</a>, or ask Nod here.
-            </Notice>
-          )}
+                modelFailures !== undefined &&
+                (failedRequest || (modelAdvice && state.configuration.modelAlternative)))) && (
+              <ModelNotice
+                issue={state.configuration.modelIssue}
+                advice={modelAdvice}
+                alternative={state.configuration.modelAlternative}
+                canRetry={Boolean(failedRequest)}
+                disabled={recovering || working || sending}
+                onRecover={(selection) => void recover(selection)}
+              />
+            )}
+          {spendingPaused && trust?.limit && <SpendingNotice limit={trust.limit.monthlyUsd} />}
           <div
             onInputCapture={() => {
+              actions.load();
               unreadPositioned.current = currentUnreadVisit.current;
               releaseRead();
             }}
@@ -3446,18 +2418,7 @@ export function Chat({
               }}
               enableMentions={!chat && !!state.bots?.length}
               onSend={(value, attachments, recording, displayText, mentions) =>
-                send(
-                  value,
-                  attachments,
-                  replyTo,
-                  undefined,
-                  recording,
-                  undefined,
-                  displayText,
-                  undefined,
-                  false,
-                  mentions,
-                )
+                send(value, attachments, { recording, displayText, mentions })
               }
               onStop={
                 working ||

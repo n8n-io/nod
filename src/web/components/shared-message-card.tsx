@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { DownloadSimpleIcon, ArrowSquareOutIcon, MapPinIcon } from '../ui/icons';
 import type { contactCards, SharedLocation } from '../../shared/channel-content';
 import { textPreviewBytes } from '../lib/attachment-kind';
-import { apiBytes } from '../lib/api';
+import { apiBytes } from '../lib/api-stream';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import type { ImagePreview } from './attachment-images';
 import { ButtonLink } from '../ui/button';

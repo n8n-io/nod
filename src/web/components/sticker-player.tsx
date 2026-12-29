@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiBytes, requestAccountVersion } from '../lib/api';
+import { requestAccountVersion } from '../lib/api';
+import { apiBytes } from '../lib/api-stream';
 import { decodeSticker, stickerBytes } from '../lib/sticker';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import type { ImagePreview } from './attachment-images';
+import './attachment-images.css';
 
 export function StickerPlayer({ item, onError }: { item: ImagePreview; onError?(): void }) {
   const container = useRef<HTMLSpanElement>(null);

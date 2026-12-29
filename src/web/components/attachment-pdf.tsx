@@ -5,6 +5,7 @@ import { localPreviewUrl, ownedArtifactUrl } from '../lib/attachment-url';
 import { Button } from '../ui/button';
 import { Toggle, ToggleGroup } from '../ui/toggle';
 import { PreviewLoading } from './attachment-status';
+import './artifact-preview.css';
 import './artifact-drawer.css';
 
 export type PreviewPdfDocument = Pick<PDFDocumentProxy, 'numPages' | 'getPage'>;

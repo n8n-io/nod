@@ -35,7 +35,8 @@ import { Button } from '../../ui/button';
 import { Notice } from '../../ui/notice';
 import type { ImagePreview } from '../attachment-images';
 import { readChatDraft, writeChatDraft } from './draft';
-import { artifactFromPreview, reuseFile } from '../attachment-files';
+import { reuseDroppedFile } from '../dropped-file';
+import { artifactFromPreview } from '../message-files';
 import { ownedArtifactUrl } from '../../lib/attachment-url';
 import { usePageData } from '../../hooks/use-page-data';
 import { MicrophonePicker } from './microphone-picker';
@@ -942,10 +943,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           if (internal) {
             event.preventDefault();
             event.stopPropagation();
-            try {
-              const item = JSON.parse(internal);
-              if (item && ownedArtifactUrl(item.url)) reuseFile(item, 'composer');
-            } catch {}
+            reuseDroppedFile(internal);
             return;
           }
           if (!event.dataTransfer.files.length) return;

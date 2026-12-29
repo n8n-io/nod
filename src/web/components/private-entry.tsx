@@ -1,22 +1,12 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { CheckIcon, XIcon } from '../ui/common-icons';
-import type { VaultListEntry } from '../../shared/contracts';
-import { pageDataCache } from '../lib/page-data-cache';
-import { Button } from '../ui/button';
+import { useEffect, useRef, useState } from 'react';
+import { errorMessage } from '../lib/api';
+import { onDemand } from '../lib/module-hook';
+import { PrivateEntryContext } from './private-entry-context';
 import './private-entry.css';
 
-const VaultItemForm = lazy(() =>
-  import('./vault-item-form').then((m) => ({ default: m.VaultItemForm })),
-);
-const Payment = lazy(() => import('../pages/payment').then((m) => ({ default: m.Payment })));
+const panelPart = onDemand(() => import('./private-entry-panel'));
 
-type Entry = { kind: 'payment' | 'card'; id: string; path: string; serial: number };
-type PrivateEntry = { open(href: string, trigger?: HTMLElement): boolean };
-const PrivateEntryContext = createContext<PrivateEntry | null>(null);
-
-export function usePrivateEntry() {
-  return useContext(PrivateEntryContext);
-}
+export type Entry = { kind: 'payment' | 'card'; id: string; path: string; serial: number };
 
 function privateRequest(href: string) {
   let url: URL;
@@ -39,49 +29,22 @@ function privateRequest(href: string) {
     : null;
 }
 
-function NewPaymentCard({ onClose }: { onClose(): void }) {
-  const [saved, setSaved] = useState(false);
-  return (
-    <div className="private-entry-card">
-      {saved ? (
-        <div className="credential-complete" role="status">
-          <div className="success-mark">
-            <CheckIcon size="lg" />
-          </div>
-          <h2>Card saved</h2>
-          <p>Return to chat to continue. Each payment still needs your approval.</p>
-          <Button onClick={onClose}>Back to chat</Button>
-        </div>
-      ) : (
-        <VaultItemForm
-          kind="card"
-          onCancel={onClose}
-          onSaved={(entry) => {
-            pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => [
-              entry,
-              ...(current ?? []).filter((value) => value.id !== entry.id),
-            ]);
-            setSaved(true);
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
 export function PrivateEntryWorkspace({
   active = true,
+  onError,
   children,
 }: {
   active?: boolean;
+  onError(message: string): void;
   children: React.ReactNode;
 }) {
   const [entry, setEntry] = useState<Entry | null>(null);
+  const [Panel, setPanel] = useState<typeof import('./private-entry-panel').PrivateEntryPanel>();
   const [narrow, setNarrow] = useState(false);
   const workspace = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLElement | undefined>(undefined);
   const serial = useRef(0);
+  const opening = useRef(false);
   const close = () => {
     setEntry(null);
     window.requestAnimationFrame(() => {
@@ -90,7 +53,9 @@ export function PrivateEntryWorkspace({
     });
   };
   useEffect(() => {
-    if (!active) setEntry(null);
+    if (active) return;
+    serial.current++;
+    setEntry(null);
   }, [active]);
   useEffect(() => {
     const element = workspace.current;
@@ -99,10 +64,6 @@ export function PrivateEntryWorkspace({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    if (entry && panel.current && !panel.current.contains(document.activeElement))
-      panel.current.focus();
-  }, [entry?.serial]);
   const shown = active && entry;
   return (
     <PrivateEntryContext.Provider
@@ -111,7 +72,21 @@ export function PrivateEntryWorkspace({
           const requested = privateRequest(href);
           if (!active || !requested) return false;
           trigger.current = element;
-          setEntry({ ...requested, serial: ++serial.current });
+          const id = ++serial.current;
+          opening.current = true;
+          void panelPart.use(
+            async (module) => {
+              if (id !== serial.current) return;
+              opening.current = false;
+              setPanel(() => module.PrivateEntryPanel);
+              setEntry({ ...requested, serial: id });
+            },
+            (cause) => {
+              if (id !== serial.current) return;
+              opening.current = false;
+              onError(`Could not open the private form. ${errorMessage(cause)}`);
+            },
+          );
           return true;
         },
       }}
@@ -119,61 +94,18 @@ export function PrivateEntryWorkspace({
       <div
         ref={workspace}
         className={`private-entry-workspace${shown ? ' has-private-entry' : ''}${narrow ? ' is-narrow' : ''}`}
+        onKeyDown={(event) => {
+          if (!opening.current || event.defaultPrevented || event.key !== 'Escape') return;
+          event.preventDefault();
+          opening.current = false;
+          serial.current++;
+        }}
       >
         <div className="private-entry-chat" inert={Boolean(shown && narrow)}>
           {children}
         </div>
-        {shown && (
-          <aside
-            key={entry.serial}
-            ref={panel}
-            className="private-entry-panel"
-            role={narrow ? 'dialog' : undefined}
-            aria-modal={narrow || undefined}
-            aria-label={entry.kind === 'card' ? 'New payment card' : 'Private payment'}
-            tabIndex={-1}
-            data-analytics-private
-            onKeyDown={(event) => {
-              if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229)
-                return;
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                close();
-              }
-              if (event.key !== 'Tab' || !narrow) return;
-              const controls = Array.from(
-                event.currentTarget.querySelectorAll<HTMLElement>(
-                  'button:not([disabled]), input:not([disabled]), a[href], [tabindex="0"]',
-                ),
-              ).filter((element) => !element.hidden && element.getClientRects().length);
-              const first = controls[0];
-              const last = controls.at(-1);
-              if (
-                event.shiftKey &&
-                (document.activeElement === first || document.activeElement === panel.current)
-              ) {
-                event.preventDefault();
-                last?.focus();
-              } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first?.focus();
-              }
-            }}
-          >
-            <div className="private-entry-toolbar">
-              <Button variant="ghost" square aria-label="Close private entry" onClick={close}>
-                <XIcon aria-hidden="true" />
-              </Button>
-            </div>
-            <Suspense fallback={null}>
-              {entry.kind === 'card' ? (
-                <NewPaymentCard onClose={close} />
-              ) : (
-                <Payment id={entry.id} embedded onClose={close} />
-              )}
-            </Suspense>
-          </aside>
+        {shown && Panel && (
+          <Panel key={entry.serial} entry={entry} narrow={narrow} onClose={close} />
         )}
       </div>
     </PrivateEntryContext.Provider>

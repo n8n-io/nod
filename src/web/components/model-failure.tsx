@@ -4,6 +4,8 @@ import { WarningCircleIcon, ArrowSquareOutIcon } from '../ui/common-icons';
 import { Button, ButtonLink } from '../ui/button';
 import './model-failure.css';
 
+export { describeModelFailure, modelFailureAlternative } from '../../shared/model-quota';
+
 export function modelFailureBlocksRetry(failure: ModelFailureSummary | undefined) {
   return ['credits_depleted', 'sign_in', 'zero_quota'].includes(failure?.kind ?? '');
 }

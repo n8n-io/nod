@@ -1,4 +1,4 @@
-import { solid, hoop, wobble, move } from './mesh.js';
+import { solid, hoop, wobble, move, FLOOR } from './mesh.js';
 
 const swing = (pivot, k = 0.75) => ({ free: true, sway: { pivot, k } });
 
@@ -11,7 +11,6 @@ function dot(at, r, paper = {}) {
   ], at), { tone: 0.06, ...paper });
 }
 
-const FLOOR = -0.48;
 const SIDES = 10;
 const RING = 0.475, FACE = RING * 2 / 3, DOT = RING / 3;
 const CY = FLOOR + RING * Math.cos(Math.PI / SIDES);

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import { telegramState } from '../hooks/use-channel-settings';
 import { api, requestAccountVersion } from '../lib/api';
 import { telegramBotUrl, type ChannelSettings } from '../lib/secondary-pages';
@@ -56,16 +56,15 @@ function createTelegramLinks(version: number) {
 }
 
 let telegramLinks: ReturnType<typeof createTelegramLinks> | undefined;
-const noTelegramLinks = { subscribe: () => () => {}, getSnapshot: () => null };
 
-export function useTelegramChatUrl(text: string) {
+export function TelegramLink({ href, children }: { href: string; children: ReactNode }) {
   const version = requestAccountVersion();
   if (telegramLinks?.version !== version) telegramLinks = createTelegramLinks(version);
-  const store = text.includes('https://t.me/') ? telegramLinks : noTelegramLinks;
-  return useSyncExternalStore(store.subscribe, store.getSnapshot, noTelegramLinks.getSnapshot);
+  const url = useSyncExternalStore(telegramLinks.subscribe, telegramLinks.getSnapshot);
+  return url === href ? <TelegramChatLink href={href} /> : children;
 }
 
-export function TelegramChatLink({ href }: { href: string }) {
+function TelegramChatLink({ href }: { href: string }) {
   return (
     <ButtonLink
       variant="secondary"

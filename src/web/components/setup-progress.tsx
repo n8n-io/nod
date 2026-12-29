@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NodGlyph } from '../ui/motion';
-import { desktopRuntimeAvailable } from '../lib/desktop';
-import './setup-progress.css';
+import { SetupScreen } from './setup-screen';
 
 function useUnchanged(value: number | undefined, milliseconds: number) {
   const [unchanged, setUnchanged] = useState<number>();
@@ -35,7 +34,7 @@ export function SetupProgress({
   secondsLeft,
   children,
   footer,
-  local = desktopRuntimeAvailable(),
+  local,
 }: {
   title: string;
   description?: string;
@@ -47,7 +46,6 @@ export function SetupProgress({
   footer?: ReactNode;
   local?: boolean;
 }) {
-  const panel = useRef<HTMLElement>(null);
   const fraction =
     typeof progress === 'number' && Number.isFinite(progress) && !error
       ? Math.max(0, Math.min(1, progress))
@@ -55,13 +53,15 @@ export function SetupProgress({
   const waiting = useUnchanged(fraction, 5000) && fraction! < 1;
   const line = fraction === undefined ? undefined : downloadLine(fraction, secondsLeft, waiting);
 
-  useEffect(() => {
-    panel.current?.focus();
-  }, []);
-
   return (
-    <main className="setup-progress" ref={panel} tabIndex={-1} aria-label={title}>
-      <div className="setup-progress-content">
+    <SetupScreen
+      title={title}
+      description={description}
+      error={error}
+      line={line}
+      footer={footer}
+      local={local}
+      mark={
         <NodGlyph
           size={112}
           mode={error ? 'still' : 'bounce'}
@@ -69,45 +69,26 @@ export function SetupProgress({
           waiting={waiting}
           className="setup-progress-mark"
         />
-        <div className="setup-progress-message">
-          <div
-            className="setup-progress-status"
-            data-analytics-private
-            role={error ? 'alert' : 'status'}
-          >
-            <h1>{title}</h1>
-            {description && <p>{description}</p>}
-            {error && <p data-analytics-private>{error}</p>}
-          </div>
-          {line && <p className="setup-progress-meta">{line}</p>}
-        </div>
-        {error && details && (
-          <details className="setup-progress-details" data-analytics-private>
-            <summary>Details</summary>
-            <pre>{details}</pre>
-          </details>
-        )}
-        {fraction !== undefined && (
-          <div
-            role="progressbar"
-            className="setup-progress-download"
-            aria-label="Download progress"
-            aria-valuetext={line}
-            aria-valuemin={0}
-            aria-valuemax={1}
-            aria-valuenow={fraction}
-          />
-        )}
-        {children && <div className="setup-progress-actions">{children}</div>}
-      </div>
-      <footer className="setup-progress-footer">
-        <p className="setup-progress-note">
-          Your workspace, browser and data stay on {local ? 'this computer' : 'your server'}. Your
-          chosen AI providers process requests; browsing and connected apps contact external
-          services.
-        </p>
-        {footer}
-      </footer>
-    </main>
+      }
+    >
+      {error && details && (
+        <details className="setup-progress-details" data-analytics-private>
+          <summary>Details</summary>
+          <pre>{details}</pre>
+        </details>
+      )}
+      {fraction !== undefined && (
+        <div
+          role="progressbar"
+          className="setup-progress-download"
+          aria-label="Download progress"
+          aria-valuetext={line}
+          aria-valuemin={0}
+          aria-valuemax={1}
+          aria-valuenow={fraction}
+        />
+      )}
+      {children && <div className="setup-progress-actions">{children}</div>}
+    </SetupScreen>
   );
 }

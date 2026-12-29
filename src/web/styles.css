@@ -3,7 +3,6 @@
 @import './base.css';
 @import './ui/search-field.css';
 @import './ui/loading.css';
-
 @layer base {
   code,
   kbd,
@@ -14,7 +13,6 @@
     font-variation-settings: normal;
   }
 }
-
 :root[data-desktop='true'] {
   --desktop-titlebar-height: 48px;
   --page-top: 12px;
@@ -152,25 +150,6 @@
 .main-workspace:focus {
   outline: none;
 }
-.content-page {
-  padding: var(--page-top) var(--page-inline) 64px;
-  width: 100%;
-  max-width: var(--page-width);
-  margin: 0 auto;
-}
-.page-heading {
-  display: flex;
-  min-height: var(--shell-heading-height);
-  justify-content: space-between;
-  gap: 16px;
-  align-items: center;
-  margin-bottom: 32px;
-}
-.page-heading h1 {
-  font-size: var(--font-size-title);
-  font-weight: 500;
-  line-height: 1.125;
-}
 .empty-state {
   display: flex;
   align-items: center;
@@ -209,23 +188,6 @@
 }
 :root[data-desktop='true'] .connection-notice {
   top: calc(var(--desktop-titlebar-height) + 16px);
-}
-@media (max-width: 800px) {
-  .content-page {
-    padding: 24px 24px;
-  }
-  .page-heading {
-    gap: 12px;
-  }
-}
-@media (max-width: 540px) {
-  .content-page {
-    padding: 24px 16px;
-  }
-  .page-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,

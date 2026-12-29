@@ -1,0 +1,73 @@
+.schedule-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.schedule-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.schedule-detail-gap {
+  flex: 1;
+}
+.schedule-detail-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface-raised);
+}
+.schedule-detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.schedule-detail-row > span:first-child {
+  color: var(--color-text-tertiary);
+}
+.schedule-detail-cost:empty {
+  display: none;
+}
+.schedule-detail-cost {
+  margin-top: -6px;
+  padding: 0 4px;
+}
+.schedule-detail-what {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+}
+.schedule-detail-what > span {
+  color: var(--color-text-tertiary);
+}
+.schedule-detail-what p {
+  margin: 0;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.schedule-detail-what p[data-clamped] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.schedule-detail-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--font-size-body);
+  cursor: pointer;
+}
+.schedule-detail-card > .saved-plan-note {
+  padding: 0 16px 14px;
+}

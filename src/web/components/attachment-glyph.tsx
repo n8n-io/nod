@@ -1,4 +1,4 @@
-import { FileTextIcon, TreeStructureIcon } from '../ui/common-icons';
+import { FileTextIcon, TreeStructureIcon } from '../ui/icons';
 import type { IconSize } from '../ui/core-icons';
 import { attachmentKind } from '../lib/attachment-kind';
 

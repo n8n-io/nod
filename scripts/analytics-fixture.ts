@@ -160,7 +160,7 @@ const vite = await createViteServer({
       name: 'synthetic-analytics-destination',
       enforce: 'pre',
       transform(code, id) {
-        if (id.endsWith('/src/web/lib/analytics.ts')) {
+        if (id.endsWith('/src/web/lib/analytics-sdk.ts')) {
           const target = '      api_host: posthogConfig.host,\n';
           if (code.split(target).length !== 2)
             throw new Error('The synthetic browser capture override could not be verified.');

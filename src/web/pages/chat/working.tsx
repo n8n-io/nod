@@ -4,24 +4,13 @@ import { BotAvatar, NodAvatar } from '../../components/bot-avatar';
 import { usePanel } from '../../components/bots';
 import { LiveLine } from '../../components/live-line';
 import type { Bot } from '../../lib/bots';
+import { openTask } from '../../lib/open-task';
 import { Tooltip } from '../../ui/tooltip';
 import './working.css';
 
 const asksYou = (task: Task) => task.status === 'needs_you' || task.status === 'failed';
 const askWords = (task: Task) =>
   task.status === 'failed' ? `${task.title} failed` : `${task.title} needs you`;
-
-export function openTask(task: Task, botId?: string) {
-  const opened = !window.dispatchEvent(
-    new CustomEvent('nod:open-task', { detail: { taskId: task.id }, cancelable: true }),
-  );
-  if (!opened && task.messageId)
-    window.dispatchEvent(
-      new CustomEvent('nod:focus-message', {
-        detail: { messageId: task.messageId, taskId: task.id, ...(botId ? { botId } : {}) },
-      }),
-    );
-}
 
 function TaskBadge({ tasks }: { tasks: Task[] }) {
   const panel = usePanel();

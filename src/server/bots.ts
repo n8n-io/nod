@@ -15,7 +15,7 @@ import {
   avatarUpload,
   type BotStatus,
 } from '../shared/bots.ts';
-import { pickBotClayAvatar } from '../shared/clay-avatar.ts';
+import { pickBotClayAvatar } from '../shared/new-bot.ts';
 import { plainText } from '../shared/plain-text.ts';
 import type { ModelSelection } from '../shared/models.ts';
 import { modelSelectionInput } from './models.ts';

@@ -184,7 +184,7 @@ for (const file of [...srcFiles, ...desktopFiles]) {
       if (
         /^posthog-js(?:\/|$)/.test(dependency) &&
         name !== 'web/lib/analytics-client.ts' &&
-        name !== 'web/lib/analytics.ts'
+        name !== 'web/lib/analytics-sdk.ts'
       )
         problem(`Analytics SDK ${dependency} belongs in web/lib/analytics-client.ts.`);
       if (dependency.startsWith('.')) {

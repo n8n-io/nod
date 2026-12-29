@@ -6,7 +6,8 @@ import type {
 } from '../../shared/answer-choices';
 import type { Message } from '../../shared/contracts';
 import { errorMessage } from '../lib/api';
-import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analytics';
+import { analyticsForCurrentSession } from '../lib/analytics';
+import { observeAnalyticsView } from '../lib/analytics-views';
 import { ChoiceBadge, ChoiceCopy, ChoiceAnswer } from './choice';
 import { PencilSimpleIcon } from '../ui/common-icons';
 import './answer-choices.css';

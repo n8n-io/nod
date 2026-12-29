@@ -20,26 +20,43 @@ import { Button } from './ui/button';
 import { Notice } from './ui/notice';
 import { ChatSkeleton } from './pages/chat/chat-skeleton';
 import { Sidebar } from './components/sidebar';
-import { PageHeader, pagesWithOwnHeader } from './components/page-title';
-import { useSleepNotice } from './components/sleep-notice';
+import { useSleepNotice } from './lib/sleep-notice';
 import { navigate, replaceNavigation, sidebarItems } from './lib/navigation';
 import { preparedWorkId } from '../shared/app-links';
 import { parseClayAvatar } from '../shared/clay-avatar';
 import { readUiPreference, writeUiPreference } from './lib/ui-preferences';
 import type { AccountPreferences, SessionResponse } from '../shared/account';
 import type { AccountControls } from './components/account-menu';
-import { resolveBrowserRegion, setDateFormat } from './lib/date-format';
+import { resolveBrowserRegion, setDateFormat } from './lib/day-format';
 import { useBrowserTimeZone } from './hooks/use-browser-time-zone';
-import { subscribeDesktopFocusMessage } from './lib/desktop';
+import { subscribeDesktopFocusMessage } from './lib/desktop-bridge';
 
 const Chat = lazy(() => import('./pages/chat').then((m) => ({ default: m.Chat })));
 const BotChat = lazy(() => import('./pages/bot-chat').then((m) => ({ default: m.BotChat })));
-const Apps = lazy(() => import('./pages/apps').then((m) => ({ default: m.Apps })));
-const Channels = lazy(() => import('./pages/channels').then((m) => ({ default: m.Channels })));
-const Artifacts = lazy(() => import('./pages/artifacts').then((m) => ({ default: m.Artifacts })));
-const Scheduled = lazy(() => import('./pages/tasks').then((m) => ({ default: m.Scheduled })));
+const pageStyles = () => import('./pages/secondary-pages.css');
+const Apps = lazy(() =>
+  Promise.all([pageStyles(), import('./pages/apps')]).then(([, m]) => ({ default: m.Apps })),
+);
+const Channels = lazy(() =>
+  Promise.all([pageStyles(), import('./pages/channels')]).then(([, m]) => ({
+    default: m.Channels,
+  })),
+);
+const Artifacts = lazy(() =>
+  Promise.all([pageStyles(), import('./pages/artifacts')]).then(([, m]) => ({
+    default: m.Artifacts,
+  })),
+);
+const PageHeader = lazy(() =>
+  import('./components/page-title').then((m) => ({ default: m.PageHeader })),
+);
+const Scheduled = lazy(() =>
+  Promise.all([pageStyles(), import('./pages/tasks')]).then(([, m]) => ({ default: m.Scheduled })),
+);
 const PreparedWork = lazy(() =>
-  import('./pages/prepared').then((m) => ({ default: m.PreparedWork })),
+  Promise.all([pageStyles(), import('./pages/prepared')]).then(([, m]) => ({
+    default: m.PreparedWork,
+  })),
 );
 const MeetNods = lazy(() => import('./components/meet-nods'));
 
@@ -151,6 +168,10 @@ export default function WorkspaceView({
     if (botRemoved && !covered) replaceNavigation('/');
   }, [botRemoved, covered]);
   const chatTone = openBot ? parseClayAvatar(openBot.avatar)?.color : undefined;
+  const toned = bots.length > 0;
+  useEffect(() => {
+    if (toned) void import('./tones.css').catch(() => {});
+  }, [toned]);
   useEffect(() => {
     const changed = () => void refresh();
     window.addEventListener('nod:bots-changed', changed);
@@ -317,7 +338,6 @@ export default function WorkspaceView({
           <div className="workspace-frame">
             <div className="workspace-body">
               <main id="workspace" className="main-workspace" tabIndex={-1}>
-                {!pagesWithOwnHeader.has(path) && <PageHeader path={path} />}
                 <Suspense fallback={<ChatSkeleton />}>
                   {(path === '/' || chatVisited) && (
                     <div className="chat-route chat-surface" hidden={path !== '/'}>
@@ -405,10 +425,13 @@ export default function WorkspaceView({
                   {path === '/channels' && <Channels />}
                   {path === '/artifacts' && <Artifacts bots={bots} onAttach={attachInChat} />}
                   {path === '/tasks' && (
-                    <Scheduled
-                      onAsk={askInChat}
-                      activity={connected ? state?.activity : undefined}
-                    />
+                    <>
+                      <PageHeader path={path} />
+                      <Scheduled
+                        onAsk={askInChat}
+                        activity={connected ? state?.activity : undefined}
+                      />
+                    </>
                   )}
                   {preparedWorkId(path) && <PreparedWork key={path} id={preparedWorkId(path)!} />}
                   {settings}

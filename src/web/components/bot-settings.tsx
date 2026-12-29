@@ -2,6 +2,7 @@ import { lazy, Suspense, useId, useState, useEffect, useRef, type ReactNode } fr
 import type { Task } from '../../shared/contracts';
 import { botInstructionsLimit, botNameLimit, type BotOpenSource } from '../../shared/bot-profile';
 import { defaultBotClayAvatar, parseClayAvatar } from '../../shared/clay-avatar';
+import { botEmojis, pickBotClayAvatar, pickBotName } from '../../shared/new-bot';
 import { api, errorMessage } from '../lib/api';
 import { botsChanged, type Bot } from '../lib/bots';
 import { useClayAvailable } from '../lib/clay-avatar';
@@ -336,17 +337,37 @@ function AvatarField({
   );
 }
 
+export interface NewBotRequest {
+  key: number;
+  source: BotOpenSource;
+  initial?: { name: string; avatar: string; clayAvatar: string };
+}
+
+function pickNewBot(bots: Bot[]) {
+  const avatars = bots.map((bot) => bot.avatar);
+  const free = botEmojis.filter((emoji) => !avatars.includes(emoji));
+  const choices = free.length ? free : botEmojis;
+  return {
+    name: pickBotName(bots.map((bot) => bot.name)),
+    avatar: choices[Math.floor(Math.random() * choices.length)]!,
+    clayAvatar: pickBotClayAvatar(avatars),
+  };
+}
+
 export function CreateBotDialog({
-  initial,
+  bots,
+  request,
   onCreated,
 }: {
-  initial: { name: string; avatar: string; clayAvatar: string; source: BotOpenSource };
+  bots: Bot[];
+  request: NewBotRequest;
   onCreated(bot: Bot): void;
 }) {
   const available = useClayAvailable();
+  const initial = (request.initial ??= pickNewBot(bots));
   const [open, setOpen] = useState(true);
-  const [name, setName] = useState(initial.name);
-  const [avatar, setAvatar] = useState(initial.avatar);
+  const [name, setName] = useState<string>(initial.name);
+  const [avatar, setAvatar] = useState<string>(initial.avatar);
   const clayAvatar = initial.clayAvatar;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -360,7 +381,7 @@ export function CreateBotDialog({
       const created = await api<Bot>('/api/bots', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: nextName, avatar: nextAvatar, source: initial.source }),
+        body: JSON.stringify({ name: nextName, avatar: nextAvatar, source: request.source }),
       });
       botsChanged();
       createdBot.current = true;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { clsx as cn } from 'clsx';
 import { Button, type Size } from './button';
-import { EyeIcon, EyeSlashIcon } from './core-icons';
+import { EyeIcon, EyeSlashIcon } from './common-icons';
 import { useFieldLabel, useTextField } from './field';
 
 export function PasswordInput({

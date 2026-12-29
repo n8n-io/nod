@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FeedbackReceipt, FeedbackReport } from '../../shared/feedback';
 import { api, ApiError, errorMessage } from '../lib/api';
-import { feedbackActivitySnapshot } from '../lib/feedback-activity';
-import { feedbackClientState } from '../lib/feedback-client';
-import { feedbackErrorsAvailable, feedbackErrorsSnapshot } from '../lib/feedback-errors';
+import {
+  feedbackActivitySnapshot,
+  feedbackClientState,
+  feedbackErrorsAvailable,
+  feedbackErrorsSnapshot,
+} from '../lib/feedback-state';
 import { sessionStore } from '../lib/session';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import { ActionCard } from './action-card';

@@ -1,11 +1,14 @@
 import type { Message, Preferences } from '../../shared/contracts';
 import { navigate } from './navigation';
-import { desktopSettingsAvailable } from './desktop';
+import { desktopSettingsAvailable } from './desktop-bridge';
 import { captureAnalytics } from './analytics';
+import {
+  browserNotificationChoice,
+  browserNotificationKey as preferenceKey,
+  browserNotificationsChanged as changed,
+} from './browser-notification-choice';
 
-const changed = 'nod:browser-notifications';
 const invalidatedChoices = new Set<string>();
-const preferenceKey = (ownerId: string) => `nod.browser-notifications.${ownerId}`;
 const foregroundKey = (ownerId: string) => `nod.browser-notifications.foreground.${ownerId}`;
 
 export function browserNotificationStatus(ownerId: string) {
@@ -14,10 +17,7 @@ export function browserNotificationStatus(ownerId: string) {
     window.isSecureContext &&
     typeof window.navigator.locks?.request === 'function' &&
     typeof window.Notification === 'function';
-  let choice: string | null = null;
-  try {
-    choice = window.localStorage.getItem(preferenceKey(ownerId));
-  } catch {}
+  let choice = browserNotificationChoice(ownerId);
   if (choice === 'enabled' && invalidatedChoices.has(ownerId)) choice = 'disabled';
   const permission = available ? window.Notification.permission : 'default';
   return {

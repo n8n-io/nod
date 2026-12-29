@@ -117,22 +117,3 @@ export function parseClayAvatar(value: string): ClayAvatarConfig | null {
 export function isClayAvatar(value: string): boolean {
   return parseClayAvatar(value) !== null;
 }
-
-export const defaultBotClayPresets: readonly string[] = [
-  'owl:mint',
-  'fox:tangerine',
-  'duck:butter',
-  'dog:sky',
-  'cat:iris',
-  'frog:leaf',
-  'ghost:ink',
-  'penguin:sky',
-  'flower:pink',
-].map((preset) => `clay:${preset}`);
-
-export function pickBotClayAvatar(usedAvatars: readonly string[]): string {
-  const used = new Set(usedAvatars);
-  const free = defaultBotClayPresets.filter((preset) => !used.has(preset));
-  const choices = free.length ? free : defaultBotClayPresets;
-  return choices[Math.floor(Math.random() * choices.length)]!;
-}

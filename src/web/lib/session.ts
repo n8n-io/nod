@@ -1,7 +1,6 @@
 import type { AccountUpdate, SessionResponse } from '../../shared/account';
 import type { AppState } from '../../shared/contracts';
-import { shorten } from '../../shared/text.ts';
-import { api, ApiError, apiResponse, responseError, errorMessage, setRequestAccount } from './api';
+import { api, ApiError, apiResponse, errorMessage, setRequestAccount } from './api';
 import { pageDataCache } from './page-data-cache';
 import { applyAccountTheme } from './theme-state';
 
@@ -252,7 +251,7 @@ export const sessionStore = createSessionStore(
   },
 );
 
-function requestAccess(key: string) {
+export function requestAccess(key: string) {
   return apiResponse('/api/access', {
     method: 'POST',
     redirect: 'error',
@@ -270,23 +269,4 @@ export async function claimAccess() {
   );
   const response = await requestAccess(key).catch(() => undefined);
   return Boolean(response?.ok);
-}
-
-export async function connectToServer(value: string, onConnected: () => Promise<boolean>) {
-  const key = value.trim();
-  const reason = (message: string) => shorten(message.replaceAll(key, '[redacted]'), 200);
-  try {
-    const response = await requestAccess(key);
-    if (!response.ok) {
-      if (response.status === 401) return 'Check your token and try again.';
-      const { message } = await responseError(response);
-      return `Could not connect (HTTP ${response.status}): ${reason(message)}`;
-    }
-    if (!(await onConnected())) return 'The server session could not be opened.';
-    return '';
-  } catch (cause) {
-    return cause instanceof Error
-      ? `Could not connect: ${reason(cause.message)}`
-      : 'Could not connect. Try again.';
-  }
 }

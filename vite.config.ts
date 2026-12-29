@@ -12,6 +12,25 @@ import { trimEditor } from './scripts/trim/editor.ts';
 
 const chatEditor = /[\\/]web[\\/]components[\\/]composer[\\/]editor\.ts$/;
 const brotli = promisify(brotliCompress);
+const chunkImports = new Map<string, string[]>();
+
+function loadedWith(file: string, files = new Set<string>()) {
+  if (files.has(file)) return files;
+  files.add(file);
+  for (const dependency of chunkImports.get(file) ?? []) loadedWith(dependency, files);
+  return files;
+}
+
+function chunkGraph(): Plugin {
+  return {
+    name: 'nod-chunk-graph',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      for (const file of Object.values(bundle))
+        if (file.type === 'chunk') chunkImports.set(file.fileName, file.imports);
+    },
+  };
+}
 
 function startupAssets(): Plugin {
   return {
@@ -152,12 +171,19 @@ function startupAssets(): Plugin {
 export default defineConfig(({ mode }) => {
   const desktop = mode === 'desktop';
   return {
-    plugins: [react(), trimEditor(), !desktop && startupAssets()],
+    plugins: [react(), trimEditor(), chunkGraph(), !desktop && startupAssets()],
     worker: { format: 'es' },
     server: { host: '127.0.0.1', port: 4310, strictPort: true },
     build: {
       outDir: desktop ? 'dist/desktop-ui' : 'dist/web',
       emptyOutDir: true,
+      modulePreload: {
+        resolveDependencies(_, dependencies, { hostId, hostType }) {
+          if (hostType === 'html') return dependencies;
+          const loaded = loadedWith(hostId);
+          return dependencies.filter((file) => !loaded.has(file));
+        },
+      },
       rolldownOptions: {
         input: desktop
           ? undefined
@@ -176,8 +202,13 @@ export default defineConfig(({ mode }) => {
                   { name: 'loader', test: /preload-helper|modulepreload-polyfill/ },
                   { name: 'theme', test: /theme\.css$/ },
                   {
+                    name: 'common-icons',
+                    test: /[\\/]ui[\\/]common-icons\.ts$/,
+                    includeDependenciesRecursively: false,
+                  },
+                  {
                     name: 'chat-common',
-                    test: /[\\/]web[\\/](?:components[\\/]composer[\\/](?:draft|opening)|lib[\\/](?:attachment-url|plain-draft|safe-link|connection-url|ui-preferences))\.ts$/,
+                    test: /[\\/]web[\\/](?:components[\\/]composer[\\/](?:draft|opening)|lib[\\/](?:attachment-url|plain-draft|safe-link|ui-preferences))\.ts$/,
                   },
                   {
                     name: 'reader',
@@ -186,45 +217,14 @@ export default defineConfig(({ mode }) => {
                   { name: 'markup', test: /node_modules[\\/](?:react-markdown|remark-parse)[\\/]/ },
                   { name: 'markup-gfm', test: /node_modules[\\/]remark-gfm[\\/]/ },
                   { name: 'startup', test: /[\\/]web[\\/]main\.tsx$/ },
-                  {
-                    name: 'utilities',
-                    test: /[\\/](?:@base-ui[\\/](?:utils[\\/](?:clamp|formatNumber|stringifyLocale)|react[\\/]utils[\\/]valueToPercent)\.mjs|zwitch[\\/]index\.js|web[\\/]lib[\\/]money\.ts)$/,
-                    includeDependenciesRecursively: false,
-                  },
                   { name: 'store', test: /node_modules[\\/]use-sync-external-store[\\/]/ },
                   { name: 'dialog', test: /[\\/]@base-ui[\\/]react[\\/]dialog[\\/]/ },
                   { name: 'popup', test: /[\\/]@base-ui[\\/]react[\\/]utils[\\/]popups[\\/]/ },
-                  {
-                    name: 'attachment',
-                    test: /[\\/]web[\\/](?:components[\\/]attachment-files|lib[\\/]attachment-(?:url|kind))\.ts$/,
-                  },
                   { name: 'editor', test: chatEditor },
-                  {
-                    name: 'controls',
-                    test: /[\\/]web[\\/]ui[\\/](?:dialog|popover|search-field|toggle-group|segmented-control|loading|notice)\.tsx$/,
-                  },
-                  {
-                    name: 'file-controls',
-                    test: /[\\/]web[\\/]components[\\/]attachment-(?:status|glyph)\.tsx$/,
-                  },
-                  {
-                    name: 'work',
-                    test: /[\\/]web[\\/]components[\\/](?:bot-work|live-line)\.tsx$/,
-                    includeDependenciesRecursively: false,
-                  },
-                  {
-                    name: 'connections',
-                    test: /[\\/](?:shared[\\/]model-quota|web[\\/]lib[\\/](?:secondary-pages|connection-url)|web[\\/]components[\\/](?:service-logo|model-failure|connect-row)|web[\\/]ui[\\/]action-menu|web[\\/]hooks[\\/]use-app-sign-in)\.tsx?$/,
-                  },
-                  {
-                    name: 'preferences',
-                    test: /[\\/]web[\\/](?:lib[\\/](?:schedule-reconciliation|preferences|date-format)|hooks[\\/]use-browser-time-zone)\.tsx?$/,
-                  },
-                  { name: 'brand', test: /[\\/]web[\\/]components[\\/]brand\.tsx$/ },
                   { name: 'workspace', test: /[\\/]web[\\/]workspace\.tsx$/ },
                   {
                     name: 'message',
-                    test: /[\\/]web[\\/]components[\\/](?:message[\\/]index|private-entry|artifact-workspace)\.tsx?$/,
+                    test: /[\\/](?:web[\\/](?:components[\\/](?:message[\\/]index|artifact-context|private-entry-context)|hooks[\\/]use-presentations)|shared[\\/]answer-text)\.tsx?$/,
                   },
                 ],
               },
@@ -236,6 +236,9 @@ export default defineConfig(({ mode }) => {
             'Extension.create',
             'Node.create',
             'Mark.create',
+          ],
+          moduleSideEffects: [
+            { test: /[\\/]ui[\\/](?:core-|common-)?icons\.tsx?$/, sideEffects: false },
           ],
         },
       },

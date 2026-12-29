@@ -7,6 +7,7 @@ import {
   restartDesktopUpdate,
   subscribeDesktopUpdateStatus,
 } from '../lib/desktop';
+import './desktop-update-toast.css';
 import './desktop-update-button.css';
 
 type Failed = { key: string; message: string };

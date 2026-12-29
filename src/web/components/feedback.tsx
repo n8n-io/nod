@@ -20,9 +20,12 @@ import {
 } from '../../shared/feedback';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { desktopFeedbackContext } from '../lib/desktop';
-import { feedbackActivitySnapshot } from '../lib/feedback-activity';
-import { feedbackClientState } from '../lib/feedback-client';
-import { feedbackErrorsAvailable, feedbackErrorsSnapshot } from '../lib/feedback-errors';
+import {
+  feedbackActivitySnapshot,
+  feedbackClientState,
+  feedbackErrorsAvailable,
+  feedbackErrorsSnapshot,
+} from '../lib/feedback-state';
 import { clipboardFiles } from './composer/editor';
 import type { FeedbackAttachment } from '../lib/feedback-attachment';
 import {

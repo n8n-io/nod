@@ -8,7 +8,7 @@ type FeedbackError = {
   count: number;
 };
 
-const entries: FeedbackError[] = [];
+export const feedbackErrors: FeedbackError[] = [];
 let owner: string | null = null;
 let lastOwner: string | null = null;
 let switchedOwner = false;
@@ -22,7 +22,7 @@ export function setFeedbackErrorOwner(id: string | null) {
     lastOwner = id;
   }
   owner = id;
-  entries.length = 0;
+  feedbackErrors.length = 0;
   resetFeedbackClient();
 }
 
@@ -30,7 +30,7 @@ export function recordFeedbackError(type: FeedbackError['type'], error: unknown)
   if (!owner || switchedOwner) return;
   const message =
     error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
-  const last = entries.at(-1);
+  const last = feedbackErrors.at(-1);
   if (
     last &&
     last.type === type &&
@@ -41,25 +41,14 @@ export function recordFeedbackError(type: FeedbackError['type'], error: unknown)
     last.count++;
     return;
   }
-  entries.push({
+  feedbackErrors.push({
     at: Date.now(),
     type,
     count: 1,
     message: bounded(message),
     ...(error instanceof Error && error.stack ? { stack: bounded(error.stack) } : {}),
   });
-  if (entries.length > 10) entries.shift();
-}
-
-export function feedbackErrorsSnapshot() {
-  const now = Date.now();
-  return entries
-    .filter((entry) => now - entry.at <= 1_800_000)
-    .map(({ at, count, message, ...entry }) => ({
-      ...entry,
-      message: count > 1 ? `${message.slice(0, 8170)} (x${count})` : message,
-      ageMs: now - at,
-    }));
+  if (feedbackErrors.length > 10) feedbackErrors.shift();
 }
 
 export function feedbackErrorsAvailable() {

@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from '../../../shared/contracts';
 import { errorMessage } from '../../lib/api';
-import { desktopSettingsAvailable } from '../../lib/desktop';
+import { desktopSettingsAvailable } from '../../lib/desktop-bridge';
 import { isEditingTarget, isPrimaryModifier, shortcutLabel } from '../../lib/navigation';
 import type { Bot } from '../../lib/bots';
 import type { ImagePreview } from '../../components/attachment-images';
 import { Button } from '../../ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
 import { Notice } from '../../ui/notice';
-import { SearchField } from '../../ui/search-field';
-import { MagnifyingGlassIcon } from '../../ui/common-icons';
+import { MagnifyingGlassIcon, XIcon } from '../../ui/common-icons';
 import './chat-tools.css';
 
 export interface SearchItems {
@@ -153,15 +152,33 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
             {mode === 'find' ? 'Search chat' : 'Commands'}
           </DialogTitle>
           {!ChatSearch || composing ? (
-            <SearchField
-              {...field}
-              ref={pendingInput}
-              value={query}
-              onClear={() => setQuery('')}
-              onCompositionStart={() => setComposing(true)}
-              onCompositionEnd={() => setComposing(false)}
-              onChange={(event) => setQuery(event.target.value)}
-            />
+            <div className="search-field">
+              <MagnifyingGlassIcon size="nav" />
+              <input
+                {...field}
+                ref={pendingInput}
+                className="input"
+                value={query}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={() => setComposing(false)}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {query && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  square
+                  size="sm"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    input.current?.focus();
+                    setQuery('');
+                  }}
+                >
+                  <XIcon size="sm" />
+                </Button>
+              )}
+            </div>
           ) : (
             <ChatSearch
               {...items}

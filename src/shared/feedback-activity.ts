@@ -138,10 +138,9 @@ export function createFeedbackActivity(source: FeedbackActivity['source']) {
     [];
   let lastScreen: { at: number; value: string | number } | undefined;
   return {
-    record(event: string, value: unknown) {
+    record(event: string, value: unknown, at = Date.now()) {
       const clean = properties(event, value);
       if (!clean) return;
-      const at = Date.now();
       if (event === 'screen') {
         if (lastScreen?.value === clean.screen && at - lastScreen.at <= 1_800_000) return;
         lastScreen = { at, value: clean.screen };

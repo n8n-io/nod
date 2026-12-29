@@ -186,12 +186,12 @@ export function createClay(host, cfg, opts = {}) {
       if (swap < 1) {
         if (was) {
           const open = within(swap / MOVE.OUT);
-          if (open < 1) layers.push({ id: was, grow: 1, seen: 1 - within(open / 0.15), fold: wasFolded * (1 - open) });
+          if (open < 1) layers.push({ id: was, seen: 1 - within(open / 0.15), fold: wasFolded * (1 - open) });
         }
         const fold = foldedNow();
-        layers.push({ id: now, grow: 1, fold, seen: within((fold - 0.86) / 0.12) });
+        layers.push({ id: now, fold, seen: within((fold - 0.86) / 0.12) });
       } else {
-        layers.push({ id: now, grow: 1, seen: 1 });
+        layers.push({ id: now, seen: 1 });
       }
       pending.set(id, { id, px, layers, sheet, pose: p, opts, eyes, size });
       schedule();

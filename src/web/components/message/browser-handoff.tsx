@@ -9,7 +9,8 @@ import {
   ArrowClockwiseIcon,
 } from '../../ui/icons';
 import type { BrowserHandoffInput } from '../../../shared/browser-handoff';
-import { ApiError, api, apiStream, errorMessage } from '../../lib/api';
+import { ApiError, api, errorMessage } from '../../lib/api';
+import { apiStream } from '../../lib/api-stream';
 import { browserFrames } from '../../lib/browser-frames';
 import { analyticsForCurrentSession } from '../../lib/analytics';
 import { isPrimaryModifier } from '../../lib/navigation';

@@ -4,7 +4,7 @@ import {
   surveyKey,
   watchAnalyticsSurvey,
   type AnalyticsSurvey,
-} from '../lib/analytics';
+} from '../lib/analytics-sdk';
 import { BrandMark } from './brand';
 import { XIcon } from '../ui/common-icons';
 import { Button } from '../ui/button';

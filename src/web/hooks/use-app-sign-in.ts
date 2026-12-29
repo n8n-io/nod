@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, ApiError, errorMessage } from '../lib/api';
-import { analyticsForCurrentSession, appConnectionAnalytics } from '../lib/analytics';
+import { analyticsForCurrentSession } from '../lib/analytics';
+import { appConnectionAnalytics } from '../lib/analytics-views';
 import type { Connection } from '../../shared/contracts';
 import {
   cancelSetup,

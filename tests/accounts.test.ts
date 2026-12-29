@@ -8236,8 +8236,8 @@ test('API errors keep the server reason or else the status, never a response bod
 test('feedback activity keeps only bounded technical facts, expires locally and clears on owner changes', async (t) => {
   const { createFeedbackActivity, parseFeedbackActivity } =
     await import('../src/shared/feedback-activity.ts');
-  const { feedbackActivity, feedbackActivitySnapshot } =
-    await import('../src/web/lib/feedback-activity.ts');
+  const { feedbackActivity } = await import('../src/web/lib/feedback-activity.ts');
+  const { feedbackActivitySnapshot } = await import('../src/web/lib/feedback-state.ts');
   const { api } = await import('../src/web/lib/api.ts');
   const { captureAnalytics, capturePageview } = await import('../src/web/lib/analytics.ts');
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
@@ -8387,13 +8387,9 @@ test('feedback activity keeps only bounded technical facts, expires locally and 
 });
 
 test('unread chat boundary crosses the badge cap and keeps equal-time visual replies, cancellation and read scopes intact', async (t) => {
-  const {
-    latestChatReadCursor,
-    loadUnreadChatBoundary,
-    mergeChatReadCursor,
-    readChatReadCursor,
-    writeChatReadCursor,
-  } = await import('../src/web/pages/chat/chat-unread.ts');
+  const { latestChatReadCursor, mergeChatReadCursor, readChatReadCursor, writeChatReadCursor } =
+    await import('../src/web/pages/chat/chat-unread.ts');
+  const { loadUnreadChatBoundary } = await import('../src/web/pages/chat/unread-history.ts');
   const messages: import('../src/shared/contracts.ts').Message[] = Array.from(
     { length: 245 },
     (_, index) => ({

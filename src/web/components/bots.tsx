@@ -13,8 +13,9 @@ import {
   type ReactNode,
 } from 'react';
 import type { Activity, Schedule, Task } from '../../shared/contracts';
-import { botEmojis, pickBotName, type BotOpenSource } from '../../shared/bot-profile';
-import { defaultNodClayAvatar, parseClayAvatar, pickBotClayAvatar } from '../../shared/clay-avatar';
+import type { BotOpenSource } from '../../shared/bot-profile';
+import type { NewBotRequest } from './bot-settings';
+import { defaultNodClayAvatar, parseClayAvatar } from '../../shared/clay-avatar';
 import { botActivity, botPath, botsChanged, type Bot } from '../lib/bots';
 import { clayRoles } from '../lib/clay-avatar';
 import {
@@ -24,25 +25,26 @@ import {
   PlusIcon,
   PaperPlaneTiltIcon,
   GearIcon,
-  XIcon,
   type IconComponent,
+  XIcon,
 } from '../ui/common-icons';
 import { Tooltip } from '../ui/tooltip';
 import { NodAvatar, BotAvatar } from './bot-avatar';
-import { LiveLine } from './live-line';
 import { sidebarItems } from '../lib/navigation';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle, loadDialog } from '../ui/dialog';
 import { Loading } from '../ui/loading';
 import { ActionMenuItem, ActionMenuPopup } from '../ui/action-menu';
 import { ContextMenu } from '../ui/menu';
-import { sortSchedules, sortWork, type WorkView } from './bot-work';
-import { RemoveBotDialog } from './remove-bot-dialog';
+import type { WorkView } from './bot-work';
+import { lazyPart } from './lazy-part';
 import { usePageData } from '../hooks/use-page-data';
-import { schedulesPath } from '../lib/schedule-reconciliation';
+import { schedulesPath, sortSchedules, sortWork } from '../lib/work-order';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
-import { desktopSettingsAvailable } from '../lib/desktop';
+import { desktopSettingsAvailable } from '../lib/desktop-bridge';
+import { trackResize } from '../lib/track-resize';
 import './bots.css';
+import './bot-panel.css';
 const DesktopUpdateButton = lazy(() =>
   import('./desktop-update-button').then((module) => ({ default: module.DesktopUpdateButton })),
 );
@@ -57,8 +59,25 @@ const CreateBotDialog = lazy(() =>
     default: m.CreateBotDialog,
   })),
 );
-const BotPanelContent = lazy(() =>
-  import('./bot-settings').then((m) => ({ default: m.BotPanelContent })),
+const RemoveBotDialog = lazyPart(
+  'the remove dialog',
+  () => import('./remove-bot-dialog').then((m) => m.RemoveBotDialog),
+  ({ onClose }, failed) => !failed && <PendingDialog onClose={onClose} />,
+);
+const LiveLine = lazyPart(
+  'the progress',
+  () => import('./live-line').then((m) => m.LiveLine),
+  () => 'Working…',
+);
+const BotPanelContent = lazyPart(
+  'the settings',
+  () => import('./bot-settings').then((m) => m.BotPanelContent),
+  ({ close }, failed) => (
+    <div className="panel-head">
+      <div className="panel-head-top">{close}</div>
+      {!failed && <Loading />}
+    </div>
+  ),
 );
 const WorkDialog = lazy(() =>
   Promise.all([import('./work-dialog'), loadDialog()]).then(([m]) => m),
@@ -130,25 +149,19 @@ function BotScroll({ children }: { children: ReactNode }) {
     if (!scroller || event.button !== 0) return;
     event.preventDefault();
     const bar = event.currentTarget;
-    bar.setPointerCapture(event.pointerId);
     const startY = event.clientY;
     const startTop = scroller.scrollTop;
     const ratio =
       (scroller.scrollHeight - scroller.clientHeight) /
       Math.max(1, scroller.clientHeight - bar.offsetHeight);
     bar.toggleAttribute('data-dragging', true);
-    const move = (next: PointerEvent) => {
-      scroller.scrollTop = startTop + (next.clientY - startY) * ratio;
-    };
-    const stop = () => {
-      bar.toggleAttribute('data-dragging', false);
-      bar.removeEventListener('pointermove', move);
-      bar.removeEventListener('pointerup', stop);
-      bar.removeEventListener('pointercancel', stop);
-    };
-    bar.addEventListener('pointermove', move);
-    bar.addEventListener('pointerup', stop);
-    bar.addEventListener('pointercancel', stop);
+    trackResize(
+      event,
+      (next) => {
+        scroller.scrollTop = startTop + (next.clientY - startY) * ratio;
+      },
+      () => bar.toggleAttribute('data-dragging', false),
+    );
   };
   return (
     <div className="bot-scroll">
@@ -473,29 +486,18 @@ function PendingDialog({ onClose }: { onClose(): void }) {
 }
 
 export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: Bot): void }) {
-  const [initial, setInitial] = useState<{
-    key: number;
-    name: string;
-    avatar: string;
-    clayAvatar: string;
-    source: BotOpenSource;
-  }>();
+  const [request, setRequest] = useState<NewBotRequest>();
   useEffect(() => {
     const show = (event: Event) => {
       const source = (event as CustomEvent<BotOpenSource>).detail;
-      const free = botEmojis.filter((emoji) => !bots.some((bot) => bot.avatar === emoji));
-      const choices = free.length ? free : botEmojis;
-      const name = pickBotName(bots.map((bot) => bot.name));
-      const avatar = choices[Math.floor(Math.random() * choices.length)]!;
-      const clayAvatar = pickBotClayAvatar(bots.map((bot) => bot.avatar));
-      setInitial((last) => ({ key: (last?.key ?? 0) + 1, name, avatar, clayAvatar, source }));
+      setRequest((last) => ({ key: (last?.key ?? 0) + 1, source }));
     };
     window.addEventListener('nod:new-bot', show);
     return () => window.removeEventListener('nod:new-bot', show);
-  }, [bots]);
-  return initial ? (
-    <Suspense fallback={<PendingDialog onClose={() => setInitial(undefined)} />}>
-      <CreateBotDialog key={initial.key} initial={initial} onCreated={onCreated} />
+  }, []);
+  return request ? (
+    <Suspense fallback={<PendingDialog onClose={() => setRequest(undefined)} />}>
+      <CreateBotDialog key={request.key} bots={bots} request={request} onCreated={onCreated} />
     </Suspense>
   ) : null;
 }
@@ -711,16 +713,7 @@ function BotPanel({
           onClosed();
       }}
     >
-      <Suspense
-        fallback={
-          <div className="panel-head">
-            <div className="panel-head-top">{close}</div>
-            <Loading />
-          </div>
-        }
-      >
-        <BotPanelContent close={close} bot={bot} tasks={tasks} onOpen={onOpen} onAsk={onAsk} />
-      </Suspense>
+      <BotPanelContent close={close} bot={bot} tasks={tasks} onOpen={onOpen} onAsk={onAsk} />
     </aside>
   );
 }

@@ -4,7 +4,7 @@ import {
   setDesktopTheme,
   subscribeDesktopPreferences,
   type DesktopPreferences,
-} from './desktop';
+} from './desktop-bridge';
 import type { analyticsForCurrentSession } from './analytics';
 
 type Theme = 'light' | 'dark';

@@ -1,7 +1,70 @@
-import { solid, shell, folded, ring, hoop, both, wobble as uneven, move, turn, depthAt, seat, TAU } from './mesh.js';
-import { monoFolded } from './mono-folded.js';
+import { solid, hoop, wobble as uneven, move, hullFaces, nudged, seeded, add, sub, mul, dot, cross, unit, FLOOR, TAU } from './mesh.js';
 
-export const FLOOR = -0.48;
+function shell(points, centre = [0, 0, 0], opts = {}) {
+  const rand = seeded('shell' + points.length);
+  const dirs = points.map((p) => unit(sub(p, centre)));
+  return { v: points.map((p) => [...p]), f: hullFaces(nudged(dirs, rand, 2e-4)), convex: false, ...opts };
+}
+
+const folded = (points, faces, opts = {}) => ({ v: points.map((p) => [...p]), f: faces, convex: false, ...opts });
+
+function ring(y, rx, rz, n, phase = 0, cx = 0, cz = 0) {
+  return Array.from({ length: n }, (_, i) => {
+    const a = ((i + phase) / n) * TAU;
+    return [cx + rx * Math.sin(a), y, cz + rz * Math.cos(a)];
+  });
+}
+
+const both = (points) => points.flatMap((p) => (Math.abs(p[0]) < 1e-6 ? [p] : [p, [-p[0], p[1], p[2]]]));
+
+function turn(points, axis, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const [i, j] = { x: [1, 2], y: [2, 0], z: [0, 1] }[axis];
+  return points.map((p) => {
+    const q = [...p];
+    q[i] = p[i] * c - p[j] * s;
+    q[j] = p[i] * s + p[j] * c;
+    return q;
+  });
+}
+
+function depthAt(parts, x, y) {
+  let front = -Infinity;
+  for (const { v, f } of parts) {
+    for (const [a, b, c] of f) {
+      const [ax, ay, az] = v[a], [bx, by, bz] = v[b], [cx, cy, cz] = v[c];
+      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+      if (Math.abs(d) < 1e-12) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d;
+      const w = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
+      if (u < 0 || w < 0 || u + w > 1) continue;
+      front = Math.max(front, u * az + w * bz + (1 - u - w) * cz);
+    }
+  }
+  return front;
+}
+
+function seat(base, points, under = 0.003) {
+  const planes = base.f.map(([a, b, c]) => {
+    const n = unit(cross(sub(base.v[b], base.v[a]), sub(base.v[c], base.v[a])));
+    return [n, dot(n, base.v[a])];
+  });
+  const inside = (p) => planes.every(([n, o]) => dot(n, p) - o < 0);
+  const view = [0, Math.sin(0.13), Math.cos(0.13)];
+  const reach = (p, d) => {
+    let out = Infinity;
+    for (const [n, o] of planes) {
+      const towards = dot(n, d);
+      if (towards > 1e-9) out = Math.min(out, (o - dot(n, p)) / towards);
+    }
+    return out;
+  };
+  return points.map((p) => {
+    if (!inside(p)) return [...p];
+    const front = reach(p, view), back = reach(p, mul(view, -1));
+    return front <= back ? add(p, mul(view, front - under)) : add(p, mul(view, under - back));
+  });
+}
 
 const stand = (points) => points.map((p) => [p[0], Math.max(p[1], FLOOR), p[2]]);
 const wobble = (points, by, seed) => uneven(points, by, seed).map((p, i) => (points[i][1] < FLOOR + 0.02 ? [p[0], FLOOR, p[2]] : p));
@@ -230,7 +293,6 @@ export const MODELS = {
       return [head, body, bill];
     },
   },
-  nod: monoFolded,
 };
 
 for (const spec of Object.values(MODELS)) {

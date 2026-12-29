@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
+import '../components/schedule-detail.css';
 import {
   CaretDownIcon,
   CaretRightIcon,

@@ -8,7 +8,7 @@ import {
   subscribeBrowserNotifications,
   watchBrowserNotificationFocus,
 } from '../lib/browser-notifications';
-import { desktopSettingsAvailable } from '../lib/desktop';
+import { desktopSettingsAvailable } from '../lib/desktop-bridge';
 import { sessionStore } from '../lib/session';
 import { usePageData } from './use-page-data';
 

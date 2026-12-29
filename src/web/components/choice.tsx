@@ -3,6 +3,7 @@ import { choiceAnswerText } from '../../shared/answer-text';
 import type { AnswerChoices as AnswerChoicesValue } from '../../shared/answer-choices';
 import type { Message } from '../../shared/contracts';
 import { PencilSimpleIcon } from '../ui/common-icons';
+import './action-card.css';
 import './choice.css';
 
 export function ChoiceBadge({

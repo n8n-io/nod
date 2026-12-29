@@ -5,7 +5,7 @@ import { ServiceLogo } from './service-logo';
 import { AppConnectionDialog, type AppSignIn } from './app-connection-dialog';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { connectionUrl } from '../lib/connection-url';
-import { appConnectionAnalytics, takeAppConnectionAnalytics } from '../lib/analytics';
+import { appConnectionAnalytics, takeAppConnectionAnalytics } from '../lib/analytics-views';
 import { desktopLinksAvailable, desktopRuntimeAvailable, openConnection } from '../lib/desktop';
 import { Button, ButtonLink } from '../ui/button';
 import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
