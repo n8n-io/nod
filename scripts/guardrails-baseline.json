@@ -655,7 +655,6 @@
     "src/web/features/channels/telegram-setup.tsx#TelegramSetup": 243,
     "src/web/features/channels/whatsapp-setup.tsx#WhatsAppSetup": 556,
     "src/web/features/chat/chat-search.tsx#ChatSearch": 275,
-    "src/web/features/chat/chat-send.ts#sendChatMessage": 494,
     "src/web/features/chat/composer/index.tsx#Composer": 1273,
     "src/web/features/chat/index.tsx#Chat": 2467,
     "src/web/features/chat/trace-drawer.tsx#TraceDrawer": 339,
