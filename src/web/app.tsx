@@ -60,7 +60,9 @@ const Payment = lazy(() =>
 const BrowserWindow = lazy(() =>
   import('./features/browser/browser').then((m) => ({ default: m.BrowserWindow })),
 );
-const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.Privacy })));
+const Privacy = lazy(() =>
+  import('./features/privacy/privacy').then((m) => ({ default: m.Privacy })),
+);
 const Onboarding = lazy(() => import('./features/onboarding/entry'));
 const AccountSettings = lazy(() => import('./features/settings/settings'));
 const SurveyCard = lazy(() =>

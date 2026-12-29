@@ -57,8 +57,7 @@
     "privacy": {
       "name": "Privacy",
       "where": "The Privacy page (/privacy), reached from the welcome screen before sign-in",
-      "current": ["src/web/pages/privacy.tsx", "src/web/pages/privacy.css"],
-      "planned": "src/web/features/privacy"
+      "current": ["src/web/features/privacy"]
     },
     "prepared": {
       "name": "Prepared work",
