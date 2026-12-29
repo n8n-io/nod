@@ -42,6 +42,7 @@ import {
   subscribeDesktopStatus,
   desktopStatus,
 } from './lib/desktop';
+import { useDocumentEvent, useWindowEvent } from './hooks/use-window-event';
 
 let workspace: Promise<typeof import('./workspace')> | undefined;
 export const loadWorkspace = () =>
@@ -72,6 +73,18 @@ const SurveyCard = lazy(() =>
 function replayingOnboarding(path: string) {
   return (import.meta.env?.DEV === true || desktopSettingsAvailable()) && path === '/onboarding';
 }
+
+declare global {
+  interface WindowEventMap {
+    'nod:focus-message': CustomEvent<{
+      messageId?: unknown;
+      taskId?: unknown;
+      botId?: unknown;
+      source?: unknown;
+    } | null>;
+  }
+}
+
 function Workspace(props: WorkspaceProps) {
   const showWorkspace = useDeferredValue(true, false);
   const progress = <SetupProgress title="Opening Nod…" />;
@@ -98,17 +111,12 @@ function BrowserNotificationWindow({
 }) {
   const { state } = useAppState(ownerId);
   useBrowserNotifications(ownerId, state);
-  useEffect(() => {
-    const focusMessage = (event: Event) => {
-      const detail = (event as CustomEvent<{ messageId?: unknown }>).detail;
-      if (typeof detail?.messageId === 'string') {
-        onFocusMessage(detail.messageId);
-        navigate('/');
-      }
-    };
-    window.addEventListener('nod:focus-message', focusMessage);
-    return () => window.removeEventListener('nod:focus-message', focusMessage);
-  }, [onFocusMessage]);
+  useWindowEvent('nod:focus-message', ({ detail }) => {
+    if (typeof detail?.messageId === 'string') {
+      onFocusMessage(detail.messageId);
+      navigate('/');
+    }
+  });
   return <BrowserWindow />;
 }
 
@@ -137,9 +145,7 @@ function AuthenticatedApp({
   };
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackMounted, setFeedbackMounted] = useState(false);
-  useEffect(() => {
-    if (feedbackOpen) setFeedbackMounted(true);
-  }, [feedbackOpen]);
+  if (feedbackOpen && !feedbackMounted) setFeedbackMounted(true);
   const [feedbackScreenshot, setFeedbackScreenshot] = useState<File | null>(null);
   const draftCapture = useMemo(() => createFeedbackCapture(session.user!.id), [session.user!.id]);
   const feedbackCapture = useRef<Promise<File | null> | null>(null);
@@ -171,9 +177,7 @@ function AuthenticatedApp({
   }, [feedbackRequest, onFeedbackHandled]);
   const settingsOpen = isSettingsPage(path);
   const [settingsMounted, setSettingsMounted] = useState(settingsOpen);
-  useEffect(() => {
-    if (settingsOpen) setSettingsMounted(true);
-  }, [settingsOpen]);
+  if (settingsOpen && !settingsMounted) setSettingsMounted(true);
   const settingsReturn = useRef<{ path: string; trigger: HTMLElement | null }>({
     path: settingsOpen || path === '/memory' ? '/' : path,
     trigger: null,
@@ -189,14 +193,9 @@ function AuthenticatedApp({
   useEffect(() => {
     if (path !== '/' && !botIdOf(path)) setMemorySource(false);
   }, [path]);
-  useEffect(() => {
-    const focus = (event: Event) => {
-      const detail = (event as CustomEvent<{ source?: unknown }>).detail;
-      if (detail?.source !== 'memory') setMemorySource(false);
-    };
-    window.addEventListener('nod:focus-message', focus);
-    return () => window.removeEventListener('nod:focus-message', focus);
-  }, []);
+  useWindowEvent('nod:focus-message', ({ detail }) => {
+    if (detail?.source !== 'memory') setMemorySource(false);
+  });
   const [finishingOnboarding, setFinishingOnboarding] = useState(false);
   const onboarding =
     finishingOnboarding || !session.settings!.onboardingCompleted || replayingOnboarding(path);
@@ -262,63 +261,55 @@ function AuthenticatedApp({
     if (path !== '/memory' || !session.settings!.onboardingCompleted) return;
     replaceNavigation('/settings/memory');
   }, [path, session.settings!.onboardingCompleted]);
-  useEffect(() => {
-    const openAppLink = (event: MouseEvent) => {
-      const link =
-        event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href]');
-      if (
-        !link ||
-        event.defaultPrevented ||
-        event.button ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey ||
-        link.hasAttribute('download') ||
-        (link.target && link.target !== '_self')
-      )
-        return;
-      const url = new URL(link.href);
-      if (url.origin !== window.location.origin || url.search || url.hash) return;
-      if (botIdOf(url.pathname)) {
-        event.preventDefault();
-        navigate(url.pathname);
-        return;
-      }
-      const destination = appPagePath(url.pathname);
-      if (!destination) return;
+  useDocumentEvent('click', (event) => {
+    const link =
+      event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href]');
+    if (
+      !link ||
+      event.defaultPrevented ||
+      event.button ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      link.hasAttribute('download') ||
+      (link.target && link.target !== '_self')
+    )
+      return;
+    const url = new URL(link.href);
+    if (url.origin !== window.location.origin || url.search || url.hash) return;
+    if (botIdOf(url.pathname)) {
       event.preventDefault();
-      openPage(destination, link);
-    };
-    document.addEventListener('click', openAppLink);
-    return () => document.removeEventListener('click', openAppLink);
-  }, []);
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      const modifier = /Mac|iPhone|iPad/.test(navigator.platform)
-        ? event.metaKey && !event.ctrlKey
-        : event.ctrlKey && !event.metaKey;
-      if (
-        !modifier ||
-        event.key !== ',' ||
-        event.altKey ||
-        event.shiftKey ||
-        event.repeat ||
-        event.isComposing ||
-        event.defaultPrevented
-      )
-        return;
-      if (
-        document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') &&
-        !settingsOpen
-      )
-        return;
-      event.preventDefault();
-      if (!settingsOpen) openSettings('General');
-    };
-    window.addEventListener('keydown', shortcut);
-    return () => window.removeEventListener('keydown', shortcut);
-  }, [settingsOpen]);
+      navigate(url.pathname);
+      return;
+    }
+    const destination = appPagePath(url.pathname);
+    if (!destination) return;
+    event.preventDefault();
+    openPage(destination, link);
+  });
+  useWindowEvent('keydown', (event) => {
+    const modifier = /Mac|iPhone|iPad/.test(navigator.platform)
+      ? event.metaKey && !event.ctrlKey
+      : event.ctrlKey && !event.metaKey;
+    if (
+      !modifier ||
+      event.key !== ',' ||
+      event.altKey ||
+      event.shiftKey ||
+      event.repeat ||
+      event.isComposing ||
+      event.defaultPrevented
+    )
+      return;
+    if (
+      document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') &&
+      !settingsOpen
+    )
+      return;
+    event.preventDefault();
+    if (!settingsOpen) openSettings('General');
+  });
   const account: AccountControls = {
     user: session.user!,
     analyticsId: session.analyticsId,

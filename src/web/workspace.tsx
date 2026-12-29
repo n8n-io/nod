@@ -41,6 +41,8 @@ import type { AccountControls } from './components/account-menu';
 import { resolveBrowserRegion, setDateFormat } from './lib/date-format';
 import { useBrowserTimeZone } from './hooks/use-browser-time-zone';
 import { subscribeDesktopFocusMessage } from './lib/desktop';
+import { useTimeout } from './hooks/use-timeout';
+import { useWindowEvent } from './hooks/use-window-event';
 
 const Chat = lazy(() => import('./features/chat').then((m) => ({ default: m.Chat })));
 const BotChatPage = lazy(() =>
@@ -63,6 +65,12 @@ const MeetNods = lazy(() => import('./components/meet-nods'));
 
 function BotChat(props: Omit<ComponentProps<typeof BotChatPage>, 'top'>) {
   return <BotChatPage {...props} top={ChatTop} />;
+}
+
+declare global {
+  interface WindowEventMap {
+    'nod:bots-changed': Event;
+  }
 }
 
 function useSavedDateFormat() {
@@ -173,11 +181,7 @@ export default function WorkspaceView({
     if (botRemoved && !covered) replaceNavigation('/');
   }, [botRemoved, covered]);
   const chatTone = openBot ? parseClayAvatar(openBot.avatar)?.color : undefined;
-  useEffect(() => {
-    const changed = () => void refresh();
-    window.addEventListener('nod:bots-changed', changed);
-    return () => window.removeEventListener('nod:bots-changed', changed);
-  }, [refresh]);
+  useWindowEvent('nod:bots-changed', () => void refresh());
   const mainStreams = useMemo(() => streamsForChat(streams, null), [streams]);
   const mainState = useMemo(
     () =>
@@ -286,10 +290,7 @@ export default function WorkspaceView({
       writeUiPreference('nod.chat-layout', hasMessages ? 'conversation' : 'welcome');
   }, [hasMessages]);
   const [entering, setEntering] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setEntering(false), 600);
-    return () => clearTimeout(timer);
-  }, []);
+  useTimeout(() => setEntering(false), 600);
   useEffect(() => {
     writeUiPreference('nod.side-panel', panelHidden ? 'hidden' : 'shown');
   }, [panelHidden]);
