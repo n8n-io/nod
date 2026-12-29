@@ -1,10 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AccountPreferences } from '../../../shared/account';
-import type { SpeechVoice } from '../../../shared/speech';
+import { speechSettingsSchema, type SpeechSettings } from '../../../shared/speech';
 import { useModels } from '../../hooks/use-models';
 import { usePageData } from '../../hooks/use-page-data';
 import { useVoiceRecorder } from '../../components/composer/use-voice-recorder';
-import { api, apiResponse, errorMessage, responseError } from '../../lib/api';
+import { api, apiRead, apiResponse, apiWrite, errorMessage, responseError } from '../../lib/api';
 import { desktopSettingsAvailable } from '../../lib/desktop';
 import { savePreferences } from '../../lib/preferences';
 import Select from '../../ui/select';
@@ -17,24 +17,11 @@ import {
   voiceProvider,
   voiceProviderNames,
   type ConnectedVoiceProvider,
-  type LocalVoiceStatus,
 } from './voice-picker';
 import { Button } from '../../ui/button';
 import { AlertDialog, Dialog, DialogActions, DialogContent, DialogTitle } from '../../ui/dialog';
 import { Notice } from '../../ui/notice';
 import './voice-settings.css';
-
-interface SpeechSettings {
-  transcription: boolean;
-  synthesis: boolean;
-  voicesError?: string;
-  voices: readonly SpeechVoice[];
-  speechVoice: string | null;
-  defaultVoice?: string;
-  speechReply: 'auto' | 'voice' | 'always' | 'never';
-  local?: LocalVoiceStatus;
-  localInput?: LocalVoiceStatus;
-}
 
 const replyOptions = [
   { value: 'auto', label: 'Auto' },
@@ -43,6 +30,10 @@ const replyOptions = [
   { value: 'never', label: 'Off' },
 ] as const;
 
+function readSpeech(signal: AbortSignal) {
+  return apiRead('/api/speech', speechSettingsSchema, { signal });
+}
+
 export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): void }) {
   const {
     data,
@@ -50,7 +41,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
     update,
     refresh,
     refreshing,
-  } = usePageData<SpeechSettings>('/api/speech');
+  } = usePageData('/api/speech', speechSettingsSchema);
   const models = useModels();
   const recorder = useVoiceRecorder('settings-microphone');
   const id = useId();
@@ -163,7 +154,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
         body: JSON.stringify({ locale: navigator.language }),
         signal: controller.signal,
       });
-      const next = await api<SpeechSettings>('/api/speech', { signal: controller.signal });
+      const next = await readSpeech(controller.signal);
       controller.signal.throwIfAborted();
       update(() => next);
     } catch (cause) {
@@ -190,7 +181,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
     setCatalogError('');
     const pending = (async () => {
       try {
-        const result = await api<SpeechSettings>('/api/speech/voices/refresh', {
+        const result = await apiWrite('/api/speech/voices/refresh', speechSettingsSchema, {
           method: 'POST',
           signal: controller.signal,
         });

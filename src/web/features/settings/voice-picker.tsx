@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { Progress } from '@base-ui/react/progress';
-import type { SpeechVoice } from '../../../shared/speech';
+import type { LocalVoiceStatus, SpeechVoice } from '../../../shared/speech';
 import {
   CaretDownIcon,
   DownloadSimpleIcon,
@@ -21,10 +21,6 @@ export const voiceProviderNames = {
   openai: 'OpenAI',
 } as const;
 export type ConnectedVoiceProvider = 'elevenlabs' | 'openrouter' | 'openai';
-export interface LocalVoiceStatus {
-  state: 'not_downloaded' | 'downloading' | 'ready' | 'failed';
-  progress?: number;
-}
 
 export function voiceProvider(voice: SpeechVoice | string): NonNullable<SpeechVoice['source']> {
   if (typeof voice !== 'string') return voice.source ?? voiceProvider(voice.id);

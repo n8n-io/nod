@@ -459,6 +459,29 @@ export const rules = [
     measure: ({ text }) => count(codeOnly(text), /(?<![\w$.])api\s*(?:<|\()/g),
   },
   {
+    id: 'unchecked-read',
+    fix: 'Do not call usePageData(path) without a schema: the type argument is a claim nothing checks. Pass a zod schema as the second argument, usePageData(path, schema), and take the type from it with z.infer. Put the schema in src/shared beside the types for that area, as src/shared/preferences.ts does, and read the route handler in src/server to mark each field the server can send as null or leave out. A response that does not match then fails with the endpoint and the field named.',
+    files: webCode,
+    measure({ text }) {
+      const source = codeOnly(text);
+      let unchecked = 0;
+      for (const call of source.matchAll(/(?<![\w$.])usePageData\s*(?:<[^]*?>)?\s*\(/g)) {
+        let depth = 1;
+        let comma = false;
+        let schema = false;
+        for (let at = call.index + call[0].length; depth > 0 && at < source.length; at++) {
+          const char = source[at];
+          if (')]}'.includes(char)) depth--;
+          else if (comma && /\S/.test(char)) schema = true;
+          if ('([{'.includes(char)) depth++;
+          else if (char === ',' && depth === 1) comma = true;
+        }
+        if (!schema) unchecked++;
+      }
+      return unchecked;
+    },
+  },
+  {
     id: 'function-lines',
     fix: `Keep a function to ${functionLimit} lines, counted from its first line to its last, and do not add lines to one that is already longer. Split it instead: move a step that has its own inputs and result into a named function, in the same file or a new one, and call it here. In a create* factory, move a group of related inner functions into its own factory and pass in what they share. In a React component, move a section of the markup into its own component and a group of state and handlers into a hook in src/web/hooks. Deleting blank lines or joining statements to make room is not a fix. The name after # is the path to the function: the functions, variables and properties around it, call() for a callback passed to that call, and (anonymous) for any other function without a name.`,
     files: (path) => code.test(path) && sized(path),

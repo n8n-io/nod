@@ -1,11 +1,34 @@
-export interface SpeechVoice {
-  id: string;
-  name: string;
-  description: string;
-  engine: 'ElevenLabs' | 'Kokoro' | 'OpenAI' | 'Local';
-  language?: string;
-  source?: 'elevenlabs' | 'openrouter' | 'openai' | 'local';
-}
+import { z } from 'zod';
+
+const speechVoiceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  engine: z.enum(['ElevenLabs', 'Kokoro', 'OpenAI', 'Local']),
+  language: z.string().optional(),
+  source: z.enum(['elevenlabs', 'openrouter', 'openai', 'local']).optional(),
+});
+export type SpeechVoice = z.infer<typeof speechVoiceSchema>;
+
+const localVoiceStatusSchema = z.object({
+  state: z.enum(['not_downloaded', 'downloading', 'ready', 'failed']),
+  progress: z.number().optional(),
+});
+export type LocalVoiceStatus = z.infer<typeof localVoiceStatusSchema>;
+
+export const speechSettingsSchema = z.object({
+  transcription: z.boolean(),
+  synthesis: z.boolean(),
+  voices: z.array(speechVoiceSchema),
+  speechVoice: z.string().nullable(),
+  defaultVoice: z.string().optional(),
+  speechReply: z.enum(['auto', 'voice', 'always', 'never']),
+  voicesError: z.string().optional(),
+  local: localVoiceStatusSchema.optional(),
+  localInput: localVoiceStatusSchema.optional(),
+  transcriptionFormat: z.literal('wav').optional(),
+});
+export type SpeechSettings = z.infer<typeof speechSettingsSchema>;
 
 const localVoices = [
   { id: 'af_heart', name: 'Heart', description: 'American English', language: 'en-US' },
