@@ -42,11 +42,31 @@
 }
 .menu {
   padding: 4px;
-  border: 1px solid var(--border);
   border-radius: var(--menu-radius);
   background: var(--surface-overlay);
   color: var(--color-text);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--edge), var(--shadow-menu);
+}
+@media (forced-colors: active) {
+  .menu,
+  .avatar-menu,
+  .bot-toast,
+  .chat-emoji-popover,
+  .chat-pill,
+  .composer,
+  .desktop-update-card,
+  .desktop-update-toast,
+  .dialog-content,
+  .editor-format-bar,
+  .editor-link-panel,
+  .editor-style-menu,
+  .feedback-comment-editor,
+  .feedback-toast,
+  .microphone-setup,
+  .survey-card,
+  .tooltip-card {
+    border: 1px solid;
+  }
 }
 .menu-item {
   display: flex;

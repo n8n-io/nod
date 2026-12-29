@@ -8,7 +8,7 @@
   padding: 3px 6px;
   border-radius: 6px;
   background: var(--surface-overlay);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-control);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   font-weight: 400;
@@ -47,7 +47,7 @@
   right: 8px;
   bottom: 6px;
   background: var(--surface-overlay);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-control);
   opacity: 0;
   pointer-events: none;
 }
@@ -185,8 +185,9 @@ button.reaction-pin:hover:not(:disabled) {
   max-width: calc(100vw - 16px);
   color: var(--color-text);
   background: var(--surface-raised);
+  border: 0;
   border-radius: var(--radius-full);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--edge), var(--shadow-menu);
   white-space: nowrap;
 }
 .button.selection-reply:hover:not([data-disabled]) {
@@ -200,11 +201,10 @@ button.reaction-pin:hover:not(:disabled) {
   width: min(328px, calc(100vw - 16px));
   height: min(360px, var(--available-height));
   max-width: calc(100vw - 16px);
-  padding: 0;
-  border: 1px solid var(--border);
+  padding: 1px;
   border-radius: var(--menu-radius);
   background: var(--surface-overlay);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--edge), var(--shadow-menu);
   overflow: hidden;
 }
 .chat-emoji-popover.is-compact {

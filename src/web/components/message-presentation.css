@@ -31,10 +31,10 @@
   top: 8px;
   right: 8px;
   z-index: 2;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-full);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--edge), var(--shadow-card);
   transition: opacity 120ms var(--ease-enter);
 }
 .presentation-expand.button:hover:not(:disabled) {

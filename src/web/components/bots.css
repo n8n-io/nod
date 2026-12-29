@@ -294,12 +294,9 @@
   max-width: 420px;
   height: 44px;
   padding: 0 16px 0 10px;
-  border: 1px solid var(--border-light);
   border-radius: var(--radius-full);
   background: var(--glass);
-  box-shadow:
-    0 4px 12px color-mix(in srgb, var(--black) 6%, transparent),
-    0 1px 2px var(--shadow-color);
+  box-shadow: var(--edge), var(--shadow-card);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
   color: var(--color-text);
@@ -462,7 +459,7 @@
   padding: 10px 16px;
   border-radius: 12px;
   background: var(--color-bg-inverse);
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--edge), var(--shadow-menu);
   color: var(--color-text-inverse);
   font-size: var(--font-size-body);
   transform: translate(-50%, 0);

@@ -12,7 +12,8 @@
   background: var(--surface-raised);
 }
 .choice-card {
-  box-shadow: var(--shadow-sm);
+  border: 0;
+  box-shadow: var(--edge), var(--shadow-card);
 }
 .action-card-header {
   display: flex;
@@ -104,9 +105,6 @@
   font-size: var(--font-size-body);
   font-weight: 500;
   line-height: 20px;
-}
-.action-card-settled {
-  box-shadow: none;
 }
 .action-card-settled :is(.action-card-title, .action-card-body) {
   color: var(--color-text-tertiary);

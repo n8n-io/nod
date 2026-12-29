@@ -193,11 +193,32 @@ Turn on standard ligatures, balance short headings, and let paragraphs wrap natu
 | Corners        | 8 px for controls, 12 px for content, 16 px for dialogs; fully round for dots, avatars and switches |
 | Content width  | Pages up to 1184 px, chat up to 880 px                                                              |
 | Phone inset    | 16 px                                                                                               |
-| Depth          | Borders and space for lists; shadows for menus, dialogs and the composer                            |
+| Depth          | Borders and space for lists; a [shadow](#shadows) for anything that sits above the page             |
 
 Page padding changes with the available width. Pages share one title size, and actions align with the page heading.
 
 Leave 8 px before a file preview that follows reply text or an action card in the same message.
+
+### Shadows
+
+Things that sit above the page get a shadow, and most also get a thin edge. Write both in one line: `box-shadow: var(--edge), var(--shadow-menu)`. Cards that only have a border keep the border.
+
+| Variable                  | Edge with it   | Use for                                                                          |
+| ------------------------- | -------------- | -------------------------------------------------------------------------------- |
+| `--shadow-control`        | None           | The selected segment or tab, the switch knob, Send and small buttons over images |
+| `--shadow-card`           | `--edge`       | Task chips, choice cards, map pins, and page and slide previews                  |
+| `--shadow-composer`       | `--edge`       | The message field                                                                |
+| `--shadow-composer-focus` | `--edge-focus` | The message field with focus                                                     |
+| `--shadow-menu`           | `--edge`       | Menus, popovers, tooltips, toasts and floating bars                              |
+| `--shadow-dialog`         | `--edge`       | Dialogs                                                                          |
+
+The edge is 0.5 px wide, or 1 px on screens below 2x. It sits outside the box in light and inside it in dark, and takes no space. The shadow and edge variables change with the theme, so a component needs no dark rule of its own. Only `theme.css` uses `--shadow-color-soft`, `--shadow-color-strong` and `--edge-width`.
+
+- Don't combine `--edge` with a border. Set `border: 0` on a button that uses it, because `.button` has a transparent border that would move the dark edge inward.
+- Keep a real border when the edge has its own color, such as a task chip in a Nod's color.
+- A panel that touches the window keeps its `border-left` and uses the shadow without the edge.
+- Leave the edge off images, because they cover the inside edge in dark. If other content fills the box, give the box 1 px of padding.
+- Windows high contrast mode hides shadows. Add a new floating surface to the `forced-colors` rule in `styles.css` so it gets a border there.
 
 ## Icons and brand details
 

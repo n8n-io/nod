@@ -362,12 +362,9 @@
   max-width: min(420px, 100% - 180px);
   height: 44px;
   padding: 0 16px 0 10px;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: var(--radius-full);
   background: rgb(255 255 255 / 0.94);
-  box-shadow:
-    0 4px 12px color-mix(in srgb, var(--black) 6%, transparent),
-    0 1px 2px var(--shadow-color);
+  box-shadow: var(--edge), var(--shadow-card);
 }
 
 .np .chat-pill-name {
@@ -420,7 +417,7 @@
 
 .np .send-button {
   border: 0;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--black) 12%, transparent);
+  box-shadow: var(--shadow-control);
   transition: background 140ms;
 }
 
@@ -751,10 +748,9 @@
   position: relative;
   z-index: 3;
   padding: 12px;
-  border: 1px solid var(--border);
   border-radius: 24px;
   background: var(--surface);
-  box-shadow: var(--shadow-composer);
+  box-shadow: var(--edge), var(--shadow-composer);
 }
 
 .np .composer-editor {
