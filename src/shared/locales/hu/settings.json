@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod nem tudta előkészíteni az üzenetet",
       "message_owner_changed": "az üzenet egy másik fiókhoz tartozik",
       "thread_changed": "megváltozott a beszélgetés",
-      "message_changed": "megváltozott az üzenet"
+      "message_changed": "megváltozott az üzenet",
+      "service_refused": "a csevegésalkalmazás elutasította"
     },
     "whenEveryEvening": "Minden este",
     "noticeLateDetail": "Esedék: {due}, indítás: {started}, {late} késéssel.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Futtatás leállítása",
     "starting": "Indítás…",
     "ideaInvoices": "Emlékeztessen a számláim elküldésére",
-    "ideaPriceWatch": "Figyelje egy termék árát, és szóljon, amikor csökken"
+    "ideaPriceWatch": "Figyelje egy termék árát, és szóljon, amikor csökken",
+    "deliveryNotDelivered": "Nem került kézbesítésre",
+    "deliveryNotConfirmed": "Nincs megerősítve"
   },
   "apps": {
     "disconnecting": "Leválasztás…",

@@ -40,7 +40,7 @@
   "hide": "Skrij",
   "searching": "Iskanje…",
   "searchHint": "Iskanje po besedi, imenu ali frazi.",
-  "newBot": "New nod",
+  "newBot": "Nov Nod",
   "sticker": {
     "loading": "Nalepka",
     "failed": "Predogled nalepke ni na voljo",
@@ -515,7 +515,7 @@
       "runHasObservation": "To izvajanje že ima shranjeno opazovanje.",
       "noActiveRun": "Ta naloga nima aktivnega urniranega izvajanja.",
       "watchRecurringOnly": "Samo ponavljajoči se urnik lahko spremlja račune.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Ta urnik že ima potekajoč zagon ali čaka na tvoj odgovor.",
       "chooseFuture": "Izberite prihodnji datum in uro.",
       "chooseActiveBot": "Izberite aktiven bota za ta urnik.",
       "runNotFound": "Ni najden.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Samo neuspeli klic orodja ima razlog za napako.",
       "signInToContinue": "Prijavite se za nadaljevanje.",
       "changeSettings": "Spremenite nastavitve",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Ta bot je bil odstranjen.",
       "chromeModeInvalid": "Pošlji enabled ali allowAllSites kot true ali false.",
       "webhookIdentityInvalid": "Dogodek webhook nima veljavne identitete.",
       "optionOnce": "Vsako možnost izberite enkrat.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Brskam…",
       "tracingTheFlow": "Sledim toku…",
       "untyingKnots": "Razvezujem vozle…",
-      "gatheringThreads": "Zbiram niti…"
+      "gatheringThreads": "Zbiram niti…",
+      "untanglingTheWires": "Razpletam kable…"
     },
     "recentActivity": "Nedavna zaključena dejavnost",
     "gotMessage": "Sporočilo sem sprejel. Prebral ga bom po tem koraku.",
@@ -1457,7 +1458,9 @@
     "picked": "Izbrali ste",
     "readonly": "Delo samo za branje",
     "unrequested": "Niste ga omenili",
-    "code_typed": "Odobrili ste"
+    "code_typed": "Odobrili ste",
+    "check_failed": "Preverjanje ni uspelo",
+    "answer_rejected": "Preverjanje ni vrnilo uporabnega odgovora"
   },
   "reconnecting": "Ponovna vzpostavitev povezave…",
   "noMessagesFound": "Ni ujemajočih sporočil",

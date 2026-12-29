@@ -95,5 +95,6 @@
   "usernameOrEmail": "שם משתמש או מייל",
   "showName": "הצגת {name}",
   "showPasswordError": "לא ניתן היה להציג את הסיסמה. אפשר לנסות שוב.",
-  "importDetail": "מ-Chrome, 1Password או מנהל סיסמאות אחר"
+  "importDetail": "מ-Chrome, 1Password או מנהל סיסמאות אחר",
+  "logins": "התחברויות"
 }

@@ -95,5 +95,6 @@
   "usernameOrEmail": "Nazwa użytkownika lub e-mail",
   "showName": "Pokaż {name}",
   "showPasswordError": "Nie udało się pokazać hasła. Spróbuj ponownie.",
-  "importDetail": "Z Chrome, 1Password lub innej aplikacji"
+  "importDetail": "Z Chrome, 1Password lub innej aplikacji",
+  "logins": "Logowania"
 }

@@ -95,5 +95,6 @@
   "usernameOrEmail": "Felhasználónév vagy e-mail-cím",
   "showName": "{name} megjelenítése",
   "showPasswordError": "Nem sikerült megjeleníteni a jelszót. Próbálja újra.",
-  "importDetail": "A Chrome-ból, a 1Passwordből vagy másik kezelőből"
+  "importDetail": "A Chrome-ból, a 1Passwordből vagy másik kezelőből",
+  "logins": "Bejelentkezések"
 }

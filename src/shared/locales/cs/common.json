@@ -40,7 +40,7 @@
   "hide": "Skrýt",
   "searching": "Hledání…",
   "searchHint": "Hledat podle slova, názvu nebo fráze.",
-  "newBot": "New nod",
+  "newBot": "Nový Nod",
   "sticker": {
     "loading": "Nálepka",
     "failed": "Náhled nálepky není k dispozici",
@@ -515,7 +515,7 @@
       "runHasObservation": "Toto spuštění již má uložené pozorování.",
       "noActiveRun": "Tato úloha nemá aktivní naplánované spuštění.",
       "watchRecurringOnly": "Účty může sledovat pouze opakující se plán.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Tento rozvrh již má probíhající spuštění nebo čeká na vaši odpověď.",
       "chooseFuture": "Vyberte budoucí datum a čas.",
       "chooseActiveBot": "Vyberte pro tento plán aktivního bota.",
       "runNotFound": "Nenalezeno.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Pouze neúspěšné volání nástroje má příčinu selhání.",
       "signInToContinue": "Chcete-li pokračovat, přihlaste se.",
       "changeSettings": "Změňte nastavení",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Tento bot byl odstraněn.",
       "chromeModeInvalid": "Odeslat povoleno nebo allowAllSites jako true nebo false.",
       "webhookIdentityInvalid": "Událost webhooku nemá platnou identitu.",
       "optionOnce": "Vyberte každou možnost jednou.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Hrabám se v tom…",
       "tracingTheFlow": "Sleduji tok…",
       "untyingKnots": "Rozvažuji uzly…",
-      "gatheringThreads": "Sbírám vlákna…"
+      "gatheringThreads": "Sbírám vlákna…",
+      "untanglingTheWires": "Rozplétání kabelů…"
     },
     "recentActivity": "Nedávno dokončená aktivita",
     "gotMessage": "Zprávu jsem obdržel. Přečtu si ji po tomto kroku.",
@@ -1457,7 +1458,9 @@
     "picked": "Vybrali jste to",
     "readonly": "Práce pouze pro čtení",
     "unrequested": "Nezmínili jste to",
-    "code_typed": "Schválili jste"
+    "code_typed": "Schválili jste",
+    "check_failed": "Kontrola selhala",
+    "answer_rejected": "Kontrola nevrátila použitelnou odpověď"
   },
   "reconnecting": "Obnovování připojení…",
   "noMessagesFound": "Žádné odpovídající zprávy",

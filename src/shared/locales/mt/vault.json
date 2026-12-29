@@ -95,5 +95,6 @@
   "usernameOrEmail": "Isem tal-utent jew email",
   "showName": "Uri {name}",
   "showPasswordError": "Il-wiri tal-password ma rnexxiex. Erġa’ pprova.",
-  "importDetail": "Minn Chrome, 1Password jew maniġer ieħor"
+  "importDetail": "Minn Chrome, 1Password jew maniġer ieħor",
+  "logins": "Aċċessi"
 }

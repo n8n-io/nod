@@ -40,7 +40,7 @@
   "hide": "Ukryj",
   "searching": "Wyszukiwanie…",
   "searchHint": "Szukaj według słowa, nazwy lub frazy.",
-  "newBot": "New nod",
+  "newBot": "Nowy Nod",
   "sticker": {
     "loading": "Naklejka",
     "failed": "Podgląd naklejki niedostępny",
@@ -515,7 +515,7 @@
       "runHasObservation": "To uruchomienie ma już zapisaną obserwację.",
       "noActiveRun": "To zadanie nie ma aktywnego zaplanowanego uruchomienia.",
       "watchRecurringOnly": "Tylko harmonogram cykliczny może obserwować konta.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Ten harmonogram ma już uruchomienie w toku lub oczekuje na Twoją odpowiedź.",
       "chooseFuture": "Wybierz przyszłą datę i godzinę.",
       "chooseActiveBot": "Wybierz aktywnego bota dla tego harmonogramu.",
       "runNotFound": "Nie znaleziono.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Tylko nieudane wywołanie narzędzia ma przyczynę niepowodzenia.",
       "signInToContinue": "Zaloguj się, aby kontynuować.",
       "changeSettings": "Zmień ustawienia",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Ten bot został usunięty.",
       "chromeModeInvalid": "Wyślij włączone lub zezwolenieAllSites jako true lub false.",
       "webhookIdentityInvalid": "Zdarzenie elementu webhook nie ma prawidłowej tożsamości.",
       "optionOnce": "Wybierz każdą opcję raz.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Przeszukiwanie…",
       "tracingTheFlow": "Śledzenie przepływu…",
       "untyingKnots": "Rozwiązywanie węzłów…",
-      "gatheringThreads": "Zbieranie wątków…"
+      "gatheringThreads": "Zbieranie wątków…",
+      "untanglingTheWires": "Rozplątywanie kabli…"
     },
     "recentActivity": "Niedawno ukończona aktywność",
     "gotMessage": "Odebrałem wiadomość. Przeczytam ją po tym kroku.",
@@ -1457,7 +1458,9 @@
     "picked": "Wybrane przez Ciebie",
     "readonly": "Praca tylko do odczytu",
     "unrequested": "Nie wspomniałeś o tym",
-    "code_typed": "Zatwierdzone"
+    "code_typed": "Zatwierdzone",
+    "check_failed": "Kontrola nie powiodła się",
+    "answer_rejected": "Kontrola nie zwróciła używalnej odpowiedzi"
   },
   "reconnecting": "Ponowne łączenie…",
   "noMessagesFound": "Brak pasujących wiadomości",

@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod не можа да подготви съобщението",
       "message_owner_changed": "съобщението принадлежи на друг акаунт",
       "thread_changed": "разговорът се промени",
-      "message_changed": "съобщението се промени"
+      "message_changed": "съобщението се промени",
+      "service_refused": "приложението за чат отказа"
     },
     "whenEveryEvening": "Всяка вечер",
     "noticeLateDetail": "Дължимо {due}, стартирано {started}, с {late} закъснение.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Спри това изпълнение",
     "starting": "Стартиране…",
     "ideaInvoices": "Напомняне да изпратя фактурите си",
-    "ideaPriceWatch": "Следене на цената на продукт и уведомяване, когато падне"
+    "ideaPriceWatch": "Следене на цената на продукт и уведомяване, когато падне",
+    "deliveryNotDelivered": "Не е доставено",
+    "deliveryNotConfirmed": "Не е потвърдено"
   },
   "apps": {
     "disconnecting": "Прекъсване на връзката…",

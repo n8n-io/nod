@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod kunne ikke forberede beskeden",
       "message_owner_changed": "beskeden tilhører en anden konto",
       "thread_changed": "samtalen ændrede sig",
-      "message_changed": "beskeden ændrede sig"
+      "message_changed": "beskeden ændrede sig",
+      "service_refused": "chat-appen afviste det"
     },
     "whenEveryEvening": "Hver aften",
     "noticeLateDetail": "Forfalden {due}, startede {started}, {late} for sent.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Stop denne kørsel",
     "starting": "Starter…",
     "ideaInvoices": "Mind mig om at sende mine fakturaer",
-    "ideaPriceWatch": "Overvåg et produkts pris og sig til, når den falder"
+    "ideaPriceWatch": "Overvåg et produkts pris og sig til, når den falder",
+    "deliveryNotDelivered": "Ikke leveret",
+    "deliveryNotConfirmed": "Ikke bekræftet"
   },
   "apps": {
     "disconnecting": "Frakobler…",

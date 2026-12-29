@@ -40,7 +40,7 @@
   "hide": "Sakrij",
   "searching": "Pretraživanje…",
   "searchHint": "Pretraživanje po riječi, nazivu ili frazi.",
-  "newBot": "New nod",
+  "newBot": "Novi Nod",
   "sticker": {
     "loading": "Naljepnica",
     "failed": "Pretpregled naljepnice nije dostupan",
@@ -515,7 +515,7 @@
       "runHasObservation": "Ovo pokretanje već ima spremljeno zapažanje.",
       "noActiveRun": "Ovaj zadatak nema aktivno zakazano pokretanje.",
       "watchRecurringOnly": "Samo ponavljajući raspored može pratiti račune.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Ovaj raspored već ima pokretanje u tijeku ili čeka vaš odgovor.",
       "chooseFuture": "Odaberite budući datum i vrijeme.",
       "chooseActiveBot": "Odaberite aktivnog bota za ovaj raspored.",
       "runNotFound": "Nije pronađeno.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Samo neuspjeli poziv alata ima razlog neuspjeha.",
       "signInToContinue": "Prijavite se za nastavak.",
       "changeSettings": "Promjena postavki",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Ovaj bot je uklonjen.",
       "chromeModeInvalid": "Pošalji enabled ili allowAllSites kao true ili false.",
       "webhookIdentityInvalid": "Webhook događaj nema važeći identitet.",
       "optionOnce": "Odaberite svaku opciju jednom.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Prebiram…",
       "tracingTheFlow": "Pratim tok…",
       "untyingKnots": "Odvezujem čvorove…",
-      "gatheringThreads": "Prikupljam niti…"
+      "gatheringThreads": "Prikupljam niti…",
+      "untanglingTheWires": "Raspoređivanje kabela…"
     },
     "recentActivity": "Nedavna dovršena aktivnost",
     "gotMessage": "Primio sam vašu poruku. Pročitat ću je nakon ovog koraka.",
@@ -1457,7 +1458,9 @@
     "picked": "Odabrali ste to",
     "readonly": "Posao samo za čitanje",
     "unrequested": "Niste to spomenuli",
-    "code_typed": "Odobrili ste"
+    "code_typed": "Odobrili ste",
+    "check_failed": "Provjera nije uspjela",
+    "answer_rejected": "Provjera nije dala uporabljiv odgovor"
   },
   "reconnecting": "Ponovno povezivanje…",
   "noMessagesFound": "Nema odgovarajućih poruka",

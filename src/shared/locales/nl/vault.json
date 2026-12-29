@@ -95,5 +95,6 @@
   "usernameOrEmail": "Gebruikersnaam of e-mail",
   "showName": "{name} tonen",
   "showPasswordError": "Het wachtwoord kon niet worden getoond. Probeer het opnieuw.",
-  "importDetail": "Uit Chrome, 1Password of een andere manager"
+  "importDetail": "Uit Chrome, 1Password of een andere manager",
+  "logins": "Logins"
 }

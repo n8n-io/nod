@@ -40,7 +40,7 @@
   "hide": "Ascunde",
   "searching": "Se caută…",
   "searchHint": "Caută după cuvânt, nume sau expresie.",
-  "newBot": "New nod",
+  "newBot": "Nod nou",
   "sticker": {
     "loading": "Sticker",
     "failed": "Previzualizarea stickerului nu este disponibilă",
@@ -515,7 +515,7 @@
       "runHasObservation": "Această rulare are deja o observație salvată.",
       "noActiveRun": "Această sarcină nu are o rulare programată activă.",
       "watchRecurringOnly": "Numai o programare recurentă poate urmări conturile.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Acest program are deja o execuție în curs sau așteaptă răspunsul tău.",
       "chooseFuture": "Alege o dată și o oră viitoare.",
       "chooseActiveBot": "Alege un bot activ pentru această programare.",
       "runNotFound": "Nu a fost găsit.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Doar un apel eșuat de instrument are un motiv de eșec.",
       "signInToContinue": "Conectați-vă pentru a continua.",
       "changeSettings": "Modificați setările",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Acest bot a fost eliminat.",
       "chromeModeInvalid": "Trimiteți activat sau allowAllSites ca adevărat sau fals.",
       "webhookIdentityInvalid": "Evenimentul webhook nu are o identitate validă.",
       "optionOnce": "Alegeți fiecare opțiune o dată.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Răscolesc…",
       "tracingTheFlow": "Urmăresc fluxul…",
       "untyingKnots": "Dezleg nodurile…",
-      "gatheringThreads": "Adun firele…"
+      "gatheringThreads": "Adun firele…",
+      "untanglingTheWires": "Dezîncâlcesc firele…"
     },
     "recentActivity": "Activitate recentă finalizată",
     "gotMessage": "Am primit mesajul tău. Îl voi citi după acest pas.",
@@ -1457,7 +1458,9 @@
     "picked": "Ai ales",
     "readonly": "Activitate numai pentru citire",
     "unrequested": "Nu ai menționat acest lucru",
-    "code_typed": "Ai aprobat"
+    "code_typed": "Ai aprobat",
+    "check_failed": "Verificarea a eșuat",
+    "answer_rejected": "Verificarea nu a furnizat un răspuns utilizabil"
   },
   "reconnecting": "Se reconectează…",
   "noMessagesFound": "Niciun mesaj corespunzător",

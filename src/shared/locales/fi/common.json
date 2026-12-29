@@ -40,7 +40,7 @@
   "hide": "Piilota",
   "searching": "Haetaan…",
   "searchHint": "Hae sanalla, nimellä tai fraasilla.",
-  "newBot": "New nod",
+  "newBot": "Uusi Nod",
   "sticker": {
     "loading": "Tarra",
     "failed": "Tarran esikatselu ei ole käytettävissä",
@@ -515,7 +515,7 @@
       "runHasObservation": "Tällä suorituksella on jo tallennettu havainto.",
       "noActiveRun": "Tällä tehtävällä ei ole aktiivista aikataulutettua suoritusta.",
       "watchRecurringOnly": "Vain toistuva aikataulu voi tarkkailla tilejä.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Tällä aikataululla on jo käynnissä oleva suoritus tai se odottaa vastaustasi.",
       "chooseFuture": "Valitse tuleva päivä ja aika.",
       "chooseActiveBot": "Valitse tälle aikataululle aktiivinen botti.",
       "runNotFound": "Ei löytynyt.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Vain epäonnistuneella työkalukutsulla on epäonnistumisen syy.",
       "signInToContinue": "Kirjaudu sisään jatkaaksesi.",
       "changeSettings": "Muuta asetuksia",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Tämä botti poistettiin.",
       "chromeModeInvalid": "Lähetä Enable- tai allowAllSites arvona tosi tai epätosi.",
       "webhookIdentityInvalid": "Webhook-tapahtumalla ei ole kelvollista identiteettiä.",
       "optionOnce": "Valitse kukin vaihtoehto kerran.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Penkomista…",
       "tracingTheFlow": "Jäljitetään virtausta…",
       "untyingKnots": "Avataan solmuja…",
-      "gatheringThreads": "Kootaan lankoja…"
+      "gatheringThreads": "Kootaan lankoja…",
+      "untanglingTheWires": "Johtojen purkaminen…"
     },
     "recentActivity": "Viimeaikainen suoritettu toiminta",
     "gotMessage": "Sain viestisi. Luen sen tämän vaiheen jälkeen.",
@@ -1457,7 +1458,9 @@
     "picked": "Valitsit sen",
     "readonly": "Vain luku -työ",
     "unrequested": "Et maininnut sitä",
-    "code_typed": "Hyväksyit"
+    "code_typed": "Hyväksyit",
+    "check_failed": "Tarkistus epäonnistui",
+    "answer_rejected": "Tarkistus ei antanut käyttökelpoista vastausta"
   },
   "reconnecting": "Yhdistetään uudelleen…",
   "noMessagesFound": "Ei täsmääviä viestejä",

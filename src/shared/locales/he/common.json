@@ -515,7 +515,7 @@
       "runHasObservation": "להרצה זו כבר יש תצפית שמורה.",
       "noActiveRun": "למשימה זו אין הרצה מתוזמנת פעילה.",
       "watchRecurringOnly": "רק לוח זמנים חוזר יכול לעקוב אחרי חשבונות.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "ללוח זמנים זה כבר יש הרצה פעילה או שהוא ממתין לתשובתך.",
       "chooseFuture": "בחרו תאריך ושעה בעתיד.",
       "chooseActiveBot": "בחרו בוט פעיל ללוח הזמנים הזה.",
       "runNotFound": "לא נמצא.",
@@ -543,7 +543,7 @@
       "failedToolReason": "רק לקריאת כלי נכשל יש סיבה לכישלון.",
       "signInToContinue": "היכנס כדי להמשיך.",
       "changeSettings": "שנה הגדרות",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "בוט זה הוסר.",
       "chromeModeInvalid": "שלח מופעלים או allowAllSites כ-true או false.",
       "webhookIdentityInvalid": "לאירוע webhook אין זהות תקפה.",
       "optionOnce": "בחר כל אפשרות פעם אחת.",
@@ -1309,7 +1309,8 @@
       "rummaging": "מחפש בערימה…",
       "tracingTheFlow": "עוקב אחרי הזרימה…",
       "untyingKnots": "פותח קשרים…",
-      "gatheringThreads": "אוסף חוטים…"
+      "gatheringThreads": "אוסף חוטים…",
+      "untanglingTheWires": "מפרק את הכבלים…"
     },
     "recentActivity": "פעילות שהושלמה לאחרונה",
     "gotMessage": "קיבלתי את ההודעה. אקרא אותה אחרי שלב זה.",
@@ -1457,7 +1458,9 @@
     "picked": "בחרתם את זה",
     "readonly": "עבודה לקריאה בלבד",
     "unrequested": "לא הזכרתם את זה",
-    "code_typed": "אישרתם"
+    "code_typed": "אישרתם",
+    "check_failed": "הבדיקה נכשלה",
+    "answer_rejected": "הבדיקה לא החזירה תשובה שמישה"
   },
   "reconnecting": "מתחבר מחדש…",
   "noMessagesFound": "אין הודעות תואמות",

@@ -95,5 +95,6 @@
   "usernameOrEmail": "Kasutajanimi või e-post",
   "showName": "Kuva {name}",
   "showPasswordError": "Parooli kuvamine ei õnnestunud. Proovi uuesti.",
-  "importDetail": "Chrome'ist, 1Passwordist või mõnest teise haldurist"
+  "importDetail": "Chrome'ist, 1Passwordist või mõnest teise haldurist",
+  "logins": "Sisselogimised"
 }

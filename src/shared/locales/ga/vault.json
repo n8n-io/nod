@@ -95,5 +95,6 @@
   "usernameOrEmail": "Ainm úsáideora nó ríomhphost",
   "showName": "Taispeáin {name}",
   "showPasswordError": "Theip ar an bhfocal faire a thaispeáint. Bain triail eile as.",
-  "importDetail": "Ó Chrome, ó 1Password nó ó bhainisteoir eile"
+  "importDetail": "Ó Chrome, ó 1Password nó ó bhainisteoir eile",
+  "logins": "Loglain"
 }

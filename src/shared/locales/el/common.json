@@ -40,7 +40,7 @@
   "hide": "Απόκρυψη",
   "searching": "Αναζήτηση…",
   "searchHint": "Αναζήτηση με λέξη, όνομα ή φράση.",
-  "newBot": "New nod",
+  "newBot": "Νέο Nod",
   "sticker": {
     "loading": "Αυτοκόλλητο",
     "failed": "Η προεπισκόπηση αυτοκόλλητου δεν είναι διαθέσιμη",
@@ -515,7 +515,7 @@
       "runHasObservation": "Αυτή η εκτέλεση έχει ήδη αποθηκευμένη παρατήρηση.",
       "noActiveRun": "Αυτή η εργασία δεν έχει ενεργή προγραμματισμένη εκτέλεση.",
       "watchRecurringOnly": "Μόνο ένα επαναλαμβανόμενο χρονοδιάγραμμα μπορεί να παρακολουθεί λογαριασμούς.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Αυτό το πρόγραμμα έχει ήδη εκτέλεση σε εξέλιξη ή περιμένει την απάντησή σας.",
       "chooseFuture": "Επιλέξτε μελλοντική ημερομηνία και ώρα.",
       "chooseActiveBot": "Επιλέξτε ενεργό bot για αυτό το χρονοδιάγραμμα.",
       "runNotFound": "Δεν βρέθηκε.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Μόνο μια αποτυχημένη κλήση εργαλείου έχει λόγο αποτυχίας.",
       "signInToContinue": "Συνδεθείτε για να συνεχίσετε.",
       "changeSettings": "Αλλαγή ρυθμίσεων",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Αυτό το bot αφαιρέθηκε.",
       "chromeModeInvalid": "Αποστολή ενεργοποιημένων ή επιτρέπονταιΌλοι οι ιστότοποι ως αληθής ή ψευδής.",
       "webhookIdentityInvalid": "Το συμβάν webhook δεν έχει έγκυρη ταυτότητα.",
       "optionOnce": "Επιλέξτε κάθε επιλογή μία φορά.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Ψάχνω…",
       "tracingTheFlow": "Ιχνηλατώ τη ροή…",
       "untyingKnots": "Λύνω κόμπους…",
-      "gatheringThreads": "Συγκεντρώνω νήματα…"
+      "gatheringThreads": "Συγκεντρώνω νήματα…",
+      "untanglingTheWires": "Ξεμπερδεύω τα καλώδια…"
     },
     "recentActivity": "Πρόσφατη ολοκληρωμένη δραστηριότητα",
     "gotMessage": "Λάβαμε το μήνυμά σας. Θα το διαβάσω μετά από αυτό το βήμα.",
@@ -1457,7 +1458,9 @@
     "picked": "Το επιλέξατε",
     "readonly": "Εργασία μόνο για ανάγνωση",
     "unrequested": "Δεν το αναφέρατε",
-    "code_typed": "Εγκρίνατε"
+    "code_typed": "Εγκρίνατε",
+    "check_failed": "Ο έλεγχος απέτυχε",
+    "answer_rejected": "Ο έλεγχος δεν έδωσε χρήσιμη απάντηση"
   },
   "reconnecting": "Επανασύνδεση…",
   "noMessagesFound": "Δεν ταιριάζει κανένα μήνυμα",

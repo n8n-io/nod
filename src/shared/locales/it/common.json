@@ -40,7 +40,7 @@
   "hide": "Nascondi",
   "searching": "Ricerca in corso…",
   "searchHint": "Cerca per parola, nome o frase.",
-  "newBot": "New nod",
+  "newBot": "Nuovo Nod",
   "sticker": {
     "loading": "Sticker",
     "failed": "Anteprima sticker non disponibile",
@@ -515,7 +515,7 @@
       "runHasObservation": "Questa esecuzione ha già un'osservazione salvata.",
       "noActiveRun": "Questa attività non ha un'esecuzione pianificata attiva.",
       "watchRecurringOnly": "Solo una pianificazione ricorrente può monitorare gli account.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Questa pianificazione ha già un’esecuzione in corso o attende la tua risposta.",
       "chooseFuture": "Scegli una data e un'ora future.",
       "chooseActiveBot": "Scegli un bot attivo per questa pianificazione.",
       "runNotFound": "Non trovato.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Solo una chiamata allo strumento non riuscita ha un motivo di errore.",
       "signInToContinue": "Accedi per continuare.",
       "changeSettings": "Modificare le impostazioni",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Questo bot è stato rimosso.",
       "chromeModeInvalid": "Invia abilitato o consentiAllSites come vero o falso.",
       "webhookIdentityInvalid": "L'evento webhook non ha un'identità valida.",
       "optionOnce": "Scegli ciascuna opzione una volta.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Sto frugando…",
       "tracingTheFlow": "Seguo il flusso…",
       "untyingKnots": "Sciolgo i nodi…",
-      "gatheringThreads": "Raccoldo i fili…"
+      "gatheringThreads": "Raccoldo i fili…",
+      "untanglingTheWires": "Dissintrico i cavi…"
     },
     "recentActivity": "Attività recente completata",
     "gotMessage": "Messaggio ricevuto. Lo leggerò dopo questo passaggio.",
@@ -1457,7 +1458,9 @@
     "picked": "Hai scelto tu",
     "readonly": "Lavoro in sola lettura",
     "unrequested": "Non lo hai menzionato",
-    "code_typed": "Hai approvato"
+    "code_typed": "Hai approvato",
+    "check_failed": "Il controllo non è riuscito",
+    "answer_rejected": "Il controllo non ha fornito una risposta utilizzabile"
   },
   "reconnecting": "Riconnessione in corso…",
   "noMessagesFound": "Nessun messaggio corrispondente",

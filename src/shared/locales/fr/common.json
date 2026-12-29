@@ -515,7 +515,7 @@
       "runHasObservation": "Cette exécution a déjà une observation enregistrée.",
       "noActiveRun": "Cette tâche n’a aucune exécution planifiée active.",
       "watchRecurringOnly": "Seule une planification récurrente peut surveiller des comptes.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Ce planning a déjà une exécution en cours ou attend votre réponse.",
       "chooseFuture": "Choisissez une date et une heure futures.",
       "chooseActiveBot": "Choisissez un bot actif pour cette planification.",
       "runNotFound": "Pas trouvé.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Seul un appel d'outil ayant échoué a une raison d'échec.",
       "signInToContinue": "Connectez-vous pour continuer.",
       "changeSettings": "Modifier les paramètres",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Ce bot a été supprimé.",
       "chromeModeInvalid": "Envoyez activé ou AllowAllSites comme vrai ou faux.",
       "webhookIdentityInvalid": "L'événement webhook n'a pas d'identité valide.",
       "optionOnce": "Choisissez chaque option une fois.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Je fouille…",
       "tracingTheFlow": "Je suis le flux…",
       "untyingKnots": "Je dénoue les nœuds…",
-      "gatheringThreads": "Je rassemble les fils…"
+      "gatheringThreads": "Je rassemble les fils…",
+      "untanglingTheWires": "Démêlement des fils…"
     },
     "recentActivity": "Activités récemment terminées",
     "gotMessage": "Message reçu. Je le lirai après cette étape.",
@@ -1457,7 +1458,9 @@
     "picked": "Vous l’avez choisi",
     "readonly": "Travail en lecture seule",
     "unrequested": "Vous ne l’aviez pas mentionné",
-    "code_typed": "Vous avez approuvé"
+    "code_typed": "Vous avez approuvé",
+    "check_failed": "La vérification a échoué",
+    "answer_rejected": "La vérification n’a fourni aucune réponse exploitable"
   },
   "reconnecting": "Reconnexion…",
   "noMessagesFound": "Aucun message correspondant",

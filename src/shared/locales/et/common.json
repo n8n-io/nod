@@ -40,7 +40,7 @@
   "hide": "Peida",
   "searching": "Otsimine…",
   "searchHint": "Otsi sõna, nime või fraasi järgi.",
-  "newBot": "New nod",
+  "newBot": "Uus Nod",
   "sticker": {
     "loading": "Kleebis",
     "failed": "Stikeri eelvaade pole saadaval",
@@ -515,7 +515,7 @@
       "runHasObservation": "Sellel käivitusel on juba salvestatud vaatlus.",
       "noActiveRun": "Sellel ülesandel pole aktiivset ajakavastatud käivitust.",
       "watchRecurringOnly": "Ainult korduv ajakava saab kontosid jälgida.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Sellel ajastusel on juba käimasolev täitmine või see ootab sinu vastust.",
       "chooseFuture": "Vali tulevane kuupäev ja kellaaeg.",
       "chooseActiveBot": "Vali selle ajakava jaoks aktiivne bot.",
       "runNotFound": "Ei leitud.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Ainult ebaõnnestunud tööriistakutsel on tõrke põhjus.",
       "signInToContinue": "Jätkamiseks logige sisse.",
       "changeSettings": "Muutke seadeid",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "See bot eemaldati.",
       "chromeModeInvalid": "Saada lubatud või allowAllSites tõese või valena.",
       "webhookIdentityInvalid": "Veebihaagi sündmusel puudub kehtiv identiteet.",
       "optionOnce": "Valige iga valik üks kord.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Sorin…",
       "tracingTheFlow": "Jälgin voolu…",
       "untyingKnots": "Lahendan sõlmi…",
-      "gatheringThreads": "Kogun lõngu…"
+      "gatheringThreads": "Kogun lõngu…",
+      "untanglingTheWires": "Juhtmete lahti harutamine…"
     },
     "recentActivity": "Hiljutine lõpetatud tegevus",
     "gotMessage": "Sain sinu sõnumi. Loen selle pärast seda sammu.",
@@ -1457,7 +1458,9 @@
     "picked": "Sa valisid selle",
     "readonly": "Ainult lugemise töö",
     "unrequested": "Sa ei maininud seda",
-    "code_typed": "Sa kinnitasid"
+    "code_typed": "Sa kinnitasid",
+    "check_failed": "Kontroll ebaõnnestus",
+    "answer_rejected": "Kontroll ei andnud kasutatavat vastust"
   },
   "reconnecting": "Uuesti ühendamine…",
   "noMessagesFound": "Vastavaid sõnumeid pole",

@@ -95,5 +95,6 @@
   "usernameOrEmail": "Käyttäjätunnus tai sähköposti",
   "showName": "Näytä {name}",
   "showPasswordError": "Salasanan näyttäminen epäonnistui. Yritä uudelleen.",
-  "importDetail": "Chromesta, 1Passwordista tai toisesta hallinnasta"
+  "importDetail": "Chromesta, 1Passwordista tai toisesta hallinnasta",
+  "logins": "Kirjautumiset"
 }

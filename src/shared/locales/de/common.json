@@ -40,7 +40,7 @@
   "hide": "Ausblenden",
   "searching": "Suchen…",
   "searchHint": "Suche nach Wort, Name oder Phrase.",
-  "newBot": "New nod",
+  "newBot": "Neuer Nod",
   "sticker": {
     "loading": "Aufkleber",
     "failed": "Aufklebervorschau nicht verfügbar",
@@ -515,7 +515,7 @@
       "runHasObservation": "Für diesen Lauf ist bereits eine Beobachtung gespeichert.",
       "noActiveRun": "Für diese Aufgabe gibt es keine aktive geplante Ausführung.",
       "watchRecurringOnly": "Nur ein wiederkehrender Zeitplan kann Konten überwachen.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Dieser Zeitplan hat bereits einen laufenden Auftrag oder wartet auf Ihre Antwort.",
       "chooseFuture": "Wähle ein Datum und eine Uhrzeit in der Zukunft.",
       "chooseActiveBot": "Wähle einen aktiven Bot für diesen Zeitplan.",
       "runNotFound": "Nicht gefunden.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Nur ein fehlgeschlagener Werkzeugaufruf hat einen Fehlergrund.",
       "signInToContinue": "Melden Sie sich an, um fortzufahren.",
       "changeSettings": "Einstellungen ändern",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Dieser Bot wurde entfernt.",
       "chromeModeInvalid": "Senden Sie „enabled“ oder „allowAllSites“ als wahr oder falsch.",
       "webhookIdentityInvalid": "Das Webhook-Ereignis hat keine gültige Identität.",
       "optionOnce": "Wählen Sie jede Option einmal aus.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Stöbern…",
       "tracingTheFlow": "Den Ablauf nachverfolgen…",
       "untyingKnots": "Knoten lösen…",
-      "gatheringThreads": "Die Fäden zusammenführen…"
+      "gatheringThreads": "Die Fäden zusammenführen…",
+      "untanglingTheWires": "Kabel entwirren…"
     },
     "recentActivity": "Kürzlich abgeschlossene Aktivität",
     "gotMessage": "Deine Nachricht ist angekommen. Ich lese sie nach diesem Schritt.",
@@ -1457,7 +1458,9 @@
     "picked": "Du hast es gewählt",
     "readonly": "Schreibgeschützte Arbeit",
     "unrequested": "Du hast es nicht erwähnt",
-    "code_typed": "Du hast zugestimmt"
+    "code_typed": "Du hast zugestimmt",
+    "check_failed": "Die Prüfung ist fehlgeschlagen",
+    "answer_rejected": "Die Prüfung lieferte keine verwertbare Antwort"
   },
   "reconnecting": "Verbindung wird wiederhergestellt…",
   "noMessagesFound": "Keine passenden Nachrichten",

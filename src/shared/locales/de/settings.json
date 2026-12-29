@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod konnte die Nachricht nicht vorbereiten",
       "message_owner_changed": "Die Nachricht gehört zu einem anderen Konto",
       "thread_changed": "Das Gespräch änderte sich",
-      "message_changed": "Die Nachricht hat sich geändert"
+      "message_changed": "Die Nachricht hat sich geändert",
+      "service_refused": "Die Chat-App hat es abgelehnt"
     },
     "whenEveryEvening": "Jeden Abend",
     "noticeLateDetail": "Fällig {due}, gestartet {started}, {late} zu spät.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Diesen Lauf stoppen",
     "starting": "Wird gestartet…",
     "ideaInvoices": "Erinnern Sie mich daran, meine Rechnungen zu senden",
-    "ideaPriceWatch": "Beobachten Sie den Preis eines Produkts und teilen Sie mir mit, wenn er sinkt"
+    "ideaPriceWatch": "Beobachten Sie den Preis eines Produkts und teilen Sie mir mit, wenn er sinkt",
+    "deliveryNotDelivered": "Nicht zugestellt",
+    "deliveryNotConfirmed": "Nicht bestätigt"
   },
   "apps": {
     "disconnecting": "Verbindung trennen…",

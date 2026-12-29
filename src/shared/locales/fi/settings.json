@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod ei voinut valmistella viestiä",
       "message_owner_changed": "viesti kuuluu toiselle tilille",
       "thread_changed": "keskustelu muuttui",
-      "message_changed": "viesti muuttui"
+      "message_changed": "viesti muuttui",
+      "service_refused": "chat-sovellus kieltäytyi siitä"
     },
     "whenEveryEvening": "Joka ilta",
     "noticeLateDetail": "Eräpäivä {due}, käynnistyi {started}, {late} myöhässä.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Pysäytä tämä suoritus",
     "starting": "Käynnistyy…",
     "ideaInvoices": "Muistuta minua lähettämään laskuni",
-    "ideaPriceWatch": "Tarkkaile tuotteen hintaa ja kerro, kun se laskee"
+    "ideaPriceWatch": "Tarkkaile tuotteen hintaa ja kerro, kun se laskee",
+    "deliveryNotDelivered": "Ei toimitettu",
+    "deliveryNotConfirmed": "Ei vahvistettu"
   },
   "apps": {
     "disconnecting": "Katkaistaan yhteyttä…",

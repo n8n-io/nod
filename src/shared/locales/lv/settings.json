@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod nevarēja sagatavot ziņojumu",
       "message_owner_changed": "ziņojums pieder citam kontam",
       "thread_changed": "saruna mainījās",
-      "message_changed": "ziņa mainījās"
+      "message_changed": "ziņa mainījās",
+      "service_refused": "tērzēšanas lietotne to atteica"
     },
     "whenEveryEvening": "Katru vakaru",
     "noticeLateDetail": "Gaidīts {due}, sāka {started}, par {late} vēlu.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Apturēt šo izpildi",
     "starting": "Sākas…",
     "ideaInvoices": "Atgādināt man nosūtīt rēķinus",
-    "ideaPriceWatch": "Sekojiet produkta cenai un pastāstiet man, kad tā samazinās"
+    "ideaPriceWatch": "Sekojiet produkta cenai un pastāstiet man, kad tā samazinās",
+    "deliveryNotDelivered": "Nav piegādāts",
+    "deliveryNotConfirmed": "Nav apstiprināts"
   },
   "apps": {
     "disconnecting": "Notiek savienojuma pārtraukšana…",

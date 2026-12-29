@@ -95,5 +95,6 @@
   "usernameOrEmail": "Lietotājvārds vai e-pasts",
   "showName": "Rādīt {name}",
   "showPasswordError": "Paroles rādīšana neizdevās. Mēģiniet vēlreiz.",
-  "importDetail": "No Chrome, 1Password vai cita pārvaldnieka"
+  "importDetail": "No Chrome, 1Password vai cita pārvaldnieka",
+  "logins": "Pieteikšanās"
 }

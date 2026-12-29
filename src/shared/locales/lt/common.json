@@ -40,7 +40,7 @@
   "hide": "Slėpti",
   "searching": "Ieškoma…",
   "searchHint": "Ieškoti pagal žodį, pavadinimą ar frazę.",
-  "newBot": "New nod",
+  "newBot": "Naujas Nod",
   "sticker": {
     "loading": "Lipdukas",
     "failed": "Lipduko peržiūra nepasiekiama",
@@ -515,7 +515,7 @@
       "runHasObservation": "Šis vykdymas jau turi išsaugotą stebėjimą.",
       "noActiveRun": "Šios užduoties nėra aktyvaus suplanuoto vykdymo.",
       "watchRecurringOnly": "Paskyras gali stebėti tik pasikartojantis tvarkaraštis.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Šis tvarkaraštis jau turi vykdomą paleidimą arba laukia tavo atsakymo.",
       "chooseFuture": "Pasirinkite ateities datą ir laiką.",
       "chooseActiveBot": "Pasirinkite aktyvų botą šiam tvarkaraščiui.",
       "runNotFound": "Nerasta.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Tik nesėkmingas įrankio iškvietimas turi gedimo priežastį.",
       "signInToContinue": "Jei norite tęsti, prisijunkite.",
       "changeSettings": "Pakeiskite nustatymus",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Šis botas buvo pašalintas.",
       "chromeModeInvalid": "Siųsti įgalintas arba allowAllSites kaip teisingas arba klaidingas.",
       "webhookIdentityInvalid": "„Webhook“ įvykis neturi galiojančios tapatybės.",
       "optionOnce": "Kiekvieną parinktį pasirinkite vieną kartą.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Kratinėjuosi…",
       "tracingTheFlow": "Seku srautą…",
       "untyingKnots": "Atmazgau mazgus…",
-      "gatheringThreads": "Siūlų paieška…"
+      "gatheringThreads": "Siūlų paieška…",
+      "untanglingTheWires": "Susipynusių laidų išnarstymas…"
     },
     "recentActivity": "Naujausia baigta veikla",
     "gotMessage": "Gavau jūsų žinutę. Perskaitysiu ją po šio žingsnio.",
@@ -1457,7 +1458,9 @@
     "picked": "Jūs tai pasirinkote",
     "readonly": "Tik skaitymo darbas",
     "unrequested": "Jūs to neminėjote",
-    "code_typed": "Jūs patvirtinote"
+    "code_typed": "Jūs patvirtinote",
+    "check_failed": "Patikra nepavyko",
+    "answer_rejected": "Patikra nepateikė tinkamo atsakymo"
   },
   "reconnecting": "Iš naujo jungiamasi…",
   "noMessagesFound": "Nėra atitinkančių žinučių",

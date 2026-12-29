@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod negalėjo paruošti pranešimo",
       "message_owner_changed": "žinutė priklauso kitai paskyrai",
       "thread_changed": "pokalbis pasikeitė",
-      "message_changed": "žinutė pasikeitė"
+      "message_changed": "žinutė pasikeitė",
+      "service_refused": "pokalbių programėlė to atsisakė"
     },
     "whenEveryEvening": "Kiekvieną vakarą",
     "noticeLateDetail": "Buvo galima {due}, paleista {started}, vėluota {late}.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Stabdyti šį vykdymą",
     "starting": "Pradedama…",
     "ideaInvoices": "Priminti man išsiųsti sąskaitas",
-    "ideaPriceWatch": "Stebėti produkto kainą ir pranešti, kai ji krenta"
+    "ideaPriceWatch": "Stebėti produkto kainą ir pranešti, kai ji krenta",
+    "deliveryNotDelivered": "Nepristatytas",
+    "deliveryNotConfirmed": "Nepatvirtinta"
   },
   "apps": {
     "disconnecting": "Atjungiama…",

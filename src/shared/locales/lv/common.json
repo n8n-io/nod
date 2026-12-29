@@ -40,7 +40,7 @@
   "hide": "Slēpt",
   "searching": "Notiek meklēšana…",
   "searchHint": "Meklēt pēc vārda, nosaukuma vai frāzes.",
-  "newBot": "New nod",
+  "newBot": "Jauns Nod",
   "sticker": {
     "loading": "Uzlīme",
     "failed": "Uzlīmes priekšskatījums nav pieejams",
@@ -515,7 +515,7 @@
       "runHasObservation": "Šajā izpildē jau ir saglabāts novērojums.",
       "noActiveRun": "Šim uzdevumam nav aktīvas ieplānotas izpildes.",
       "watchRecurringOnly": "Kontus var skatīties tikai pēc periodiska grafika.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Šim grafikam jau ir izpilde procesā vai tas gaida tavu atbildi.",
       "chooseFuture": "Izvēlieties turpmāko datumu un laiku.",
       "chooseActiveBot": "Šim grafikam izvēlieties aktīvo robotu.",
       "runNotFound": "Nav atrasts.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Tikai neveiksmīgam rīka izsaukumam ir kļūmes iemesls.",
       "signInToContinue": "Pierakstieties, lai turpinātu.",
       "changeSettings": "Mainiet iestatījumus",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Šis bots tika noņemts.",
       "chromeModeInvalid": "Nosūtiet iespējotu vai allowAllSites kā patiesu vai nepatiesu.",
       "webhookIdentityInvalid": "Tīmekļa aizķeres notikumam nav derīgas identitātes.",
       "optionOnce": "Izvēlieties katru opciju vienreiz.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Rakšanās…",
       "tracingTheFlow": "Notiek plūsmas izsekošana…",
       "untyingKnots": "Atraisīt mezglus…",
-      "gatheringThreads": "Notiek pavedienu apkopošana…"
+      "gatheringThreads": "Notiek pavedienu apkopošana…",
+      "untanglingTheWires": "Vadu atšķetināšana…"
     },
     "recentActivity": "Nesen pabeigta darbība",
     "gotMessage": "Saņēmu jūsu ziņojumu. Es to izlasīšu pēc šī soļa.",
@@ -1457,7 +1458,9 @@
     "picked": "Jūs to izvēlējāties",
     "readonly": "Tikai lasāms darbs",
     "unrequested": "Jūs to nepieminējāt",
-    "code_typed": "Jūs apstiprinājāt"
+    "code_typed": "Jūs apstiprinājāt",
+    "check_failed": "Pārbaude neizdevās",
+    "answer_rejected": "Pārbaude neatdeva izmantojamu atbildi"
   },
   "reconnecting": "Atkārtota savienojuma izveide…",
   "noMessagesFound": "Nav atbilstošu ziņu",

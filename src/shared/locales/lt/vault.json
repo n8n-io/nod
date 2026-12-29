@@ -95,5 +95,6 @@
   "usernameOrEmail": "Naudotojo vardas arba el. paštas",
   "showName": "Rodyti {name}",
   "showPasswordError": "Slaptažodžio rodymas nepavyko. Bandykite dar kartą.",
-  "importDetail": "Iš Chrome, 1Password ar kitos tvarkyklės"
+  "importDetail": "Iš Chrome, 1Password ar kitos tvarkyklės",
+  "logins": "Prisijungimai"
 }

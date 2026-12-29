@@ -95,5 +95,6 @@
   "usernameOrEmail": "Uporabniško ime ali e-pošta",
   "showName": "Prikaži {name}",
   "showPasswordError": "Prikaz gesla ni uspel. Poskusite znova.",
-  "importDetail": "Iz Chromea, 1Passworda ali drugega upravitelja"
+  "importDetail": "Iz Chromea, 1Passworda ali drugega upravitelja",
+  "logins": "Prijave"
 }

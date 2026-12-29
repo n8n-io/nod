@@ -1309,7 +1309,8 @@
       "rummaging": "Rummaging…",
       "tracingTheFlow": "Tracing the flow…",
       "untyingKnots": "Untying knots…",
-      "gatheringThreads": "Gathering threads…"
+      "gatheringThreads": "Gathering threads…",
+      "untanglingTheWires": "Untangling the wires…"
     },
     "recentActivity": "Recent completed activity",
     "gotMessage": "Got your message. I’ll read it after this step.",
@@ -1457,7 +1458,9 @@
     "picked": "You chose it",
     "readonly": "Read-only work",
     "unrequested": "You didn’t mention it",
-    "code_typed": "You approved"
+    "code_typed": "You approved",
+    "check_failed": "The check failed",
+    "answer_rejected": "The check gave no usable answer"
   },
   "reconnecting": "Reconnecting…",
   "noMessagesFound": "No matching messages",

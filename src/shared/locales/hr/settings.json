@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod nije mogao pripremiti poruku",
       "message_owner_changed": "poruka pripada drugom računu",
       "thread_changed": "razgovor se promijenio",
-      "message_changed": "poruka se promijenila"
+      "message_changed": "poruka se promijenila",
+      "service_refused": "aplikacija za razgovor to je odbila"
     },
     "whenEveryEvening": "Svake večeri",
     "noticeLateDetail": "Trebalo {due}, počelo {started}, {late} prekasno.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Zaustavi ovo izvršenje",
     "starting": "Pokretanje…",
     "ideaInvoices": "Podsjeti me poslati račune",
-    "ideaPriceWatch": "Prati cijenu proizvoda i javi mi kad padne"
+    "ideaPriceWatch": "Prati cijenu proizvoda i javi mi kad padne",
+    "deliveryNotDelivered": "Nije isporučeno",
+    "deliveryNotConfirmed": "Nije potvrđeno"
   },
   "apps": {
     "disconnecting": "Prekidanje veze…",

@@ -95,5 +95,6 @@
   "usernameOrEmail": "Потребителско име или имейл",
   "showName": "Показване на {name}",
   "showPasswordError": "Неуспешно показване на паролата. Опитайте отново.",
-  "importDetail": "От Chrome, 1Password или друг мениджър"
+  "importDetail": "От Chrome, 1Password или друг мениджър",
+  "logins": "Входове"
 }

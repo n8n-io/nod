@@ -40,7 +40,7 @@
   "hide": "Skryť",
   "searching": "Vyhľadávanie…",
   "searchHint": "Hľadať podľa slova, názvu alebo frázy.",
-  "newBot": "New nod",
+  "newBot": "Nový Nod",
   "sticker": {
     "loading": "Nálepka",
     "failed": "Náhľad nálepky nie je dostupný",
@@ -515,7 +515,7 @@
       "runHasObservation": "Tento beh už má uložené pozorovanie.",
       "noActiveRun": "Táto úloha nemá aktívny naplánovaný beh.",
       "watchRecurringOnly": "Iba opakujúci sa rozvrh môže sledovať kontá.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Tento plán má už spustený beh alebo čaká na tvoju odpoveď.",
       "chooseFuture": "Vyberte budúci dátum a čas.",
       "chooseActiveBot": "Vyberte aktívneho bota pre tento rozvrh.",
       "runNotFound": "Nenájdené.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Iba neúspešné volanie nástroja má príčinu zlyhania.",
       "signInToContinue": "Ak chcete pokračovať, prihláste sa.",
       "changeSettings": "Zmeňte nastavenia",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Tento bot bol odstránený.",
       "chromeModeInvalid": "Odoslať povolené alebo povoliť všetky stránky ako true alebo false.",
       "webhookIdentityInvalid": "Udalosť webhooku nemá platnú identitu.",
       "optionOnce": "Vyberte každú možnosť raz.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Prehľadávam…",
       "tracingTheFlow": "Sledujem tok…",
       "untyingKnots": "Rozväzujem uzly…",
-      "gatheringThreads": "Zhromažďujem vlákna…"
+      "gatheringThreads": "Zhromažďujem vlákna…",
+      "untanglingTheWires": "Rozpletám káble…"
     },
     "recentActivity": "Nedávno dokončená aktivita",
     "gotMessage": "Správa je doručená. Prečítam ju po tomto kroku.",
@@ -1457,7 +1458,9 @@
     "picked": "Vybrali ste to",
     "readonly": "Práca iba na čítanie",
     "unrequested": "Nespomenuli ste to",
-    "code_typed": "Schválili ste"
+    "code_typed": "Schválili ste",
+    "check_failed": "Kontrola zlyhala",
+    "answer_rejected": "Kontrola nevrátila použiteľnú odpoveď"
   },
   "reconnecting": "Obnovuje sa pripojenie…",
   "noMessagesFound": "Žiadne zodpovedajúce správy",

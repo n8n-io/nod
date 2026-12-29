@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "נוד לא הצליח להכין את ההודעה",
       "message_owner_changed": "ההודעה שייכת לחשבון אחר",
       "thread_changed": "השיחה השתנתה",
-      "message_changed": "ההודעה השתנתה"
+      "message_changed": "ההודעה השתנתה",
+      "service_refused": "אפליקציית הצ'אט דחתה זאת"
     },
     "whenEveryEvening": "כל ערב",
     "noticeLateDetail": "נדרש ב־{due}, התחיל ב־{started}, באיחור של {late}.",
@@ -1110,7 +1111,9 @@
     "stopRun": "עצור את ההרצה",
     "starting": "מתחיל…",
     "ideaInvoices": "תזכירו לי לשלוח חשבוניות",
-    "ideaPriceWatch": "מעקב אחרי מחיר מוצר והודעה כשהוא יורד"
+    "ideaPriceWatch": "מעקב אחרי מחיר מוצר והודעה כשהוא יורד",
+    "deliveryNotDelivered": "לא נמסר",
+    "deliveryNotConfirmed": "לא אושר"
   },
   "apps": {
     "disconnecting": "מנתוק…",

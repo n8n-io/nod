@@ -95,5 +95,6 @@
   "usernameOrEmail": "Korisničko ime ili e-pošta",
   "showName": "Prikaži {name}",
   "showPasswordError": "Prikazivanje lozinke nije uspjelo. Pokušajte ponovno.",
-  "importDetail": "Iz Chromea, 1Passworda ili drugog upravitelja"
+  "importDetail": "Iz Chromea, 1Passworda ili drugog upravitelja",
+  "logins": "Prijave"
 }

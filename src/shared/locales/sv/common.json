@@ -40,7 +40,7 @@
   "hide": "Dölj",
   "searching": "Söker…",
   "searchHint": "Sök efter ord, namn eller fras.",
-  "newBot": "New nod",
+  "newBot": "Ny Nod",
   "sticker": {
     "loading": "Klistermärke",
     "failed": "Förhandsvisning av klistermärke inte tillgänglig",
@@ -515,7 +515,7 @@
       "runHasObservation": "Den här körningen har redan en sparad observation.",
       "noActiveRun": "Den här uppgiften har ingen aktiv schemalagd körning.",
       "watchRecurringOnly": "Bara ett återkommande schema kan övervaka konton.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Det här schemat har redan en körning pågående eller väntar på ditt svar.",
       "chooseFuture": "Välj ett framtida datum och en framtida tid.",
       "chooseActiveBot": "Välj en aktiv bot för det här schemat.",
       "runNotFound": "Hittade inte.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Endast ett misslyckat verktygsanrop har en felorsak.",
       "signInToContinue": "Logga in för att fortsätta.",
       "changeSettings": "Ändra inställningar",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Den här boten togs bort.",
       "chromeModeInvalid": "Skicka aktiverade eller allowAllSites som sant eller falskt.",
       "webhookIdentityInvalid": "Webhook-händelsen har ingen giltig identitet.",
       "optionOnce": "Välj varje alternativ en gång.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Letar omkring…",
       "tracingTheFlow": "Följer flödet…",
       "untyingKnots": "Löser upp knutar…",
-      "gatheringThreads": "Samlar trådarna…"
+      "gatheringThreads": "Samlar trådarna…",
+      "untanglingTheWires": "Trasslar upp kablarna…"
     },
     "recentActivity": "Nyligen slutförd aktivitet",
     "gotMessage": "Jag fick ditt meddelande. Jag läser det efter det här steget.",
@@ -1457,7 +1458,9 @@
     "picked": "Du valde det",
     "readonly": "Skrivskyddat arbete",
     "unrequested": "Du nämnde inte det",
-    "code_typed": "Du godkände"
+    "code_typed": "Du godkände",
+    "check_failed": "Kontrollen misslyckades",
+    "answer_rejected": "Kontrollen gav inget användbart svar"
   },
   "reconnecting": "Återansluter…",
   "noMessagesFound": "Inga matchande meddelanden",

@@ -40,7 +40,7 @@
   "hide": "Ocultar",
   "searching": "Buscando…",
   "searchHint": "Busca por palabra, nombre o frase.",
-  "newBot": "New nod",
+  "newBot": "Nuevo Nod",
   "sticker": {
     "loading": "Pegatina",
     "failed": "Vista previa del sticker no disponible",
@@ -515,7 +515,7 @@
       "runHasObservation": "Esta ejecución ya tiene una observación guardada.",
       "noActiveRun": "Esta tarea no tiene ninguna ejecución programada activa.",
       "watchRecurringOnly": "Solo un programa periódico puede vigilar cuentas.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Este calendario ya tiene una ejecución en curso o espera tu respuesta.",
       "chooseFuture": "Elige una fecha y hora futuras.",
       "chooseActiveBot": "Elige un bot activo para este programa.",
       "runNotFound": "Extraviado.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Sólo una llamada de herramienta fallida tiene un motivo de falla.",
       "signInToContinue": "Inicia sesión para continuar.",
       "changeSettings": "Cambiar configuración",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Este bot fue eliminado.",
       "chromeModeInvalid": "Enviar habilitado o permitirTodos los Sitios como verdadero o falso.",
       "webhookIdentityInvalid": "El evento de webhook no tiene una identidad válida.",
       "optionOnce": "Elija cada opción una vez.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Revolviendo cosas…",
       "tracingTheFlow": "Trazando el flujo…",
       "untyingKnots": "Deshaciendo nudos…",
-      "gatheringThreads": "Reuniendo hilos…"
+      "gatheringThreads": "Reuniendo hilos…",
+      "untanglingTheWires": "Desenredando los cables…"
     },
     "recentActivity": "Actividad completada reciente",
     "gotMessage": "Recibido tu mensaje. Lo leeré después de este paso.",
@@ -1457,7 +1458,9 @@
     "picked": "Lo elegiste",
     "readonly": "Trabajo de solo lectura",
     "unrequested": "No lo mencionaste",
-    "code_typed": "Lo aprobaste"
+    "code_typed": "Lo aprobaste",
+    "check_failed": "La comprobación falló",
+    "answer_rejected": "La comprobación no devolvió ninguna respuesta utilizable"
   },
   "reconnecting": "Reconectando…",
   "noMessagesFound": "Ningún mensaje coincide",

@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod nemohol pripraviť správu",
       "message_owner_changed": "správa patrí inému účtu",
       "thread_changed": "rozhovor sa zmenil",
-      "message_changed": "správa sa zmenila"
+      "message_changed": "správa sa zmenila",
+      "service_refused": "aplikácia chatu to odmietla"
     },
     "whenEveryEvening": "Každý večer",
     "noticeLateDetail": "Malo bežať {due}, spustené {started}, o {late} neskoro.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Zastaviť toto spustenie",
     "starting": "Spúšťanie…",
     "ideaInvoices": "Pripomeň mi odoslať faktúry",
-    "ideaPriceWatch": "Sleduj cenu produktu a upozorni ma na jej pokles"
+    "ideaPriceWatch": "Sleduj cenu produktu a upozorni ma na jej pokles",
+    "deliveryNotDelivered": "Nedoručené",
+    "deliveryNotConfirmed": "Nepotvrdené"
   },
   "apps": {
     "disconnecting": "Odpojuje sa…",

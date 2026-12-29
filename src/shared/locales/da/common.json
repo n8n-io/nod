@@ -40,7 +40,7 @@
   "hide": "Skjul",
   "searching": "Søger…",
   "searchHint": "Søg efter ord, navn eller frase.",
-  "newBot": "New nod",
+  "newBot": "Ny Nod",
   "sticker": {
     "loading": "Klistermærke",
     "failed": "Forhåndsvisning af klistermærke ikke tilgængelig",
@@ -515,7 +515,7 @@
       "runHasObservation": "Denne kørsel har allerede en gemt observation.",
       "noActiveRun": "Denne opgave har ingen aktiv planlagt kørsel.",
       "watchRecurringOnly": "Kun en tilbagevendende plan kan overvåge konti.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Denne planlægning har allerede en kørsel i gang eller venter på dit svar.",
       "chooseFuture": "Vælg en fremtidig dato og et fremtidigt tidspunkt.",
       "chooseActiveBot": "Vælg en aktiv bot til denne plan.",
       "runNotFound": "Ikke fundet.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Kun et mislykket værktøjskald har en fejlårsag.",
       "signInToContinue": "Log ind for at fortsætte.",
       "changeSettings": "Skift indstillinger",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Denne bot blev fjernet.",
       "chromeModeInvalid": "Send aktiveret eller allowAllSites som sand eller falsk.",
       "webhookIdentityInvalid": "Webhook-begivenheden har ingen gyldig identitet.",
       "optionOnce": "Vælg hver mulighed én gang.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Rodsorterer…",
       "tracingTheFlow": "Følger flowet…",
       "untyingKnots": "Løser knuder…",
-      "gatheringThreads": "Samler tråde…"
+      "gatheringThreads": "Samler tråde…",
+      "untanglingTheWires": "Udretter ledningerne…"
     },
     "recentActivity": "Senest fuldført aktivitet",
     "gotMessage": "Jeg har fået din besked. Jeg læser den efter dette trin.",
@@ -1457,7 +1458,9 @@
     "picked": "Du valgte det",
     "readonly": "Skrivebeskyttet arbejde",
     "unrequested": "Du nævnte det ikke",
-    "code_typed": "Du godkendte"
+    "code_typed": "Du godkendte",
+    "check_failed": "Kontrollen mislykkedes",
+    "answer_rejected": "Kontrollen gav intet brugbart svar"
   },
   "reconnecting": "Opretter forbindelse igen…",
   "noMessagesFound": "Ingen matchende beskeder",

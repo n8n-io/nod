@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod ei saanud sõnumit ette valmistada",
       "message_owner_changed": "sõnum kuulub teisele kontole",
       "thread_changed": "vestlus muutus",
-      "message_changed": "sõnum muutus"
+      "message_changed": "sõnum muutus",
+      "service_refused": "vestluse rakendus keeldus sellest"
     },
     "whenEveryEvening": "Iga õhtu",
     "noticeLateDetail": "Tähtaeg {due}, alustas {started}, {late} hilines.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Peata see käivitus",
     "starting": "Käivitamine…",
     "ideaInvoices": "Meenuta mulle arveid saata",
-    "ideaPriceWatch": "Jälgi toote hinda ja teata, kui see langeb"
+    "ideaPriceWatch": "Jälgi toote hinda ja teata, kui see langeb",
+    "deliveryNotDelivered": "Ei ole kohale toimetatud",
+    "deliveryNotConfirmed": "Ei ole kinnitatud"
   },
   "apps": {
     "disconnecting": "Katkestamine…",

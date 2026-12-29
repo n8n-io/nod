@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod couldn’t prepare the message",
       "message_owner_changed": "the message belongs to another account",
       "thread_changed": "the conversation changed",
-      "message_changed": "the message changed"
+      "message_changed": "the message changed",
+      "service_refused": "the chat app refused it"
     },
     "whenEveryEvening": "Every evening",
     "noticeLateDetail": "Due {due}, started {started}, {late} late.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Stop this run",
     "starting": "Starting…",
     "ideaInvoices": "Remind me to send my invoices",
-    "ideaPriceWatch": "Watch a product's price and tell me when it drops"
+    "ideaPriceWatch": "Watch a product's price and tell me when it drops",
+    "deliveryNotDelivered": "Not delivered",
+    "deliveryNotConfirmed": "Not confirmed"
   },
   "apps": {
     "disconnecting": "Disconnecting…",

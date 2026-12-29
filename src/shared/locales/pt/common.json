@@ -40,7 +40,7 @@
   "hide": "Ocultar",
   "searching": "A pesquisar…",
   "searchHint": "Pesquisar por palavra, nome ou frase.",
-  "newBot": "New nod",
+  "newBot": "Novo Nod",
   "sticker": {
     "loading": "Adesivo",
     "failed": "Visualização do autocolante indisponível",
@@ -515,7 +515,7 @@
       "runHasObservation": "Esta execução já tem uma observação guardada.",
       "noActiveRun": "Esta tarefa não tem execução agendada ativa.",
       "watchRecurringOnly": "Apenas uma programação recorrente pode monitorizar contas.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Este agendamento já tem uma execução em andamento ou aguarda a sua resposta.",
       "chooseFuture": "Escolha uma data e hora futuras.",
       "chooseActiveBot": "Escolha um bot ativo para esta programação.",
       "runNotFound": "Não encontrado.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Somente uma chamada de ferramenta com falha tem um motivo de falha.",
       "signInToContinue": "Faça login para continuar.",
       "changeSettings": "Alterar configurações",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Este bot foi removido.",
       "chromeModeInvalid": "Envie enabled ouallowAllSites como verdadeiro ou falso.",
       "webhookIdentityInvalid": "O evento webhook não tem identidade válida.",
       "optionOnce": "Escolha cada opção uma vez.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Vasculhando…",
       "tracingTheFlow": "Rastreando o fluxo…",
       "untyingKnots": "Desatando nós…",
-      "gatheringThreads": "Reunindo tópicos…"
+      "gatheringThreads": "Reunindo tópicos…",
+      "untanglingTheWires": "Desemaranhando os fios…"
     },
     "recentActivity": "Atividade concluída recentemente",
     "gotMessage": "Recebi a sua mensagem. Vou ler depois deste passo.",
@@ -1457,7 +1458,9 @@
     "picked": "Você escolheu",
     "readonly": "Trabalho de leitura",
     "unrequested": "Você não mencionou isso",
-    "code_typed": "Você aprovou"
+    "code_typed": "Você aprovou",
+    "check_failed": "A verificação falhou",
+    "answer_rejected": "A verificação não forneceu uma resposta utilizável"
   },
   "reconnecting": "A ligar novamente…",
   "noMessagesFound": "Nenhuma mensagem corresponde",

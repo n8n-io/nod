@@ -95,5 +95,6 @@
   "usernameOrEmail": "Användarnamn eller e-post",
   "showName": "Visa {name}",
   "showPasswordError": "Det gick inte att visa lösenordet. Försök igen.",
-  "importDetail": "Från Chrome, 1Password eller en annan hanterare"
+  "importDetail": "Från Chrome, 1Password eller en annan hanterare",
+  "logins": "Inloggningar"
 }

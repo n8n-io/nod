@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod ni mogel pripraviti sporočila",
       "message_owner_changed": "sporočilo pripada drugemu računu",
       "thread_changed": "pogovor se je spremenil",
-      "message_changed": "sporočilo se je spremenilo"
+      "message_changed": "sporočilo se je spremenilo",
+      "service_refused": "aplikacija za klepet tega ni sprejela"
     },
     "whenEveryEvening": "Vsak večer",
     "noticeLateDetail": "Zapadlo {due}, začeto {started}, zamuda {late}.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Zaustavi to izvajanje",
     "starting": "Zagon …",
     "ideaInvoices": "Opomni me, naj pošljem svoje račune",
-    "ideaPriceWatch": "Spremljaj ceno izdelka in mi povej, ko pade"
+    "ideaPriceWatch": "Spremljaj ceno izdelka in mi povej, ko pade",
+    "deliveryNotDelivered": "Ni dostavljeno",
+    "deliveryNotConfirmed": "Ni potrjeno"
   },
   "apps": {
     "disconnecting": "Odklopitev…",

@@ -95,5 +95,6 @@
   "usernameOrEmail": "Όνομα χρήστη ή email",
   "showName": "Εμφάνιση {name}",
   "showPasswordError": "Δεν ήταν δυνατή η εμφάνιση του κωδικού πρόσβασης. Δοκιμάστε ξανά.",
-  "importDetail": "Από Chrome, 1Password ή άλλον διαχειριστή"
+  "importDetail": "Από Chrome, 1Password ή άλλον διαχειριστή",
+  "logins": "Συνδέσεις"
 }

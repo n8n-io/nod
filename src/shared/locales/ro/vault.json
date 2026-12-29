@@ -95,5 +95,6 @@
   "usernameOrEmail": "Nume de utilizator sau email",
   "showName": "Afișează {name}",
   "showPasswordError": "Parola nu a putut fi afișată. Încearcă din nou.",
-  "importDetail": "Din Chrome, 1Password sau alt manager"
+  "importDetail": "Din Chrome, 1Password sau alt manager",
+  "logins": "Conturi de autentificare"
 }

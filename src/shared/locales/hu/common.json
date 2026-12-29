@@ -40,7 +40,7 @@
   "hide": "Elrejtés",
   "searching": "Keresés…",
   "searchHint": "Keresés szó, név vagy kifejezés alapján.",
-  "newBot": "New nod",
+  "newBot": "Új Nod",
   "sticker": {
     "loading": "Sticker",
     "failed": "A sticker előnézete nem érhető el",
@@ -515,7 +515,7 @@
       "runHasObservation": "Ennek a futtatásnak már van mentett megfigyelése.",
       "noActiveRun": "Ennek a feladatnak nincs aktív ütemezett futtatása.",
       "watchRecurringOnly": "Csak ismétlődő ütemezés figyelheti a fiókokat.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Ez az ütemezés már fut vagy a válaszodra vár.",
       "chooseFuture": "Válasszon jövőbeli dátumot és időpontot.",
       "chooseActiveBot": "Válasszon aktív botot ehhez az ütemezéshez.",
       "runNotFound": "Nem található.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Csak a sikertelen szerszámhívásnak van hiba oka.",
       "signInToContinue": "A folytatáshoz jelentkezzen be.",
       "changeSettings": "Módosítsa a beállításokat",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Ez a bot eltávolításra került.",
       "chromeModeInvalid": "Engedélyezett vagy allowAllSites küldése igaz vagy hamisként.",
       "webhookIdentityInvalid": "A webhook-eseménynek nincs érvényes azonosítója.",
       "optionOnce": "Válasszon minden lehetőséget egyszer.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Kotorászás…",
       "tracingTheFlow": "Az áramlás követése…",
       "untyingKnots": "A csomók oldása…",
-      "gatheringThreads": "A szálak összegyűjtése…"
+      "gatheringThreads": "A szálak összegyűjtése…",
+      "untanglingTheWires": "Kábelek szétbogozása…"
     },
     "recentActivity": "Legutóbbi befejezett tevékenység",
     "gotMessage": "Megkaptam az üzenetét. Elolvasom ezt a lépést követően.",
@@ -1457,7 +1458,9 @@
     "picked": "Ön választotta",
     "readonly": "Csak olvasási munka",
     "unrequested": "Ön nem említette",
-    "code_typed": "Ön jóváhagyta"
+    "code_typed": "Ön jóváhagyta",
+    "check_failed": "Ellenőrzés sikertelen",
+    "answer_rejected": "Az ellenőrzés nem adott felhasználható választ"
   },
   "reconnecting": "Újracsatlakozás…",
   "noMessagesFound": "Nincs megfelelő üzenet",

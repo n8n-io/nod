@@ -40,7 +40,7 @@
   "hide": "Verbergen",
   "searching": "Zoeken…",
   "searchHint": "Zoek op een woord, naam of zin.",
-  "newBot": "New nod",
+  "newBot": "Nieuwe Nod",
   "sticker": {
     "loading": "Sticker",
     "failed": "Voorbeeld van sticker niet beschikbaar",
@@ -515,7 +515,7 @@
       "runHasObservation": "Deze uitvoering heeft al een opgeslagen observatie.",
       "noActiveRun": "Deze taak heeft geen actieve geplande uitvoering.",
       "watchRecurringOnly": "Alleen een terugkerend schema kan accounts in de gaten houden.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Deze planning heeft al een uitvoering bezig of wacht op je antwoord.",
       "chooseFuture": "Kies een toekomstige datum en tijd.",
       "chooseActiveBot": "Kies een actieve bot voor dit schema.",
       "runNotFound": "Niet gevonden.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Alleen een mislukte gereedschapsoproep heeft een faalreden.",
       "signInToContinue": "Meld u aan om door te gaan.",
       "changeSettings": "Instellingen wijzigen",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Deze bot is verwijderd.",
       "chromeModeInvalid": "Verzend ingeschakeld of allowAllSites als waar of onwaar.",
       "webhookIdentityInvalid": "De webhookgebeurtenis heeft geen geldige identiteit.",
       "optionOnce": "Kies elke optie één keer.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Rommelen…",
       "tracingTheFlow": "De stroom volgen…",
       "untyingKnots": "Knoopjes losmaken…",
-      "gatheringThreads": "Draden bij elkaar brengen…"
+      "gatheringThreads": "Draden bij elkaar brengen…",
+      "untanglingTheWires": "Draadontwarren…"
     },
     "recentActivity": "Recent voltooide activiteit",
     "gotMessage": "Je bericht is ontvangen. Ik lees het na deze stap.",
@@ -1457,7 +1458,9 @@
     "picked": "Jij hebt dit gekozen",
     "readonly": "Alleen-lezenwerk",
     "unrequested": "Jij hebt dit niet genoemd",
-    "code_typed": "Jij hebt goedgekeurd"
+    "code_typed": "Jij hebt goedgekeurd",
+    "check_failed": "De controle is mislukt",
+    "answer_rejected": "De controle leverde geen bruikbaar antwoord op"
   },
   "reconnecting": "Opnieuw verbinden…",
   "noMessagesFound": "Geen overeenkomende berichten",

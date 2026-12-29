@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod nie mógł przygotować wiadomości",
       "message_owner_changed": "wiadomość należy do innego konta",
       "thread_changed": "rozmowa się zmieniła",
-      "message_changed": "wiadomość uległa zmianie"
+      "message_changed": "wiadomość uległa zmianie",
+      "service_refused": "aplikacja czatu to odrzuciła"
     },
     "whenEveryEvening": "Codziennie wieczorem",
     "noticeLateDetail": "Planowo {due}, uruchomiono {started}, opóźnienie {late}.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Zatrzymaj to uruchomienie",
     "starting": "Uruchamianie…",
     "ideaInvoices": "Przypomnij mi o wysłaniu faktur",
-    "ideaPriceWatch": "Śledź cenę produktu i powiedz, kiedy spadnie"
+    "ideaPriceWatch": "Śledź cenę produktu i powiedz, kiedy spadnie",
+    "deliveryNotDelivered": "Nie dostarczono",
+    "deliveryNotConfirmed": "Nie potwierdzono"
   },
   "apps": {
     "disconnecting": "Rozłączanie…",

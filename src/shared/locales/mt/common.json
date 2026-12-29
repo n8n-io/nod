@@ -40,7 +40,7 @@
   "hide": "Aħbi",
   "searching": "Qied ifittex…",
   "searchHint": "Fittex kelma, isem jew frażi.",
-  "newBot": "New nod",
+  "newBot": "Nod il-ġdid",
   "sticker": {
     "loading": "Sticker",
     "failed": "Previżjoni tal-isticker mhix disponibbli",
@@ -515,7 +515,7 @@
       "runHasObservation": "Dan ir-run diġà għandu osservazzjoni salvata.",
       "noActiveRun": "Dan il-kompitu ma għandux run skedata attiva.",
       "watchRecurringOnly": "Skeda ripetuta biss tista’ tħares il-kontijiet.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Dan l-iskeda diġà għandha eżekuzzjoni fil-progress jew qed tistenna t-tweġiba منك.",
       "chooseFuture": "Agħżel data u ħin fil-futur.",
       "chooseActiveBot": "Agħżel bot attiv għal din l-iskeda.",
       "runNotFound": "Mhux misjuba.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Sejħa ta' għodda falluta biss għandha raġuni ta' falliment.",
       "signInToContinue": "Idħol biex tkompli.",
       "changeSettings": "Ibdel is-settings",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Dan il-bot ġie mneħħi.",
       "chromeModeInvalid": "Ibgħat enabled jew allowAllSites bħala vera jew falza.",
       "webhookIdentityInvalid": "L-avveniment tal-webhook m'għandux identità valida.",
       "optionOnce": "Agħżel kull għażla darba.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Qed nfittxu…",
       "tracingTheFlow": "Qed nissegu l-fluss…",
       "untyingKnots": "Qed naħilfu n-nodi…",
-      "gatheringThreads": "Qed nġemmgħu l-fattijiet…"
+      "gatheringThreads": "Qed nġemmgħu l-fattijiet…",
+      "untanglingTheWires": "Nifkku l-qfiela…"
     },
     "recentActivity": "Attività reċenti kompluta",
     "gotMessage": "Wasal il-messaġġ. Se naqrah wara dan il-pass.",
@@ -1457,7 +1458,9 @@
     "picked": "Għażiltuha",
     "readonly": "Xogħol b'qari biss",
     "unrequested": "Ma semmejtx",
-    "code_typed": "Approvajti"
+    "code_typed": "Approvajti",
+    "check_failed": "Il-verifika falliet",
+    "answer_rejected": "Il-verifika ma tagħtix tweġiba utli"
   },
   "reconnecting": "Erġa’ qied jgħaqqad…",
   "noMessagesFound": "M’hemm l-ebda messaġġ li jaqbel",

@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod kunde inte förbereda meddelandet",
       "message_owner_changed": "meddelandet tillhör ett annat konto",
       "thread_changed": "konversationen förändrades",
-      "message_changed": "meddelandet ändrades"
+      "message_changed": "meddelandet ändrades",
+      "service_refused": "chattjänsten vägrade"
     },
     "whenEveryEvening": "Varje kväll",
     "noticeLateDetail": "Förfallen {due}, startade {started}, {late} sent.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Stoppa den här körningen",
     "starting": "Startar…",
     "ideaInvoices": "Påminn mig att skicka mina fakturor",
-    "ideaPriceWatch": "Övervaka priset på en produkt och meddela när det sjunker"
+    "ideaPriceWatch": "Övervaka priset på en produkt och meddela när det sjunker",
+    "deliveryNotDelivered": "Inte levererat",
+    "deliveryNotConfirmed": "Inte bekräftat"
   },
   "apps": {
     "disconnecting": "Kopplar bort…",

@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Níorbh fhéidir le Nod an teachtaireacht a ullmhú",
       "message_owner_changed": "mbaineann an teachtaireacht le cuntas eile",
       "thread_changed": "d'athraigh an comhrá",
-      "message_changed": "d'athraigh an teachtaireacht"
+      "message_changed": "d'athraigh an teachtaireacht",
+      "service_refused": "dhiúltaigh an aip comhrá é"
     },
     "whenEveryEvening": "Gach tráthnóna",
     "noticeLateDetail": "Spriocdháta {due}, thosaigh {started}, {late} thar am.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Cuir an rith seo ar stop",
     "starting": "Ag tosú…",
     "ideaInvoices": "Cuir cuimhne orm mo bhillí a sheoladh",
-    "ideaPriceWatch": "Féach ar phraghas táirge agus inis dom nuair a thiteann sé"
+    "ideaPriceWatch": "Féach ar phraghas táirge agus inis dom nuair a thiteann sé",
+    "deliveryNotDelivered": "Nár seachadadh",
+    "deliveryNotConfirmed": "Nár deimhníodh"
   },
   "apps": {
     "disconnecting": "Ag dínascadh…",

@@ -95,5 +95,6 @@
   "usernameOrEmail": "Utilisateur ou e-mail",
   "showName": "Afficher {name}",
   "showPasswordError": "Le mot de passe n’a pas pu être affiché. Réessayez.",
-  "importDetail": "Depuis Chrome, 1Password ou un autre gestionnaire"
+  "importDetail": "Depuis Chrome, 1Password ou un autre gestionnaire",
+  "logins": "Identifiants"
 }

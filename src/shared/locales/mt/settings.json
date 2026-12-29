@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod ma setax jipprepara l-messaġġ",
       "message_owner_changed": "il-messaġġ jappartjeni għal kont ieħor",
       "thread_changed": "il-konversazzjoni nbidlet",
-      "message_changed": "il-messaġġ inbidel"
+      "message_changed": "il-messaġġ inbidel",
+      "service_refused": "l-app taċ-ċavetta rrifjutat"
     },
     "whenEveryEvening": "Kull serata",
     "noticeLateDetail": "Skadut {due}, beda {started}, {late} tard.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Waqqaf din l-eżekuzzjoni",
     "starting": "Bidu…",
     "ideaInvoices": "Iftakarni nibgħat il-fatturi.",
-    "ideaPriceWatch": "Ħares il-prezz ta’ prodott u għidli meta jonqos"
+    "ideaPriceWatch": "Ħares il-prezz ta’ prodott u għidli meta jonqos",
+    "deliveryNotDelivered": "Ma ġiex ikkonsinjat",
+    "deliveryNotConfirmed": "Ma ġiex ikkonfermat"
   },
   "apps": {
     "disconnecting": "Qed jiskonnettja…",

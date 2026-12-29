@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Το Nod δεν μπόρεσε να προετοιμάσει το μήνυμα",
       "message_owner_changed": "το μήνυμα ανήκει σε άλλο λογαριασμό",
       "thread_changed": "η συζήτηση άλλαξε",
-      "message_changed": "το μήνυμα άλλαξε"
+      "message_changed": "το μήνυμα άλλαξε",
+      "service_refused": "Η εφαρμογή συνομιλίας το απέρριψε"
     },
     "whenEveryEvening": "Κάθε βράδυ",
     "noticeLateDetail": "Είχε οριστεί {due}, ξεκίνησε {started}, {late} αργότερα.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Διακοπή της εκτέλεσης",
     "starting": "Εκκίνηση…",
     "ideaInvoices": "Υπενθυμίστε μου να στείλω τα τιμολόγιά μου",
-    "ideaPriceWatch": "Παρακολουθήστε την τιμή ενός προϊόντος και πείτε μου πότε πέφτει"
+    "ideaPriceWatch": "Παρακολουθήστε την τιμή ενός προϊόντος και πείτε μου πότε πέφτει",
+    "deliveryNotDelivered": "Δεν παραδόθηκε",
+    "deliveryNotConfirmed": "Δεν επιβεβαιώθηκε"
   },
   "apps": {
     "disconnecting": "Αποσύνδεση…",

@@ -40,7 +40,7 @@
   "hide": "Folaigh",
   "searching": "Ag cuardach…",
   "searchHint": "Cuardaigh de réir focail, ainm nó frása.",
-  "newBot": "New nod",
+  "newBot": "Nod nua",
   "sticker": {
     "loading": "Stikar",
     "failed": "Réamhamharc sticker neamhfháilteach",
@@ -515,7 +515,7 @@
       "runHasObservation": "Tá breathnóireacht sábháilte ag an rith seo cheana.",
       "noActiveRun": "Níl rith sceidealta gníomhach ag an tasc seo.",
       "watchRecurringOnly": "Is féidir le sceideal athráiteach amháin cuntais a féachaint.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Tá rith ar siúl nó ag fanacht ar fhreagra ag an sceideal seo cheana.",
       "chooseFuture": "Roghaigh dáta agus am amach anseo.",
       "chooseActiveBot": "Roghaigh bot gníomhach don sceideal seo.",
       "runNotFound": "Ní bhfuarthas.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Níl cúis teipe ach le glao uirlise ar theip air.",
       "signInToContinue": "Sínigh isteach chun leanúint ar aghaidh.",
       "changeSettings": "Athraigh socruithe",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Baineadh an bot seo.",
       "chromeModeInvalid": "Seol cumasaithe nó ceadaigh AllSites mar fíor nó bréagach.",
       "webhookIdentityInvalid": "Níl aon aitheantas bailí ag an imeacht gréasán.",
       "optionOnce": "Roghnaigh gach rogha uair amháin.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Ag cuardach go críochnúil…",
       "tracingTheFlow": "Ag rianú an sreafa…",
       "untyingKnots": "Ag scaoileadh na hnóid…",
-      "gatheringThreads": "Ag bailiú sreafa…"
+      "gatheringThreads": "Ag bailiú sreafa…",
+      "untanglingTheWires": "Naisc a dhícheangal…"
     },
     "recentActivity": "Gníomhaíocht déanta le déanaí",
     "gotMessage": "Fuair mé do theachtaireacht. Léifidh mé í tar éis na céime seo.",
@@ -1457,7 +1458,9 @@
     "picked": "Roghaigh tú é",
     "readonly": "Obair inléite amháin",
     "unrequested": "Ní luaigh tú é",
-    "code_typed": "Cheadaigh tú"
+    "code_typed": "Cheadaigh tú",
+    "check_failed": "Theip an seiceáil",
+    "answer_rejected": "Níl freagra inúsáidte tugtha ag an seiceáil"
   },
   "reconnecting": "Ag athcheangal…",
   "noMessagesFound": "Níl aon teachtaireacht ag teacht leis",

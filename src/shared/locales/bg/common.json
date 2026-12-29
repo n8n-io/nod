@@ -40,7 +40,7 @@
   "hide": "Скриване",
   "searching": "Търсене…",
   "searchHint": "Търсене по дума, име или фраза.",
-  "newBot": "New nod",
+  "newBot": "Нов Nod",
   "sticker": {
     "loading": "Стикер",
     "failed": "Прегледът на стикера не е наличен",
@@ -515,7 +515,7 @@
       "runHasObservation": "Това изпълнение вече има запазено наблюдение.",
       "noActiveRun": "Тази задача няма активно планирано изпълнение.",
       "watchRecurringOnly": "Само повтарящ се график може да следи акаунти.",
-      "runInProgress": "This schedule already has a run in progress or waiting for your answer.",
+      "runInProgress": "Това разписание вече има изпълнение в процес или очаква вашия отговор.",
       "chooseFuture": "Изберете бъдеща дата и час.",
       "chooseActiveBot": "Изберете активен бот за този график.",
       "runNotFound": "Не е намерено.",
@@ -543,7 +543,7 @@
       "failedToolReason": "Само неуспешно извикване на инструмент има причина за неуспех.",
       "signInToContinue": "Влезте, за да продължите.",
       "changeSettings": "Промяна на настройките",
-      "botRemoved": "This bot was removed.",
+      "botRemoved": "Този бот беше премахнат.",
       "chromeModeInvalid": "Изпратете enabled или allowAllSites като true или false.",
       "webhookIdentityInvalid": "Събитието webhook няма валидна самоличност.",
       "optionOnce": "Изберете всяка опция веднъж.",
@@ -1309,7 +1309,8 @@
       "rummaging": "Разравям…",
       "tracingTheFlow": "Проследявам потока…",
       "untyingKnots": "Развързвам възлите…",
-      "gatheringThreads": "Събирам нишки…"
+      "gatheringThreads": "Събирам нишки…",
+      "untanglingTheWires": "Разплитане на кабелите…"
     },
     "recentActivity": "Скорошна завършена активност",
     "gotMessage": "Получих съобщението ви. Ще го прочета след тази стъпка.",
@@ -1457,7 +1458,9 @@
     "picked": "Избрахте го",
     "readonly": "Работа само за четене",
     "unrequested": "Не сте го споменали",
-    "code_typed": "Одобрихте"
+    "code_typed": "Одобрихте",
+    "check_failed": "Проверката не успя",
+    "answer_rejected": "Проверката не върна използваем отговор"
   },
   "reconnecting": "Повторно свързване…",
   "noMessagesFound": "Няма съвпадащи съобщения",

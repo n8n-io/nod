@@ -95,5 +95,6 @@
   "usernameOrEmail": "Uživatelské jméno nebo e-mail",
   "showName": "Zobrazit {name}",
   "showPasswordError": "Heslo se nepodařilo zobrazit. Zkuste to znovu.",
-  "importDetail": "Z Chromu, 1Password nebo jiného správce"
+  "importDetail": "Z Chromu, 1Password nebo jiného správce",
+  "logins": "Přihlášení"
 }

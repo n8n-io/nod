@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod kon de boodschap niet voorbereiden",
       "message_owner_changed": "het bericht hoort bij een ander account",
       "thread_changed": "het gesprek veranderde",
-      "message_changed": "het bericht veranderde"
+      "message_changed": "het bericht veranderde",
+      "service_refused": "de chat-app weigerde het"
     },
     "whenEveryEvening": "Elke avond",
     "noticeLateDetail": "Gepland {due}, gestart {started}, {late} te laat.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Deze uitvoering stoppen",
     "starting": "Starten…",
     "ideaInvoices": "Herinner me mijn facturen te verzenden",
-    "ideaPriceWatch": "Houd de prijs van een product in de gaten en vertel het als deze daalt"
+    "ideaPriceWatch": "Houd de prijs van een product in de gaten en vertel het als deze daalt",
+    "deliveryNotDelivered": "Niet afgeleverd",
+    "deliveryNotConfirmed": "Niet bevestigd"
   },
   "apps": {
     "disconnecting": "Koppeling verbreken…",

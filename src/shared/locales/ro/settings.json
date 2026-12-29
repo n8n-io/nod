@@ -1079,7 +1079,8 @@
       "presentation_unavailable": "Nod nu a putut pregăti mesajul",
       "message_owner_changed": "mesajul aparține altui cont",
       "thread_changed": "conversația s-a schimbat",
-      "message_changed": "mesajul s-a schimbat"
+      "message_changed": "mesajul s-a schimbat",
+      "service_refused": "aplicația de chat a refuzat"
     },
     "whenEveryEvening": "În fiecare seară",
     "noticeLateDetail": "Scadentă {due}, pornită {started}, cu întârziere de {late}.",
@@ -1110,7 +1111,9 @@
     "stopRun": "Oprește această rulare",
     "starting": "Se pornește…",
     "ideaInvoices": "Reamintește-mi să trimit facturile",
-    "ideaPriceWatch": "Urmărește prețul unui produs și spune-mi când scade"
+    "ideaPriceWatch": "Urmărește prețul unui produs și spune-mi când scade",
+    "deliveryNotDelivered": "Nelivrat",
+    "deliveryNotConfirmed": "Neconfirmat"
   },
   "apps": {
     "disconnecting": "Se deconectează…",

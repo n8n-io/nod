@@ -95,5 +95,6 @@
   "usernameOrEmail": "Brugernavn eller e-mail",
   "showName": "Vis {name}",
   "showPasswordError": "Kunne ikke vise adgangskoden. Prøv igen.",
-  "importDetail": "Fra Chrome, 1Password eller en anden administrator"
+  "importDetail": "Fra Chrome, 1Password eller en anden administrator",
+  "logins": "Logins"
 }
