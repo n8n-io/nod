@@ -6976,7 +6976,10 @@ test('desktop tools and both owner contexts follow the work origin and helper ro
           sessions.push(options);
           if (!options.parentRunId && !mode.proactivity)
             await call(tools, 'delegate', { title: 'Check', instruction: 'Read the fixture.' });
-          emit({ type: 'final', text: 'NO_REPLY' });
+          emit({
+            type: 'final',
+            text: mode.background && !mode.taskContext ? 'NO_REPLY' : 'Checked the fixture.',
+          });
         },
         { runtimeHost: 'desktop', ...mode, ...devices },
       );
