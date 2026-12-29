@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import { mkdir } from 'node:fs/promises';
 import {
   composioEmailIdentity,
@@ -101,15 +100,15 @@ import {
 } from './output-retention.ts';
 import { traceKey } from './access.ts';
 import { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
-import { createWritingStyleLearning } from './writing-style.ts';
 import { createAgentReactionService } from './agent-reactions.ts';
 import { createAccountWiring } from './account-wiring.ts';
 import { createAnalyticsCapture } from './analytics-wiring.ts';
 import { createAppConnections } from './app-connections.ts';
+import { createMemoryWiring } from './memory-wiring.ts';
 import { createTrustWiring } from './trust-wiring.ts';
 import { browserStepArgs, createApprovalWiring } from './approval-wiring.ts';
 import { createWorkServices } from './work-wiring.ts';
-import { createCommunication, publicText } from './communication.ts';
+import { publicText } from './communication.ts';
 import { logFailure } from './failure-log.ts';
 import { createTrust } from './trust.ts';
 import { createProactivity } from './proactivity.ts';
@@ -117,8 +116,6 @@ import { connectionSources } from './app-reads.ts';
 import { localArtifacts } from './artifacts.ts';
 import { createChannelWiring } from './channel-wiring.ts';
 import { createChannels } from './channels.ts';
-import { createPhoneOffer } from './phone-offer.ts';
-import { createSleepNotice } from './sleep-notice.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
 import { createChannelSessionStore } from './channel-session.ts';
 import {
@@ -132,7 +129,6 @@ import {
 import { createModelTraces, type ModelTraceGate } from './traces.ts';
 import { createTurnTraces } from './turn-traces.ts';
 import { createAccountSession } from './account.ts';
-import { createPostgresObjectStore } from './object-storage.ts';
 import { loadPrivacyNoticeFile, registerPrivacyNotice } from './privacy.ts';
 import { createDocumentation } from './documentation.ts';
 import { initializeDatabase, pool } from './db.ts';
@@ -143,14 +139,7 @@ import { createLedger } from './ledger.ts';
 import { buildFeedbackReport, type FeedbackReportOptions } from './bug-report.ts';
 import { registerFeedback } from './feedback.ts';
 import { feedbackContext } from './feedback-context.ts';
-import { createOnboardingProfile } from './onboarding-profile.ts';
-import { createMemoryLearning, initializeMemoryLearning } from './memory-learning.ts';
-import { createProcedureCurator } from './procedure-curator.ts';
-import { createMemoryService, importMemoryFile } from './memory.ts';
-import { createMemoryRecall } from './memory-recall.ts';
-import { createLearnedSkills } from './learned-skills.ts';
-import { createAddedSkills } from './added-skills.ts';
-import { automaticSpeechVoice, createSpeech } from './speech.ts';
+import { initializeMemoryLearning } from './memory-learning.ts';
 import { activeThread, boss, initializeThreads, startThreadWorkers, sweepTurns } from './thread.ts';
 import { createTriage } from './triage.ts';
 import { checkedKeyStore, sealedDataExists } from './vault.ts';
@@ -997,154 +986,36 @@ async function initializeApplication(
       adapters.observe?.(turnId, event);
     },
   });
-  const speechPreferences = createPreferencesStore(pool, ownerId);
-  const speechProvider = ledger.speech(adapters.speech);
-  const speech = createSpeech({
-    ...speechProvider,
-    get configured() {
-      return speechProvider.configured;
-    },
-    get transcriptionConfigured() {
-      return speechProvider.transcriptionConfigured;
-    },
-    get voices() {
-      return speechProvider.voices;
-    },
-    get defaultVoice() {
-      return speechProvider.defaultVoice;
-    },
-    async synthesize(text, signal, report, options) {
-      const voice =
-        options?.voice ??
-        (await speechPreferences.get()).speechVoice ??
-        (await automaticSpeechVoice(speechProvider, text, review, signal));
-      return speechProvider.synthesize(text, signal, report, voice ? { voice } : undefined);
-    },
-  });
-  const memoryStore = createPostgresObjectStore({ database: pool, ownerId });
-  options.starting?.('memory');
-  await memoryStore.initialize();
-  await importMemoryFile(memoryStore, join(dataRoot, 'objects', 'memory'));
-  const memory = createMemoryService({
-    pool,
-    ownerId,
-    store: memoryStore,
-    analytics: captureAnalytics,
-  });
-  const onboardingProfile = createOnboardingProfile({
-    memory,
-    profileAnalytics: analytics.personProfileAvailable
-      ? {
-          enabled: () => analytics.consent(ownerId).enabled,
-          version: () => analytics.consent(ownerId).version,
-          submit: (profile) => analytics.setOnboardingProfileAnswers(ownerId, profile),
-        }
-      : undefined,
-    updatesEmail:
-      analytics.personProfileAvailable && adapters.onboardingEmail?.configured
-        ? {
-            enabled: () => analytics.consent(ownerId).enabled,
-            submit: async (email, profile) => {
-              const consent = analytics.consent(ownerId);
-              if (!consent.enabled) return false;
-              const currentConsent = () => {
-                const current = analytics.consent(ownerId);
-                return (
-                  current.enabled &&
-                  !consent.signal.aborted &&
-                  current.signal === consent.signal &&
-                  current.version === consent.version &&
-                  current.revision === consent.revision
-                );
-              };
-              if (profile) {
-                const shared = await analytics.setOnboardingProfileProperties(
-                  ownerId,
-                  profile,
-                  consent,
-                );
-                if (!shared || !currentConsent()) return false;
-              }
-              const consentAt = new Date().toISOString();
-              const saved = await analytics.setUpdatesEmail(ownerId, email, consentAt, consent);
-              if (!saved || !currentConsent()) return false;
-              return adapters.onboardingEmail!.submit(
-                { email, ...(profile ? { profile } : {}) },
-                consent.signal,
-              );
-            },
-          }
-        : undefined,
-  });
-  const memoryRecall = createMemoryRecall({
-    pool,
-    ownerId,
-    memory,
-    curator: adapters.recallCurator ? ledger.curator(adapters.recallCurator) : curator,
-  });
-  const writingStyle = createWritingStyleLearning({ memory, curator });
   let channels: Awaited<ReturnType<typeof createChannels>> | undefined;
-  const phoneOffer = createPhoneOffer({
-    pool,
-    ownerId,
-    channels: async (client) => channels?.status(client),
-    refresh,
-  });
-  const sleepNotice = desktopMode ? createSleepNotice({ pool, ownerId, refresh }) : undefined;
-  const communication = createCommunication({
-    pool,
-    ownerId,
-    review,
-    preferences: async () =>
-      (await memory.load()).entries
-        .filter(
-          (entry) =>
-            entry.area === 'preferences' &&
-            entry.origin === 'stated' &&
-            (!entry.expires || entry.expires >= new Date().toISOString().slice(0, 10)),
-        )
-        .map((entry) => entry.text),
-  });
-  const learning = createMemoryLearning({
-    pool,
-    ownerId,
-    memory,
-    curator,
-    analytics: captureAnalytics,
-  });
-  const builtInSkillNames = [...skillLibrary.catalog.map((skill) => skill.name), ...coreSkills];
-  const addedSkills = await createAddedSkills(pool, {
-    ownerId,
-    builtIn: builtInSkillNames,
-    learnedNames: async () => (await memory.load()).skills.map((skill) => skill.name),
-    analytics: captureAnalytics,
-    ...(adapters.linkPreviews?.text
-      ? {
-          fetchText: (url: string, signal?: AbortSignal) =>
-            adapters.linkPreviews!.text!(url, signal),
-        }
-      : {}),
-    ...(adapters.trash ? { home: adapters.localFilesHome ?? homedir() } : {}),
-  });
-  const learnedSkills = createLearnedSkills({
-    memory,
-    curator,
-    builtIn: builtInSkillNames,
-    redact: createErrorRedactor(secrets),
-    analytics: captureAnalytics,
-    added: addedSkills,
-  });
-  const procedureCurator = createProcedureCurator({
-    pool,
-    ownerId,
+  const {
+    memoryRecall,
+    phoneOffer,
     memory,
     learnedSkills,
-    curator,
-    builtIn: builtInSkillNames,
-    redact: createErrorRedactor(secrets),
+    addedSkills,
+    procedureCurator,
+    speechPreferences,
+    writingStyle,
+    communication,
+    turnUsedSkills,
+    speech,
+    learning,
+    onboardingProfile,
+    sleepNotice,
+  } = await createMemoryWiring({
+    options,
+    adapters,
+    ledger,
+    captureAnalytics,
+    analytics,
+    secrets,
     consumers,
+    getChannels: () => channels,
+    review,
+    curator,
+    skillLibrary,
+    coreSkills,
   });
-  const turnUsedSkills = new Map<string, Set<string>>();
   let retireScheduleConfirmations:
     | ((client: import('pg').PoolClient, id: string, waitForSend: boolean) => Promise<void>)
     | undefined;
