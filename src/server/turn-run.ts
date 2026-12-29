@@ -5,6 +5,7 @@ import type { ThreadDependencies } from './turn-context.ts';
 import type { TurnRef } from './turn-records.ts';
 
 export type TurnRun = {
+  turn: any;
   dependencies: ThreadDependencies;
   ref: TurnRef;
   turnId: string;
@@ -23,6 +24,8 @@ export type TurnRun = {
     handoff: boolean;
   }>;
   published: Map<string, Artifact>;
+  filed: Array<{ id: string; name: string }>;
+  shared: Artifact[];
   settledTurn: boolean;
   leaseLost: boolean;
   timeoutKind: 'inactivity' | 'ceiling' | undefined;
