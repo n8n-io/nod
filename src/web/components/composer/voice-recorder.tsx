@@ -1,139 +1,31 @@
 import { Tooltip } from '../../ui/tooltip';
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Meter } from '../../ui/meter';
-import type { useVoiceRecorder } from './use-voice-recorder';
-import {
-  CircleNotchIcon,
-  MicrophoneIcon,
-  PauseIcon,
-  PlayIcon,
-  TrashIcon,
-  XIcon,
-} from '../../ui/common-icons';
+import type { Recorder } from './use-voice';
+import { useVoiceRecorder } from './use-voice-recorder';
+import { CircleNotchIcon, PauseIcon, PlayIcon, TrashIcon, XIcon } from '../../ui/common-icons';
 import { Button } from '../../ui/button';
-import { ActionMenuItem, ActionMenuPopup, ActionMenuRadioItem } from '../../ui/action-menu';
-import { ContextMenu, Menu } from '../../ui/menu';
-import { Popover } from '../../ui/popover';
 import '../audio-player.css';
 import './voice-recorder.css';
 
-export function MicrophonePicker({
-  recorder,
-  disabled,
-  children,
-  setup,
-  setupOpen,
-  onSetupOpenChange,
+export const VoiceHost = memo(function VoiceHost({
+  scope,
+  format,
+  enabled,
+  ready,
+  onChange,
 }: {
-  recorder: ReturnType<typeof useVoiceRecorder>;
-  disabled: boolean;
-  children: ReactNode;
-  setup: ReactNode;
-  setupOpen: boolean;
-  onSetupOpenChange(open: boolean): void;
+  scope?: string;
+  format?: 'wav';
+  enabled: boolean;
+  ready(): void;
+  onChange(recorder: Recorder): void;
 }) {
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLDivElement>(null);
-  const selected = recorder.microphones.find((device) => device.deviceId === recorder.microphoneId);
-  function changeOpen(value: boolean) {
-    if (value && disabled) return;
-    setOpen(value);
-    if (value) {
-      onSetupOpenChange(false);
-      void recorder.refreshMicrophones();
-    } else recorder.cancelMicrophoneDiscovery();
-  }
-  useEffect(() => {
-    if (disabled || setupOpen) changeOpen(false);
-  }, [disabled, setupOpen]);
-  return (
-    <>
-      <ContextMenu.Root open={open} onOpenChange={changeOpen} disabled={disabled}>
-        <ContextMenu.Trigger
-          ref={anchor}
-          className="composer-microphone"
-          onKeyDown={(event) => {
-            if (
-              event.key === 'ContextMenu' ||
-              (event.shiftKey && event.key === 'F10') ||
-              (event.altKey && event.key === 'ArrowDown')
-            ) {
-              event.preventDefault();
-              changeOpen(true);
-            }
-          }}
-        >
-          {children}
-        </ContextMenu.Trigger>
-        <ActionMenuPopup
-          label="Microphone"
-          className="microphone-picker"
-          anchor={anchor}
-          side="top"
-          data-analytics-private
-        >
-          <p className="microphone-picker-heading">Microphone</p>
-          {recorder.microphoneAccess ? (
-            <Menu.RadioGroup
-              value={selected?.deviceId ?? ''}
-              onValueChange={recorder.selectMicrophone}
-            >
-              <ActionMenuRadioItem value="" aria-label="System default">
-                <span className="microphone-label">System default</span>
-              </ActionMenuRadioItem>
-              {recorder.microphones.map((device, index) => {
-                const label = device.label || `Microphone ${index + 1}`;
-                return (
-                  <ActionMenuRadioItem
-                    key={device.deviceId}
-                    value={device.deviceId}
-                    aria-label={label}
-                  >
-                    <span className="microphone-label">{label}</span>
-                  </ActionMenuRadioItem>
-                );
-              })}
-            </Menu.RadioGroup>
-          ) : (
-            <ActionMenuItem
-              aria-label="Allow microphone access"
-              closeOnClick={false}
-              disabled={recorder.discovering}
-              onClick={() => void recorder.discoverMicrophones()}
-            >
-              {recorder.discovering ? (
-                <CircleNotchIcon size="sm" className="spin" />
-              ) : (
-                <MicrophoneIcon size="sm" />
-              )}
-              {recorder.discovering ? 'Waiting for permission…' : 'Allow microphone access'}
-            </ActionMenuItem>
-          )}
-          {recorder.microphoneFailure && <p role="alert">{recorder.microphoneFailure}</p>}
-        </ActionMenuPopup>
-      </ContextMenu.Root>
-      <Popover.Root open={setupOpen} onOpenChange={onSetupOpenChange}>
-        <Popover.Portal>
-          <Popover.Positioner
-            anchor={anchor}
-            align="end"
-            side="top"
-            sideOffset={8}
-            collisionPadding={12}
-          >
-            <Popover.Popup
-              className="microphone-setup"
-              data-analytics-private
-              aria-label="Audio messages"
-            >
-              {setup}
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>
-    </>
-  );
-}
+  const recorder = useVoiceRecorder(scope, format, enabled);
+  useLayoutEffect(() => onChange(recorder));
+  useEffect(ready, [ready]);
+  return null;
+});
 
 function recordingTime(milliseconds: number) {
   const seconds = Math.floor(milliseconds / 1000);
@@ -171,7 +63,7 @@ function RecordingPreview({
   recording,
   levels,
 }: {
-  recording: NonNullable<ReturnType<typeof useVoiceRecorder>['recording']>;
+  recording: NonNullable<Recorder['recording']>;
   levels: number[];
 }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -292,7 +184,7 @@ export function VoiceRecorder({
   onCancel,
   onDiscard,
 }: {
-  recorder: ReturnType<typeof useVoiceRecorder>;
+  recorder: Recorder;
   sending: boolean;
   preparing?: boolean;
   progress?: number;

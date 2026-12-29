@@ -168,6 +168,10 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
       integration('all');
       continue;
     }
+    if (path.startsWith('scripts/trim/')) {
+      enable('types', 'build');
+      continue;
+    }
     if (path === 'scripts/check-architecture.mjs') {
       enable('types');
       continue;

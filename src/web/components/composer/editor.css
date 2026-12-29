@@ -1,4 +1,5 @@
 .composer-editor {
+  position: relative;
   --message-paragraph-gap: 8px;
   min-height: 40px;
   max-height: 240px;
@@ -9,6 +10,10 @@
   font-size: var(--font-size-chat);
   line-height: 1.6;
   cursor: text;
+  font-feature-settings: 'liga' 0;
+  font-variant-ligatures: none;
+  overflow-wrap: break-word;
+  white-space: break-spaces;
 }
 
 .composer-editor,

@@ -62,6 +62,7 @@
   box-shadow: var(--shadow-composer-focus);
 }
 .opening-chat .composer-editor {
+  position: relative;
   min-height: 40px;
   max-height: min(240px, 36dvh);
   overflow-y: auto;
@@ -69,6 +70,10 @@
   padding: 0 4px 8px;
   outline: none;
   line-height: 1.6;
+  font-feature-settings: 'liga' 0;
+  font-variant-ligatures: none;
+  overflow-wrap: break-word;
+  white-space: break-spaces;
 }
 .opening-chat .composer-editor p {
   margin: 0 0 8px;

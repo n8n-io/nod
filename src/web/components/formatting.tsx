@@ -2,37 +2,33 @@ import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { errorMessage } from '../lib/api';
-import { isPrimaryModifier } from '../lib/navigation';
+import { Popover } from '@base-ui/react/popover';
 import { Notice } from '../ui/notice';
-import { loadPopover, Popover } from '../ui/popover';
+import { formattingKey, type FormattingControls } from './composer/input';
 import { EditorLink } from './editor-link';
-
-export type FormattingCommand = 'link' | 'focus';
-
-export interface FormattingControls {
-  dismissed: boolean;
-  focusPending?: boolean;
-  open?(command: FormattingCommand): void;
-}
 
 export function EditorFormatting({
   editor,
   active = true,
   underlineShortcut = true,
+  controls: heldControls,
 }: {
   editor: Editor | null;
   active?: boolean;
   underlineShortcut?: boolean;
+  controls?: FormattingControls;
 }) {
-  const controls = useRef<FormattingControls>({ dismissed: false }).current;
+  const controls = useRef<FormattingControls>(heldControls ?? { dismissed: false }).current;
   const [Menu, setMenu] = useState<typeof import('./editor-formatting').FormattingMenu>();
   const [failure, setFailure] = useState('');
-  const [link, setLink] = useState(false);
+  const [link, setLink] = useState(controls.link);
+  useEffect(() => {
+    controls.link = undefined;
+  }, [controls]);
   useEffect(() => {
     if (!editor || !active || editor.isDestroyed) return;
     let mounted = true;
     let loading = false;
-    let failed = false;
     const cancel = () => {
       controls.focusPending = false;
     };
@@ -40,22 +36,25 @@ export function EditorFormatting({
       const { doc, selection } = editor.state;
       return !selection.empty && Boolean(doc.textBetween(selection.from, selection.to).trim());
     };
-    const select = () => {
-      cancel();
-      controls.dismissed = false;
-      if (controls.open || loading || failed || !selected()) return;
+    const load = () => {
+      if (controls.open || loading || controls.failed || !selected()) return;
       loading = true;
-      void Promise.all([import('./editor-formatting'), loadPopover()]).then(
-        ([module]) => {
+      void import('./editor-formatting').then(
+        (module) => {
           if (mounted) setMenu(() => module.FormattingMenu);
         },
         (cause) => {
           if (!mounted) return;
           cancel();
-          failed = true;
+          controls.failed = true;
           setFailure(errorMessage(cause));
         },
       );
+    };
+    const select = () => {
+      cancel();
+      controls.dismissed = false;
+      load();
     };
     const key = new PluginKey('formatting-keys');
     editor.registerPlugin(
@@ -71,37 +70,7 @@ export function EditorFormatting({
               event.keyCode === 229
             )
               return false;
-            if (event.key === 'Escape' && !controls.open) {
-              const handled = controls.focusPending;
-              cancel();
-              controls.dismissed = true;
-              if (handled) event.stopPropagation();
-              return handled;
-            }
-            if (event.altKey || event.shiftKey) return false;
-            let command: FormattingCommand;
-            if (
-              (isPrimaryModifier(event) && event.key.toLowerCase() === 'k') ||
-              (controls.focusPending && (event.key === 'Enter' || event.key === ' '))
-            )
-              command = 'link';
-            else if (
-              event.key === 'Tab' &&
-              !event.ctrlKey &&
-              !event.metaKey &&
-              !controls.dismissed &&
-              !failed
-            )
-              command = 'focus';
-            else return false;
-            if (!selected()) return false;
-            event.preventDefault();
-            if (controls.open) controls.open(command);
-            else if (command === 'link') {
-              cancel();
-              setLink(true);
-            } else controls.focusPending = true;
-            return true;
+            return formattingKey(event, controls, selected, () => setLink({ url: '' }));
           },
         },
       }),
@@ -109,7 +78,7 @@ export function EditorFormatting({
     );
     editor.on('selectionUpdate', select);
     editor.on('blur', cancel);
-    select();
+    load();
     return () => {
       mounted = false;
       cancel();
@@ -124,7 +93,7 @@ export function EditorFormatting({
         open
         onOpenChange={(open, details) => {
           if (open) return;
-          setLink(false);
+          setLink(undefined);
           if (details.reason === 'escape-key') {
             controls.dismissed = true;
             editor.view.focus();
@@ -146,8 +115,9 @@ export function EditorFormatting({
             >
               <EditorLink
                 editor={editor}
+                held={link}
                 closePanel={() => {
-                  setLink(false);
+                  setLink(undefined);
                   editor.view.focus();
                 }}
               />

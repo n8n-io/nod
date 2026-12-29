@@ -8,6 +8,7 @@ import { brotliCompress } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import './scripts/css-imports.mjs';
+import { trimEditor } from './scripts/trim/editor.ts';
 
 const chatEditor = /[\\/]web[\\/]components[\\/]composer[\\/]editor\.ts$/;
 const brotli = promisify(brotliCompress);
@@ -151,7 +152,7 @@ function startupAssets(): Plugin {
 export default defineConfig(({ mode }) => {
   const desktop = mode === 'desktop';
   return {
-    plugins: [react(), !desktop && startupAssets()],
+    plugins: [react(), trimEditor(), !desktop && startupAssets()],
     worker: { format: 'es' },
     server: { host: '127.0.0.1', port: 4310, strictPort: true },
     build: {
@@ -178,20 +179,21 @@ export default defineConfig(({ mode }) => {
                     name: 'chat-common',
                     test: /[\\/]web[\\/](?:components[\\/]composer[\\/](?:draft|opening)|lib[\\/](?:attachment-url|plain-draft|safe-link|connection-url|ui-preferences))\.ts$/,
                   },
+                  {
+                    name: 'reader',
+                    test: /[\\/]web[\\/]lib[\\/](?:markdown|message-markdown)\.ts$/,
+                  },
+                  { name: 'markup', test: /node_modules[\\/](?:react-markdown|remark-parse)[\\/]/ },
+                  { name: 'markup-gfm', test: /node_modules[\\/]remark-gfm[\\/]/ },
                   { name: 'startup', test: /[\\/]web[\\/]main\.tsx$/ },
                   {
                     name: 'utilities',
                     test: /[\\/](?:@base-ui[\\/](?:utils[\\/](?:clamp|formatNumber|stringifyLocale)|react[\\/]utils[\\/]valueToPercent)\.mjs|zwitch[\\/]index\.js|web[\\/]lib[\\/]money\.ts)$/,
                     includeDependenciesRecursively: false,
                   },
-                  {
-                    name: 'reader',
-                    test: /[\\/]web[\\/]lib[\\/](?:markdown|message-markdown)\.ts$/,
-                  },
                   { name: 'store', test: /node_modules[\\/]use-sync-external-store[\\/]/ },
                   { name: 'dialog', test: /[\\/]@base-ui[\\/]react[\\/]dialog[\\/]/ },
                   { name: 'popup', test: /[\\/]@base-ui[\\/]react[\\/]utils[\\/]popups[\\/]/ },
-                  { name: 'markup', test: /node_modules[\\/](?:react-markdown|remark-parse)[\\/]/ },
                   {
                     name: 'attachment',
                     test: /[\\/]web[\\/](?:components[\\/]attachment-files|lib[\\/]attachment-(?:url|kind))\.ts$/,
@@ -227,7 +229,15 @@ export default defineConfig(({ mode }) => {
                 ],
               },
             },
-        treeshake: { manualPureFunctions: ['phosphorIcon', 'nodIcon'] },
+        treeshake: {
+          manualPureFunctions: [
+            'phosphorIcon',
+            'nodIcon',
+            'Extension.create',
+            'Node.create',
+            'Mark.create',
+          ],
+        },
       },
     },
   };

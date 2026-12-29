@@ -9,6 +9,8 @@
 !tsconfig.json
 !vite.config.ts
 !scripts/css-imports.mjs
+!scripts/trim/
+!scripts/trim/**
 !index.html
 !public/
 !public/**

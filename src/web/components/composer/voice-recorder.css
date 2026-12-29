@@ -4,26 +4,6 @@
   width: 32px;
   height: 32px;
 }
-.composer-microphone {
-  display: inline-flex;
-  align-items: center;
-}
-.action-menu-surface.microphone-picker {
-  width: min(280px, calc(100vw - 24px));
-  max-height: min(320px, var(--available-height));
-}
-.microphone-label {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-.microphone-picker-heading,
-.microphone-picker > p[role='alert'] {
-  margin: 4px 8px 8px;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-body);
-}
 .voice-recorder-actions {
   display: grid;
   grid-template-columns: 36px;
@@ -137,14 +117,6 @@
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   line-height: 1.5;
-}
-.microphone-setup {
-  width: min(280px, calc(100vw - 24px));
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--menu-radius);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-menu);
 }
 .voice-setup {
   display: grid;

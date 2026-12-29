@@ -24,6 +24,7 @@ on:
       - 'tsconfig.json'
       - 'vite.config.ts'
       - 'scripts/css-imports.mjs'
+      - 'scripts/trim/**'
       - 'patches/**'
       - 'src/providers/docker/**'
       - 'src/providers/container-browser/**'

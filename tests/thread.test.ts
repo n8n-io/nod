@@ -8062,7 +8062,7 @@ test(
           const run = dependencies.runTurn;
           const { getSchema } = await import('@tiptap/core');
           const { createComposerExtensions } =
-            await import('../src/web/components/composer/editor.ts');
+            await import('../src/web/components/composer/rich-editor.ts');
           const { composerMarkdown, composerDisplayMarkdown } =
             await import('../src/web/components/composer/markdown.ts');
           const schema = getSchema(createComposerExtensions({ submit() {}, upload() {} }));

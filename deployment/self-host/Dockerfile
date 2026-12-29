@@ -22,6 +22,7 @@ EOF
 FROM dependencies AS build
 COPY tsconfig.json vite.config.ts index.html ./
 COPY scripts/css-imports.mjs ./scripts/
+COPY scripts/trim ./scripts/trim
 COPY src ./src
 COPY public ./public
 RUN pnpm exec vite build && rm -r src/web

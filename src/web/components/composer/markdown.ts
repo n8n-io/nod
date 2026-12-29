@@ -19,8 +19,8 @@ import remarkStringify from 'remark-stringify';
 import remarkInlineLinks from 'remark-inline-links';
 import { SKIP, visit } from 'unist-util-visit';
 import { rehypeLocalLinks } from '../../lib/markdown';
-import { plainContent, plainDraft } from '../../lib/plain-draft';
-import { safeMessageLink } from '../../lib/message-links';
+import { plainContent, plainDisplay } from '../../lib/plain-draft';
+import { safeMessageLink } from '../../lib/safe-link';
 
 type Mention = Pick<BotMention, 'botId' | 'name'>;
 
@@ -415,7 +415,7 @@ function serializeComposerMarkdown(
       node.type === 'text' &&
       !node.marks?.length &&
       node.text &&
-      plainDraft(node.text)
+      plainDisplay(node.text) === node.text
     )
       return node.text;
   }

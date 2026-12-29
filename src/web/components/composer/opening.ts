@@ -1,9 +1,8 @@
-import type { Editor } from '@tiptap/core';
-import type { ComposerActions } from './editor';
+import type { ChatEditor, ComposerActions } from './editor';
 
 export interface OpeningChat {
   key: string;
-  editor: Editor;
+  editor: ChatEditor;
   actions: ComposerActions;
   queued: boolean;
   files: File[];

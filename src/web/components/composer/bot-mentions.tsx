@@ -1,67 +1,52 @@
-import type { Editor } from '@tiptap/core';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatBots, type Bot } from '../../lib/bots';
 import { BotAvatar } from '../bot-avatar';
+import type { ChatEditor } from './editor';
 import './bot-mentions.css';
 
-export function MentionPicker({ editor }: { editor: Editor }) {
+export function MentionPicker({ editor }: { editor: ChatEditor }) {
   const bots = useContext(ChatBots);
   const [menu, setMenu] = useState<{
     items: Bot[];
     left: number;
     bottom: number;
-    from: number;
-    to: number;
+    length: number;
     index: number;
   }>();
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     function update() {
-      const { selection } = editor.state;
-      const { $from } = selection;
-      const before = $from.parent.textBetween(
-        Math.max(0, $from.parentOffset - 64),
-        $from.parentOffset,
-        '\n',
-        '\ufffc',
-      );
-      const match = /(?:^|\s|\()@([^@\n]{0,40})$/u.exec(before);
-      if (!match || !selection.empty || editor.isActive('codeBlock') || editor.isActive('code'))
-        return setMenu(undefined);
+      const match = /(?:^|\s|\()@([^@\n]{0,40})$/u.exec(editor.before() ?? '');
+      if (!match) return setMenu(undefined);
       const query = match[1].toLowerCase();
       const items = bots.filter((b) => `${b.name} ${b.job}`.toLowerCase().includes(query));
       if (!items.length) return setMenu(undefined);
-      const to = $from.pos;
-      const { left, top } = editor.view.coordsAtPos(to);
+      const { left, top } = editor.caret();
       setMenu({
         items,
         index: 0,
-        from: to - match[1].length - 1,
-        to,
+        length: match[1].length + 1,
         left: Math.max(12, Math.min(left, window.innerWidth - 312)),
         bottom: window.innerHeight - top + 8,
       });
     }
     const close = () => setMenu(undefined);
     update();
-    editor.on('selectionUpdate', update).on('update', update).on('blur', close);
+    const released = [
+      editor.on('selection', update),
+      editor.on('update', update),
+      editor.on('blur', close),
+    ];
     window.addEventListener('resize', close);
     return () => {
-      editor.off('selectionUpdate', update).off('update', update).off('blur', close);
+      for (const release of released) release();
       window.removeEventListener('resize', close);
     };
   }, [editor, bots]);
   function pick(bot: Bot) {
     if (!menu) return;
-    editor
-      .chain()
-      .focus()
-      .insertContentAt({ from: menu.from, to: menu.to }, [
-        { type: 'botMention', attrs: { name: bot.name, botId: bot.id } },
-        { type: 'text', text: ' ' },
-      ])
-      .run();
+    editor.mention(menu.length, bot);
     setMenu(undefined);
   }
   useEffect(() => {
@@ -85,7 +70,7 @@ export function MentionPicker({ editor }: { editor: Editor }) {
           menu.items.length,
       });
     }
-    const dom = editor.view.dom;
+    const { dom } = editor;
     dom.addEventListener('keydown', key, true);
     return () => dom.removeEventListener('keydown', key, true);
   }, [editor, menu]);

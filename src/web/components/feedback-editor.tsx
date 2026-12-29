@@ -1,9 +1,8 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Extension } from '@tiptap/core';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { Editor, Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import { feedbackLimits } from '../../shared/feedback';
-import { createComposerExtensions } from './composer/editor';
+import { createComposerExtensions } from './composer/rich-editor';
 import { composerMarkdown, parseComposerMarkdown } from './composer/markdown';
 import { EditorFormatting } from './formatting';
 import './message/markdown.css';
@@ -28,66 +27,68 @@ export const FeedbackEditor = forwardRef<FeedbackEditorHandle, FeedbackEditorPro
     const lastValue = useRef(value);
     const actions = useRef({ onChange, onSubmit, onUpload, placeholder, disabled });
     actions.current = { onChange, onSubmit, onUpload, placeholder, disabled };
-    const extensions = useMemo(
-      () => [
-        ...createComposerExtensions({
-          mode: 'feedback',
-          placeholder: () => actions.current.placeholder,
-          submit: () => {
-            if (!actions.current.disabled) actions.current.onSubmit();
+    const host = useRef<HTMLDivElement>(null);
+    const [editor, setEditor] = useState<Editor | null>(null);
+    useEffect(() => {
+      const instance = new Editor({
+        element: host.current,
+        extensions: [
+          ...createComposerExtensions({
+            mode: 'feedback',
+            placeholder: () => actions.current.placeholder,
+            submit: () => {
+              if (!actions.current.disabled) actions.current.onSubmit();
+            },
+            upload: (files) => {
+              if (!actions.current.disabled) actions.current.onUpload(files);
+            },
+          }),
+          Extension.create({
+            name: 'feedbackLength',
+            addProseMirrorPlugins() {
+              const editor = this.editor;
+              return [
+                new Plugin({
+                  filterTransaction(transaction) {
+                    if (!transaction.docChanged || transaction.getMeta('preventUpdate'))
+                      return true;
+                    const length = composerMarkdown(transaction.doc).length;
+                    const tooLong = length > feedbackLimits.text;
+                    setLimitReached(tooLong);
+                    return !tooLong || length < composerMarkdown(editor.state.doc).length;
+                  },
+                }),
+              ];
+            },
+          }),
+        ],
+        content: parseComposerMarkdown(value),
+        editable: !disabled,
+        editorProps: {
+          attributes: {
+            role: 'textbox',
+            'aria-label': 'Your feedback',
+            'aria-multiline': 'true',
+            'aria-required': 'true',
+            class: 'composer-editor feedback-editor message-text',
           },
-          upload: (files) => {
-            if (!actions.current.disabled) actions.current.onUpload(files);
+          handleDOMEvents: {
+            drop(_view, event) {
+              if (!event.dataTransfer?.types.includes('Files')) return false;
+              event.preventDefault();
+              return true;
+            },
           },
-        }),
-        Extension.create({
-          name: 'feedbackLength',
-          addProseMirrorPlugins() {
-            const editor = this.editor;
-            return [
-              new Plugin({
-                filterTransaction(transaction) {
-                  if (!transaction.docChanged || transaction.getMeta('preventUpdate')) return true;
-                  const length = composerMarkdown(transaction.doc).length;
-                  const tooLong = length > feedbackLimits.text;
-                  setLimitReached(tooLong);
-                  return !tooLong || length < composerMarkdown(editor.state.doc).length;
-                },
-              }),
-            ];
-          },
-        }),
-      ],
-      [],
-    );
-    const [initialContent] = useState(() => parseComposerMarkdown(value));
-    const editor = useEditor({
-      extensions,
-      content: initialContent,
-      immediatelyRender: false,
-      editable: !disabled,
-      editorProps: {
-        attributes: {
-          role: 'textbox',
-          'aria-label': 'Your feedback',
-          'aria-multiline': 'true',
-          'aria-required': 'true',
-          class: 'composer-editor feedback-editor message-text',
         },
-        handleDOMEvents: {
-          drop(_view, event) {
-            if (!event.dataTransfer?.types.includes('Files')) return false;
-            event.preventDefault();
-            return true;
-          },
+        onUpdate: ({ editor: current }) => {
+          const text = current.isEmpty ? '' : composerMarkdown(current.state.doc);
+          lastValue.current = text;
+          actions.current.onChange(text);
         },
-      },
-      onUpdate: ({ editor: current }) => {
-        const text = current.isEmpty ? '' : composerMarkdown(current.state.doc);
-        lastValue.current = text;
-        actions.current.onChange(text);
-      },
-    });
+      });
+      setEditor(instance);
+      return () => instance.destroy();
+    }, []);
     useImperativeHandle(
       ref,
       () => ({
@@ -118,7 +119,7 @@ export const FeedbackEditor = forwardRef<FeedbackEditorHandle, FeedbackEditorPro
     }, [editor, disabled, placeholder]);
     return (
       <>
-        <EditorContent editor={editor} />
+        <div ref={host} />
         <EditorFormatting editor={editor} active={!disabled} />
         {limitReached && (
           <p className="feedback-length-error" role="alert">

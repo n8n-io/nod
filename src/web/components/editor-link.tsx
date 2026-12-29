@@ -16,13 +16,24 @@ function linkHref(value: string) {
   );
 }
 
-export function EditorLink({ editor, closePanel }: { editor: Editor; closePanel(): void }) {
+export function EditorLink({
+  editor,
+  held,
+  closePanel,
+}: {
+  editor: Editor;
+  held?: { url: string; apply?: boolean };
+  closePanel(): void;
+}) {
   const id = useId();
-  const [url, setUrl] = useState<string>(() => editor.getAttributes('link').href ?? '');
+  const [url, setUrl] = useState<string>(
+    () => (held?.url || editor.getAttributes('link').href) ?? '',
+  );
   const [linkError, setLinkError] = useState(false);
   const urlInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     urlInput.current?.focus();
+    if (held?.apply) applyLink();
   }, []);
   function applyLink() {
     const href = linkHref(url);

@@ -1,7 +1,7 @@
 import { sessionReady } from './bootstrap';
 import './theme.css';
 import { recordFeedbackError } from './lib/feedback-errors';
-import type { createChatEditor } from './components/composer/editor';
+import type { ChatEditor } from './components/composer/editor';
 import { readChatDraft, writeChatDraft } from './components/composer/draft';
 import { plainContent } from './lib/plain-draft';
 import { sessionStore } from './lib/session';
@@ -65,14 +65,13 @@ function preview(owner: string, state: AppState) {
   const key = `nod.chat-draft.${owner}.${state.threadId}`;
   const saved = readChatDraft(key);
   if (saved?.content || saved?.reply || saved?.attachments.length || saved?.missing.length) return;
-  const content = plainContent(saved?.text ?? '');
-  if (!content) return;
-  return { messages, content, key };
+  if (!plainContent(saved?.text ?? '')) return;
+  return { messages, text: saved?.text ?? '', key };
 }
 
 function openChat(
-  { messages, content, key }: NonNullable<ReturnType<typeof preview>>,
-  makeEditor: typeof createChatEditor,
+  { messages, text, key }: NonNullable<ReturnType<typeof preview>>,
+  Editor: typeof ChatEditor,
 ) {
   const template = document.querySelector<HTMLTemplateElement>('#opening')!;
   const main = document.importNode(template.content, true).querySelector('main')!;
@@ -88,11 +87,11 @@ function openChat(
         : 260;
   main.style.setProperty('--opening-sidebar', sidebar + 'px');
   const conversation = main.querySelector('section')!;
-  for (const { role, text } of messages) {
+  for (const { role, text: message } of messages) {
     const item = document.createElement('article');
     item.dir = 'auto';
     item.className = 'message-' + role;
-    for (const block of text.split(/\n{2,}/)) {
+    for (const block of message.split(/\n{2,}/)) {
       const bold = /^\*\*([^*\n]+)\*\*$/.exec(block);
       const code = /^`([^`\n]+)`$/.exec(block);
       const line = document.createElement(bold ? 'strong' : code ? 'code' : 'p');
@@ -115,7 +114,7 @@ function openChat(
   function toggle() {
     if (editor.isEmpty || files.length) return;
     chat.queued = !chat.queued;
-    editor.setEditable(!chat.queued, false);
+    editor.setEditable(!chat.queued);
     update();
   }
   const actions = {
@@ -126,7 +125,7 @@ function openChat(
     },
     placeholder: () => 'Message Nod…',
   };
-  const editor = makeEditor('Nod', content, actions);
+  const editor = new Editor('Nod', text, actions);
   let timer: number | undefined;
   const save = () => {
     clearTimeout(timer);
@@ -136,8 +135,7 @@ function openChat(
     if (!timer) return;
     clearTimeout(timer);
     timer = undefined;
-    const text = editor.getText();
-    writeChatDraft(key, { text, reply: null, attachments: [], missing: [] });
+    writeChatDraft(key, { text: editor.markdown(), reply: null, attachments: [], missing: [] });
   };
   const unsubscribe = sessionStore.subscribe(hideOpening);
   const chat: OpeningChat = {
@@ -151,27 +149,26 @@ function openChat(
       window.removeEventListener('pagehide', hideOpening);
       window.removeEventListener('popstate', hideOpening);
       window.removeEventListener('hashchange', hideOpening);
-      editor.off('update', update);
-      editor.off('update', save);
-      editor.off('blur', persist);
+      for (const release of released) release();
       persist();
-      if (!editor.isEditable) editor.setEditable(true, false);
+      if (!editor.isEditable) editor.setEditable(true);
       root.inert = false;
       main.remove();
     },
   };
   showOpening(chat);
-  holder.append(editor.view.dom);
-  editor.view.dispatch(editor.state.tr);
+  holder.append(editor.dom);
   root.inert = true;
   document.body.prepend(main);
   conversation.scrollTop = conversation.scrollHeight;
   window.addEventListener('pagehide', hideOpening);
   window.addEventListener('popstate', hideOpening);
   window.addEventListener('hashchange', hideOpening);
-  editor.on('update', update);
-  editor.on('update', save);
-  editor.on('blur', persist);
+  const released = [
+    editor.on('update', update),
+    editor.on('update', save),
+    editor.on('blur', persist),
+  ];
   main.ondragover = (event) => event.preventDefault();
   main.ondrop = (event) => {
     event.preventDefault();
@@ -206,8 +203,7 @@ async function start() {
       if (location.pathname === '/' && sessionStore.initialChat(owner) === state) {
         void import('./workspace').catch(() => {});
         void import('./pages/chat').catch(() => {});
-        if (chat && loaded && !location.search && !location.hash)
-          openChat(chat, loaded.createChatEditor);
+        if (chat && loaded && !location.search && !location.hash) openChat(chat, loaded.ChatEditor);
       }
     }
   } catch (error) {

@@ -77,6 +77,7 @@ class Hold {
   show: (props: Props) => void = () => {};
   press?: { x: number; y: number; timer: ReturnType<typeof setTimeout>; held?: boolean };
   shell!: Shell;
+  off = false;
   detach?: () => void;
 
   constructor(readonly kind: Kind) {}
@@ -101,7 +102,7 @@ class Hold {
 
   accept(name: string, event: SyntheticEvent) {
     const { events, press, shell } = this;
-    if (events && shell.root.disabled) return;
+    if (events && (shell.root.disabled || this.off)) return;
     if (this.kind.opens === 'context') {
       if (name.startsWith('onTouch')) this.touch(name, event as TouchEvent);
       else if (press && name === 'onContextMenu') {
@@ -406,6 +407,10 @@ export function popups<Kit extends object>(source: () => Promise<Kit>) {
       const shell = useContext(Context)!;
       const [hold] = useState(() => new Hold(kind));
       hold.shell = shell;
+      const disabled = !!shell.root.disabled;
+      const [off, setOff] = useState(disabled);
+      useLayoutEffect(() => setOff(disabled), [disabled]);
+      hold.off = off;
       const options: Props = { id: useId() };
       const handlers: Props = {};
       const attributes: Props = {};

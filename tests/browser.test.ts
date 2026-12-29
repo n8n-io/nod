@@ -7925,12 +7925,12 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       renewable.push(artifact);
       let closed = false;
       try {
-        const { createChatEditor } = await import('./src/web/components/composer/editor.ts');
+        const { ChatEditor } = await import('./src/web/components/composer/editor.ts');
         const { showOpening } = await import('./src/web/components/composer/opening.ts');
         for (const key of ['other-owner.thread', 'owner.other-thread', 'owner.thread']) {
           const actions = { submit() {}, upload() {}, placeholder: () => '' };
-          const editor = createChatEditor('Nod', parseComposerMarkdown('Synthetic draft'), actions);
-          const field = editor.view.dom;
+          const editor = new ChatEditor('Nod', 'Synthetic draft', actions);
+          const field = editor.dom;
           const host = document.body.appendChild(document.createElement('div'));
           host.append(field);
           showOpening({ key, editor, actions, files: [], queued: true, close: () => host.remove() });
@@ -7942,7 +7942,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
             assert.equal(sends.length, 1);
             assert.equal(sends.pop().text, 'Synthetic draft');
           } else {
-            assert.equal(editor.isDestroyed, true);
+            assert.equal(editor.destroyed, true);
             assert.equal(sends.length, 0);
           }
           assert.equal(currentText, '');
@@ -8123,7 +8123,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           assert.equal(sends.at(-1).text.trimEnd(), sent);
         }
         const { Editor } = await import('@tiptap/core');
-        const { createComposerExtensions } = await import('./src/web/components/composer/editor.ts');
+        const { createComposerExtensions } = await import('./src/web/components/composer/rich-editor.ts');
         const { composerMarkdown, composerDisplayMarkdown } = await import('./src/web/components/composer/markdown.ts');
         const serializer = new Editor({ extensions: createComposerExtensions({ submit() {}, upload() {} }) });
         const { resolveMentions } = await import('./src/shared/bot-mentions.ts');
@@ -9703,8 +9703,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const attached = () => document.querySelector('.composer')?.textContent.includes(artifact.name);
       const saved = key => JSON.parse(localStorage.getItem(key) ?? 'null')?.text;
       const type = text => act(async () => {
-        field().editor.commands.focus('end');
-        field().editor.commands.insertContent(text);
+        const paragraph = field().querySelector('p');
+        paragraph.textContent += text;
+        window.getSelection().selectAllChildren(paragraph);
+        window.getSelection().collapseToEnd();
+        field().dispatchEvent(new Event('input', { bubbles: true }));
       });
       try {
         await open(undefined);
@@ -12332,7 +12335,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { Editor } = await import('@tiptap/core');
-      const { createComposerExtensions } = await import('./src/web/components/composer/editor.ts');
+      const { createComposerExtensions } = await import('./src/web/components/composer/rich-editor.ts');
       const { composerMarkdown, composerDisplayMarkdown } = await import('./src/web/components/composer/markdown.ts');
       const { resolveMentions } = await import('./src/shared/bot-mentions.ts');
       const { ChatBots } = await import('./src/web/lib/bots.ts');
@@ -12591,8 +12594,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createElement, act, lazy, Suspense } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { Editor } = await import('@tiptap/core');
-      const { EditorContent } = await import('@tiptap/react');
-      const { createComposerExtensions } = await import('./src/web/components/composer/editor.ts');
+      const { ChatEditor } = await import('./src/web/components/composer/editor.ts');
+      const { createComposerExtensions } = await import('./src/web/components/composer/rich-editor.ts');
       const { composerMarkdown, composerDisplayMarkdown } = await import('./src/web/components/composer/markdown.ts');
       const { resolveMentions } = await import('./src/shared/bot-mentions.ts');
       const { ChatBots } = await import('./src/web/lib/bots.ts');
@@ -12611,14 +12614,15 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
         assert.ok(check(), 'Expected condition to settle');
       };
-      const editor = new Editor({
-        extensions: createComposerExtensions({ submit() {}, upload() {} }),
-      });
+      const chat = new ChatEditor('Nod', '', { submit() {}, upload() {}, placeholder: () => '' });
+      await chat.load();
+      const editor = chat.rich;
+      const field = createElement('div', { ref: (node) => node?.append(chat.dom) });
       const LazyMentionPicker = lazy(() =>
         import('./src/web/components/composer/bot-mentions.tsx').then((m) => ({ default: m.MentionPicker })),
       );
       try {
-        await act(async () => root.render(createElement(EditorContent, { editor })));
+        await act(async () => root.render(field));
         await act(async () => {
           editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '@Sc' }] }] });
           editor.commands.focus('end');
@@ -12626,8 +12630,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await act(async () => root.render(createElement(
           ChatBots.Provider,
           { value: bots },
-          createElement(EditorContent, { editor }),
-          createElement(Suspense, { fallback: null }, createElement(LazyMentionPicker, { editor })),
+          field,
+          createElement(Suspense, { fallback: null }, createElement(LazyMentionPicker, { editor: chat })),
         )));
         await settle(() => document.querySelector('[role="listbox"]'));
         const c1Options = [...document.querySelectorAll('[role="listbox"] [role="option"]')];
@@ -12767,7 +12771,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         const pastedMentions = resolveMentions(pastedText, bots);
         assert.deepEqual(pastedMentions.map((m) => m.botId), [scout.id, penny.id]);
 
-        editor.destroy();
+        chat.destroy();
         await act(async () => root.render(null));
 
         const draftKey = 'synthetic-owner.mention-draft-chaos';
