@@ -20,13 +20,8 @@ import type { createIntegrations } from './integrations.ts';
 import type { createLedger } from './ledger.ts';
 import { isLocalFilesAction, type LocalFiles } from './local-files.ts';
 import { validateInstructionRevision } from './owner-instructions.ts';
-import {
-  runningTurnFence,
-  turnStreamedReply,
-  withTurnLock,
-  type ThreadDependencies,
-  type TurnRef,
-} from './thread.ts';
+import { runningTurnFence, turnStreamedReply, withTurnLock, type TurnRef } from './thread.ts';
+import type { ThreadDependencies } from './turn-context.ts';
 import { askedBecause, type createTrust } from './trust.ts';
 
 type ComputerUse = ReturnType<typeof createComputerUse>;

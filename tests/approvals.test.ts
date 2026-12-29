@@ -1496,6 +1496,7 @@ test(
     const db = await import('../src/server/db.ts');
     const { transaction } = await import('../src/server/transaction.ts');
     const thread = await import('../src/server/thread.ts');
+    const { takeQueuedMessages } = await import('../src/server/turn-context.ts');
     const { createPersonalService } = await import('../src/server/personal.ts');
     const { createTasks } = await import('../src/server/tasks.ts');
     const artifacts = (await import('../src/server/artifacts.ts')).localArtifacts;
@@ -4106,7 +4107,7 @@ test(
           const updateMessageId = (await row(update.turnId)).message_id as string;
           await tasks.execute(update, { action: 'reply', ids: [task.id] }, updateMessageId);
           await finish(update.turnId, 'succeeded');
-          const taken = await thread.takeQueuedMessages(
+          const taken = await takeQueuedMessages(
             worker.turnId,
             (await row(worker.turnId)).session_id,
             'web',

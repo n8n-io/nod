@@ -42,7 +42,7 @@ import { createAgentRuntime, webTarget } from '../src/runtime/index.ts';
 import { compactOwnerContext, firstInstruction, ownerContext } from '../src/runtime/prompt.ts';
 import { createPreferencesStore } from '../src/server/preferences.ts';
 import { createCommunication } from '../src/server/communication.ts';
-import type { ThreadDependencies } from '../src/server/thread.ts';
+import type { ThreadDependencies } from '../src/server/turn-context.ts';
 import type {
   Artifact,
   Connection,

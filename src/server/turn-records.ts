@@ -26,7 +26,7 @@ import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames } from '../shared/models.ts';
 import { lockKey } from './locks.ts';
 import { redactSecretText } from './redaction.ts';
-import type { ThreadDependencies } from './thread.ts';
+import type { ThreadDependencies } from './turn-context.ts';
 
 export const rasterTypes = new Set([
   'image/png',

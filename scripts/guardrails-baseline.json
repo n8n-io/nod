@@ -331,7 +331,7 @@
     "src/server/proactivity.ts": 1673,
     "src/server/schedules.ts": 1865,
     "src/server/tasks.ts": 1484,
-    "src/server/thread.ts": 3473,
+    "src/server/thread.ts": 3016,
     "src/server/vault.ts": 1271,
     "src/shared/presentation.ts": 1438,
     "src/web/components/attachment-data.tsx": 1037,

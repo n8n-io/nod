@@ -11,8 +11,8 @@ import {
   withTurnLock,
   type SubmitUserMessageResult,
   type TurnRef,
-  type TurnSource,
 } from './thread.ts';
+import type { TurnSource } from './turn-context.ts';
 import { appConfirmation } from '../ports/agent.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { localTimestamp } from '../shared/date-locale.ts';
