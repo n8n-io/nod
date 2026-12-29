@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
-import { lstat, mkdir, realpath } from 'node:fs/promises';
-import { createHash, randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import {
   composioEmailIdentity,
   composioReconnectableServices,
@@ -8,7 +8,7 @@ import {
   parseComposioProxyOrigin,
 } from '../providers/composio/metadata.ts';
 import { authorizeOpenRouter } from '../providers/pi/authorize.ts';
-import { join, posix, resolve } from 'node:path';
+import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { appConfirmation, type Agent, type RuntimeObservation } from '../ports/agent.ts';
@@ -18,12 +18,7 @@ import {
   modelProviderInfo,
   modelProviderNames,
   modelProviders,
-  modelSource,
-  canReuseWorkCost,
-  repriceUsd,
-  sumWorkUsage,
   type ModelIssue,
-  type ModelSelection,
 } from '../shared/models.ts';
 import type { ProductAnalytics } from '../ports/analytics.ts';
 import { createPostHogAnalytics } from '../providers/posthog/analytics.ts';
@@ -129,6 +124,7 @@ import { createWritingStyleLearning } from './writing-style.ts';
 import { createChatVerification } from './chat-verification.ts';
 import { createAgentReactionService } from './agent-reactions.ts';
 import { browserStepArgs, createApprovalWiring } from './approval-wiring.ts';
+import { createWorkServices } from './work-wiring.ts';
 import { createCommunication, publicText } from './communication.ts';
 import { logFailure } from './failure-log.ts';
 import { createTrust } from './trust.ts';
@@ -183,13 +179,11 @@ import { createActivityLog } from './activity-log.ts';
 import { buildFeedbackReport, type FeedbackReportOptions } from './bug-report.ts';
 import { registerFeedback } from './feedback.ts';
 import { feedbackContext } from './feedback-context.ts';
-import { createPersonalService } from './personal.ts';
 import { createOnboardingSuggestions } from './onboarding-suggestions.ts';
 import { createOnboardingProfile } from './onboarding-profile.ts';
 import { createMemoryLearning, initializeMemoryLearning } from './memory-learning.ts';
 import { createProcedureCurator } from './procedure-curator.ts';
 import { createScheduleIdeas } from './schedule-ideas.ts';
-import { createBotThemes } from './bot-themes.ts';
 import { createMemoryService, importMemoryFile } from './memory.ts';
 import { createMemoryRecall } from './memory-recall.ts';
 import { createLearnedSkills } from './learned-skills.ts';
@@ -199,7 +193,6 @@ import {
   activeThread,
   boss,
   createUserMessageService,
-  enqueueTurn,
   initializeThreads,
   reactToAssistantMessage,
   resumeAfterConnection,
@@ -212,9 +205,6 @@ import {
 } from './thread.ts';
 import type { VaultActivityReason } from '../shared/contracts.ts';
 import { createTriage, getPreferences } from './triage.ts';
-import { createTasks } from './tasks.ts';
-import { createBots } from './bots.ts';
-import { createActivity } from './activity.ts';
 import { checkedKeyStore, createVault, sealedDataExists } from './vault.ts';
 import { createVaultAccess } from './vault-access.ts';
 import { createPayments } from './payments.ts';
@@ -1254,248 +1244,29 @@ async function initializeApplication(
   let retireScheduleConfirmations:
     | ((client: import('pg').PoolClient, id: string, waitForSend: boolean) => Promise<void>)
     | undefined;
-  const personal = createPersonalService({
-    analytics: captureAnalytics,
-    pool,
-    ownerId,
-    scheduler: boss,
-    enqueueTurn,
-    refresh,
-    ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
-    channelPaired: () => channels?.paired() ?? false,
-    firstBrief: {
-      connected: async () =>
-        (await integrations.connectedApps()).some(({ connectionId }) => Boolean(connectionId)),
-      modelReady: () => adapters.model.configured,
-      timeZone: async () => (await getPreferences()).timeZone,
-    },
+  const { personal, tasks, bots, describeModelChoice, activity } = await createWorkServices({
+    options,
+    adapters,
+    captureAnalytics,
+    analytics,
     phoneOffer,
+    memory,
+    learnedSkills,
+    addedSkills,
+    consumers,
+    ledger,
+    admission,
+    workspace,
+    getChannels: () => channels,
+    curator,
+    procedureCurator,
+    closing,
+    getIntegrations: () => integrations,
     retireScheduleConfirmations: (client, id, waitForSend) => {
       if (!retireScheduleConfirmations) throw new Error('Approvals are not ready.');
       return retireScheduleConfirmations(client, id, waitForSend);
     },
-    memory,
-    learnedSkills,
-    addedSkills,
-    models: adapters.models,
-    localFilesAvailable: Boolean(adapters.trash),
-    consumers,
-    stopConsumer: (id) => boss.offWork('scheduled-task', { id, wait: true }),
-    clearBrowser: (id) => adapters.computer.clear(id),
-    taskModels: {
-      list: () => tasks.ownModels(),
-      title: (id, client) => tasks.modelTask(id, client),
-      set: (client, id, model) => tasks.setModel(client ?? pool, id, model, 'agent'),
-    },
-    modelProjection: async (scope, id, model, client) => {
-      const models = adapters.models;
-      if (!models) return null;
-      const usage = await ledger.workUsage(client);
-      const spent =
-        scope === 'schedule'
-          ? usage.schedules[id!]
-          : scope === 'task'
-            ? usage.tasks[id!]
-            : scope === 'schedules'
-              ? sumWorkUsage(usage.lanes.schedule, usage.lanes.background)
-              : usage.lanes.chat;
-      const last30Usd = spent ? spent.agentUsd + spent.otherUsd : 0;
-      if (!spent || last30Usd <= 0) return null;
-      const origin =
-        scope === 'schedule'
-          ? { kind: 'schedule' as const }
-          : scope === 'task'
-            ? ((await tasks.workOf(id!, client)) ?? { kind: 'chat' as const })
-            : { kind: 'chat' as const };
-      const target = models.priceOf(
-        model === 'light'
-          ? (models.light() ?? models.view().selection)
-          : (model ?? models.workModel(origin).selection),
-      );
-      if (!target) return null;
-      const withChoiceUsd = canReuseWorkCost(spent, target.modelId, target.pricing)
-        ? last30Usd
-        : repriceUsd(spent, target.pricing, target.audio);
-      return { last30Usd, withChoiceUsd };
-    },
-    sessionCosts: ledger.sessionCosts,
-    sessionUsage: ledger.sessionUsage,
-    recentTurnUsage: ledger.recentTurnUsage,
-    ...(adapters.models
-      ? {
-          validateModel: (choice: ModelSelection) => adapters.models!.validateChoice(choice),
-          workPricing: (own: ModelSelection | null) => adapters.models!.pricing('schedule', own),
-          modelPaused: (model: ModelSelection | null) =>
-            adapters.models!.paused({ kind: 'schedule', schedule: model }),
-        }
-      : {}),
-    watchable: (connectionIds, client) => integrations.watchable(connectionIds, client),
-    watchState: async (connectionIds) => integrations.watchState(connectionIds),
-  });
-  await personal.initialize({ workers: false });
-  const tasks = createTasks({
-    pool,
-    ownerId,
-    analytics: captureAnalytics,
-    refresh,
-    clearBrowser: (id) => adapters.computer.clear(id),
-    evaluateWakeCheck: async (threadId, taskId, check) => {
-      if (check.kind === 'file_exists') {
-        const taskRoot = resolve(dataRoot, 'workspaces', threadId, 'tasks', taskId);
-        const full = resolve(taskRoot, check.target);
-        if (!full.startsWith(`${taskRoot}/`) && full !== taskRoot) return { changed: false };
-        const realTaskRoot = await realpath(taskRoot).catch(() => taskRoot);
-        const info = await lstat(full).catch(() => null);
-        if (!info || info.isSymbolicLink() || (!info.isFile() && !info.isDirectory())) {
-          return check.baseline === 'absent'
-            ? { changed: false, baseline: 'absent' }
-            : { changed: false, baseline: 'absent' };
-        }
-        const realFull = await realpath(full).catch(() => null);
-        if (!realFull || (!realFull.startsWith(`${realTaskRoot}/`) && realFull !== realTaskRoot))
-          return { changed: false };
-        if (check.baseline === 'present') return { changed: false, baseline: 'present' };
-        return {
-          changed: true,
-          baseline: 'present',
-          summary: `Workspace path ${check.target} is now present.`,
-        };
-      }
-      const response = await safeRemoteFetch(check.target, {
-        method: 'GET',
-        headers: { accept: 'text/plain, text/html, application/json;q=0.9, */*;q=0.5' },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) {
-        const fingerprint = `http:${response.status}`;
-        if (!check.baseline || check.baseline === fingerprint)
-          return { changed: false, baseline: fingerprint };
-        return {
-          changed: true,
-          baseline: fingerprint,
-          summary: `URL returned HTTP ${response.status}.`,
-        };
-      }
-      const reader = response.body?.getReader();
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      const limit = 65_536;
-      if (reader) {
-        try {
-          while (total < limit) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value?.byteLength) {
-              const take = Math.min(value.byteLength, limit - total);
-              chunks.push(take === value.byteLength ? value : value.subarray(0, take));
-              total += take;
-            }
-          }
-        } finally {
-          await reader.cancel().catch(() => {});
-        }
-      }
-      const hash = createHash('sha256');
-      for (const chunk of chunks) hash.update(chunk);
-      const fingerprint = hash.digest('hex');
-      if (!check.baseline) return { changed: false, baseline: fingerprint };
-      if (fingerprint === check.baseline) return { changed: false, baseline: fingerprint };
-      return {
-        changed: true,
-        baseline: fingerprint,
-        summary: `Content at ${check.target} changed.`,
-      };
-    },
-    onTaskDone: (taskId) => {
-      if (options.workers !== false) void procedureCurator.enqueue(taskId);
-    },
-    ...(adapters.models
-      ? { validateModel: (choice: ModelSelection) => adapters.models!.validateChoice(choice) }
-      : {}),
-  });
-  await tasks.initialize();
-  const botThemes = createBotThemes({
-    pool,
-    ownerId,
-    curator,
-    memory: () => memory.load(),
-    limitReached: async () => Boolean(await ledger.reachedLimit()),
-    allowed: () =>
-      adapters.models
-        ? adapters.models.automaticRequestsAllowed({ kind: 'background' }, true)
-        : Promise.resolve(true),
-    signal: closing.signal,
-    run: (work) => analytics.withSystemWork(ownerId, 'bot_themes', work),
-  });
-  const bots = createBots({
-    pool,
-    ownerId,
-    analytics: captureAnalytics,
-    offerThemes: (id) => {
-      void admission.run(() => botThemes.offer(id));
-    },
-    nodModel: () => adapters.models?.view().selection ?? null,
-    clearBrowser: (id) => adapters.computer.clear(id),
-    removeSchedule: (id) => personal.removeSchedule(id),
-    retireWorkspace: async (bot) => {
-      const thread = await pool.query<{ id: string }>(
-        'SELECT id FROM threads WHERE owner_id=$1 AND archived_at IS NULL',
-        [ownerId],
-      );
-      if (thread.rows[0]) await workspace.retireBot?.(thread.rows[0].id, bot);
-    },
-    ...(adapters.models
-      ? { validateModel: (choice: ModelSelection) => adapters.models!.validateChoice(choice) }
-      : {}),
-  });
-  async function describeModelChoice(input: Record<string, unknown>) {
-    const models = adapters.models;
-    if (!models) return undefined;
-    const view = models.view();
-    const scope = String(input.scope ?? 'chat');
-    const id = typeof input.id === 'string' ? input.id : undefined;
-    const choice =
-      input.use === 'light'
-        ? (view.light ?? view.selection)
-        : input.use === 'same'
-          ? scope === 'schedule' || scope === 'task'
-            ? models.workModel(
-                scope === 'task' && id
-                  ? ((await tasks.workOf(id)) ?? { kind: 'chat' })
-                  : { kind: 'schedule' },
-              ).selection
-            : view.selection
-          : { connectionId: String(input.connectionId), modelId: String(input.modelId) };
-    const connection = view.connections.find((item) => item.id === choice?.connectionId);
-    const model = connection?.models.find((item) => item.id === choice?.modelId);
-    if (!connection || !model) return undefined;
-    const work =
-      scope === 'schedule'
-        ? id
-          ? `the schedule "${(await personal.getSchedule(id)).title}"`
-          : 'the schedule being created'
-        : scope === 'task'
-          ? id
-            ? `the task "${await tasks.modelTask(id)}"`
-            : 'the task being started'
-          : {
-              chat: 'when the owner talks to Nod',
-              schedules: 'schedules without their own model and work Nod starts on its own',
-            }[scope];
-    return {
-      service: modelSource(connection),
-      account: connection.label,
-      model: model.name,
-      for: work,
-      ...(input.use === 'light' ? { choice: 'the light model' } : {}),
-      ...(input.use === 'same' ? { choice: 'back to the default' } : {}),
-    };
-  }
-  const activity = createActivity({
-    pool,
-    ownerId,
-    model: () => adapters.models?.current.label,
-    keepAwake: adapters.keepAwake,
+    safeRemoteFetch,
   });
   const observedSource = (catalog: ObservationSource[], id: string) =>
     catalog.find((source) => source.id === id) ??
