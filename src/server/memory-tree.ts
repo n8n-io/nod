@@ -270,11 +270,15 @@ export function archive(
   entry: Entry,
   reason: Reason,
   now: string,
-  by?: string | Entry,
+  by?: Entry,
+  link: 'replace' | 'merge' = 'replace',
 ) {
-  const linked = typeof by === 'object' ? by : undefined;
-  const target = typeof by === 'string' ? by : by && pathOf(by);
-  if (linked) linked.revision ??= randomUUID();
+  const target = by && pathOf(by);
+  const revision = by && (by.revision ??= randomUUID());
+  if (revision && link === 'merge')
+    tree.archive = tree.archive.map((item) =>
+      item.successor === revision ? { ...item, successor: undefined, forgetWith: revision } : item,
+    );
   let archived = now;
   while (tree.archive.some((item) => item.archived === archived && pathOf(item) === pathOf(entry)))
     archived = new Date(Date.parse(archived) + 1).toISOString();
@@ -286,7 +290,7 @@ export function archive(
       archived,
       reason,
       ...(target && target !== pathOf(entry) ? { by: target } : {}),
-      ...(linked ? { successor: linked.revision } : {}),
+      ...(revision && (link === 'merge' ? { forgetWith: revision } : { successor: revision })),
     },
   ];
 }

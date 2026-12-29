@@ -418,7 +418,8 @@ export function createMemoryService(options: {
           (entry) => entry !== current && same(entry.text, note.text),
         );
         const next: Entry = { ...note, origin: 'stated', updated: now, edited: now, sources: [] };
-        if (current) archive(tree, current, 'superseded', now, other ? pathOf(other) : next);
+        if (current)
+          archive(tree, current, 'superseded', now, other ?? next, other ? 'merge' : 'replace');
         if (!other) tree.entries.push(next);
       }
     });
@@ -525,7 +526,11 @@ export function createMemoryService(options: {
       tree.archive = tree.archive
         .filter((entry) => entry !== removed)
         .map((entry) => {
-          if (removed.reason !== 'superseded' || !replacedBy(entry, removed)) return entry;
+          if (
+            (!removed.forgetWith && removed.reason !== 'superseded') ||
+            !replacedBy(entry, removed)
+          )
+            return entry;
           return {
             ...entry,
             by: removed.by ?? input.path,

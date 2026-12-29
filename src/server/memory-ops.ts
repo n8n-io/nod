@@ -135,8 +135,7 @@ export function applyOps(
         !ops.some(
           (other) => other !== op && other.op === 'add' && other.replaces?.includes(previous),
         );
-      if (!single) delete saved.revision;
-      archive(tree, entry, 'superseded', now, single ? saved : target);
+      archive(tree, entry, 'superseded', now, saved, single ? 'replace' : 'merge');
       saved.corrections = [...(saved.corrections ?? []), correction];
       applied.push({ operation: 'archive', path: previous, text: entry.text });
     }

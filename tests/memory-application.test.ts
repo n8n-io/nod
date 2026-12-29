@@ -3307,6 +3307,40 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
     await assert.rejects(service.restore(previous), { statusCode: 409 });
     assert.deepEqual(await service.load(), snapshot);
   };
+  await t.test(
+    'forgetting a merged note deletes both histories but not a reused path',
+    async () => {
+      const service = await corrected();
+      const note = { area: 'preferences', slug: 'calls' } as const;
+      await service.restate([{ ...note, text: 'Prefers calls.' }]);
+      await service.edit((tree) =>
+        applyOps(
+          tree,
+          [{ ...add, replaces: [pathOf(note)] }],
+          [{ id: ids[2], text: add.quote }],
+          when,
+          'stated',
+        ),
+      );
+      const merged = await service.load();
+      assert.deepEqual(
+        merged.archive.map((item) => item.text),
+        [original.text, 'Prefers calls.'],
+      );
+      assert.deepEqual(
+        archiveView(merged).map((item) => item.recovery),
+        ['copy', 'copy'],
+      );
+      await refused(service);
+      await service.restate([{ ...note, text: 'Uses metric units.' }]);
+      await service.archiveNote(pathOf(note));
+      const unrelated = (await service.load()).archive.at(-1)!;
+      await service.forget(current);
+      const after = await service.load();
+      assert.deepEqual(after.entries, [other]);
+      assert.deepEqual(after.archive, [unrelated]);
+    },
+  );
   const edited = await corrected([add], 'inferred');
   await edited.change(current, { confirm: true });
   await edited.change(current, { expires: '2099-01-01' });
