@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, errorMessage } from '../lib/api';
-import { Button } from '../ui/button';
-import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
-import { Field } from '../ui/field';
-import { Input } from '../ui/input';
-import { Notice } from '../ui/notice';
-import Select from '../ui/select';
-import './app-discovery-dialog.css';
+import { api, errorMessage } from '../../lib/api';
+import { Button } from '../../ui/button';
+import {
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '../../ui/dialog';
+import { Field } from '../../ui/field';
+import { Input } from '../../ui/input';
+import { Notice } from '../../ui/notice';
+import Select from '../../ui/select';
+import '../../components/app-discovery-dialog.css';
 
 const authOptions = [
   { value: 'oauth', label: 'Sign in through your browser' },

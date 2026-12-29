@@ -1,42 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { WarningCircleIcon, FilterIcon, ChatCircleIcon, PlusIcon, XIcon } from '../ui/icons';
-import type { Configuration, Connection } from '../../shared/contracts';
-import { SetupNotice } from '../components/setup-notice';
-import { ServiceLogo } from '../components/service-logo';
-import { AppConnectionDialog, type AppSignIn } from '../components/app-connection-dialog';
-import { AppDiscoveryDialog } from '../components/app-discovery-dialog';
-import { ManualMcpDialog } from '../components/manual-mcp-dialog';
-import { IntegrationCard } from '../components/integration-card';
-import Select from '../ui/select';
-import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
-import { Tooltip } from '../ui/tooltip';
-import { PageHeader } from '../components/page-title';
-import { AppAccountManager } from '../components/app-account-manager';
-import { api, ApiError, errorMessage } from '../lib/api';
-import { connectionUrl, openSignInWindow, readSetup } from '../lib/connection-url';
-import { searchApps } from '../lib/app-search';
-import { navigate } from '../lib/navigation';
-import { desktopLinksAvailable, openConnection } from '../lib/desktop';
+import { WarningCircleIcon, FilterIcon, ChatCircleIcon, PlusIcon, XIcon } from '../../ui/icons';
+import type { Configuration, Connection } from '../../../shared/contracts';
+import { SetupNotice } from './setup-notice';
+import { ServiceLogo } from '../../components/service-logo';
+import { AppConnectionDialog, type AppSignIn } from '../../components/app-connection-dialog';
+import { AppDiscoveryDialog } from '../../components/app-discovery-dialog';
+import { ManualMcpDialog } from './manual-mcp-dialog';
+import { IntegrationCard } from '../../components/integration-card';
+import Select from '../../ui/select';
+import { Tabs, TabsList, TabsPanel } from '../../ui/tabs';
+import { Tooltip } from '../../ui/tooltip';
+import { PageHeader } from '../../components/page-title';
+import { AppAccountManager } from '../../components/app-account-manager';
+import { api, ApiError, errorMessage } from '../../lib/api';
+import { connectionUrl, openSignInWindow, readSetup } from '../../lib/connection-url';
+import { searchApps } from '../../lib/app-search';
+import { navigate } from '../../lib/navigation';
+import { desktopLinksAvailable, openConnection } from '../../lib/desktop';
 import {
   connectionGroups,
   connectionIdentity,
   connectionIssue,
   removeConnection,
-} from '../lib/secondary-pages';
-import { usePageData } from '../hooks/use-page-data';
+} from '../../lib/secondary-pages';
+import { usePageData } from '../../hooks/use-page-data';
 import {
   analyticsForCurrentSession,
   appConnectionAnalytics,
   captureAnalytics,
-} from '../lib/analytics';
-import { Button, buttonVariants } from '../ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import { SearchField } from '../ui/search-field';
+} from '../../lib/analytics';
+import { Button, buttonVariants } from '../../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../ui/dialog';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import { SearchField } from '../../ui/search-field';
 import './apps.css';
-import '../components/app-connection-dialog.css';
+import '../../components/app-connection-dialog.css';
 
 function accountLabel(account: Connection) {
   const identity = connectionIdentity(account);

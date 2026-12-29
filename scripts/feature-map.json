@@ -37,8 +37,7 @@
     "apps": {
       "name": "Apps",
       "where": "Sidebar, Apps (/apps): connect and manage apps",
-      "current": ["src/web/pages/apps.tsx", "src/web/pages/apps.css"],
-      "planned": "src/web/features/apps"
+      "current": ["src/web/features/apps"]
     },
     "artifacts": {
       "name": "Artifacts",
@@ -249,7 +248,7 @@
       "name": "Connect an app and use it",
       "feature": "apps",
       "code": [
-        "src/web/pages/apps.tsx",
+        "src/web/features/apps/apps.tsx",
         "src/web/components/app-connection-dialog.tsx",
         "src/web/components/app-account-manager.tsx",
         "src/web/components/app-discovery-dialog.tsx",

@@ -81,10 +81,8 @@ const knownOneUserComponents = [
   'src/web/components/chrome-activity-banner.tsx',
   'src/web/components/computer-notice.tsx',
   'src/web/components/desktop-update-toast.tsx',
-  'src/web/components/manual-mcp-dialog.tsx',
   'src/web/components/meet-nods.tsx',
   'src/web/components/server-access.tsx',
-  'src/web/components/setup-notice.tsx',
   'src/web/components/sidebar.tsx',
   'src/web/components/survey-card.tsx',
 ];

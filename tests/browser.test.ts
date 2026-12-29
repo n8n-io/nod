@@ -11318,7 +11318,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { AccountSettings } = await import('./src/web/features/settings/account-settings.tsx');
-      const { Apps } = await import('./src/web/pages/apps.tsx');
+      const { Apps } = await import('./src/web/features/apps/apps.tsx');
       const { Scheduled } = await import('./src/web/features/scheduled/tasks.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       const { setRequestAccount } = await import('./src/web/lib/api.ts');
@@ -11463,7 +11463,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       window.open = () => ({ closed: false, location: { href: '' }, document: { title: '', body: { textContent: '' } }, close() { this.closed = true; } });
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { Apps } = await import('./src/web/pages/apps.tsx');
+      const { Apps } = await import('./src/web/features/apps/apps.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       const { setRequestAccount } = await import('./src/web/lib/api.ts');
       const { setupLinkHash } = await import('./src/web/lib/connection-url.ts');
