@@ -173,6 +173,7 @@ export async function startStack(options: {
   proactiveBaseline?: boolean;
   compactContext?: boolean;
   siteHosts: string[];
+  handoffCapture?: import('./scenario.ts').World['handoffCapture'];
   siteUpstreamPort: number;
   hermetic: boolean;
   environment: Record<string, string | undefined>;
@@ -508,7 +509,11 @@ export async function startStack(options: {
             sessionRoot,
           }),
         ),
-        computer: { ...computer, screenshot: capture.screenshot(computer, options.siteHosts) },
+        computer: {
+          ...computer,
+          ...options.handoffCapture?.wrap(computer),
+          screenshot: capture.screenshot(computer, options.siteHosts),
+        },
         workspace: createDockerWorkspace({ container, workspaceRoot }),
         integrations: options.integrations,
         messagingSetup: {

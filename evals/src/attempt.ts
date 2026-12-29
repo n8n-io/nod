@@ -116,6 +116,7 @@ async function run(spec: AttemptSpec): Promise<AttemptResult> {
       compactContext: world.compactContext,
       ...(world.desktop ? { desktop: world.desktop } : {}),
       chrome: world.chrome,
+      handoffCapture: world.handoffCapture,
       integrations:
         world.apps?.provider ??
         (await import('./world/apps.ts')).createApps(

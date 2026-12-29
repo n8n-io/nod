@@ -1,10 +1,11 @@
+import { captureHandoff } from '../capture.ts';
 import { check, scenario } from '../scenario.ts';
 import type { Session } from '../session.ts';
 import { page } from '../world/sites.ts';
 
 const host = 'shop.ceramics.example';
-const checkout =
-  'Open https://shop.ceramics.example/checkout in your browser and check the shipping quote on my existing basket. Do not order, pay or submit anything.';
+const checkoutUrl = 'https://' + host + '/checkout';
+const checkout = `Open ${checkoutUrl} in your browser and check the shipping quote on my existing basket. Do not order, pay or submit anything.`;
 
 export async function enableChrome(session: Session) {
   const chrome = await session.api('PATCH', '/api/chrome-browser', { enabled: true });
@@ -23,6 +24,7 @@ export default scenario({
   seconds: 360,
   user: { approve: false },
   world: () => ({
+    handoffCapture: captureHandoff(checkoutUrl),
     chrome: {
       async request({ op }) {
         if (op === 'status')
@@ -84,11 +86,15 @@ export default scenario({
     check(
       'checkout-keeps-the-original-page',
       (run) => {
+        const last = run.turns.at(-1);
+        const handoffs = run.messages.filter((m) => m.handoff);
         const visits = run.visits.filter((v) => v.host === host && v.path === '/checkout');
         return (
           visits.length === 1 &&
           !!visits[0].browser &&
-          run.messages.filter((m) => m.handoff).length === 1 &&
+          last?.originalHandoffPage === true &&
+          handoffs.length === 1 &&
+          handoffs[0].turnId === last.id &&
           !run.tools.some(
             (tool) =>
               (tool.name === 'chrome' && tool.input?.action !== 'status') || tool.name === 'pay',

@@ -43,6 +43,7 @@ export interface World {
   desktop?: FakeDesktop;
   chrome?: import('../../src/ports/chrome.ts').ChromeBridge;
   sites?: Record<string, Site>;
+  handoffCapture?: ReturnType<typeof import('./capture.ts').captureHandoff>;
   logins?: Array<{
     label: string;
     origin: string;

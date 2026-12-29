@@ -93,17 +93,20 @@ function index(run: Run) {
   return rows;
 }
 
+function runtimeProvenance(manifest: RunManifest) {
+  if (!manifest.provenance) throw new Error('Missing provenance for run ' + manifest.label + '.');
+  const { mergedFrom: _labels, ...runtime } = manifest.provenance;
+  if (runtime.missingShards || (manifest.shard && manifest.shard.total > 1))
+    throw new Error('Run ' + manifest.label + ' is missing shards.');
+  return runtime;
+}
+
 function match(before: Run, after: Run, ids: string[]) {
   const a = before.manifest,
     b = after.manifest;
-  for (const field of [
-    'model',
-    'backgroundModel',
-    'judge',
-    'effort',
-    'provenance',
-    'repeat',
-  ] as const)
+  if (!isDeepStrictEqual(runtimeProvenance(a), runtimeProvenance(b)))
+    throw new Error('Different provenance in the two runs.');
+  for (const field of ['model', 'backgroundModel', 'judge', 'effort', 'repeat'] as const)
     if (!isDeepStrictEqual(a[field], b[field]))
       throw new Error('Different ' + field + ' in the two runs.');
   for (const m of [a, b]) {

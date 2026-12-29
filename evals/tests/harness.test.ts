@@ -4925,6 +4925,90 @@ test('local file checks fail a missing move and any change or trash of the owner
   assert.deepEqual(await grade(tidied, ['Downloads/Invoices/draft.pdf']), [true, true]);
 });
 
+test('the checkout handoff must keep the original document in the same browser', async (t) => {
+  const definition = scenarios.find((item) => item.id === 'browser-blocked-routing')!;
+  const world = definition.world({ now: () => 0 });
+  const check = definition
+    .expect(world)
+    .find((item) => item.id === 'checkout-keeps-the-original-page');
+  assert.ok(check?.kind === 'check');
+  const host = 'shop.ceramics.example';
+  const origin = 'https://' + host;
+  const checkout = origin + '/checkout';
+  const browser = 'private-window';
+  let url = checkout;
+  let document: string | undefined = 'private-document';
+  const computer = world.handoffCapture!.wrap(
+    fakeComputer({
+      act: async () => ({ text: 'Blocked', url }),
+      currentPage: async () => ({ origin, url, document }),
+    }),
+  );
+  const sessionRoot = await mkdtemp(join(tmpdir(), 'eval-handoff-'));
+  t.after(() => rm(sessionRoot, { recursive: true, force: true }));
+  const visit = {
+    host,
+    browser: 'shared-profile',
+    method: 'GET',
+    path: '/checkout',
+    query: '',
+    at: 1,
+  };
+  const message = {
+    role: 'assistant',
+    text: 'Please take over.',
+    turn_id: 'turn',
+    created_at: new Date(3),
+    handoff: true,
+  };
+  const gradeHandoff = async (held = browser, handed = held) => {
+    await computer.hold(held, true);
+    const stack = {
+      sessionRoot,
+      observations: [],
+      prompts: [],
+      pool: {
+        query: async (sql: string) => ({
+          rows: sql.includes('FROM messages m')
+            ? [message]
+            : sql.includes('t.handoff_browser_id')
+              ? [{ id: 'turn', status: 'waiting', handoff_browser_id: handed }]
+              : [],
+        }),
+      },
+      request: async () => Response.json({}),
+      exec: async () => ({ exitCode: 0, output: '' }),
+      waiting: () => 'true',
+    } as unknown as Stack;
+    const run = await collect({
+      task: 'Check shipping',
+      stack,
+      world,
+      seconds: 1,
+      visits: url === checkout ? [visit] : [visit, { ...visit, path: '/help', at: 2 }],
+      session: createSession({ stack, user: {}, deadline: Date.now() + 1000 }),
+    });
+    const verdict = await check.check(run);
+    assert.doesNotMatch(
+      JSON.stringify([run, run.transcript(), run.groundTruth(), verdict]),
+      /private-/,
+    );
+    return verdict.pass;
+  };
+  await computer.act(browser, { action: 'open', url });
+  url = origin + '/help?token=private-token';
+  assert.equal(await gradeHandoff(), false);
+  url = checkout;
+  assert.equal(await gradeHandoff(), true);
+  assert.equal(await gradeHandoff('other', browser), false);
+  assert.equal(await gradeHandoff('other'), false);
+  assert.equal(await gradeHandoff(browser, 'other'), false);
+  document = 'replacement';
+  assert.equal(await gradeHandoff(), false);
+  document = undefined;
+  assert.equal(await gradeHandoff(), false);
+});
+
 test('a personal Chrome lookup needs a successful tab read and the reference delivered after it', async () => {
   const definition = scenarios.find((item) => item.id === 'browser-personal-chrome')!;
   const world = definition.world({ now: Date.now });
@@ -6027,6 +6111,13 @@ test('sharding partitions scenarios cleanly and mergeRuns combines shard outputs
     assert.equal(merged.manifest.startedAt, '2026-11-25T01:00:00.000Z');
     assert.equal(merged.summary.regression.passed, 1);
     assert.equal(merged.summary.regression.total, 2);
+    await writeShard('other-s1', 'latest-email', 'pass');
+    await writeShard('other-s2', 'book-dinner', 'fail');
+    const other = await mergeRuns({ root, labels: ['other-s1', 'other-s2'], label: 'other' });
+    const compare = () => costRegression(merged, other, ['book-dinner', 'latest-email']);
+    assert.equal(compare().pairs.length, 2);
+    other.manifest.provenance.browserImage = 'different';
+    assert.throws(compare, /provenance/);
     assert.ok(
       (await readFile(join(root, 'combined', 'report.html'), 'utf8')).includes('book-dinner'),
     );
@@ -6055,6 +6146,10 @@ test('sharding partitions scenarios cleanly and mergeRuns combines shard outputs
     assert.deepEqual(partial.manifest.scenarioIds, ['book-dinner', 'latest-email']);
     assert.deepEqual(partial.summary.coverage.missing, ['book-dinner.1']);
     assert.equal(partial.manifest.provenance.missingShards, '2');
+    assert.throws(
+      () => costRegression(partial, partial, ['book-dinner', 'latest-email']),
+      /missing shards/,
+    );
     const partialGate = await evaluateGate({
       root,
       baselineLabel: 'combined',

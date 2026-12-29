@@ -70,6 +70,7 @@ export interface Run {
     background: boolean;
     waiting_reason?: string | null;
     waiting?: boolean;
+    originalHandoffPage?: boolean;
     proactive?: boolean;
     parentTurnId?: string | null;
     botId?: string;
@@ -470,7 +471,7 @@ export async function collect(options: {
   ).rows.map((row) => ({ id: row.id as string, threadId: row.thread_id as string | null }));
   const turns = (
     await stack.pool.query(
-      `SELECT t.id,t.status,t.source,t.prompt,t.error,t.background,t.waiting_reason,t.parent_turn_id,t.started_at,t.finished_at,to_jsonb(t)->>'bot_id' AS bot_id,${stack.waiting('t')} AS waiting,
+      `SELECT t.id,t.status,t.source,t.prompt,t.error,t.background,t.waiting_reason,t.handoff_browser_id,t.parent_turn_id,t.started_at,t.finished_at,to_jsonb(t)->>'bot_id' AS bot_id,${stack.waiting('t')} AS waiting,
       COALESCE((to_jsonb(t)->>'proactive')::boolean,false) AS proactive,
       (EXISTS (SELECT 1 FROM turn_events e WHERE e.turn_id=t.id AND e.type='agent_start')
         OR EXISTS (SELECT 1 FROM model_usage m WHERE m.turn_id=t.id AND m.owner_id=t.owner_id
@@ -479,8 +480,20 @@ export async function collect(options: {
       FROM turns t ORDER BY t.created_at, t.id`,
     )
   ).rows.map(
-    ({ parent_turn_id, started_at, finished_at, agent_started, prompt, bot_id, ...turn }) => ({
+    ({
+      parent_turn_id,
+      started_at,
+      finished_at,
+      agent_started,
+      prompt,
+      bot_id,
+      handoff_browser_id,
+      ...turn
+    }) => ({
       ...turn,
+      ...(handoff_browser_id && world.handoffCapture
+        ? { originalHandoffPage: world.handoffCapture.matches(handoff_browser_id) }
+        : {}),
       ...(typeof prompt === 'string' && prompt.trim() ? { prompt } : {}),
       ...(parent_turn_id ? { parentTurnId: parent_turn_id as string } : {}),
       ...(bot_id ? { botId: bot_id as string } : {}),
