@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowsOutSimpleIcon, MonitorIcon } from '../ui/icons';
-import { Button } from '../ui/button';
-import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
-import { Notice } from '../ui/notice';
-import { post, errorMessage, apiResponse } from '../lib/api';
-import { formatTime } from '../lib/date-format';
-import type { CurrentBrowser } from '../../shared/contracts';
-import { browserErrorMessage } from '../../shared/browser-errors';
+import { ArrowsOutSimpleIcon, MonitorIcon } from '../../ui/icons';
+import { Button } from '../../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
+import { Notice } from '../../ui/notice';
+import { post, errorMessage, apiResponse } from '../../lib/api';
+import { formatTime } from '../../lib/date-format';
+import type { CurrentBrowser } from '../../../shared/contracts';
+import { browserErrorMessage } from '../../../shared/browser-errors';
 
 export function BrowserScreen({
   data,

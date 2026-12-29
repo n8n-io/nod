@@ -52,8 +52,7 @@
     "browser": {
       "name": "Browser",
       "where": "Workspace browser (/browser): the browser Nod uses, shown to the owner for a sign-in or a step only they can do",
-      "current": ["src/web/pages/browser.tsx", "src/web/pages/browser.css"],
-      "planned": "src/web/features/browser"
+      "current": ["src/web/features/browser"]
     },
     "privacy": {
       "name": "Privacy",
@@ -190,7 +189,7 @@
         "src/web/features/settings/vault-details.tsx",
         "src/web/components/vault-surface.tsx",
         "src/web/components/private-entry.tsx",
-        "src/web/pages/browser.tsx",
+        "src/web/features/browser/browser.tsx",
         "src/server/vault.ts",
         "src/server/vault-access.ts",
         "src/server/vault-use.ts",

@@ -77,7 +77,6 @@ const knownUpwardWebImports = [
 ];
 const knownOneUserComponents = [
   'src/web/components/app-boundary.tsx',
-  'src/web/components/browser-screen.tsx',
   'src/web/components/chrome-activity-banner.tsx',
   'src/web/components/computer-notice.tsx',
   'src/web/components/desktop-update-toast.tsx',

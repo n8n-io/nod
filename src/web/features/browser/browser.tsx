@@ -1,8 +1,8 @@
-import { MonitorIcon } from '../ui/icons';
-import { BrowserScreen } from '../components/browser-screen';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import { useBrowserState } from '../hooks/use-browser-state';
+import { MonitorIcon } from '../../ui/icons';
+import { BrowserScreen } from './browser-screen';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import { useBrowserState } from '../../hooks/use-browser-state';
 import './browser.css';
 
 export function BrowserWindow() {

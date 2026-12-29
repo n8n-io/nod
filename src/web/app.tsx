@@ -58,7 +58,7 @@ const Payment = lazy(() =>
   import('./features/payment/payment').then((m) => ({ default: m.Payment })),
 );
 const BrowserWindow = lazy(() =>
-  import('./pages/browser').then((m) => ({ default: m.BrowserWindow })),
+  import('./features/browser/browser').then((m) => ({ default: m.BrowserWindow })),
 );
 const Privacy = lazy(() => import('./pages/privacy').then((m) => ({ default: m.Privacy })));
 const Onboarding = lazy(() => import('./features/onboarding/entry'));
