@@ -11,7 +11,7 @@ import { authorizeOpenRouter } from '../providers/pi/authorize.ts';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { appConfirmation, type Agent, type RuntimeObservation } from '../ports/agent.ts';
+import { type Agent, type RuntimeObservation } from '../ports/agent.ts';
 import {
   apiKeyConnectionProviders,
   checkEffort,
@@ -28,7 +28,6 @@ import {
   analyticsEnabled,
   analyticsEnvironment,
   createAnalytics,
-  snapshotAnalytics,
   toolEvents,
   type CaptureAnalytics,
 } from './analytics.ts';
@@ -119,17 +118,15 @@ import { createWritingStyleLearning } from './writing-style.ts';
 import { createChatVerification } from './chat-verification.ts';
 import { createAgentReactionService } from './agent-reactions.ts';
 import { createAccountWiring } from './account-wiring.ts';
+import { createTrustWiring } from './trust-wiring.ts';
 import { browserStepArgs, createApprovalWiring } from './approval-wiring.ts';
 import { createWorkServices } from './work-wiring.ts';
 import { createCommunication, publicText } from './communication.ts';
 import { logFailure } from './failure-log.ts';
 import { createTrust } from './trust.ts';
 import { createProactivity } from './proactivity.ts';
-import { connectionSources, createConnectionSources } from './app-reads.ts';
+import { connectionSources } from './app-reads.ts';
 import { lockProactivity } from './locks.ts';
-import { createObservationSources } from './observation-sources.ts';
-import { createTaskObservations } from './task-observations.ts';
-import type { TrustBasis } from './trust-basis.ts';
 import { localArtifacts } from './artifacts.ts';
 import { createChannelWiring } from './channel-wiring.ts';
 import { createChannels } from './channels.ts';
@@ -155,15 +152,8 @@ import { initializeDatabase, pool } from './db.ts';
 import { refresh } from './events.ts';
 import { createIntegrations } from './integrations.ts';
 import { createThreadDependencies } from './thread-dependencies.ts';
-import {
-  createErrorRedactor,
-  createCommandRedactor,
-  createRedactor,
-  createTextRedactor,
-  environmentSecrets,
-} from './redaction.ts';
+import { createErrorRedactor, createCommandRedactor, environmentSecrets } from './redaction.ts';
 import { createLedger } from './ledger.ts';
-import { createActivityLog } from './activity-log.ts';
 import { buildFeedbackReport, type FeedbackReportOptions } from './bug-report.ts';
 import { registerFeedback } from './feedback.ts';
 import { feedbackContext } from './feedback-context.ts';
@@ -179,18 +169,13 @@ import { automaticSpeechVoice, createSpeech } from './speech.ts';
 import {
   activeThread,
   boss,
-  createUserMessageService,
   initializeThreads,
-  reactToAssistantMessage,
   resumeAfterConnection,
-  resumeAfterPayment,
   startThreadWorkers,
   abortTurns,
   sweepTurns,
   turnWorkspaceDir,
-  type TurnRef,
 } from './thread.ts';
-import type { VaultActivityReason } from '../shared/contracts.ts';
 import { createTriage } from './triage.ts';
 import { checkedKeyStore, createVault, sealedDataExists } from './vault.ts';
 import { createVaultAccess } from './vault-access.ts';
@@ -1521,27 +1506,6 @@ async function initializeApplication(
       },
     },
   );
-  async function permitVault(
-    turn: TurnRef,
-    target: {
-      origin: string;
-      kind: 'sign_in';
-      account?: string;
-      itemId?: string;
-    },
-    admit?: (asks: boolean, read?: boolean) => Promise<void>,
-  ): Promise<{ reason: VaultActivityReason; basis?: TrustBasis } | { question: string }> {
-    const access = await vaultAccess.authorize(turn, target, admit);
-    if (access.ok)
-      return { reason: access.reason, ...(access.basis ? { basis: access.basis } : {}) };
-    const result = await approvals.request(turn, 'NOD_vault_allow', access.args, {
-      admit,
-      details: access.details,
-    });
-    if (result && typeof result === 'object' && appConfirmation in result)
-      return { question: result[appConfirmation] };
-    return { reason: 'allowed', basis: { kind: 'approved' } };
-  }
   const trustCurator =
     (adapters.trustModel ?? 'selected') === 'selected'
       ? onboardingCurator
@@ -1550,161 +1514,50 @@ async function initializeApplication(
         : adapters.classificationCurator
           ? ledger.curator(adapters.classificationCurator)
           : curator;
-  trust = createTrust({
-    pool,
-    ownerId,
-    review: async (instructions, input, signal, question, responseSchema) => {
-      if (question) {
-        const values = question.choices.map(({ value }) => JSON.stringify(value)).join(', ');
-        instructions +=
-          question.name === 'retiredReply' || question.name === 'repeatedAction'
-            ? `\nReply with only JSON containing exactly two properties: ${JSON.stringify(question.name)} set to one of ${values}, and "probability" set to a number from 0 to 1 expressing confidence in that label.`
-            : `\nReply with only JSON with one property, ${JSON.stringify(question.name)}. Its value must be one of: ${values}.`;
-      }
-      return trustCurator.configured
-        ? trustCurator.curate(
-            {
-              task: 'review',
-              instructions,
-              input,
-              responseSchema,
-              varies: !question
-                ? 'action'
-                : question.name === 'readOnly'
-                  ? 'action.arguments'
-                  : undefined,
-            },
-            signal,
-          )
-        : undefined;
+  const {
+    permitVault,
+    observations,
+    activityLog,
+    ownerMessageAccepted,
+    userMessages,
+    reactToMessage,
+  } = await createTrustWiring(
+    {
+      adapters,
+      ledger,
+      integrations,
+      secrets,
+      mailCheck,
+      captureAnalytics,
+      communication,
+      vault,
+      computer,
+      approvals,
+      tasks,
+      onboardingSuggestions,
+      getChannels: () => channels,
+      trustCurator,
+      appReads,
+      preparationBlocked,
     },
-    ...(adapters.trustModel === 'decision' && adapters.trustDecisions
-      ? { decisions: ledger.decisions(adapters.trustDecisions) }
-      : {}),
-  });
-  const observations = createObservationSources(
-    [
-      createConnectionSources({
-        recorded: integrations.activitySources,
-        readRecorded: (connectionId, input, signal) =>
-          integrations.readActivity({ connectionId, ...input }, signal),
-        ...appReads,
-      }),
-      createTaskObservations(pool, ownerId, createRedactor(secrets)),
-      ...(adapters.observations ?? []),
-    ],
-    { secrets, check: mailCheck, analytics: captureAnalytics },
+    {
+      trust: (value) => {
+        trust = value;
+      },
+      proactivity: (value) => {
+        proactivity = value;
+      },
+      privateReady: (value) => {
+        privateReady = value;
+      },
+      vaultAccess: (value) => {
+        vaultAccess = value;
+      },
+      payments: (value) => {
+        payments = value;
+      },
+    },
   );
-  proactivity = createProactivity({
-    pool,
-    ownerId,
-    curator: adapters.classificationCurator && ledger.curator(adapters.classificationCurator),
-    analytics: captureAnalytics,
-    modelAvailable: async () =>
-      !(await preparationBlocked(true)) &&
-      (adapters.models
-        ? await adapters.models.automaticRequestsAllowed({ kind: 'background' }, true)
-        : adapters.model.configured),
-    redact: createTextRedactor(secrets),
-    ownerChannel: (client) => channels?.ownerChannel(client) ?? Promise.resolve('web'),
-    sources: (client) => observations.sources(client),
-    read: async (turn, input, signal) => {
-      const source = (await observations.sources()).find(
-        (item) => item.id === input.sourceId && item.readable,
-      );
-      if (!source) throw new Error('This source has no supported activity reader.');
-      const bound = { ...input, revision: source.revision };
-      if (source.tools) {
-        const result = await observations.read(bound, signal);
-        await ledger.action(turn.turnId, 'NOD_read_source', { kind: 'read' });
-        return result;
-      }
-      const verdict = await trust.check(
-        turn,
-        'NOD_read_source',
-        {
-          ...bound,
-          source: source.label,
-          description: source.description,
-          operation: 'Read current records from this registered read-only source.',
-        },
-        signal,
-      );
-      if (verdict.confirm)
-        throw Object.assign(
-          new Error(
-            verdict.reason === 'rule'
-              ? "The owner's rules ask before reading this source, so proactive work skips it."
-              : 'The trust check did not allow this read. Proactive work will try again later.',
-          ),
-          { blocked: verdict.reason === 'rule' },
-        );
-      const result = await observations.read(bound, signal);
-      await ledger.action(turn.turnId, 'NOD_read_source', verdict.basis);
-      return result;
-    },
-  });
-  await proactivity.initialize();
-  privateReady = true;
-  vaultAccess = await createVaultAccess(pool, {
-    ownerId,
-    check: trust.check,
-    refresh,
-  });
-  const activityLog = createActivityLog({
-    bounds: ledger.bounds,
-    within: ledger.within,
-    chunk: ledger.chunk,
-    vault: vaultAccess.within,
-    steps: (turnIds, page) => ledger.steps(turnIds, page),
-    vaultPage: vaultAccess.ascending,
-  });
-  payments = await createPayments(pool, {
-    ownerId,
-    analytics: captureAnalytics,
-    present: (turn, input) =>
-      communication.presentPayment(turn.threadId, input, undefined, turn.turnId),
-    uses: vault.uses,
-    page: (threadId) => computer.currentPage(threadId),
-    destinations: (threadId, fields) => computer.cardDestinations(threadId, fields),
-    capture: (threadId) => computer.checkoutImage(threadId),
-    cards: () => vault.paymentCards(),
-    card: (id, version, client) => vault.paymentCard(id, version, client),
-    fill: (input, signal) => computer.fillCard(input, signal),
-    resume: resumeAfterPayment,
-    record: (turn, entry, client) => vaultAccess.record(turn, entry, client),
-  });
-  const ownerMessageAccepted = () => {
-    const capture = snapshotAnalytics(captureAnalytics);
-    return (channel: string) => {
-      const source = channel.split(':')[0];
-      capture?.({
-        event: 'owner_message_accepted',
-        properties: {
-          channel:
-            source === 'web' || source === 'telegram' || source === 'whatsapp' ? source : 'other',
-        },
-      });
-    };
-  };
-  const submittedMessages = createUserMessageService({
-    confirmAction: approvals.chat,
-    taskReply: tasks.resolveReply,
-    accepted: ownerMessageAccepted,
-  });
-  const userMessages = {
-    ...submittedMessages,
-    submit: (...args: Parameters<typeof submittedMessages.submit>) => {
-      onboardingSuggestions.cancel();
-      return submittedMessages.submit(...args);
-    },
-  };
-  const reactToMessage = (
-    messageId: string,
-    reaction: Parameters<typeof reactToAssistantMessage>[1],
-    wake = adapters.model.configured,
-    replyChannel?: string,
-  ) => reactToAssistantMessage(messageId, reaction, wake, userMessages, replyChannel);
   const services: ApplicationServices = {
     options,
     diagnostics,
