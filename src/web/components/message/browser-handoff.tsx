@@ -16,6 +16,7 @@ import { isPrimaryModifier } from '../../lib/navigation';
 import { BrandMark } from '../brand';
 import { Button } from '../../ui/button';
 import { Loading } from '../../ui/loading';
+import { useDocumentEvent } from '../../hooks/use-window-event';
 import './browser-handoff.css';
 
 const namedKeys = new Set([
@@ -635,17 +636,16 @@ export function BrowserHandoff({
     };
   }, [closed, live, expanded, loading, returning, naturalSize]);
 
-  useEffect(() => {
-    if (closed) return;
-    const onPaste = (event: ClipboardEvent) => {
+  useDocumentEvent(
+    'paste',
+    (event) => {
       const element = screen.current;
       if (!element || document.activeElement !== element) return;
       if (event.defaultPrevented) return;
       paste(event);
-    };
-    document.addEventListener('paste', onPaste);
-    return () => document.removeEventListener('paste', onPaste);
-  }, [closed, live, loading, returning]);
+    },
+    !closed,
+  );
 
   useEffect(() => {
     if (!expanded || closed) return;
