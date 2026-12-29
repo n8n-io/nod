@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Asetusten viimeistely epäonnistui.",
       "setupVerificationFailed": "Asetusten varmistus epäonnistui.",
       "connectProviderBeforeFinishing": "Yhdistä tekoälypalvelu ennen asetusten viimeistelyä.",
-      "connectGmailBeforeFinishing": "Yhdistä Gmail ennen asetusten viimeistelyä."
+      "connectGmailBeforeFinishing": "Yhdistä Gmail ennen asetusten viimeistelyä.",
+      "conversationReset": "Tämä keskustelu on palautettu. Lataa se uudelleen ennen jatkamista.",
+      "cardClosed": "Tämä kortti ei ole enää avoinna.",
+      "optionUnavailable": "Valitse saatavilla oleva vaihtoehto.",
+      "questionClosed": "Tämä kysymys ei ole enää avoinna."
     },
     "bots": {
       "intro": "Hei, olen %s. Etsitään, missä voin olla sinulle hyödyllisin."

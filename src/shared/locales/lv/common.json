@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Neizdevās pabeigt iestatīšanu.",
       "setupVerificationFailed": "Neizdevās pārbaudīt iestatīšanu.",
       "connectProviderBeforeFinishing": "Pirms iestatīšanas pabeigšanas pieslēdziet MI pakalpojumu sniedzēju.",
-      "connectGmailBeforeFinishing": "Pirms iestatīšanas pabeigšanas pieslēdziet Gmail."
+      "connectGmailBeforeFinishing": "Pirms iestatīšanas pabeigšanas pieslēdziet Gmail.",
+      "conversationReset": "Šī saruna ir atjaunota. Pirms turpināšanas to ielādējiet vēlreiz.",
+      "cardClosed": "Šī karte vairs nav atvērta.",
+      "optionUnavailable": "Izvēlieties pieejamu opciju.",
+      "questionClosed": "Šis jautājums vairs nav atvērts."
     },
     "bots": {
       "intro": "Sveiki, es esmu %s. Noskaidrosim, kur es varētu jums būt visnoderīgākais."

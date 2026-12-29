@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Opsætningen kunne ikke fuldføres.",
       "setupVerificationFailed": "Opsætningen kunne ikke verificeres.",
       "connectProviderBeforeFinishing": "Forbind en AI-udbyder, før opsætningen afsluttes.",
-      "connectGmailBeforeFinishing": "Forbind Gmail, før opsætningen afsluttes."
+      "connectGmailBeforeFinishing": "Forbind Gmail, før opsætningen afsluttes.",
+      "conversationReset": "Denne samtale er nulstillet. Indlæs den igen, før du fortsætter.",
+      "cardClosed": "Dette kort er ikke længere åbent.",
+      "optionUnavailable": "Vælg en tilgængelig mulighed.",
+      "questionClosed": "Dette spørgsmål er ikke længere åbent."
     },
     "bots": {
       "intro": "Hej, jeg er %s. Lad os finde ud af, hvor jeg kan være mest nyttig for dig."

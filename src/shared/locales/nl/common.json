@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "De configuratie kon niet worden afgerond.",
       "setupVerificationFailed": "De configuratie kon niet worden geverifieerd.",
       "connectProviderBeforeFinishing": "Koppel een AI-provider voordat u de configuratie afrondt.",
-      "connectGmailBeforeFinishing": "Koppel Gmail voordat u de configuratie afrondt."
+      "connectGmailBeforeFinishing": "Koppel Gmail voordat u de configuratie afrondt.",
+      "conversationReset": "Dit gesprek is gereset. Laad het opnieuw voordat u verdergaat.",
+      "cardClosed": "Deze kaart is niet meer open.",
+      "optionUnavailable": "Kies een beschikbare optie.",
+      "questionClosed": "Deze vraag is niet meer open."
     },
     "bots": {
       "intro": "Hoi, ik ben %s. Laten we uitzoeken waar ik het nuttigst voor je kan zijn."

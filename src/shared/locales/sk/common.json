@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Nastavenie sa nepodarilo dokončiť.",
       "setupVerificationFailed": "Nastavenie sa nepodarilo overiť.",
       "connectProviderBeforeFinishing": "Pred dokončením nastavenia pripojte poskytovateľa AI.",
-      "connectGmailBeforeFinishing": "Pred dokončením nastavenia pripojte Gmail."
+      "connectGmailBeforeFinishing": "Pred dokončením nastavenia pripojte Gmail.",
+      "conversationReset": "Tento rozhovor bol obnovený. Pred pokračovaním ho znova načítajte.",
+      "cardClosed": "Táto karta už nie je otvorená.",
+      "optionUnavailable": "Vyberte dostupnú možnosť.",
+      "questionClosed": "Táto otázka už nie je otvorená."
     },
     "bots": {
       "intro": "Ahoj, som %s. Pozrime sa, kde ti môžem byť najužitočnejší."

@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Seadistamist ei õnnestunud lõpetada.",
       "setupVerificationFailed": "Seadistamist ei õnnestunud kinnitada.",
       "connectProviderBeforeFinishing": "Enne seadistamise lõpetamist ühenda AI teenusepakkuja.",
-      "connectGmailBeforeFinishing": "Enne seadistamise lõpetamist ühenda Gmail."
+      "connectGmailBeforeFinishing": "Enne seadistamise lõpetamist ühenda Gmail.",
+      "conversationReset": "See vestlus on lähtestatud. Lae see enne jätkamist uuesti.",
+      "cardClosed": "See kaart pole enam avatud.",
+      "optionUnavailable": "Vali saadaolev valik.",
+      "questionClosed": "See küsimus pole enam avatud."
     },
     "bots": {
       "intro": "Tere, mina olen %s. Vaatame, kus ma saan sind kõige rohkem aidata."

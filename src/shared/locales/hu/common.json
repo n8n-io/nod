@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "A beállítást nem sikerült befejezni.",
       "setupVerificationFailed": "A beállítást nem sikerült ellenőrizni.",
       "connectProviderBeforeFinishing": "Csatlakoztasson AI-szolgáltatást a beállítás befejezése előtt.",
-      "connectGmailBeforeFinishing": "Csatlakoztassa a Gmailt a beállítás befejezése előtt."
+      "connectGmailBeforeFinishing": "Csatlakoztassa a Gmailt a beállítás befejezése előtt.",
+      "conversationReset": "Ez a beszélgetés vissza lett állítva. A folytatás előtt töltse be újra.",
+      "cardClosed": "Ez a kártya már nem nyitott.",
+      "optionUnavailable": "Válasszon elérhető lehetőséget.",
+      "questionClosed": "Ez a kérdés már nem nyitott."
     },
     "bots": {
       "intro": "Szia, én vagyok %s. Keressük meg, hol lehetek a leghasznosabb Önnek."

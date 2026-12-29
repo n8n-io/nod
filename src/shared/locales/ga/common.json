@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Níor fhéidir an tsuíomh a chríochnú.",
       "setupVerificationFailed": "Níor fhéidir an suiomh a fhíorú.",
       "connectProviderBeforeFinishing": "Ceangail soláthraí AI sula gcríochnaíonn tú an suiomh.",
-      "connectGmailBeforeFinishing": "Ceangail Gmail sula gcríochnaíonn tú an suiomh."
+      "connectGmailBeforeFinishing": "Ceangail Gmail sula gcríochnaíonn tú an suiomh.",
+      "conversationReset": "Aisíodh an comhrá seo. Athluigh é sula leanann tú.",
+      "cardClosed": "Níl an cárta seo oscailte a thuilleadh.",
+      "optionUnavailable": "Roghnaigh rogha atá ar fáil.",
+      "questionClosed": "Níl an cheist seo oscailte a thuilleadh."
     },
     "bots": {
       "intro": "Haigh, is mise %s. Déanamar aimsiú cathain is féidir liom a bheith is tairbheach duit."

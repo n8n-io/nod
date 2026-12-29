@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Não foi possível concluir a configuração.",
       "setupVerificationFailed": "Não foi possível verificar a configuração.",
       "connectProviderBeforeFinishing": "Conecte um fornecedor de IA antes de terminar a configuração.",
-      "connectGmailBeforeFinishing": "Conecte o Gmail antes de terminar a configuração."
+      "connectGmailBeforeFinishing": "Conecte o Gmail antes de terminar a configuração.",
+      "conversationReset": "Esta conversa foi reiniciada. Recarregue-a antes de continuar.",
+      "cardClosed": "Este cartão já não está aberto.",
+      "optionUnavailable": "Escolha uma opção disponível.",
+      "questionClosed": "Esta pergunta já não está aberta."
     },
     "bots": {
       "intro": "Olá, o meu nome é %s. Vamos descobrir onde lhe posso ser mais útil."

@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Setup could not be completed.",
       "setupVerificationFailed": "Could not verify setup.",
       "connectProviderBeforeFinishing": "Connect an AI provider before finishing setup.",
-      "connectGmailBeforeFinishing": "Connect Gmail before finishing setup."
+      "connectGmailBeforeFinishing": "Connect Gmail before finishing setup.",
+      "conversationReset": "This conversation has been reset. Reload it before continuing.",
+      "cardClosed": "This card is no longer open.",
+      "optionUnavailable": "Choose an available option.",
+      "questionClosed": "This question is no longer open."
     },
     "bots": {
       "intro": "Hi, I’m %s. Let’s find where I can be most useful to you."

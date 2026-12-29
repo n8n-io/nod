@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Nepavyko užbaigti konfigūravimo.",
       "setupVerificationFailed": "Nepavyko patikrinti konfigūravimo.",
       "connectProviderBeforeFinishing": "Prieš užbaigdami konfigūravimą prijunkite AI tiekėją.",
-      "connectGmailBeforeFinishing": "Prieš užbaigdami konfigūravimą prijunkite Gmail."
+      "connectGmailBeforeFinishing": "Prieš užbaigdami konfigūravimą prijunkite Gmail.",
+      "conversationReset": "Šis pokalbis buvo atstatytas. Prieš tęsdami jį įkelkite iš naujo.",
+      "cardClosed": "Ši kortelė jau nebėra atidaryta.",
+      "optionUnavailable": "Pasirinkite galimą parinktį.",
+      "questionClosed": "Šis klausimas jau nebėra atidarytas."
     },
     "bots": {
       "intro": "Sveiki, aš %s. Raskime, kur galiu būti jums naudingiausias."

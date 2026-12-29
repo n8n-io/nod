@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Die Einrichtung konnte nicht abgeschlossen werden.",
       "setupVerificationFailed": "Die Einrichtung konnte nicht überprüft werden.",
       "connectProviderBeforeFinishing": "Verbinde vor dem Abschluss der Einrichtung einen KI-Anbieter.",
-      "connectGmailBeforeFinishing": "Verbinde vor dem Abschluss der Einrichtung Gmail."
+      "connectGmailBeforeFinishing": "Verbinde vor dem Abschluss der Einrichtung Gmail.",
+      "conversationReset": "Diese Konversation wurde zurückgesetzt. Laden Sie sie vor dem Fortfahren neu.",
+      "cardClosed": "Diese Karte ist nicht mehr geöffnet.",
+      "optionUnavailable": "Wählen Sie eine verfügbare Option.",
+      "questionClosed": "Diese Frage ist nicht mehr geöffnet."
     },
     "bots": {
       "intro": "Hallo, ich bin %s. Lass uns herausfinden, wo ich dir am nützlichsten sein kann."

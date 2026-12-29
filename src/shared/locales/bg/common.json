@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Настройката не можа да бъде завършена.",
       "setupVerificationFailed": "Не можа да се провери настройката.",
       "connectProviderBeforeFinishing": "Свържете AI доставчик, преди да завършите настройката.",
-      "connectGmailBeforeFinishing": "Свържете Gmail, преди да завършите настройката."
+      "connectGmailBeforeFinishing": "Свържете Gmail, преди да завършите настройката.",
+      "conversationReset": "Този разговор беше нулиран. Заредете го отново, преди да продължите.",
+      "cardClosed": "Тази карта вече не е отворена.",
+      "optionUnavailable": "Изберете налична опция.",
+      "questionClosed": "Този въпрос вече не е отворен."
     },
     "bots": {
       "intro": "Здравейте, аз съм %s. Нека намерим къде мога да съм най-полезен за вас."

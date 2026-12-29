@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Η ρύθμιση δεν ολοκληρώθηκε.",
       "setupVerificationFailed": "Δεν ήταν δυνατή η επαλήθευση της ρύθμισης.",
       "connectProviderBeforeFinishing": "Συνδέστε έναν πάροχο AI πριν ολοκληρώσετε τη ρύθμιση.",
-      "connectGmailBeforeFinishing": "Συνδέστε το Gmail πριν ολοκληρώσετε τη ρύθμιση."
+      "connectGmailBeforeFinishing": "Συνδέστε το Gmail πριν ολοκληρώσετε τη ρύθμιση.",
+      "conversationReset": "Αυτή η συνομιλία έχει επαναφερθεί. Ανανεώστε την πριν συνεχίσετε.",
+      "cardClosed": "Αυτή η κάρτα δεν είναι πλέον ανοιχτή.",
+      "optionUnavailable": "Επιλέξτε διαθέσιμη επιλογή.",
+      "questionClosed": "Αυτή η ερώτηση δεν είναι πλέον ανοιχτή."
     },
     "bots": {
       "intro": "Γεια, είμαι %s. Ας βρούμε πού μπορώ να σας είμαι πιο χρήσιμος."

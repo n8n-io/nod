@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Configurarea nu a putut fi finalizată.",
       "setupVerificationFailed": "Configurarea nu a putut fi verificată.",
       "connectProviderBeforeFinishing": "Conectează un furnizor AI înainte de a finaliza configurarea.",
-      "connectGmailBeforeFinishing": "Conectează Gmail înainte de a finaliza configurarea."
+      "connectGmailBeforeFinishing": "Conectează Gmail înainte de a finaliza configurarea.",
+      "conversationReset": "Această conversație a fost resetată. Reîncarc-o înainte de a continua.",
+      "cardClosed": "Acest card nu mai este deschis.",
+      "optionUnavailable": "Alege o opțiune disponibilă.",
+      "questionClosed": "Această întrebare nu mai este deschisă."
     },
     "bots": {
       "intro": "Bună, sunt %s. Hai să găsim unde pot fi cel mai util pentru tine."

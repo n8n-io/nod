@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Postavljanje se nije moglo dovršiti.",
       "setupVerificationFailed": "Postavljanje se nije moglo provjeriti.",
       "connectProviderBeforeFinishing": "Povežite AI davatelja prije dovršetka postavljanja.",
-      "connectGmailBeforeFinishing": "Povežite Gmail prije dovršetka postavljanja."
+      "connectGmailBeforeFinishing": "Povežite Gmail prije dovršetka postavljanja.",
+      "conversationReset": "Ovaj razgovor je vraćen na početne postavke. Ponovo ga učitajte prije nastavka.",
+      "cardClosed": "Ova kartica više nije otvorena.",
+      "optionUnavailable": "Odaberite dostupnu opciju.",
+      "questionClosed": "Ovo pitanje više nije otvoreno."
     },
     "bots": {
       "intro": "Bok, ja sam %s. Hajde da pronađemo gdje mogu biti najkorisniji vama."

@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "Ma settatx li tiġi kkompletata l-konfigurazzjoni.",
       "setupVerificationFailed": "Ma settatx li tiġi vverifikata l-konfigurazzjoni.",
       "connectProviderBeforeFinishing": "Qiegħed provider tal-AI qabel tlesti l-konfigurazzjoni.",
-      "connectGmailBeforeFinishing": "Qiegħed Gmail qabel tlesti l-konfigurazzjoni."
+      "connectGmailBeforeFinishing": "Qiegħed Gmail qabel tlesti l-konfigurazzjoni.",
+      "conversationReset": "Din il-konversazzjoni ġiet reset. Reloadha qabel tkompli.",
+      "cardClosed": "Din il-karta ma returnedx miftuħa.",
+      "optionUnavailable": "Agħżel għażla li hija disponibbli.",
+      "questionClosed": "Din il-mistoqsija ma returnedx miftuħa."
     },
     "bots": {
       "intro": "Salam, jien %s. Ejja nsibu fejn nista’ nkunu l-aktar utli għalik."

@@ -640,7 +640,11 @@
       "setupCouldNotComplete": "לא ניתן היה להשלים את ההגדרה.",
       "setupVerificationFailed": "לא ניתן היה לאמת את ההגדרה.",
       "connectProviderBeforeFinishing": "חבר ספק בינה מלאכותית לפני סיום ההגדרה.",
-      "connectGmailBeforeFinishing": "חבר את Gmail לפני סיום ההגדרה."
+      "connectGmailBeforeFinishing": "חבר את Gmail לפני סיום ההגדרה.",
+      "conversationReset": "שיחה זו אופסה. טען אותה שוב לפני ההמשך.",
+      "cardClosed": "כרטיס זה כבר אינו פתוח.",
+      "optionUnavailable": "בחר אפשרות זמינה.",
+      "questionClosed": "שאלה זו כבר אינה פתוחה."
     },
     "bots": {
       "intro": "היי, אני %s. בואו נמצא היכן אוכל להיות מועיל לכם ביותר."
