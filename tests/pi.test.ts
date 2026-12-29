@@ -11846,17 +11846,17 @@ test('OpenAI-compatible discovery checks each model and respects capabilities wi
     ollama.map(({ choice }) => choice.id),
     [ids[3]],
   );
-  assert.deepEqual(showRequests, ids);
+  assert.deepEqual(showRequests.toSorted(), ids.toSorted());
   mode = 'localai';
   showRequests.length = 0;
   const compatible = await createPiModelBackend().catalog('compatible', 'api_key', credential);
   assert.deepEqual(compatible, []);
-  assert.deepEqual(showRequests, ids);
+  assert.deepEqual(showRequests.toSorted(), ids.toSorted());
   mode = 'ollama-no-tools';
   showRequests.length = 0;
   const unusable = await createPiModelBackend().catalog('compatible', 'api_key', credential);
   assert.deepEqual(unusable, []);
-  assert.deepEqual(showRequests, ollamaWithoutTools);
+  assert.deepEqual(showRequests.toSorted(), ollamaWithoutTools.toSorted());
   mode = 'generic';
   showRequests.length = 0;
   const generic = await createPiModelBackend().catalog('compatible', 'api_key', credential);

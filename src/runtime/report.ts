@@ -25,7 +25,7 @@ export async function historyPage(
     throw new Error(
       'Reading a history page requires a message ID in around and a nonnegative integer offset.',
     );
-  const { text, id, role } = await original(manage, around);
+  const { text, id, role } = await original(manage, around.toLowerCase());
   const splitsPair = (at: number) => /[\uDC00-\uDFFF]/.test(text.charAt(at));
   if (offset > text.length || splitsPair(offset))
     throw new Error('The history offset is outside the message or splits a character.');

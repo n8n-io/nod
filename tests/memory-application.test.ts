@@ -3427,7 +3427,7 @@ test(
         await assert.rejects(historyPage(manage, { around: id, offset: 8000 }));
         let copy = '';
         for (;;) {
-          const page = await historyPage(manage, { around: id, offset: copy.length });
+          const page = await historyPage(manage, { around: id.toUpperCase(), offset: copy.length });
           assert.equal(page.id, id);
           assert.equal(Buffer.from(page.text).toString('utf8'), page.text);
           copy += page.text;
