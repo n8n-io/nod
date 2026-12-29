@@ -22,14 +22,12 @@ import {
   KeyIcon,
   PlusIcon,
 } from '../ui/icons';
-import { iconSizes, type IconSize } from '../ui/core-icons';
 import type {
   ModelChoice,
   ModelConnection,
   ModelProvider,
   ModelRoute,
   ModelSelection,
-  ModelWorkspace,
   SignInModelProvider,
   WorkUsage,
   WorkUsageResponse,
@@ -44,7 +42,6 @@ import {
   modelProviderNames,
   modelProviders,
   modelSource,
-  openAIRegions,
   usesServerAddress,
   canReuseWorkCost,
   sumWorkUsage,
@@ -89,55 +86,13 @@ import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import { SearchField } from '../ui/search-field';
 import Select from '../ui/select';
+import { ModelProviderLogo } from './model-provider-logo';
+import { ModelKeyHelp } from './model-key-help';
+import { CloudKeyFields } from './model-cloud-key-fields';
 import './models.css';
 
 const listsPrices = (provider: ModelProvider) =>
   provider === 'openrouter' || provider === 'hostinger' || provider === 'bifrost';
-
-const modelProviderLogos: Partial<Record<ModelProvider, string>> = {
-  openai: 'models/openai',
-  anthropic: 'models/anthropic',
-  google: 'models/google',
-  openrouter: 'models/openrouter',
-  hostinger: 'models/hostinger',
-  'amazon-bedrock': 'models/amazon-bedrock',
-  'google-vertex': 'models/google-vertex',
-  azure: 'models/azure',
-  'ant-ling': 'models/ant-ling',
-  baseten: 'models/baseten',
-  cerebras: 'models/cerebras',
-  'cloudflare-workers-ai': 'models/cloudflare',
-  'cloudflare-ai-gateway': 'models/cloudflare',
-  deepseek: 'models/deepseek',
-  fireworks: 'models/fireworks',
-  groq: 'models/groq',
-  huggingface: 'models/huggingface',
-  'kimi-coding': 'models/kimi',
-  meta: 'models/meta',
-  minimax: 'models/minimax',
-  'minimax-cn': 'models/minimax',
-  mistral: 'models/mistral',
-  moonshotai: 'models/moonshot',
-  'moonshotai-cn': 'models/moonshot',
-  nvidia: 'models/nvidia',
-  opencode: 'models/opencode',
-  'opencode-go': 'models/opencode-go',
-  'qwen-token-plan': 'models/qwen',
-  'qwen-token-plan-cn': 'models/qwen',
-  'qwen-token-plan-individual': 'models/qwen',
-  radius: 'models/radius',
-  together: 'models/together',
-  'vercel-ai-gateway': 'models/vercel',
-  xai: 'models/xai',
-  xiaomi: 'models/xiaomi',
-  'xiaomi-token-plan-ams': 'models/xiaomi',
-  'xiaomi-token-plan-cn': 'models/xiaomi',
-  'xiaomi-token-plan-sgp': 'models/xiaomi',
-  zai: 'models/zai',
-  'zai-coding-cn': 'models/zai',
-  bifrost: 'models/bifrost',
-  compatible: 'server',
-};
 
 const modelPrice = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -157,85 +112,6 @@ function offersSignIn(provider: ModelProvider) {
     provider === 'openai' ||
     provider === 'openrouter' ||
     (provider === 'anthropic' && desktopRuntimeAvailable())
-  );
-}
-
-export function ModelProviderLogo({
-  provider,
-  size = 'md',
-}: {
-  provider: ModelProvider;
-  size?: IconSize;
-}) {
-  return (
-    <span
-      className="model-provider-logo"
-      style={{
-        width: iconSizes[size],
-        height: iconSizes[size],
-        maskImage: `url('/logos/${modelProviderLogos[provider] ?? 'server'}.svg')`,
-      }}
-      aria-hidden="true"
-    />
-  );
-}
-
-export function ModelKeyHelp({
-  provider,
-  className = 'model-key-note',
-}: {
-  provider: ModelProvider;
-  className?: string;
-}) {
-  const info = modelProviderInfo[provider];
-  return (
-    <>
-      <p className={className}>
-        <a href={`https://${info.keyUrl}`} target="_blank" rel="noreferrer">
-          Get API key
-        </a>
-        {info.catalog === 'bundled' && ' Access is checked after you select a model.'}
-      </p>
-      {provider === 'google' && (
-        <p className={className}>
-          Gemini 4 Hydrogen and Gemini 3.8 Flash include{' '}
-          <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">
-            limited free access
-          </a>{' '}
-          (with{' '}
-          <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
-            different data-use terms
-          </a>
-          ). Gemini 4 Carbon and Neon require paid API access. Google sign-in and AI app plans are
-          separate from API access.
-        </p>
-      )}
-      {provider === 'cloudflare-workers-ai' && (
-        <p className={className}>
-          Use a token with Workers AI Read and Edit permissions.{' '}
-          <a
-            href="https://developers.cloudflare.com/workers-ai/get-started/rest-api/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Token setup
-          </a>
-        </p>
-      )}
-      {provider === 'cloudflare-ai-gateway' && (
-        <p className={className}>
-          Use a token with AI Gateway Read and Run permissions. Add Read to tokens created from the
-          gateway.{' '}
-          <a
-            href="https://developers.cloudflare.com/ai-gateway/configuration/authentication/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Token setup
-          </a>
-        </p>
-      )}
-    </>
   );
 }
 
@@ -276,187 +152,6 @@ function connectionName(connection: ModelConnection, short = false) {
   return short && connection.label === modelSource(connection)
     ? key
     : `${connection.label} · ${key}`;
-}
-
-export function CloudKeyFields({
-  provider,
-  value,
-  onChange,
-  disabled,
-  workspaces = [],
-  showWorkspace = false,
-}: {
-  provider: ModelProvider;
-  value: KeySettings;
-  onChange(value: KeySettings): void;
-  disabled?: boolean;
-  workspaces?: ModelWorkspace[];
-  showWorkspace?: boolean;
-}) {
-  const [workspaceFallback, setWorkspaceFallback] = useState(false);
-  useEffect(() => setWorkspaceFallback(false), [provider]);
-  useEffect(() => {
-    if (showWorkspace) setWorkspaceFallback(true);
-  }, [showWorkspace, provider]);
-  if (provider === 'openai')
-    return (
-      <Field label="API region" hint="Match the region of your OpenAI API project.">
-        <Select
-          filter="regions"
-          options={Object.entries(openAIRegions).map(([region, label]) => ({
-            value: region,
-            label,
-          }))}
-          value={value.region || 'global'}
-          disabled={disabled}
-          onValueChange={(region) => onChange({ ...value, region })}
-        />
-      </Field>
-    );
-  if (provider === 'anthropic')
-    return showWorkspace || workspaceFallback || workspaces.length > 0 ? (
-      <>
-        {workspaces.length > 0 && (
-          <Field label="Workspace" hint="Choose the workspace Nod should use.">
-            <Select
-              filter="workspaces"
-              options={workspaces.map((workspace) => ({
-                value: workspace.id,
-                label: workspace.name,
-              }))}
-              value={
-                workspaces.some((item) => item.id === value.workspaceId) ? value.workspaceId : ''
-              }
-              placeholder="Choose a workspace"
-              disabled={disabled}
-              onValueChange={(workspaceId) => onChange({ ...value, workspaceId })}
-            />
-          </Field>
-        )}
-        <details className="model-details">
-          <summary>Enter workspace ID manually</summary>
-          <Field
-            label="Workspace ID (optional)"
-            hint="Leave empty to find the workspace automatically."
-          >
-            <Input
-              value={value.workspaceId}
-              maxLength={100}
-              placeholder="wrkspc_…"
-              autoComplete="off"
-              spellCheck={false}
-              disabled={disabled}
-              onChange={(event) => onChange({ ...value, workspaceId: event.target.value })}
-            />
-          </Field>
-        </details>
-      </>
-    ) : null;
-  if (provider === 'amazon-bedrock')
-    return (
-      <Field label="Region">
-        <Input
-          value={value.region}
-          required
-          maxLength={100}
-          placeholder="us-east-1"
-          autoComplete="off"
-          spellCheck={false}
-          autoFocus
-          disabled={disabled}
-          onChange={(event) => onChange({ ...value, region: event.target.value })}
-        />
-      </Field>
-    );
-  if (provider === 'azure') return <AzureKeyFields {...{ value, onChange, disabled }} />;
-  if (provider === 'cloudflare-workers-ai' || provider === 'cloudflare-ai-gateway')
-    return (
-      <>
-        <Field label="Account ID">
-          <Input
-            value={value.accountId}
-            required
-            maxLength={32}
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-            disabled={disabled}
-            onChange={(event) => onChange({ ...value, accountId: event.target.value })}
-          />
-        </Field>
-        {provider === 'cloudflare-ai-gateway' && (
-          <Field label="Gateway ID">
-            <Input
-              value={value.gatewayId}
-              required
-              maxLength={64}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={disabled}
-              onChange={(event) => onChange({ ...value, gatewayId: event.target.value })}
-            />
-          </Field>
-        )}
-      </>
-    );
-  return null;
-}
-
-function AzureKeyFields({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: KeySettings;
-  onChange(value: KeySettings): void;
-  disabled?: boolean;
-}) {
-  const catalog = usePageData<{ models: { id: string; name: string }[] }>('/api/models/azure');
-  const models = catalog.data?.models ?? [];
-  return (
-    <>
-      <Field label="Endpoint">
-        <Input
-          inputMode="url"
-          value={value.url}
-          required
-          maxLength={2000}
-          placeholder="https://your-resource.openai.azure.com"
-          autoComplete="off"
-          spellCheck={false}
-          autoFocus
-          disabled={disabled}
-          onChange={(event) => onChange({ ...value, url: event.target.value })}
-        />
-      </Field>
-      <Field label="Deployment name">
-        <Input
-          value={value.deployment}
-          required
-          maxLength={64}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={disabled}
-          onChange={(event) => {
-            const deployment = event.target.value;
-            const named = models.find((model) => model.id === deployment.trim());
-            onChange({ ...value, deployment, model: named?.id ?? value.model });
-          }}
-        />
-      </Field>
-      <Field label="Model">
-        <Select
-          filter="models"
-          options={models.map((model) => ({ value: model.id, label: model.name }))}
-          value={value.model}
-          placeholder={catalog.error ? 'Models couldn’t load' : 'Choose the model it runs'}
-          required
-          disabled={disabled || !models.length}
-          onValueChange={(model) => onChange({ ...value, model })}
-        />
-      </Field>
-    </>
-  );
 }
 
 type ModelPanel =

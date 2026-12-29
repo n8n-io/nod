@@ -10,7 +10,7 @@ import {
   StopIcon,
 } from '../../ui/icons';
 import { ActionMenuItem, ActionMenuPopup, ActionMenuRadioItem } from '../../ui/action-menu';
-import { ModelProviderLogo } from '../../components/models';
+import { ModelProviderLogo } from '../../components/model-provider-logo';
 import { Button } from '../../ui/button';
 import { SearchField } from '../../ui/search-field';
 
