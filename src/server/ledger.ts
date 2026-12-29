@@ -155,7 +155,6 @@ function reasonOf(basis: TrustBasis | null, said: boolean, whole: boolean | null
 
 const modelKinds: Record<string, string> = {
   review: 'Check',
-  memory: 'Memory',
   task_classification: 'Sorting',
   tasks: 'Planning',
 };
@@ -194,10 +193,16 @@ function presentStep(row: Record<string, any>): TrustStep {
           ? ownerText()('common:usage.claudePlan')
           : ownerText()('common:usage.chatgptPlan')
         : '';
+    const kind =
+      usage.category === 'memory'
+        ? ownerText()('settings:sections.memory')
+        : modelKinds[usage.category];
     return {
       at,
       kind: 'model',
-      title: [modelKinds[usage.category], usage.model || 'Model'].filter(Boolean).join(' · '),
+      title: [kind, usage.model || ownerText()('common:server.activity.kindModel')]
+        .filter(Boolean)
+        .join(' · '),
       ...(input || output || plan
         ? {
             detail: [input || output ? `${tokens(input)} in · ${tokens(output)} out` : '', plan]

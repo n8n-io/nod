@@ -92,6 +92,10 @@ function nativeText(key, params) {
   return globalThis.nodDesktopText?.(key, params) ?? key;
 }
 
+function nativeLanguage() {
+  return globalThis.nodDesktopLanguage?.() ?? 'en';
+}
+
 const certificatesFailure = trustSystemCertificates();
 
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -2772,10 +2776,13 @@ function watchWaiting() {
 }
 
 function runTime(at) {
-  const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
+  const time = new Intl.DateTimeFormat(nativeLanguage(), { timeStyle: 'short' }).format(at);
   return at.toDateString() === new Date().toDateString()
-    ? `at ${time}`
-    : `on ${new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(at)} at ${time}`;
+    ? nativeText('desktop:native.runTimeToday', { time })
+    : nativeText('desktop:native.runTimeDate', {
+        weekday: new Intl.DateTimeFormat(nativeLanguage(), { weekday: 'long' }).format(at),
+        time,
+      });
 }
 
 function workNames(running) {
@@ -2801,18 +2808,31 @@ async function stoppedWork() {
   const work = workNames(current.running);
   const next =
     current.next && current.next.at.getTime() - Date.now() < 86_400_000
-      ? `${current.next.title} won’t run ${runTime(current.next.at)}`
+      ? nativeText('desktop:native.nextRun', {
+          title: current.next.title,
+          when: runTime(current.next.at),
+        })
       : '';
   const channels = current.channels.length
-    ? `${new Intl.ListFormat('en').format(current.channels.map((name) => (name === 'telegram' ? 'Telegram' : 'WhatsApp')))} won’t get replies`
+    ? nativeText('desktop:native.channelsNoReplies', {
+        channels: new Intl.ListFormat(nativeLanguage()).format(
+          current.channels.map((name) => (name === 'telegram' ? 'Telegram' : 'WhatsApp')),
+        ),
+      })
     : '';
   return [
-    work.length ? `Turning off now stops ${new Intl.ListFormat('en').format(work)}.` : '',
+    work.length
+      ? nativeText('desktop:native.stopWork', {
+          work: new Intl.ListFormat(nativeLanguage()).format(work),
+        })
+      : '',
     next && channels
-      ? `${next}, and ${channels}, until you open Nod again.`
-      : next || channels
-        ? `${next || channels} until you open Nod again.`
-        : '',
+      ? nativeText('desktop:native.nextAndChannels', { next, channels })
+      : next
+        ? nativeText('desktop:native.nextOnly', { next })
+        : channels
+          ? nativeText('desktop:native.channelsOnly', { channels })
+          : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -2869,7 +2889,11 @@ async function showKeptOnNotice() {
   const notification = new Notification({
     title: nativeText('desktop:native.stillOn'),
     icon: notificationIcon,
-    body: `Open it or turn it off from the ${process.platform === 'darwin' ? 'menu bar' : 'tray'}.`,
+    body: nativeText('desktop:native.stillOnBody', {
+      location: nativeText(
+        process.platform === 'darwin' ? 'desktop:native.menuBar' : 'desktop:native.tray',
+      ),
+    }),
     silent: !preferences.notificationSound,
   });
   displayedNotifications.add(notification);
@@ -3095,7 +3119,7 @@ async function accountSetupComplete() {
 
 async function reconcileLocalSetup(required = false) {
   if (remoteConnection || !engine || !enginePreferencesReady || quitting)
-    throw new Error('Local setup is unavailable.');
+    throw new Error(nativeText('common:desktop.localSetupUnavailable'));
   const activeEngine = engine;
   const completed = await accountSetupComplete();
   const saved = await settings.get();
@@ -3325,7 +3349,7 @@ function updateMenuLabel() {
   return macInstallerBusy
     ? nativeText('desktop:native.menu.waitingForInstaller')
     : updatePhase === 'downloading' && updateProgress !== undefined
-      ? `Downloading update… ${updateProgress}%`
+      ? `${nativeText('desktop:native.menu.downloadingUpdate')} ${updateProgress}%`
       : {
           checking: nativeText('desktop:native.menu.checkingForUpdates'),
           preparing: nativeText('desktop:native.menu.preparingUpdate'),
@@ -3338,7 +3362,9 @@ function updateMenuLabel() {
 
 function restartMenuLabel() {
   return updates?.ready
-    ? `Restart to update to ${updates.ready.version}…`
+    ? nativeText('desktop:native.menu.restartToUpdateVersion', {
+        version: updates.ready.version,
+      })
     : nativeText('desktop:native.menu.restartToUpdate');
 }
 
@@ -3359,7 +3385,10 @@ function refreshTray() {
     ...(waiting?.next
       ? [
           {
-            label: `Next: ${waiting.next.title.slice(0, 40)} ${runTime(waiting.next.at)}`,
+            label: nativeText('desktop:native.menu.nextRun', {
+              title: waiting.next.title.slice(0, 40),
+              when: runTime(waiting.next.at),
+            }),
             enabled: false,
           },
         ]
@@ -3504,7 +3533,7 @@ async function checkForUpdates(
         if (!updateRestartConfirmed) {
           if (!updatePrompts) return;
           const { response } = await dialog.showMessageBox({
-            message: `Nod ${candidate.version} is ready.`,
+            message: nativeText('desktop:native.versionReady', { version: candidate.version }),
             buttons: [nativeText('desktop:native.restart'), nativeText('desktop:native.later')],
             defaultId: 1,
             cancelId: 1,
@@ -3538,8 +3567,10 @@ async function checkForUpdates(
         if (!updatePrompts) return;
         const { response } = await dialog.showMessageBox({
           type: 'info',
-          message: restarting ? 'Couldn’t restart Nod' : 'Couldn’t update Nod',
-          detail: `${message}\n\nYou can keep using Nod.`,
+          message: nativeText(
+            restarting ? 'desktop:native.restartFailed' : 'desktop:native.updateFailed',
+          ),
+          detail: nativeText('desktop:native.updateFailureDetail', { message }),
           buttons: [
             restarting
               ? nativeText('desktop:native.retryRestart')
@@ -3566,8 +3597,8 @@ async function checkForUpdates(
 async function announcePackageUpdate(candidate) {
   if (updateRequestedManually) {
     const { response } = await dialog.showMessageBox({
-      message: `Nod ${candidate.version} is available.`,
-      detail: `Update Nod from a terminal:\n\n${candidate.command}`,
+      message: nativeText('desktop:native.versionAvailable', { version: candidate.version }),
+      detail: nativeText('desktop:native.packageUpdateDetail', { command: candidate.command }),
       buttons: [nativeText('desktop:native.copyCommand'), nativeText('desktop:native.ok')],
       defaultId: 1,
       cancelId: 1,
@@ -3590,10 +3621,13 @@ async function notifyUpdate(candidate) {
   if (quietTime || !notifications || quitting || focusedEngineWindow()) return 'quiet';
   const notification = new Notification({
     silent: !preferences.notificationSound,
-    title: `Nod ${candidate.version} is ${candidate.command ? 'available' : 'ready'}`,
+    title: nativeText(
+      candidate.command ? 'desktop:native.versionAvailable' : 'desktop:native.versionReady',
+      { version: candidate.version },
+    ),
     icon: notificationIcon,
     body: candidate.command
-      ? `Run ${candidate.command} in a terminal.`
+      ? nativeText('desktop:native.runCommand', { command: candidate.command })
       : nativeText('desktop:native.restartForUpdate'),
   });
   displayedNotifications.add(notification);
@@ -3754,7 +3788,9 @@ async function confirmRestart() {
       ? nativeText('desktop:native.stillWorking')
       : nativeText('desktop:native.checkCurrentWorkFailed'),
     detail: work.length
-      ? `Restarting now stops ${new Intl.ListFormat('en').format(work)}. You can ask Nod to continue afterwards.`
+      ? nativeText('desktop:native.restartStopsWork', {
+          work: new Intl.ListFormat(nativeLanguage()).format(work),
+        })
       : nativeText('desktop:native.restartMayStop'),
     buttons: [nativeText('desktop:native.restartNow'), nativeText('desktop:native.later')],
     defaultId: 1,
@@ -3943,8 +3979,7 @@ async function removeAllData() {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
       message: nativeText('desktop:native.removeAllConfirm'),
-      detail:
-        'This permanently deletes your conversations, unsent drafts, files, memory, saved logins, cards, model and app connections, and settings from this computer. You cannot undo this.\n\nIt also erases your Analytics ID. If you want n8n to delete your usage data or conversation traces, copy your Analytics ID before continuing.\n\nNod stays installed and restarts automatically. You will need to complete setup again.',
+      detail: nativeText('desktop:native.removeAllDetail'),
       buttons,
       defaultId: 1,
       cancelId: 1,
@@ -3991,7 +4026,9 @@ async function finishQuit(complete, failure, update = false) {
       const { response } = await dialog.showMessageBox({
         type: 'warning',
         message: installing ? nativeText('desktop:native.installFailed') : failure,
-        detail: `${detail}\n\n${installing ? 'Nod has stopped. Try the installation again or download Nod.' : 'Try again to finish quitting.'}`,
+        detail: `${detail}\n\n${nativeText(
+          installing ? 'desktop:native.installStopped' : 'desktop:native.quitRetry',
+        )}`,
         buttons: installing
           ? [
               nativeText('desktop:native.retryInstallation'),
@@ -4448,8 +4485,7 @@ async function resetComputer(parent = setupWindow) {
         ? await freshStart()
         : {
             message: nativeText('desktop:native.resetComputerConfirm'),
-            detail:
-              'Nod deletes its private computer and sets up a new one. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod’s browser, including the sites you signed in to. You cannot undo this.\n\nYour conversations, memory, settings and connected apps stay.',
+            detail: nativeText('desktop:native.resetComputerDetail'),
             buttons: [
               nativeText('desktop:native.resetComputer'),
               nativeText('desktop:native.cancel'),
@@ -4601,7 +4637,10 @@ else {
         const { response } = await dialog.showMessageBox({
           message: nativeText('desktop:native.moveApplications'),
           detail: nativeText('desktop:native.applicationsDetail'),
-          buttons: [nativeText('desktop:native.moveToApplications'), 'Not Now'],
+          buttons: [
+            nativeText('desktop:native.moveToApplications'),
+            nativeText('desktop:native.notNow'),
+          ],
           defaultId: 0,
           cancelId: 1,
           noLink: true,
@@ -5030,7 +5069,7 @@ else {
           !startupFeedbackOpen ||
           !['context', 'review', 'send', 'status', 'repair', 'recover'].includes(action)
         )
-          throw new Error('This report action is unavailable.');
+          throw new Error(nativeText('desktop:feedback.errors.action_unavailable'));
         if (action === 'context' && !remoteConnection && !feedbackOpeningObserved) {
           feedbackOpeningObserved = true;
           captureDesktopEvent('independent_feedback_opened', {});
@@ -5132,11 +5171,13 @@ else {
         return publicPreferences();
       });
       ipcMain.handle('nod:setup:get', async (event) => {
-        if (!isEngine(event) || remoteConnection) throw new Error('Local setup is unavailable.');
+        if (!isEngine(event) || remoteConnection)
+          throw new Error(nativeText('common:desktop.localSetupUnavailable'));
         return { preferenceStep: (await settings.get()).onboardingPreferenceStep };
       });
       ipcMain.handle('nod:setup:preferences', async (event) => {
-        if (!isEngine(event) || remoteConnection) throw new Error('Local setup is unavailable.');
+        if (!isEngine(event) || remoteConnection)
+          throw new Error(nativeText('common:desktop.localSetupUnavailable'));
         if ((await settings.get()).onboardingPreferenceStep === 'complete')
           return { preferenceStep: 'complete' };
         const saved = await saveRendererSettings(event, {
@@ -5146,13 +5187,15 @@ else {
         return { preferenceStep: 'complete', launchAtLogin: saved.launchAtLogin };
       });
       ipcMain.handle('nod:setup:reconcile', async (event) => {
-        if (!isEngine(event) || remoteConnection) throw new Error('Local setup is unavailable.');
+        if (!isEngine(event) || remoteConnection)
+          throw new Error(nativeText('common:desktop.localSetupUnavailable'));
         await reconcileLocalSetup(true);
         for (const window of engineWindows) deliverAppLink(window);
       });
       ipcMain.handle('nod:prepare', async (event, options) => {
         if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
-        if (isEngine(event) && remoteConnection) throw new Error('Local setup is unavailable.');
+        if (isEngine(event) && remoteConnection)
+          throw new Error(nativeText('common:desktop.localSetupUnavailable'));
         if (options?.retry === true && !enginePreferencesReady) welcomeTransferError = undefined;
         if (options?.retry === true) pendingFeedback = false;
         await transferWelcome();

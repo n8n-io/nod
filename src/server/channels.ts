@@ -1030,7 +1030,9 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             client,
             { ...identity, sourceId, threadId, sentAt, text: '' },
             () => ({
-              text: `Connect a model service and choose a model in ${appPages['/settings/models']}.`,
+              text: ownerText()('common:server.errors.channelChooseModel', {
+                page: appPages['/settings/models'],
+              }),
             }),
           );
         }, pool);
@@ -2008,7 +2010,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     const recent = (await recentOwners(pool, true))[0]?.provider;
     for (const row of rows) {
       const provider = row.provider ?? recent ?? pairedChannels()[0]?.id ?? '';
-      const name = channelNames[provider] ?? 'your chat app';
+      const name = channelNames[provider] ?? ownerText()('settings:schedules.chatApp');
       const outcome =
         row.state === 'uncertain'
           ? `${name} didn’t confirm that its result arrived`
@@ -2066,7 +2068,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   const activityStatus = (item?: LiveWork) => {
     const site = item?.doing === 'tool' ? item.site : null;
     const tool = item?.doing === 'tool' ? item.tool : null;
-    return [item?.title, item?.step?.trim() || (site && `Using ${site}`) || tool]
+    return [
+      item?.title,
+      item?.step?.trim() || (site && ownerText()('common:liveLine.using', { site })) || tool,
+    ]
       .filter(Boolean)
       .join(': ');
   };

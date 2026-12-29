@@ -13,8 +13,6 @@ const apps: Record<string, string> = {
   SLACK: 'Slack',
   NOTION: 'Notion',
   LINEAR: 'Linear',
-  COMPUTER: 'Computer use',
-  CHROME: 'Your Chrome',
 };
 
 const appName = (code: string) => {
@@ -307,9 +305,9 @@ export function calendarEventTarget(result: unknown, expectedId: string) {
   };
 }
 
-const fieldKeys: Array<[string, string[]]> = [
-  ['To', ['recipient_email', 'to', 'extra_recipients']],
-  ['Cc', ['cc']],
+const fieldKeys: Array<[string, string[], string?]> = [
+  ['To', ['recipient_email', 'to', 'extra_recipients'], 'common:presentation.draftTo'],
+  ['Cc', ['cc'], 'common:presentation.draftCc'],
   ['Bcc', ['bcc']],
   ['Channel', ['channel']],
   ['Subject', ['subject']],
@@ -395,9 +393,9 @@ export function approvalContent(
   )
     return {};
   const input = args as Record<string, unknown>;
-  const fields = fieldKeys.flatMap(([label, keys]) => {
+  const fields = fieldKeys.flatMap(([label, keys, translationKey]) => {
     const value = listed(keys.flatMap((key) => words(input[key])));
-    return value ? [{ label, value }] : [];
+    return value ? [{ label: translationKey ? ownerText()(translationKey) : label, value }] : [];
   });
   if (!fields.length) return {};
   const raw = bodyKeys
@@ -484,7 +482,10 @@ const chromeSteps: Record<string, string> = {
 export function toolTitle(summary: string) {
   if (tools[summary]) return tools[summary];
   const browser = /^browser ([a-z_]+)$/.exec(summary)?.[1];
-  if (browser) return `Nod’s browser: ${browser.replaceAll('_', ' ')}`;
+  if (browser)
+    return ownerText()('common:server.errors.browserNamed', {
+      browser: browser.replaceAll('_', ' '),
+    });
   const chrome = /^chrome ([a-z_]+)$/.exec(summary)?.[1];
   if (chrome) return chromeSteps[chrome] ?? 'Used your Chrome';
   const computer = /^computer ([a-z_]+)$/.exec(summary)?.[1];
@@ -523,8 +524,8 @@ const host = (origin: unknown) => {
 
 const quoted = (text: string) => `“${shorten(text, 80)}”`;
 
-const dollarsOrNone = (value: unknown, label: string) =>
-  value === null ? `no ${label}` : `${label} $${String(value)}`;
+const dollarsOrNone = (value: unknown, label: string, noneKey?: string) =>
+  value === null ? (noneKey ? ownerText()(noneKey) : `no ${label}`) : `${label} $${String(value)}`;
 
 export function objectIds(value: unknown, key = 'id') {
   const ids = new Set<string>();
@@ -553,7 +554,10 @@ export function recordedTitle(action: string) {
 }
 
 export function recordedAction(action: string, target?: string | null) {
-  if (action === 'NOD_browser' && target) return { label: `Nod’s browser: ${target}` };
+  if (action === 'NOD_browser' && target)
+    return {
+      label: ownerText()('common:server.errors.browserNamed', { browser: target }),
+    };
   return { label: recordedTitle(action), ...(target ? { target } : {}) };
 }
 
@@ -597,7 +601,8 @@ export function actionTarget(
     if (action.startsWith('NOD_bot_')) return words(args.name ?? details?.botName)[0];
     if (action === 'NOD_limits_update')
       return [
-        'monthlyUsd' in args && dollarsOrNone(args.monthlyUsd, 'monthly limit'),
+        'monthlyUsd' in args &&
+          dollarsOrNone(args.monthlyUsd, 'monthly limit', 'common:usage.noMonthlyLimit'),
         'taskUsd' in args && dollarsOrNone(args.taskUsd, 'task check-in'),
       ]
         .filter(Boolean)
