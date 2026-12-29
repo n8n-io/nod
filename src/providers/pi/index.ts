@@ -835,7 +835,8 @@ export function createPiAgent(options: {
           return result;
         const saved = await output.save(
           result.content,
-          result.content.every((part) => part.type === 'text') &&
+          !input.restricted &&
+            result.content.every((part) => part.type === 'text') &&
             input.workspace.available?.() !== false
             ? Math.floor(budget.toolOutput.savedTextPreviewCharacters / toolCallCount)
             : previewCharacters,

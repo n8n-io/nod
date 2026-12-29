@@ -467,21 +467,18 @@ function taskLedger(tasks: NonNullable<RuntimeContext['tasks']>, compact: boolea
   const now = Date.now();
   const week = now - 7 * 86_400_000;
   const day = now - 86_400_000;
-  const active = tasks.filter((task) => !task.closedAt && task.status !== 'failed');
-  const recentFailed = tasks
-    .filter(
-      (task) => !task.closedAt && task.status === 'failed' && Date.parse(task.updatedAt) >= day,
-    )
+  const open = tasks.filter((task) => !task.closedAt);
+  const active = open.filter((task) => task.status !== 'failed');
+  const recentFailed = open
+    .filter((task) => task.status === 'failed' && Date.parse(task.updatedAt) >= day)
     .slice(0, 3);
   const recentClosed = tasks
     .filter((task) => task.closedAt && Date.parse(task.closedAt) >= week)
     .slice(0, 10);
   if (compact) {
-    const items = [
-      ...active.slice(0, 6),
-      ...recentFailed.slice(0, 1),
-      ...recentClosed.slice(0, 2),
-    ].map((task) => ({
+    const shownOpen = [...active.slice(0, 6), ...recentFailed.slice(0, 1)];
+    const partial = shownOpen.length < open.length;
+    const items = [...shownOpen, ...recentClosed.slice(0, 2)].map((task) => ({
       id: task.id,
       title: task.title.slice(0, 96),
       status: task.status,
@@ -490,8 +487,8 @@ function taskLedger(tasks: NonNullable<RuntimeContext['tasks']>, compact: boolea
       ...(task.question ? { question: task.question.slice(0, 100) } : {}),
       ...(task.closedAt ? { closedAt: task.closedAt } : {}),
     }));
-    return items.length
-      ? untrustedBlock('task ledger', JSON.stringify({ items, partial: active.length > 6 }))
+    return items.length || partial
+      ? untrustedBlock('task ledger', JSON.stringify({ items, partial }))
       : [];
   }
   const entries = [...active, ...recentFailed, ...recentClosed].map((task) => ({

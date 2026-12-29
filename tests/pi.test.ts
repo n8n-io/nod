@@ -835,7 +835,18 @@ test('small Pi sessions save full output and keep nested results available to sc
   const directory = await mkdtemp(join(tmpdir(), 'nod-small-output-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const { untrustedBlock } = await import('../src/shared/untrusted.ts');
-  const full = untrustedBlock('fixture_external', 'Synthetic output nívél π 🙂\n'.repeat(2000));
+  const line = 'Synthetic output nívél π 🙂\n';
+  const full = untrustedBlock(
+    'fixture_external',
+    `${line.repeat(10)}Due Friday. ${line.repeat(2000)}Due Monday. ${line.repeat(14)}`,
+  );
+  const source: AgentSessionOptions['tools'][number] = {
+    name: 'fixture_external',
+    description: 'Read synthetic external data.',
+    parameters: { type: 'object', properties: {} },
+    deferred: { namespace: 'fixture', description: 'Synthetic external tools.' },
+    execute: async () => ({ content: [{ type: 'text', text: full }] }),
+  };
   let captured: Parameters<typeof createAgentSession>[0];
   let effects = 0;
   const guarded: string[] = [];
@@ -858,13 +869,7 @@ test('small Pi sessions save full output and keep nested results available to sc
       return run();
     },
     tools: [
-      {
-        name: 'fixture_external',
-        description: 'Read synthetic external data.',
-        parameters: { type: 'object', properties: {} },
-        deferred: { namespace: 'fixture', description: 'Synthetic external tools.' },
-        execute: async () => ({ content: [{ type: 'text', text: full }] }),
-      },
+      source,
       {
         name: 'share_file',
         description: 'Publish a synthetic file.',
@@ -934,6 +939,24 @@ test('small Pi sessions save full output and keep nested results available to sc
   assert.equal(command.exitCode, 4);
   assert.match(command.commandOutput!, /synthetic-line-00600\nsynthetic-last-line/);
   await session.dispose();
+
+  const restricted = await agent.open({
+    ...fakeExecution(randomUUID()),
+    systemPrompt: 'Synthetic fixture',
+    workspace,
+    runTool: async (_name, _params, run) => run(),
+    restricted: true,
+    tools: [source],
+    shouldStop: () => false,
+    onEvent: () => {},
+  });
+  const readSource = captured!.customTools!.find((tool) => tool.name === source.name)!;
+  const evidence = await run(readSource, 'direct');
+  const inline = evidence.content.find((part) => part.type === 'text')!.text;
+  assert.ok(inline.length < full.length);
+  assert.match(inline, /Due Friday/);
+  assert.match(inline, /Due Monday/);
+  await restricted.dispose();
 });
 
 test('an oversized result keeps an inline preview while the workspace is unavailable', async () => {
@@ -6317,6 +6340,15 @@ test('the task ledger reaches the model inside one untrusted block', async () =>
   assert.match(brief, /latest/);
   assert.match(brief, /"partial":true/);
   assert.doesNotMatch(brief, /long-private-result|other-bot|work-6/);
+  const failed = { ...task, waitingFor: [], id: 'failed-1', status: 'failed' as const };
+  assert.match(ledger([failed], true), /"partial":false/);
+  const failures = ledger([failed, { ...failed, id: 'failed-2' }], true);
+  assert.match(failures, /failed-1/);
+  assert.doesNotMatch(failures, /failed-2/);
+  assert.match(failures, /"partial":true/);
+  const old = ledger([{ ...failed, updatedAt: new Date(0).toISOString() }], true);
+  assert.match(old, /"partial":true/);
+  assert.doesNotMatch(old, /failed-1/);
 });
 
 test('dev turn traces replay the system prompt and tools once and scrub secret fields', async () => {
