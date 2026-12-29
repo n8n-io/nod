@@ -233,17 +233,19 @@ export class IntegrationConnectionError extends Error {
     readonly code?: IntegrationConnectionCode,
   ) {
     super(
-      code
-        ? `The connection service refused this request: ${code}.`
-        : reason === 'authorization' || reason === 'permission'
-          ? 'The connection service could not authorize this request. Try connecting again, and contact support if it keeps failing.'
-          : reason === 'rate_limit'
-            ? 'The connection service is receiving too many requests. Wait a moment, then try connecting again.'
-            : reason === 'timeout'
-              ? 'The connection service took too long to respond. Try connecting again.'
-              : reason === 'invalid_request'
-                ? 'The connection service rejected this request. Try connecting again, and contact support if it keeps failing.'
-                : 'The connection service could not complete the connection. Try connecting again shortly.',
+      code?.startsWith('provider_')
+        ? `The connection service reported an upstream provider failure: ${code}.`
+        : code
+          ? `The connection service refused this request: ${code}.`
+          : reason === 'authorization' || reason === 'permission'
+            ? 'The connection service could not authorize this request. Try connecting again, and contact support if it keeps failing.'
+            : reason === 'rate_limit'
+              ? 'The connection service is receiving too many requests. Wait a moment, then try connecting again.'
+              : reason === 'timeout'
+                ? 'The connection service took too long to respond. Try connecting again.'
+                : reason === 'invalid_request'
+                  ? 'The connection service rejected this request. Try connecting again, and contact support if it keeps failing.'
+                  : 'The connection service could not complete the connection. Try connecting again shortly.',
     );
     if (status !== undefined) this.message += ` HTTP ${status}.`;
     this.statusCode =
@@ -350,7 +352,19 @@ export interface ActivityReader {
   changeToken?(accountId: string, signal: AbortSignal): Promise<string>;
   identity?(accountId: string, email: string | null): string;
 }
+export type IntegrationObservation = {
+  event: 'app_response' | 'app_failure';
+  phase: 'session' | 'search' | 'schema' | 'execute' | 'cleanup' | 'account' | 'upload' | 'other';
+  source?: 'connection_service' | 'upstream_provider' | 'tool_result' | 'transport' | 'unknown';
+  status?: number;
+  code?: IntegrationConnectionCode;
+  limit?: number;
+  remaining?: number;
+  windowSeconds?: number;
+  retryAfterSeconds?: number;
+};
 export interface IntegrationProvider {
+  observeRequests?(record: (observation: IntegrationObservation) => void): void;
   id: string;
   configured: boolean;
   configurationId?: string;

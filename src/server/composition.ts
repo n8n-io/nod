@@ -472,6 +472,7 @@ function lazyComposio(
   proxyOptions: Parameters<typeof import('../providers/composio/proxy.ts').createComposioProxy>[0],
 ) {
   parseComposioProxyOrigin(proxyOptions.url);
+  let observe: typeof proxyOptions.record;
   let loaded:
     | {
         proxy: ReturnType<typeof import('../providers/composio/proxy.ts').createComposioProxy>;
@@ -485,7 +486,10 @@ function lazyComposio(
       import('../providers/composio/integrations.ts'),
     ])
       .then(([proxyModule, integrationsModule]) => {
-        const proxy = proxyModule.createComposioProxy(proxyOptions);
+        const proxy = proxyModule.createComposioProxy({
+          ...proxyOptions,
+          record: (event) => observe?.(event),
+        });
         const provider = integrationsModule.createComposioProvider({ proxy });
         loaded = { proxy, provider };
         return loaded;
@@ -521,6 +525,9 @@ function lazyComposio(
     },
     ownsConnectionUrl: (url) =>
       loaded?.provider.ownsConnectionUrl?.(url) ?? proxyOptions.browser?.owns(url) ?? false,
+    observeRequests: (record) => {
+      observe = record;
+    },
     connectionBackoff: () => loaded?.provider.connectionBackoff?.(),
     unavailable: () => load().then(({ provider }) => provider.unavailable!()),
     renew: () => load().then(({ provider }) => provider.renew!()),
@@ -1729,7 +1736,9 @@ async function initializeApplication(
     if (isQuietTime(prefs)) return 'it is quiet hours';
     return preparationBlocked();
   };
+  adapters.integrations.observeRequests?.((data) => diagnostics.log?.record('activity', data));
   const integrations = await createIntegrations(pool, {
+    recordRequest: (data) => diagnostics.log?.record('activity', data),
     localFiles,
     mailCheck: async (...args) => {
       const pause = await preparationPause();
@@ -3137,7 +3146,10 @@ async function initializeApplication(
       localFiles: localFiles.available,
       computerUse: computerUse.available,
       chromeBrowser: chromeBrowser.available,
-      endTurn: (turnId) => chromeBrowser.endTurn(turnId),
+      endTurn: (turnId) => {
+        integrations.endTurn(turnId);
+        chromeBrowser.endTurn(turnId);
+      },
       integration: async (turn, action, args, options) => {
         if (action === 'CONNECTED_HTTP') args = structuredClone(args);
         if (isChromeAction(action)) {
@@ -3222,9 +3234,9 @@ async function initializeApplication(
           requireSchema: boolean,
         ) => {
           if (action === 'SEARCH_TOOLS') return true;
-          const schema = integrations.toolSchema(action);
-          if (requireSchema && (!schema || Object.keys(schema).length === 0)) return false;
           try {
+            const schema = await integrations.toolSchema(action, input.connectionId);
+            if (requireSchema && (!schema || Object.keys(schema).length === 0)) return false;
             return await trust.readOnly(action, input, schema ?? {}, signal);
           } catch (error) {
             if (signal.aborted) throw error;
@@ -3236,8 +3248,9 @@ async function initializeApplication(
           action !== 'CONNECTED_HTTP' &&
           action !== 'CONNECTED_MCP_CALL' &&
           action !== 'CONNECTED_CLI';
-        const composioPaused = () =>
-          isComposioAction && Boolean(adapters.integrations.connectionBackoff?.());
+        const cooldown = () =>
+          isComposioAction ? adapters.integrations.connectionBackoff?.() : undefined;
+        const composioPaused = () => (cooldown()?.until ?? 0) > Date.now();
         const turnAlreadyCommitted = async () =>
           turnStreamedReply(turn.turnId) || (await turnStartedSideEffect(turn.turnId));
         const scheduledRunActed = () => turnStartedSideEffect(turn.turnId, false);
@@ -3258,6 +3271,38 @@ async function initializeApplication(
               work,
             );
           } catch (error) {
+            const retryRecord = (
+              result: 'unsafe' | 'too_long' | 'waiting' | 'paused' | 'dispatch',
+              waitMs = 0,
+            ) => {
+              const pause = cooldown();
+              diagnostics.log?.record('activity', {
+                event: 'scheduled_app_retry',
+                result,
+                waitMs,
+                cooldownMs: Math.min(1_800_000, Math.max(0, (pause?.until ?? 0) - Date.now())),
+                code: connectionCode(Object(error).code) ?? connectionCode(pause?.code),
+                status: pause?.status === 429 || pause?.status === 503 ? pause.status : undefined,
+              });
+            };
+            const waitForRetry = async () => {
+              const remaining = Math.max(0, (cooldown()?.until ?? 0) - Date.now());
+              const waitMs =
+                remaining +
+                (adapters.scheduledReadRetryDelayMs?.() ??
+                  (remaining
+                    ? Math.floor(Math.random() * 2_000)
+                    : randomScheduledReadRetryDelayMs()));
+              if (waitMs > 90_000) {
+                retryRecord('too_long');
+                return false;
+              }
+              retryRecord('waiting', waitMs);
+              await awaitScheduledReadRetry(waitMs, options.signal);
+              if (!composioPaused()) return true;
+              retryRecord('paused');
+              return false;
+            };
             if (scheduled && work === 'action' && sendsEmail(action)) {
               if (options.signal?.aborted) throw error;
               const emailFailure = (cause: unknown) =>
@@ -3267,12 +3312,11 @@ async function initializeApplication(
                   transientAppFailure(cause) ? 'later' : 'correct',
                 );
               const fenceToken = runningTurnFence(turn.turnId);
-              if (!emailNotSent(error) || !transientAppFailure(error) || fenceToken === undefined)
+              if (!emailNotSent(error) || !transientAppFailure(error) || fenceToken === undefined) {
+                retryRecord('unsafe');
                 throw emailFailure(error);
-              await awaitScheduledReadRetry(
-                adapters.scheduledReadRetryDelayMs?.() ?? randomScheduledReadRetryDelayMs(),
-                options.signal,
-              );
+              }
+              if (!(await waitForRetry())) throw emailFailure(error);
               try {
                 return await integrations.execute(
                   ownerId,
@@ -3281,13 +3325,14 @@ async function initializeApplication(
                   turn,
                   options.signal,
                   binding,
-                  'read',
+                  'action',
                   false,
                   () =>
                     withTurnLock(
                       { turnId: turn.turnId, signal: options.signal, fenceToken },
                       async (client) => {
                         await validate?.(client);
+                        retryRecord('dispatch');
                       },
                     ),
                 );
@@ -3344,22 +3389,19 @@ async function initializeApplication(
             const failure = scheduledRead ? transientAppFailure(error) : undefined;
             if (!failure)
               throw scheduledRead && !options.signal?.aborted ? readFailure(error) : error;
-            const paused = () => !failure.coded && composioPaused();
             if (
-              paused() ||
               hasWorkspaceFiles(input) ||
               (await scheduledRunActed()) ||
               !(await confirmReadRetryIsReadOnly(input, options.signal, !failure.coded))
-            )
+            ) {
+              retryRecord('unsafe');
               throw readFailure(error);
-            await awaitScheduledReadRetry(
-              adapters.scheduledReadRetryDelayMs?.() ?? randomScheduledReadRetryDelayMs(),
-              options.signal,
-            );
+            }
+            if (!(await waitForRetry())) throw readFailure(error);
             const scheduledFence = runningTurnFence(turn.turnId);
             let retryStopped: ScheduledAppReadError | undefined;
             const verifyBeforeScheduledRetry = async () => {
-              if (scheduledFence === undefined || paused()) {
+              if (scheduledFence === undefined || composioPaused()) {
                 retryStopped = readFailure(error);
                 throw retryStopped;
               }
@@ -3382,9 +3424,12 @@ async function initializeApplication(
                 turn,
                 options.signal,
                 binding,
-                'read',
+                'background',
                 false,
-                verifyBeforeScheduledRetry,
+                async () => {
+                  await verifyBeforeScheduledRetry();
+                  retryRecord('dispatch');
+                },
               );
             } catch (retried) {
               if (retryStopped) throw retryStopped;
@@ -3416,7 +3461,7 @@ async function initializeApplication(
           });
         }
         await integrations
-          .assertOffered(ownerId, action, options.signal)
+          .assertOffered(ownerId, action, options.signal, readWork, turn, args.connectionId)
           .catch((error: Error & { notRun?: boolean }) => {
             if (!scheduled || !error.notRun) throw error;
             const reason = safeIntegrationFailure(error, 2_000);

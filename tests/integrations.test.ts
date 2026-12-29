@@ -57,6 +57,7 @@ import {
   scheduledReadRetryDelayMinMs,
   type IntegrationFile,
   type IntegrationProvider,
+  type IntegrationObservation,
   type IntegrationService,
   type IntegrationSession,
 } from '../src/ports/integrations.ts';
@@ -5934,6 +5935,7 @@ async function appsFixture(
     Pick<
       Parameters<typeof createIntegrations>[1],
       | 'browserAccounts'
+      | 'recordRequest'
       | 'wake'
       | 'readWorkspaceFile'
       | 'writingStyle'
@@ -6073,6 +6075,212 @@ async function appsFixture(
     restart,
   };
 }
+
+test(
+  'managed sessions follow the turn and exact account, retire on failure and never replay a call',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t);
+    const first = await f.connect('gmail');
+    const other = await f.connect('gmail');
+    const turn = { threadId: randomUUID(), turnId: randomUUID() };
+    const next = { ...turn, turnId: randomUUID() };
+    const calls: string[] = [];
+    let created = 0;
+    let fail = false;
+    f.provider.createSession = async (_owner, accounts) => {
+      const id = 'session-' + ++created;
+      return {
+        ...f.session,
+        id,
+        execute: async (_action, _args, account) => {
+          assert.deepEqual(accounts.gmail, [account]);
+          calls.push(id);
+          if (fail) throw new Error('Synthetic interrupted request');
+          return { ok: true };
+        },
+      };
+    };
+    const read = (account = first, ref = turn) =>
+      f.service.execute(
+        'local-development',
+        'GMAIL_FETCH_EMAILS',
+        { connectionId: account.connectionId },
+        ref,
+      );
+    await read();
+    await read(other);
+    await read();
+    await read(first, next);
+    assert.deepEqual(calls, ['session-1', 'session-2', 'session-1', 'session-3']);
+    fail = true;
+    await assert.rejects(read(), /Synthetic interrupted/);
+    assert.equal(calls.length, 5);
+    assert.ok(f.removed.includes('session-1'));
+    fail = false;
+    await read();
+    assert.equal(calls.at(-1), 'session-4');
+    await f.pool.query('UPDATE app_connections SET watch_revision=watch_revision+1 WHERE id=$1', [
+      first.connectionId,
+    ]);
+    await read();
+    assert.equal(calls.at(-1), 'session-5');
+    f.service.endTurn(turn.turnId);
+    assert.ok(!f.removed.includes('session-3'));
+    f.service.endTurn(next.turnId);
+    assert.deepEqual(f.removed.filter((id) => id.startsWith('session-')).sort(), [
+      'session-1',
+      'session-2',
+      'session-3',
+      'session-4',
+      'session-5',
+    ]);
+  },
+);
+
+test(
+  'complete definitions survive a daily interval only for the selected account and cannot extend read retry eligibility',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await appsFixture(t);
+    const first = await f.connect('gmail');
+    const second = await f.connect('gmail');
+    const action = 'GMAIL_FETCH_EMAILS';
+    const search = (query: string, connectionId = first.connectionId) =>
+      f.service.execute(
+        'local-development',
+        'SEARCH_TOOLS',
+        { query, connectionId },
+        { threadId: randomUUID(), turnId: randomUUID() },
+      );
+    let calls = 0;
+    f.session.search = async () => {
+      calls++;
+      return {
+        tools: {
+          [action]: { inputSchema: { type: 'object' } },
+          GMAIL_PARTIAL: { hasFullSchema: false },
+        },
+        suggestions: [],
+      };
+    };
+    const now = Date.now();
+    const clock = t.mock.method(Date, 'now', () => now);
+    await search('read messages');
+    assert.ok(await f.service.toolSchema(action, first.connectionId));
+    assert.equal(await f.service.toolSchema(action, second.connectionId), undefined);
+    clock.mock.mockImplementation(() => now + 24 * 3600_000);
+    assert.match(JSON.stringify(await search(action)), /inputSchema/);
+    assert.equal(calls, 1);
+    assert.equal(await f.service.toolSchema(action, first.connectionId), undefined);
+    await search(action, second.connectionId);
+    assert.equal(calls, 2);
+    await search('GMAIL_PARTIAL');
+    assert.equal(calls, 3);
+    clock.mock.mockImplementation(() => now + 60 * 3600_000);
+    await search(action);
+    assert.equal(calls, 4);
+    clock.mock.restore();
+  },
+);
+
+test(
+  'managed searches survive one caller stopping and invalidate on connection changes',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 10000 },
+  async (t) => {
+    const joined = deferred();
+    const logs: unknown[] = [];
+    const f = await appsFixture(
+      t,
+      {},
+      {
+        recordRequest(data) {
+          logs.push(data);
+          if (data.event === 'app_search' && data.result === 'joined') joined.resolve();
+        },
+      },
+    );
+    const account = await f.connect('gmail');
+    const start = deferred();
+    const finish = deferred();
+    let calls = 0;
+    f.session.search = async (_query, signal) => {
+      calls++;
+      start.resolve();
+      await finish.promise;
+      signal?.throwIfAborted();
+      return { tools: { GMAIL_FETCH_EMAILS: { description: 'private-schema' } }, suggestions: [] };
+    };
+    const controller = new AbortController();
+    const search = (signal?: AbortSignal) =>
+      f.service.execute(
+        'local-development',
+        'SEARCH_TOOLS',
+        { query: 'private-query', connectionId: account.connectionId },
+        { threadId: randomUUID(), turnId: randomUUID() },
+        signal,
+        undefined,
+        'background',
+      );
+    const first = search(controller.signal);
+    await start.promise;
+    const second = search();
+    await joined.promise;
+    controller.abort();
+    await assert.rejects(first);
+    finish.resolve();
+    assert.match(JSON.stringify(await second), /GMAIL_FETCH_EMAILS/);
+    await search();
+    assert.equal(calls, 1);
+    await f.pool.query('UPDATE app_connections SET watch_revision=watch_revision+1 WHERE id=$1', [
+      account.connectionId,
+    ]);
+    await search();
+    assert.equal(calls, 2);
+    assert.doesNotMatch(JSON.stringify(logs), /private-query|private-schema|gmail/i);
+    assert.ok(!JSON.stringify(logs).includes(account.connectionId!));
+  },
+);
+
+test(
+  'managed background reads queue across apps, preserve interactive access and recheck cooldowns',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 10000 },
+  async (t) => {
+    const f = await appsFixture(t);
+    await f.connect('gmail');
+    await f.connect('googlecalendar');
+    const entered = deferred();
+    const release = deferred();
+    const actions: string[] = [];
+    f.session.execute = async (action) => {
+      actions.push(action);
+      if (action === 'GMAIL_FETCH_EMAILS') {
+        entered.resolve();
+        await release.promise;
+      }
+      return { ok: true };
+    };
+    const run = (action: string, work: 'read' | 'background', signal?: AbortSignal) =>
+      f.service.execute('local-development', action, {}, undefined, signal, undefined, work);
+    const first = run('GMAIL_FETCH_EMAILS', 'background');
+    await entered.promise;
+    const controller = new AbortController();
+    const stopped = run('GOOGLECALENDAR_LIST_EVENTS', 'background', controller.signal);
+    const queued = run('GOOGLECALENDAR_LIST_EVENTS', 'background');
+    await run('GOOGLECALENDAR_GET_CALENDAR', 'read');
+    controller.abort();
+    await assert.rejects(stopped);
+    f.provider.connectionBackoff = () => ({
+      status: 503,
+      code: 'security_service_unavailable',
+      until: Date.now() + 10000,
+    });
+    release.resolve();
+    await first;
+    await assert.rejects(queued, /security_service_unavailable/);
+    assert.deepEqual(actions, ['GMAIL_FETCH_EMAILS', 'GOOGLECALENDAR_GET_CALENDAR']);
+  },
+);
 
 test(
   'Gmail scope failures preserve the account and its existing reconnect path',
@@ -9825,6 +10033,7 @@ function composioProxyFixture(
     renew: async () => {},
     userId: ownerId,
     configurationId: 'synthetic-proxy-configuration',
+    record: () => {},
     initialize: async () => {},
     ownsConnectionUrl: (url) => new URL(url).origin === 'https://proxy.fixture.invalid',
     connectionStatus: async () => ({ pairingConfirmed: false }),
@@ -14173,7 +14382,10 @@ test('Composio catalog and connection requests classify HTTP failures without ex
   }
 });
 
-async function connectionServiceFixture(t: TestContext) {
+async function connectionServiceFixture(
+  t: TestContext,
+  record?: (data: IntegrationObservation) => void,
+) {
   t.mock.method(globalThis, 'fetch', async () => {
     throw new Error('Unexpected external request in the connection service fixture.');
   });
@@ -14184,6 +14396,7 @@ async function connectionServiceFixture(t: TestContext) {
   let reply: () => Response | Promise<Response> = () =>
     Response.json({ data: {}, error: null, log_id: 'fixture-log', result_type: 'completed' });
   const proxy = createComposioProxy({
+    record,
     dataRoot: root,
     ownerId: 'fixture-owner',
     keyStore: installationKeyStore,
@@ -14223,6 +14436,86 @@ async function connectionServiceFixture(t: TestContext) {
 
 const busyReply = (headers: Record<string, string> = {}) =>
   Response.json({ error: 'installation_busy' }, { status: 429, headers });
+
+test('managed diagnostics distinguish refusals, transport and tool failures and keep only bounded rate headers', async (t) => {
+  const events: IntegrationObservation[] = [];
+  const service = await connectionServiceFixture(t, (data) => events.push(data));
+  const headers = {
+    'X-RateLimit': '2000',
+    'X-RateLimit-Remaining': '0',
+    'X-RateLimit-Window-Size': '60s',
+    'Retry-After': '33',
+    'X-Request-ID': 'synthetic-private',
+  };
+  service.reply(() => busyReply(headers));
+  await assert.rejects(service.send());
+  assert.deepEqual(
+    events.find((e) => e.event === 'app_response'),
+    {
+      event: 'app_response',
+      phase: 'execute',
+      status: 429,
+      limit: 2000,
+      remaining: 0,
+      windowSeconds: 60,
+      retryAfterSeconds: 33,
+    },
+  );
+  assert.ok(
+    events.some(
+      (e) =>
+        e.source === 'connection_service' &&
+        e.code === 'installation_busy' &&
+        e.phase === 'execute',
+    ),
+  );
+  service.reply(() =>
+    Response.json(
+      { data: {}, error: null, log_id: 'synthetic-private', result_type: 'completed' },
+      { headers: { ...headers, 'X-RateLimit-Remaining': '1999' } },
+    ),
+  );
+  await service.send();
+  assert.ok(
+    events.some((e) => e.event === 'app_response' && e.status === 200 && e.remaining === 1999),
+  );
+  service.reply(() => Response.json({ error: 'provider_rate_limited' }, { status: 429 }));
+  await assert.rejects(service.send());
+  assert.ok(events.some((e) => e.source === 'upstream_provider'));
+  service.reply(() =>
+    Response.json(
+      { error: 'synthetic-private' },
+      {
+        status: 503,
+        headers: {
+          'X-RateLimit': 'synthetic-private',
+          'X-RateLimit-Remaining': '1234567890123456',
+        },
+      },
+    ),
+  );
+  await assert.rejects(service.send());
+  assert.ok(events.some((e) => e.source === 'unknown' && e.status === 503));
+  service.reply(() =>
+    Response.json({
+      data: { successful: false, status: 403 },
+      log_id: 'synthetic-private',
+      error: 'synthetic-private',
+      result_type: 'failed',
+    }),
+  );
+  await assert.rejects(service.send());
+  assert.ok(events.some((e) => e.source === 'tool_result' && e.status === 403));
+  service.reply(() => {
+    throw new Error('synthetic-private');
+  });
+  await assert.rejects(service.send());
+  assert.ok(events.some((e) => e.source === 'transport'));
+  assert.doesNotMatch(
+    JSON.stringify(events),
+    /synthetic-private|1234567890123456|fixture|example|gmail/i,
+  );
+});
 
 test('connection service refusals pause the install from Retry-After or a growing wait, and writes are never retried', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
@@ -14347,6 +14640,15 @@ test('connection service refusals pause the install from Retry-After or a growin
   stale.open(1);
   assert.deepEqual(await Promise.all(before), ['refused', 'refused']);
   assert.equal(waited(), 60);
+  service.reply(() =>
+    Response.json(
+      { error: 'provider_rate_limited' },
+      { status: 429, headers: { 'retry-after': '75' } },
+    ),
+  );
+  await assert.rejects(service.send());
+  assert.equal(service.provider.connectionBackoff!()?.code, 'provider_rate_limited');
+  assert.equal(waited(), 75);
 });
 
 test('a scheduled read retry delay is drawn uniformly within bounds and is not forced to one value', () => {
