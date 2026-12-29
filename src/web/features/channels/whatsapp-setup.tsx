@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import type { ChannelLinkStatus, ChannelSetupSummary } from '../../shared/contracts';
-import { api, errorMessage } from '../lib/api';
-import { CheckIcon, CircleNotchIcon } from '../ui/icons';
-import { Checkbox } from '../ui/checkbox';
-import { Button } from '../ui/button';
-import { Notice } from '../ui/notice';
-import { DialogActions } from '../ui/dialog';
+import type { ChannelLinkStatus, ChannelSetupSummary } from '../../../shared/contracts';
+import { api, errorMessage } from '../../lib/api';
+import { CheckIcon, CircleNotchIcon } from '../../ui/icons';
+import { Checkbox } from '../../ui/checkbox';
+import { Button } from '../../ui/button';
+import { Notice } from '../../ui/notice';
+import { DialogActions } from '../../ui/dialog';
 import './whatsapp-setup.css';
-import './models.css';
+import '../../components/models.css';
 
 export type WhatsAppSetupStep = 'start' | 'link' | 'linked' | 'hello' | 'done' | 'reconnect';
 

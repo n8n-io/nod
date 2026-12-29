@@ -36,7 +36,9 @@ import { subscribeDesktopFocusMessage } from './lib/desktop';
 const Chat = lazy(() => import('./features/chat').then((m) => ({ default: m.Chat })));
 const BotChat = lazy(() => import('./pages/bot-chat').then((m) => ({ default: m.BotChat })));
 const Apps = lazy(() => import('./pages/apps').then((m) => ({ default: m.Apps })));
-const Channels = lazy(() => import('./pages/channels').then((m) => ({ default: m.Channels })));
+const Channels = lazy(() =>
+  import('./features/channels/channels').then((m) => ({ default: m.Channels })),
+);
 const Artifacts = lazy(() => import('./pages/artifacts').then((m) => ({ default: m.Artifacts })));
 const Scheduled = lazy(() =>
   import('./features/scheduled/tasks').then((m) => ({ default: m.Scheduled })),

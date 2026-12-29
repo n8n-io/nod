@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { CheckIcon, ArrowSquareOutIcon, CircleNotchIcon } from '../ui/icons';
+import { CheckIcon, ArrowSquareOutIcon, CircleNotchIcon } from '../../ui/icons';
 import { QRCodeSVG } from 'qrcode.react';
-import type { ChannelSetupSummary } from '../../shared/contracts';
-import { telegramState } from '../hooks/use-channel-settings';
-import { Button, ButtonLink } from '../ui/button';
-import { Field } from '../ui/field';
-import { Input } from '../ui/input';
-import { Notice } from '../ui/notice';
+import type { ChannelSetupSummary } from '../../../shared/contracts';
+import { telegramState } from '../../hooks/use-channel-settings';
+import { Button, ButtonLink } from '../../ui/button';
+import { Field } from '../../ui/field';
+import { Input } from '../../ui/input';
+import { Notice } from '../../ui/notice';
 import './telegram-setup.css';
 
 export function TelegramLink({

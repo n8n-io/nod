@@ -87,8 +87,6 @@ const knownOneUserComponents = [
   'src/web/components/setup-notice.tsx',
   'src/web/components/sidebar.tsx',
   'src/web/components/survey-card.tsx',
-  'src/web/components/telegram-setup.tsx',
-  'src/web/components/whatsapp-setup.tsx',
 ];
 const exceptions = new Set([
   ...bridges,

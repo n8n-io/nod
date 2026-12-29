@@ -7,22 +7,18 @@ import {
   ArrowSquareOutIcon,
   GearIcon,
   LinkBreakIcon,
-} from '../ui/icons';
-import { NodAvatar } from '../components/bot-avatar';
-import { IntegrationCard } from '../components/integration-card';
-import { TelegramLink, TelegramSetup } from '../components/telegram-setup';
-import {
-  WhatsAppSetup,
-  whatsappSetupHeading,
-  type WhatsAppSetupStep,
-} from '../components/whatsapp-setup';
-import type { ChannelProvider, ChannelSetupSummary } from '../../shared/contracts';
-import { telegramState, useChannelSettings } from '../hooks/use-channel-settings';
-import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
-import { formatDateTime } from '../lib/date-format';
-import { PageHeader } from '../components/page-title';
-import { Checkbox } from '../ui/checkbox';
-import { Button, ButtonLink } from '../ui/button';
+} from '../../ui/icons';
+import { NodAvatar } from '../../components/bot-avatar';
+import { IntegrationCard } from '../../components/integration-card';
+import { TelegramLink, TelegramSetup } from './telegram-setup';
+import { WhatsAppSetup, whatsappSetupHeading, type WhatsAppSetupStep } from './whatsapp-setup';
+import type { ChannelProvider, ChannelSetupSummary } from '../../../shared/contracts';
+import { telegramState, useChannelSettings } from '../../hooks/use-channel-settings';
+import { channelSetupBody, telegramBotUrl } from '../../lib/secondary-pages';
+import { formatDateTime } from '../../lib/date-format';
+import { PageHeader } from '../../components/page-title';
+import { Checkbox } from '../../ui/checkbox';
+import { Button, ButtonLink } from '../../ui/button';
 import {
   AlertDialog,
   Dialog,
@@ -31,13 +27,13 @@ import {
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-} from '../ui/dialog';
-import { Field } from '../ui/field';
-import { Input } from '../ui/input';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
+} from '../../ui/dialog';
+import { Field } from '../../ui/field';
+import { Input } from '../../ui/input';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
 import './channels.css';
-import '../components/app-account-manager.css';
+import '../../components/app-account-manager.css';
 
 const providers = [
   {

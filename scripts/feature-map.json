@@ -32,8 +32,7 @@
     "channels": {
       "name": "Channels",
       "where": "Sidebar, Channels (/channels): Telegram and WhatsApp",
-      "current": ["src/web/pages/channels.tsx", "src/web/pages/channels.css"],
-      "planned": "src/web/features/channels"
+      "current": ["src/web/features/channels"]
     },
     "apps": {
       "name": "Apps",
@@ -279,7 +278,7 @@
       "name": "Chat with Nod from Telegram or WhatsApp",
       "feature": "channels",
       "code": [
-        "src/web/pages/channels.tsx",
+        "src/web/features/channels/channels.tsx",
         "src/web/components/integration-card.tsx",
         "src/server/channels.ts",
         "src/server/channel-session.ts",
