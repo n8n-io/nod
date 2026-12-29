@@ -1,6 +1,5 @@
 import type { FlightSearch } from '../ports/flights.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
 import type {
   Agent,
   AgentEvent,
@@ -19,7 +18,7 @@ import { currentUserTime } from './time-context.ts';
 import { mcpToolNames } from './tools.ts';
 import type { ExecutionScope } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
-import { classifyToolFailure, toolProgress, inlineChars, webTarget } from './turn-tools.ts';
+import { classifyToolFailure, toolProgress, webTarget } from './turn-tools.ts';
 import { appNames } from './app-names.ts';
 import { turnAttachments } from './turn-attachments.ts';
 import { turnGates } from './turn-gates.ts';
@@ -29,6 +28,7 @@ import { turnUsage } from './turn-usage.ts';
 import { prepareTurn } from './turn-prepare.ts';
 import { firstPrompt } from './turn-prompt.ts';
 import { turnGuard } from './turn-guard.ts';
+import { finishTurn, startTurn } from './turn-life.ts';
 import { turnReply } from './turn-reply.ts';
 import { openSession } from './turn-session.ts';
 import { turnState } from './turn-state.ts';
@@ -91,10 +91,6 @@ export function createAgentRuntime(dependencies: {
       runId: context.turnId,
       browserId,
     };
-    let finished!: () => void;
-    const done = new Promise<void>((resolve) => {
-      finished = resolve;
-    });
     const state = turnState(context);
     let session: AgentSession | undefined;
     const sites = new Map<string, string>();
@@ -104,58 +100,36 @@ export function createAgentRuntime(dependencies: {
       state.scheduledReadFailure ??
       (state.appReadSucceeded ? undefined : (state.appReadFailure ?? state.appSearchFailure));
     const progress = toolProgress();
-    const { overBudget, countUsage, checkInUsed } = turnUsage({ state, context });
+    const core = {
+      state,
+      context,
+      dependencies,
+      agent,
+      computer,
+      skills,
+      execution,
+      signal,
+      threadId,
+      sessionId,
+      browserId,
+      lifecycle,
+      activeTurns,
+      sentMemory,
+      sites,
+      appOutages,
+      failedEmails,
+      scheduleBlocked,
+      progress,
+      admissions,
+      nestedCalls,
+    };
+    const usage = turnUsage(core);
     const activeToolCalls = new Set<Promise<unknown>>();
-    const observe = (event: RuntimeObservation) => {
-      if (signal.aborted && !(event.type === 'tool_end' && event.status === 'cancelled')) return;
-      try {
-        dependencies.observe?.(context.turnId, event);
-      } catch {}
-    };
-    const children = new Set<AgentSession>();
-    const abortSession = () => {
-      for (const child of [session, ...children])
-        void Promise.resolve()
-          .then(() => child?.abort())
-          .catch(() => {});
-    };
-    const abort = () => {
-      state.stopped = true;
-      lifecycle.abort();
-      abortSession();
-    };
-    activeTurns.set(context.turnId, { abort, done });
-    signal.addEventListener('abort', abort, { once: true });
-
+    const life = startTurn({ ...core, session: () => session });
     const coordinator = !context.taskContext && !context.background && !context.proactivity;
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
-    const { isPlaceholder, deliverReply, flushText, queueStreamReply, completeStream } = turnReply({
-      state,
-      context,
-      signal,
-      speaks,
-    });
-    const { answerFirst, readFirst, pause, confirm } = turnGates({
-      state,
-      context,
-      computer,
-      browserId,
-      speaks,
-      admissions,
-      abortSession,
-    });
-
-    const spill = async (text: string) => {
-      if (text.length <= inlineChars) return text;
-      if (dependencies.workspace.available?.() === false) return text.slice(0, inlineChars);
-      const name = `${randomUUID()}-error.txt`;
-      try {
-        await dependencies.workspace.writeArtifact(threadId, name, Buffer.from(text), signal);
-        return `${text.slice(0, 2000)}\nThe full error is saved in the workspace file ${context.taskContext || context.bot ? `/workspace/${threadId}/${name}` : name}. Read it there.`;
-      } catch {
-        return text.slice(0, inlineChars);
-      }
-    };
+    const reply = turnReply({ ...core, speaks });
+    const gates = turnGates({ ...core, ...life, speaks });
     const assertActive = () => {
       signal.throwIfAborted();
       if (state.stopped || state.status !== 'succeeded')
@@ -163,193 +137,55 @@ export function createAgentRuntime(dependencies: {
       if (state.finalDelivered) throw new Error('The final answer is already delivered.');
     };
     const catalog = mcpToolNames(context.mcpServers ?? []);
-    const { learnComputerApps, appName } = appNames({ context, catalog });
-    const guard = turnGuard({
-      state,
-      context,
-      dependencies,
-      skills,
-      execution,
-      progress,
-      coordinator,
-      signal,
-      sites,
-      failedEmails,
+    const names = appNames({ context, catalog });
+    const turn = {
+      ...core,
+      ...usage,
+      ...life,
+      ...reply,
+      ...gates,
+      ...names,
       activeToolCalls,
-      nestedCalls,
+      coordinator,
+      speaks,
+      assertActive,
+      catalog,
+    };
+    const guard = turnGuard({
+      ...turn,
       requestRevision: () => state.requestRevision,
       stopped: () => state.stopped,
       status: () => state.status,
       pendingReplies: () => state.pendingReplies,
       checkInPlan: () => state.checkInPlan,
-      assertActive,
-      overBudget,
-      scheduleBlocked,
-      spill,
-      observe,
-      appName,
-      learnComputerApps,
     });
     try {
       signal.throwIfAborted();
-      const prepared = await prepareTurn({
-        state,
-        context,
-        dependencies,
-        execution,
-        signal,
-        overBudget,
-        countUsage,
-        checkInUsed,
-      });
+      const prepared = await prepareTurn(turn);
       if ('status' in prepared) return prepared;
       const { sourceReads, workspace } = prepared;
-      const { system, owner, compactInstructions, tools, sandboxTool } = turnWiring({
-        state,
-        context,
-        dependencies,
-        agent,
-        computer,
-        skills,
-        execution,
-        signal,
-        browserId,
-        progress,
-        admissions,
-        nestedCalls,
-        appOutages,
-        failedEmails,
-        sites,
-        catalog,
-        workspace,
-        answerFirst,
-        readFirst,
-        deliverReply,
-        pause,
-        confirm,
-        overBudget,
-        countUsage,
-        children,
-        guard,
-        assertActive,
-      });
+      const wiring = turnWiring({ ...turn, guard, workspace });
       const instruct = (instruction: string) =>
         `${currentUserTime(context.timeZone)}\n${instruction}`;
       const { takeMessages } = context;
-      const { inline, nativeAudio } = turnAttachments({
-        context,
-        dependencies,
-        session: () => session,
-        threadId,
-        signal,
-        execution,
-        overBudget,
-        countUsage,
-      });
+      const attachments = turnAttachments({ ...turn, session: () => session });
       await context.emit('agent_start', 'Main agent', { execution });
       const opening = openSession({
-        state,
-        agent,
-        context,
-        dependencies,
-        execution,
-        sessionId,
-        threadId,
-        coordinator,
-        speaks,
-        progress,
-        sentMemory,
-        system,
-        owner,
-        compactInstructions,
-        tools,
+        ...turn,
+        ...wiring,
+        ...attachments,
         workspace,
-        sandboxTool,
         takeMessages,
-        countUsage,
         instruct,
-        inline,
-        nativeAudio,
-        flushText,
-        queueStreamReply,
-        completeStream,
       });
       session = await opening;
       signal.throwIfAborted();
-      const settlePrompt = turnSettle({
-        state,
-        context,
-        dependencies,
-        signal,
-        progress,
-        overBudget,
-      });
-      const { observer, scheduled, preparedMemory } = await firstPrompt({
-        context,
-        session,
-        sessionId,
-        sentMemory,
-        sourceReads,
-        instruct,
-        inline,
-        nativeAudio,
-      });
+      const settlePrompt = turnSettle(turn);
+      const prompt = await firstPrompt({ ...turn, ...attachments, session, sourceReads, instruct });
       await settlePrompt();
-      return await endTurn({
-        state,
-        context,
-        dependencies,
-        signal,
-        session,
-        sessionId,
-        sentMemory,
-        speaks,
-        instruct,
-        observer,
-        scheduled,
-        settlePrompt,
-        scheduleBlocked,
-        isPlaceholder,
-        deliverReply,
-        appOutages,
-        failedEmails,
-        preparedMemory,
-      });
+      return await endTurn({ ...turn, ...prompt, session, instruct, settlePrompt });
     } finally {
-      state.stopped = true;
-      completeStream();
-      signal.removeEventListener('abort', abort);
-      try {
-        await Promise.resolve()
-          .then(() => session?.dispose())
-          .catch((error: unknown) => {
-            if (!signal.aborted) throw error;
-          });
-      } finally {
-        await Promise.allSettled([...activeToolCalls]);
-        activeTurns.delete(context.turnId);
-        if (!state.screened)
-          await context
-            .emit(
-              state.waitingForUser
-                ? 'agent_waiting'
-                : !state.completed
-                  ? 'agent_failed'
-                  : 'agent_complete',
-              'Main agent',
-              { execution },
-            )
-            .catch(() => {});
-        if (
-          sessionId !== threadId &&
-          sessionId !== context.bot?.id &&
-          !context.taskContext &&
-          !state.waitingForUser &&
-          (state.browsed || context.resumed)
-        )
-          await computer.clear(browserId).catch(() => {});
-        finished();
-      }
+      await finishTurn({ ...turn, session: () => session });
     }
   }
 
