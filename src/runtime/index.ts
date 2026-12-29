@@ -16,16 +16,9 @@ import type {
 import type { Computer, Workspace } from '../ports/computer.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
 import {
-  compactHistory,
-  compactMemory,
-  forgetSentMemory,
-  prepareSentMemory,
   compactOwnerContext,
-  firstInstruction,
   helperPrompt,
-  observerInstruction,
   observerGuide,
-  scheduledInstruction,
   ownerContext,
   systemPrompt,
   type SentMemoryStore,
@@ -50,6 +43,7 @@ import { turnAdmission, turnGates } from './turn-gates.ts';
 import { endTurn, turnSettle } from './turn-ending.ts';
 import { turnUsage } from './turn-usage.ts';
 import { prepareTurn } from './turn-prepare.ts';
+import { firstPrompt } from './turn-prompt.ts';
 import { turnGuard } from './turn-guard.ts';
 import { turnReply } from './turn-reply.ts';
 import { openSession } from './turn-session.ts';
@@ -381,69 +375,6 @@ export function createAgentRuntime(dependencies: {
       });
       session = await opening;
       signal.throwIfAborted();
-      const resumed = session.resumed;
-      const compact = session.compactContext === true;
-      const { images, omitted, analysis } = await inline(context.attachments, context.prompt);
-      const memoryMode =
-        context.proactivity || context.scheduleCache || context.automatic
-          ? 'skip'
-          : resumed
-            ? 'reuse'
-            : 'record';
-      if (compact || !resumed) forgetSentMemory(sessionId, sentMemory);
-      const preparedMemory =
-        !compact && context.memoryBrief
-          ? prepareSentMemory(
-              sessionId,
-              context.memoryBrief,
-              memoryMode,
-              sentMemory,
-              context.history,
-            )
-          : undefined;
-      const requestContext = compact
-        ? {
-            ...context,
-            history: compactHistory(context.history),
-            relatedConversation: undefined,
-            tasks: [],
-            memoryBrief: context.memoryBrief && compactMemory(context.memoryBrief),
-          }
-        : preparedMemory
-          ? {
-              ...context,
-              memoryBrief: preparedMemory.brief,
-            }
-          : context;
-      const observer = context.proactivity
-        ? observerInstruction(
-            requestContext,
-            resumed && !compact,
-            currentUserTime(context.timeZone),
-            sourceReads,
-          )
-        : undefined;
-      const scheduled =
-        !context.proactivity && context.scheduleCache
-          ? scheduledInstruction(
-              requestContext,
-              resumed && !compact,
-              omitted,
-              currentUserTime(context.timeZone),
-              analysis,
-            )
-          : undefined;
-      const fallback =
-        observer?.text ??
-        scheduled?.text ??
-        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis));
-      const audio = nativeAudio(context.attachments, fallback);
-      const nativeContext = audio
-        ? {
-            ...requestContext,
-            prompt: context.audioCaption ?? context.prompt,
-          }
-        : requestContext;
       const settlePrompt = turnSettle({
         state,
         context,
@@ -452,14 +383,16 @@ export function createAgentRuntime(dependencies: {
         progress,
         overBudget,
       });
-      await session!.prompt(
-        audio
-          ? instruct(firstInstruction(nativeContext, resumed && !compact, omitted, analysis))
-          : fallback,
-        images,
-        audio,
-        audio ? undefined : (observer?.stable ?? scheduled?.stable),
-      );
+      const { observer, scheduled, preparedMemory } = await firstPrompt({
+        context,
+        session,
+        sessionId,
+        sentMemory,
+        sourceReads,
+        instruct,
+        inline,
+        nativeAudio,
+      });
       await settlePrompt();
       return await endTurn({
         state,
