@@ -154,6 +154,7 @@ interface ChannelOptions {
       stopSignal?: AbortSignal;
     },
   ) => Promise<string>;
+  withReaction?: (messageId: string, run: () => Promise<void>) => Promise<void>;
   reacted?: (messageId: string, reaction: string | null) => Promise<unknown>;
   subscribe: (listener: () => void, activity: () => void) => () => void;
   refresh?: () => void;
@@ -551,7 +552,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     signal?: AbortSignal,
     acknowledgement?: { channel?: string },
   ) {
-    signal?.throwIfAborted();
+    if (signal?.aborted) return 'cancelled' as const;
     const row = (
       await pool.query<ChannelIdentity & { source_id: string; thread_id: string; at: Date }>(
         'SELECT provider,account_id,sender_id,source_id,thread_id,received_at AS at FROM channel_inbox WHERE message_id=$1 AND owner_id=$2',
@@ -572,7 +573,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       (replyWindowMs !== undefined && Date.now() - row.at.getTime() >= replyWindowMs)
     )
       return 'unsupported' as const;
-    signal?.throwIfAborted();
+    if (signal?.aborted) return 'cancelled' as const;
     return transport.react({
       channelId: row.provider,
       accountId: row.account_id,
@@ -1991,7 +1992,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   const presence = new Map<string, { at: number; status: string }>();
   const confirmedProgress = new Map<string, string>();
   const acknowledged = new Map<string, boolean>();
-  let acknowledging: { messageId: string; done: Promise<void> } | undefined;
+  const withReaction = options.withReaction ?? ((_id, run) => run());
   let presenceRunning: Promise<void> | undefined;
   let nextPresence: LiveWork[] | undefined;
   let progressCall: { turnId: string; controller: AbortController } | undefined;
@@ -2218,12 +2219,9 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         continue;
       }
       const reaction = pending.has(messageId) ? '👀' : null;
-      const done = acknowledge(messageId, reaction, pending.get(messageId)).catch((cause) =>
-        logFailure('channel_reaction_failed', cause),
-      );
-      acknowledging = { messageId, done };
-      await done;
-      acknowledging = undefined;
+      await withReaction(messageId, () =>
+        acknowledge(messageId, reaction, pending.get(messageId)),
+      ).catch((cause) => logFailure('channel_reaction_failed', cause));
     }
   }
 
@@ -2454,7 +2452,6 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     paired: () => pairedChannels().length > 0,
     status,
     async react(messageId: string, reaction: string | null, signal?: AbortSignal) {
-      if (acknowledging?.messageId === messageId) await acknowledging.done;
       return sendReaction(messageId, reaction, signal);
     },
     async pairing() {

@@ -4863,6 +4863,102 @@ async function liveActivity(pool: pg.Pool) {
 }
 
 test(
+  'Stop during a channel acknowledgement clears the temporary reaction but preserves uncertain delivery',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { createAgentReactionService } = await import('../src/server/agent-reactions.ts');
+    for (const stop of ['queued', 'before dispatch', 'after dispatch'])
+      await t.test(stop, async (t) => {
+        const { pool, threadId, transport, receive, turnOf, create } = await outboxFixture(t);
+        const activity = await liveActivity(pool);
+        const controller = new AbortController();
+        const sent: (string | null)[] = [];
+        let release!: () => void;
+        const pending = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        transport.react = async ({ reaction }) => {
+          sent.push(reaction);
+          if (reaction === '👀') await pending;
+          if (reaction === '👍') {
+            controller.abort();
+            throw controller.signal.reason;
+          }
+          return 'sent';
+        };
+        let changed!: () => void;
+        const reactions = createAgentReactionService({
+          pool,
+          ownerId: 'local-development',
+          refresh() {},
+          deliver: async (id, reaction, signal) => {
+            if (stop === 'before dispatch') controller.abort();
+            return channels.react(id, reaction, signal);
+          },
+        });
+        const channels = await create({
+          withReaction: reactions.withReaction,
+          activity: activity.read,
+          subscribe: (_, onActivity) => {
+            changed = onActivity;
+            return () => {};
+          },
+        });
+        try {
+          receive('111', 'first', 'chat');
+          await channels.drain();
+          const { turn_id: turnId } = await turnOf('first');
+          await pool.query((await import('../src/server/locks.ts')).locksTable);
+          await pool.query(`ALTER TABLE messages ADD COLUMN assistant_reaction text, ADD COLUMN assistant_reacted_at timestamptz;
+            INSERT INTO messages(id,owner_id,role,text,thread_id,turn_id)
+            SELECT i.message_id,i.owner_id,'user',i.text,u.thread_id,u.id
+            FROM channel_inbox i JOIN turns u ON u.id=i.turn_id;
+            UPDATE turns u SET message_id=i.message_id,status='running',created_at=now()-interval '5 seconds',started_at=now()-interval '5 seconds' FROM channel_inbox i WHERE i.turn_id=u.id`);
+          const stored = async () =>
+            (
+              await pool.query(
+                'SELECT id,assistant_reaction,assistant_reacted_at FROM messages WHERE turn_id=$1',
+                [turnId],
+              )
+            ).rows[0];
+          const messageId = (await stored()).id;
+          changed();
+          await until(() => sent.includes('👀'));
+          const operation = reactions.react({
+            threadId,
+            turnId,
+            messageId,
+            reaction: '👍',
+            signal: controller.signal,
+          });
+          if (stop === 'queued') {
+            controller.abort();
+            await pool.query("UPDATE turns SET status='cancelled'");
+            changed();
+            release();
+            await assert.rejects(operation, { name: 'AbortError' });
+          } else {
+            release();
+            assert.deepEqual(await operation, { status: 'skipped', reason: 'delivery_failed' });
+            await pool.query("UPDATE turns SET status='cancelled'");
+            changed();
+          }
+          const dispatched = stop === 'after dispatch';
+          const saved = await stored();
+          assert.equal(saved.assistant_reaction, dispatched ? '👍' : null);
+          assert.equal(Boolean(saved.assistant_reacted_at), dispatched);
+          if (!dispatched) await until(() => sent.includes(null));
+          assert.deepEqual(sent, ['👀', dispatched ? '👍' : null]);
+        } finally {
+          release();
+          activity.close();
+          await channels.close();
+        }
+      });
+  },
+);
+
+test(
   'channel acknowledgements clear on the first reply without replacing real reactions or clearing queued follow-ups',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
