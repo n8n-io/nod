@@ -5020,6 +5020,7 @@ test(
             shouldSkipTurn = () => false;
           }
 
+          t.mock.timers.enable({ apis: ['setInterval'] });
           const sleeping = await enqueueScheduled(
             'Sleep wake schedule',
             'sleep-wake-schedule-fixture',
@@ -5053,8 +5054,24 @@ test(
             "UPDATE turns SET lease_expires_at=now()-interval '2 minutes' WHERE id=$1",
             [sleeping.turnId],
           );
+          t.mock.timers.tick(59_000);
+          const renewedWhileRunning = await waitFor(
+            async () =>
+              (
+                await db.pool.query<{ renewed: boolean }>(
+                  'SELECT lease_expires_at>now() AS renewed FROM turns WHERE id=$1',
+                  [sleeping.turnId],
+                )
+              ).rows[0]?.renewed === true,
+            2_000,
+          ).then(
+            () => true,
+            () => false,
+          );
           wakeSleep();
           await waitFor(settled(sleeping.turnId));
+          t.mock.timers.reset();
+          assert.equal(renewedWhileRunning, true);
           assert.equal(await turnStatus(sleeping.turnId), 'succeeded');
           assert.equal(
             analyticsEvents
