@@ -47,20 +47,24 @@ pnpm run build
 
 ### Check startup size
 
-The build follows static imports and counts each generated script and style once. The chat limit includes the web entry, the workspace and the optional 3D avatar renderer. The desktop build checks the scripts and style sheet for a regular start and for full setup.
+The build follows static imports and counts each generated script and style once. The chat limit is for an idle text chat with the 3D avatar. It includes the web entry and the workspace. The desktop build checks the scripts and style sheet for a regular start and for full setup.
 
-- Sign-in can use 59,000 bytes before compression and 19,000 bytes with Brotli.
-- The scripts and styles for the first messages and the editor can use 500,000 bytes before compression and 140,000 bytes with Brotli. The full chat limit also includes these files.
-- The web entry for a user who has signed in can use 550,000 bytes before compression and 150,000 bytes with Brotli.
-- The web entry and the shared workspace can use 1,000,000 bytes before compression and 275,000 bytes with Brotli.
-- Chat can use 1,790,000 bytes before compression and 485,000 bytes with Brotli.
-- With usage sharing on, chat can use 2,200,000 bytes before compression and 590,000 bytes with Brotli.
-- With surveys enabled, chat can use 2,350,000 bytes before compression and 640,000 bytes with Brotli.
-- A regular desktop start can use 38,000 bytes before compression. Full setup can use 400,000 bytes, including the files for a regular start.
+| Part                                                                          | Before compression | With Brotli     |
+| ----------------------------------------------------------------------------- | ------------------ | --------------- |
+| Sign-in                                                                       | 48,000 bytes       | 16,500 bytes    |
+| The first messages and the plain text editor, also part of the chat           | 65,000 bytes       | 23,500 bytes    |
+| The web entry and the workspace, which most pages need before their own files | 480,000 bytes      | 138,000 bytes   |
+| Chat                                                                          | 700,000 bytes      | 210,000 bytes   |
+| Chat with usage sharing and surveys on                                        | 860,000 bytes      | 260,000 bytes   |
+| Every script and style in the build                                           | 6,800,000 bytes    | 1,700,000 bytes |
+
+Each limit was set 8% to 14% above the size of the build, which leaves room for new features. If a change makes the build much smaller, lower the limits too.
+
+A regular desktop start can use 38,000 bytes before compression. Full setup can use 400,000 bytes, including the files for a regular start.
 
 The desktop build uses the React progress screen to make the initial HTML. Test a local start and a remote connection with a saved setup. Check that the progress screen and the server button work before `setup.js` loads. Check first setup, download progress, error recovery and the startup report form separately. These actions load the full controls. A status change during the load must reach the controls.
 
-The build saves Brotli copies of web startup files of 1,024 bytes or more. The Brotli check counts smaller files at their full size. The web server can also compress files on request with Brotli or gzip. It tells the browser not to store the entry HTML because the page can change when the user signs in. The desktop app omits the Brotli copies and the small web fonts. It serves local assets without compression.
+The build saves a Brotli copy of every script and style of 1,024 bytes or more. The Brotli check counts smaller files at their full size. The web server sends these copies, and compresses other content on request with Brotli or gzip. It tells the browser not to store the entry HTML because the page can change when the user signs in. The desktop app omits the Brotli copies and the small web fonts. It serves local assets without compression.
 
 If the build exceeds a limit, check which imports brought a page or a tool into startup. Load the feature and its styles when the user opens it. Keep shared controls and styles available to all the pages that use them.
 
@@ -78,7 +82,15 @@ Check a chat with WebGL 2 on and off in separate browser profiles. If the browse
 
 Check the task list, app connections, account dialogs, feedback form and chart after a cold start. Their styles load with the feature. Check the switches and checkboxes in settings and setup.
 
-An idle text chat must skip the code for approvals, questions, cards, notices, older messages, bot settings and sending. The browser loads each of these when a message or an action needs it. Delay the send script and press Enter. Check that Nod sends the message once when the script arrives. Delay the approval script. Check that the question stays visible and that the answer controls appear when the script arrives. Block a card script. Check that the text of the message stays visible with the error and **Try again**. Open the Nod panel and a private form while their scripts load. Check that Escape closes them.
+An idle text chat must skip the code for approvals, questions, cards, notices, older messages, bot settings, menus, dialogs, the formatting editor and the full Markdown parser. The browser loads each of these when a message or an action needs it. Type a plain message and then format a word. Check that only the format loads the formatting editor and that no typed text is lost. Delay the approval script. Check that the question stays visible and that the answer controls appear when the script arrives. Block a card script. Check that the text of the message stays visible with the error and **Try again**. Open the Nod panel and a private form while their scripts load. Check that Escape closes them.
+
+Each settings section, setup step and page dialog also loads when you open it. Delay the script of a dialog and open it with the keyboard. After a short wait, a loading dialog must appear. When the script arrives, focus must move into the dialog. Escape must close it and return focus to the button. Block the script. Check that the dialog shows the reason and that **Try again** opens it.
+
+In Safari, one failed file can stop a part from loading until the page reloads, even when the file is available again. When a part fails, the notice must offer **Reload Nod**. When a second try also fails, the notice must say so. Block the formatting editor, type a message with a bold word and press Enter. Select **Reload Nod** and check that the draft is still there and can be sent.
+
+Block a stylesheet too, because a part that loads on demand needs both files. Handle a failed `import()` with `.catch()`, not with a second argument to `.then()`. Vite moves the `.then()` call into its own loader, so a second argument does not see a failed stylesheet. Then leave a tab open, block every file under `/assets/` and use the page. Check that each failure is visible and asks to reload the page if Nod was updated, and that a draft, the first message, a question and an approval still work.
+
+Try the composer in Safari too. Select **Copy message** and type without selecting the composer. Send a message and type another. The letters must stay in order, and the second message must not end with an empty line.
 
 Open Nod without a session. For a normal browser visit, the server sends a small sign-in page. The build makes the form from the React component. Check that the form works before the browser downloads React. Try an invalid token, then a valid token. Check that only one request goes to `/api/access` for each attempt. Open an access link. Check that the browser removes the key from the address and opens the app. The privacy page must also work without a session. The desktop app and requests without browser navigation headers use the full web entry.
 
@@ -118,7 +130,7 @@ pyftsubset public/fonts/GeistMono-Variable.woff2 \
 
 ### Update a library that the build makes smaller
 
-The web build leaves unused parts out of the PDF, Word, spreadsheet, sticker, code highlighting, emoji and PostHog libraries. `scripts/trim` has one file for each library. Each file lists the parts to keep or remove and the exact version it matches. The development server and the tests use the full libraries, so check these features in a built app.
+The web build leaves unused parts out of the PDF, Word, spreadsheet, sticker, code highlighting, emoji, PostHog and TipTap editor libraries. `scripts/trim` has one file for each library. Each file lists the parts to keep or remove and the exact version it matches. The development server and the tests use the full libraries, so check these features in a built app.
 
 The build stops if the installed version is different or if a listed part is not in the library. To update a library:
 

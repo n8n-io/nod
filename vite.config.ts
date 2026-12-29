@@ -136,7 +136,7 @@ function startupAssets(): Plugin {
             `The ${name} scripts and styles exceed the size limit. The build uses ${raw}/${limit} bytes before compression and ${transfer}/${transferLimit} bytes with Brotli. Check the static imports.`,
           );
       }
-      await measure('sign-in', entryFiles('src/web/access.html'), 59_000, 19_000);
+      await measure('sign-in', entryFiles('src/web/access.html'), 48_000, 16_500);
       const entryChunk = (path: RegExp) => {
         const chunk = chunks.find((item) => Object.keys(item.modules).some((id) => path.test(id)));
         if (!chunk) throw new Error(`Missing web entry ${path}.`);
@@ -144,27 +144,27 @@ function startupAssets(): Plugin {
       };
       const input = entryFiles('src/web/chat.html');
       input.add(entryChunk(chatEditor));
-      await measure('chat input', input, 500_000, 140_000);
+      await measure('chat input', input, 65_000, 23_500);
       const files = entryFiles('index.html');
-      await measure('web entry', files, 550_000, 150_000);
       files.add(entryChunk(/[\\/]web[\\/]workspace\.tsx$/));
-      await measure('workspace', files, 1_000_000, 275_000);
+      await measure('workspace', files, 480_000, 138_000);
       files.add(entryChunk(/[\\/]web[\\/]pages[\\/]chat[\\/]index\.tsx$/));
       for (const file of input) files.add(file);
       files.add(entryChunk(/[\\/]clay[\\/]surface\.js$/));
       for (const key of Object.keys(bundle))
         if (/^assets\/clay(?:-worker)?-[\w-]+\.js$/.test(key)) files.add(key);
-      await measure('chat', files, 1_790_000, 485_000);
+      await measure('chat', files, 700_000, 210_000);
       const analytics = chunks.find((chunk) =>
         /[\\/]web[\\/]lib[\\/]analytics-client\.ts$/.test(chunk.facadeModuleId ?? ''),
       );
       if (!analytics) this.error('The web build has no analytics client.');
       files.add(analytics.fileName);
-      await measure('chat with usage sharing', files, 2_200_000, 590_000);
       for (const file of analytics.dynamicImports) files.add(file);
       for (const file of Object.keys(bundle))
         if (/^assets\/survey-card-/.test(file)) files.add(file);
-      await measure('chat with surveys', files, 2_350_000, 640_000);
+      await measure('chat with usage sharing and surveys', files, 860_000, 260_000);
+      const everything = Object.keys(bundle).filter((key) => /\.(?:m?js|css)$/.test(key));
+      await measure('complete web build', new Set(everything), 6_800_000, 1_700_000);
     },
   };
 }
@@ -209,19 +209,15 @@ export default defineConfig(({ mode }) => {
                   },
                   {
                     name: 'chat-common',
-                    test: /[\\/]web[\\/](?:components[\\/]composer[\\/](?:draft|opening)|lib[\\/](?:attachment-url|plain-draft|safe-link|ui-preferences))\.ts$/,
+                    test: /[\\/]web[\\/](?:components[\\/]composer[\\/](?:draft|opening)|lib[\\/](?:attachment-url|plain-draft|safe-link|touch-keyboard|ui-preferences))\.ts$/,
                   },
                   {
                     name: 'reader',
                     test: /[\\/]web[\\/]lib[\\/](?:markdown|message-markdown)\.ts$/,
                   },
-                  { name: 'markup', test: /node_modules[\\/](?:react-markdown|remark-parse)[\\/]/ },
-                  { name: 'markup-gfm', test: /node_modules[\\/]remark-gfm[\\/]/ },
                   { name: 'startup', test: /[\\/]web[\\/]main\.tsx$/ },
-                  { name: 'store', test: /node_modules[\\/]use-sync-external-store[\\/]/ },
                   { name: 'dialog', test: /[\\/]@base-ui[\\/]react[\\/]dialog[\\/]/ },
                   { name: 'popup', test: /[\\/]@base-ui[\\/]react[\\/]utils[\\/]popups[\\/]/ },
-                  { name: 'editor', test: chatEditor },
                   {
                     name: 'common',
                     test: /[\\/](?:day-format|preferences|use-browser-time-zone|loading|brand)\.tsx?$/,
