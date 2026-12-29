@@ -8213,3 +8213,39 @@ test('Windows database failures name the library Windows cannot load from the im
       undefined,
     );
 });
+
+test('the Windows build finds every library that PostgreSQL loads and its tools look there first', async (t) => {
+  const { toolEnvironment } = await import('../runtime/database.mjs');
+  const { missingWindowsLibraries } = await import('../scripts/postgres-binaries.mjs');
+  assert.equal(
+    toolEnvironment('C:\\Nod\\resources\\engine\\postgres\\bin', 'win32', {
+      SYSTEMROOT: 'C:\\Windows',
+    }).PATH,
+    'C:\\Nod\\resources\\engine\\postgres\\bin;C:\\Windows\\System32',
+  );
+  const tools = await mkdtemp(join(tmpdir(), 'nod-pg-bin-'));
+  t.after(() => rm(tools, { recursive: true, force: true }));
+  const crt = ['VCRUNTIME140.dll', 'api-ms-win-crt-runtime-l1-1-0.dll', 'KERNEL32.dll'];
+  const bundle = {
+    'initdb.exe': ['libpq.dll', 'icuuc67.dll', ...crt],
+    'pg_ctl.exe': ['libpq.dll', ...crt],
+    'postgres.exe': ['liblz4.dll', 'api-ms-win-core-synch-l1-2-0.dll', ...crt],
+    'libpq.dll': ['libintl-9.dll', ...crt],
+    'libintl-9.dll': ['KERNEL32.dll'],
+    'icuuc67.dll': ['MSVCP140.dll', ...crt],
+    'liblz4.dll': crt,
+    'vcruntime140.dll': ['KERNEL32.dll'],
+    'testplug.dll': ['perl540.dll'],
+  };
+  for (const [file, imports] of Object.entries(bundle))
+    await writeFile(join(tools, file), windowsProgram(imports));
+  const windows = ['kernel32.dll', 'ucrtbase.dll', 'msvcp140.dll'];
+  const missing = (...system) => missingWindowsLibraries(tools, new Set(system));
+  assert.deepEqual(await missing(...windows), []);
+  assert.deepEqual(await missing('kernel32.dll', 'msvcp140.dll'), ['ucrtbase.dll']);
+  await rm(join(tools, 'libintl-9.dll'));
+  await rm(join(tools, 'vcruntime140.dll'));
+  assert.deepEqual((await missing(...windows)).sort(), ['libintl-9.dll', 'vcruntime140.dll']);
+  await writeFile(join(tools, 'liblz4.dll'), '');
+  await assert.rejects(missing(...windows));
+});

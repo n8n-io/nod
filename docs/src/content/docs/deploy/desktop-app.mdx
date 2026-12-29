@@ -265,6 +265,8 @@ If Windows cannot start the update launcher during a normal quit, Nod records th
 
 If the Windows installer fails, Nod opens on the version it had and shows the reason, with **Try again**. It doesn't try that version again by itself. If the installer is interrupted, for example by a power cut, Nod keeps the old version or finishes the new one, never a mix of both. See [How updates install](/windows/#how-updates-install).
 
+If Nod can't start on Windows because its own files are missing or damaged, it downloads the same version, or a newer one, and installs it over the folder. It does this once for each version. Your profile and private computer stay.
+
 Nod keeps its profile, credentials and container volumes. A runtime update replaces tools and images without resetting the database.
 
 On a Mac, startup stops the private computer before it changes the mounted runtime pack. Nod confirms that the computer stopped before it updates the mount and starts it again. If the stop command fails or Nod cannot confirm that the computer stopped, it keeps the existing mount and offers a retry.

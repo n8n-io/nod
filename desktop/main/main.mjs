@@ -82,6 +82,7 @@ import {
   startWindowsInstall,
   windowsInstallPending,
 } from './windows-update.mjs';
+import { installedFilesFailure } from './installed-files.mjs';
 import { appOpenPath, appWindowPath } from './app-links.mjs';
 import { trustSystemCertificates } from './system-certificates.mjs';
 import {
@@ -244,6 +245,7 @@ const freshLocalProfile = await stat(profileRoot).then(
 const resumePath = join(profileRoot, 'update-resume.json');
 const resumeRead = readFile(resumePath, 'utf8').catch(() => undefined);
 const windowsUpdates = join(process.env.LOCALAPPDATA || app.getPath('temp'), 'nod', 'updates');
+const windowsRepair = join(windowsUpdates, 'repair.json');
 const settings = createSettingsStore(
   join(profileRoot, 'settings.json'),
   process.platform === 'darwin' && app.isPackaged && !testInstall
@@ -454,6 +456,50 @@ async function logFailure(title, fields, { started, ...facts }) {
   );
 }
 
+let repairingFiles;
+let repairReady = false;
+let repairFailure;
+let repairOffered = false;
+
+async function installedFilesError(cause, automatic) {
+  if (process.platform !== 'win32' || !app.isPackaged || testInstall || status.remote) return cause;
+  if (quitting || ownerAction(cause) || /^NOD_PROGRAM_/.test(cause?.code)) return cause;
+  const error = await installedFilesFailure(cause, dirname(process.execPath)).catch(() => {});
+  if (error?.code !== 'NOD_PROGRAM_FILES_MISSING') return error ?? cause;
+  if (repairReady && engineReady) {
+    error.message += ' Restart Nod to install them again.';
+    return error;
+  }
+  const repaired = await readFile(windowsRepair, 'utf8').then(
+    (text) => JSON.parse(text).version === app.getVersion(),
+    () => false,
+  );
+  if (repaired && (automatic || !repairOffered)) {
+    repairOffered = true;
+    error.message +=
+      ' Nod already installed them again once. Restore them in your security software and allow the Nod folder, then select Try again.';
+    return error;
+  }
+  error.message += repairFailure
+    ? ` Nod tries again to install them. The last try failed: ${repairFailure}`
+    : ' Nod downloads and installs them again.';
+  repairingFiles ??= repairFiles()
+    .catch((failure) => {
+      repairFailure = updateFailureDetails(failure);
+      return updateEvent('error', { phase: 'repair', message: repairFailure });
+    })
+    .finally(() => (repairingFiles = undefined));
+  return error;
+}
+
+async function repairFiles() {
+  await updateEvent('repair-started', { version: app.getVersion() });
+  await updates.repair();
+  repairReady = true;
+  repairFailure = undefined;
+  if (!engineReady) await updates.restart();
+}
+
 const lifecycle = createDesktopLifecycle({
   resume: async (options) => {
     await preparing;
@@ -494,7 +540,8 @@ const lifecycle = createDesktopLifecycle({
         dataInComputer: database.pendingMove,
       }).catch(() => {});
       return database;
-    } catch (error) {
+    } catch (cause) {
+      const error = await installedFilesError(cause, automatic);
       const facts = { event: 'database_failed', automatic, error, started };
       await logFailure('Database failed.', {}, facts);
       throw error;
@@ -559,7 +606,8 @@ const lifecycle = createDesktopLifecycle({
         { event: 'runtime_ready', durationMs: Date.now() - started },
       ).catch(() => {});
       return prepared;
-    } catch (error) {
+    } catch (cause) {
+      const error = await installedFilesError(cause, automatic);
       const facts = { event: 'runtime_failed', stage: phase, automatic, error, started };
       await logFailure('Local runtime failed.', { phase, step, signal: error.signal }, facts);
       throw error;
@@ -3635,6 +3683,7 @@ async function installUpdate({ relaunch = true } = {}) {
   const version = updates?.ready?.version;
   if (process.platform === 'win32') {
     await updateEvent('install-started', { method: 'windows-installer', version });
+    if (repairReady) await writeFile(windowsRepair, JSON.stringify({ version: app.getVersion() }));
     await startWindowsInstall({
       directory: join(windowsUpdates, updates.ready.version),
       appPath: process.execPath,
@@ -4176,8 +4225,10 @@ async function prepare(options = {}) {
     await lifecycle.start({ retry: options?.retry === true, automatic });
     return status;
   })()
-    .catch((error) => {
-      if (engineFailure) return status;
+    .catch(async (cause) => {
+      const error = await installedFilesError(cause, automatic);
+      if (engineFailure && error === cause) return status;
+      if (engineFailure) engineFailure = bounded(error.message);
       const { phase, stage } = status;
       const facts = { event: 'startup_failed', phase, stage, automatic, error, started };
       void logFailure('Startup failed.', { phase, stage }, facts);

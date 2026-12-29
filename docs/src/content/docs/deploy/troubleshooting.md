@@ -203,6 +203,15 @@ On Windows, removal stops if WSL cannot list or remove the private computer. Nod
 
 Setup needs room for the private computer's disk and for the file it downloads. If your system drive is too full for the private computer during first setup, select **Choose folder** and pick a folder on another drive. Nod keeps the private computer there and tries again. The download still uses the system drive, so if the message names that drive, free space there. Your profile, keys and settings stay where they are. **Remove all data…** removes the private computer from the other drive too.
 
+### Files in the Nod folder are missing or blocked on Windows
+
+Security software can remove or block files in the folder Nod is installed in.
+
+- **"Files in the Nod folder are missing or damaged"** names the files. Nod downloads and installs its own version again, then restarts. It does this once by itself. If the files go missing again, restore them in your security software, allow the Nod folder, then select **Try again**.
+- **"Windows blocked … in the Nod folder"** names the file that Windows refused to start. Nod tries again by itself. If it stays, allow the Nod folder in your security software, or ask whoever manages the PC.
+
+If Nod doesn't open at all, run the latest installer again. It keeps your profile, keys and data.
+
 ### A Windows update did not install
 
 Nod opens on the version it had and shows the reason. Close any program that has files open in the Nod folder, such as a terminal, an editor or a file scan, and check that the drive has free space. Then select **Try again**.

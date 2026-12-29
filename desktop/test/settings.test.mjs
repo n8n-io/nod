@@ -10,6 +10,7 @@ import {
 } from 'node:crypto';
 import {
   appendFile,
+  chmod,
   mkdir,
   mkdtemp,
   open,
@@ -22,7 +23,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createServer as createHttpsServer } from 'node:https';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
@@ -51,6 +52,7 @@ import { createArtifactFiles, openArtifactFile } from '../main/artifact-files.mj
 import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
 import { createMacEncryption } from '../main/mac-encryption.mjs';
 import { computerNames, replaceComputer, waitFor } from '../runtime/index.mjs';
+import { execute } from '../runtime/commands.mjs';
 import { failureReason, ownerAction, resettable } from '../../src/shared/failures.mjs';
 import { appOpenPath, appWindowPath } from '../main/app-links.mjs';
 import { trustSystemCertificates } from '../main/system-certificates.mjs';
@@ -142,6 +144,7 @@ import {
   failedWindowsInstall,
   windowsInstallPending,
 } from '../main/windows-update.mjs';
+import { installedFiles, installedFilesFailure } from '../main/installed-files.mjs';
 import {
   protectWindowsProfile,
   stageWindowsUpdate,
@@ -1004,6 +1007,7 @@ async function runningDesktop(
     startWindowsInstall,
     failedWindowsInstall,
     windowsInstallPending,
+    installedFilesFailure,
     autoUpdater: Object.assign(new EventEmitter(), {
       quitAndInstall() {
         quitAndInstall();
@@ -1445,6 +1449,7 @@ async function runningDesktop(
       closeApp,
       updateWhenIdle,
       reportFailedInstall,
+      installedFilesError,
       setUpdates: (updater) => { updates = updater; },
     };
     })()`,
@@ -6652,6 +6657,147 @@ test('a failed Windows install states its reason and only repeats when the owner
     failure.id,
   );
   assert.deepEqual(installs, [true]);
+});
+
+test('missing program files are installed again once and a blocked program is named', async (t) => {
+  const f = await runningDesktop(t, () => assert.fail('No engine request is needed.'), {
+    platform: 'win32',
+    packaged: true,
+    initialState: 'fresh',
+    version: '0.10.3',
+    environment: (path) => ({ LOCALAPPDATA: path }),
+    openDatabase: async () => {
+      throw failure('ENOENT');
+    },
+  });
+  t.after(() => f.close());
+  const installed = join(dirname(f.storage.path), 'installed');
+  const postgres = join(installed, 'resources', 'postgres', 'bin', 'postgres.exe');
+  await mkdir(dirname(postgres), { recursive: true });
+  await writeFile(postgres, 'synthetic program');
+  await writeFile(join(installed, 'nod.exe'), 'synthetic app');
+  const server = join(installed, 'resources', 'engine', 'index.ts');
+  await mkdir(dirname(server), { recursive: true });
+  await writeFile(server, 'synthetic server');
+  await writeFile(
+    join(installed, 'resources', 'files.json'),
+    JSON.stringify(await installedFiles(installed)),
+  );
+  const steps = [];
+  let offline = false;
+  f.setUpdates({
+    repair: async () => {
+      steps.push('repair');
+      if (offline) throw new Error('Synthetic network failure');
+    },
+    restart: async () => steps.push('restart'),
+    dispose: async () => {},
+  });
+  const failure = (code) => Object.assign(new Error(`spawn ${code}`), { code });
+
+  await chmod(postgres, 0o600);
+  const denied = await execute(postgres, ['--version']).catch((error) => error);
+  const start = Object.assign(new Error('Synthetic start failure', { cause: denied }), {
+    code: 'NOD_DATABASE_START_FAILED',
+  });
+  const blocked = await f.installedFilesError(start, true);
+  assert.equal(blocked.code, 'NOD_PROGRAM_BLOCKED');
+  assert.equal(blocked.cause, start);
+  assert.match(blocked.message, /postgres\.exe/);
+  for (const other of [
+    new Error('Synthetic other failure'),
+    Object.assign(failure('EPERM'), { command: 'wsl status' }),
+    failure('EBUSY'),
+  ])
+    assert.equal(await f.installedFilesError(other, true), other);
+  await new Promise(setImmediate);
+  assert.deepEqual(steps, []);
+
+  for (const [name, damage] of [
+    [/index\.ts/, () => writeFile(server, Buffer.alloc('synthetic server'.length))],
+    [/postgres\.exe/, () => rm(postgres)],
+    [/postgres\.exe/, () => writeFile(postgres, 'quarantined')],
+    [/postgres\.exe/, () => writeFile(postgres, 'synthetic Program')],
+  ]) {
+    await damage();
+    const cause = failure('ENOENT');
+    const missing = await f.installedFilesError(cause, true);
+    assert.equal(missing.code, 'NOD_PROGRAM_FILES_MISSING');
+    assert.equal(missing.cause, cause);
+    assert.match(missing.message, name);
+    while (steps.length < 2) await new Promise(setImmediate);
+    assert.deepEqual(steps.splice(0), ['repair', 'restart']);
+    await new Promise(setImmediate);
+  }
+  const shown = await f.prepare();
+  assert.equal(shown.phase, 'error');
+  assert.equal(shown.failure.code, 'NOD_PROGRAM_FILES_MISSING');
+  while (steps.length < 2) await new Promise(setImmediate);
+  assert.deepEqual(steps.splice(0), ['repair', 'restart']);
+  await new Promise(setImmediate);
+
+  if (process.platform !== 'win32') {
+    await writeFile(server, 'synthetic server');
+    await rm(postgres);
+    execFileSync('mkfifo', [postgres]);
+    const slow = failure('ENOENT');
+    const written = new Promise((resolve) => setTimeout(resolve, 3_000)).then(() =>
+      writeFile(postgres, 'synthetic Program'),
+    );
+    assert.equal(await f.installedFilesError(slow, true), slow);
+    await written;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal((await f.installedFilesError(slow, true)).code, 'NOD_PROGRAM_FILES_MISSING');
+    while (steps.length < 2) await new Promise(setImmediate);
+    assert.deepEqual(steps.splice(0), ['repair', 'restart']);
+    await new Promise(setImmediate);
+    await rm(postgres);
+  }
+
+  const updates = join(dirname(f.storage.path), 'nod', 'updates');
+  await mkdir(updates, { recursive: true });
+  await writeFile(join(updates, 'repair.json'), JSON.stringify({ version: '0.10.3' }));
+  for (const automatic of [false, true])
+    assert.match(
+      (await f.installedFilesError(failure('ENOENT'), automatic)).message,
+      /security software/,
+    );
+  await new Promise(setImmediate);
+  assert.deepEqual(steps, []);
+  await f.installedFilesError(failure('ENOENT'), false);
+  while (steps.length < 2) await new Promise(setImmediate);
+  assert.deepEqual(steps, ['repair', 'restart']);
+
+  await rm(join(updates, 'repair.json'));
+  offline = true;
+  await waitFor(async () =>
+    assert.match(
+      (await f.installedFilesError(failure('ENOENT'), true)).message,
+      /Synthetic network failure/,
+    ),
+  );
+  assert.equal(steps.filter((step) => step === 'restart').length, 1);
+});
+
+test('a repair installs the running version again and never an older one', async (t) => {
+  let latest = '0.10.3';
+  const prepared = [];
+  const updater = createDesktopUpdater({
+    source: {
+      latest: async (installed) => (latest > installed ? { version: latest } : undefined),
+    },
+    currentVersion: '0.10.3',
+    prepareRuntime: async ({ version }) => prepared.push(version),
+    restart: async () => {},
+  });
+  t.after(() => updater.dispose());
+  assert.equal(await updater.check(), undefined);
+  assert.deepEqual(prepared, []);
+  assert.equal((await updater.repair()).version, '0.10.3');
+  assert.deepEqual(prepared, ['0.10.3']);
+  latest = '0.10.2';
+  await assert.rejects(updater.repair(), /not newer/);
+  assert.deepEqual(prepared, ['0.10.3']);
 });
 
 test('the installer result counts as a failure only while the older version runs', async (t) => {
