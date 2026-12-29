@@ -73,7 +73,6 @@ import {
   createOpenRouterSpeechProvider,
 } from '../providers/openrouter/speech.ts';
 import { createPreferencesStore } from './preferences.ts';
-import { registerSpeechSettings } from './speech-settings.ts';
 import { createImageAnalysis } from './images.ts';
 import type { ModelBackend } from '../ports/models.ts';
 import { createModelService, endpointAddress, modelKeyCredential } from './models.ts';
@@ -86,24 +85,18 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { createAgentRuntime } from '../runtime/index.ts';
 import { coreSkills } from '../runtime/prompt.ts';
 import { startApplication } from './app-lifecycle.ts';
-import { createApp } from './app.ts';
 import type {
   ApplicationDiagnostics,
   ApplicationOptions,
   ApplicationServices,
 } from './application-services.ts';
-import {
-  protectedLegacyRecoveryOutputs,
-  pruneToolOutputs,
-  startToolOutputRetention,
-  toolOutputRetentionMs,
-} from './output-retention.ts';
 import { traceKey } from './access.ts';
 import { createWorkAdmission, createWorkConsumers } from './work-admission.ts';
 import { createAgentReactionService } from './agent-reactions.ts';
 import { createAccountWiring } from './account-wiring.ts';
 import { createAnalyticsCapture } from './analytics-wiring.ts';
 import { createAppConnections } from './app-connections.ts';
+import { createAppRoutes } from './app-routes.ts';
 import { createMemoryWiring } from './memory-wiring.ts';
 import { createTrustWiring } from './trust-wiring.ts';
 import { browserStepArgs, createApprovalWiring } from './approval-wiring.ts';
@@ -118,34 +111,22 @@ import { createChannelWiring } from './channel-wiring.ts';
 import { createChannels } from './channels.ts';
 import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
 import { createChannelSessionStore } from './channel-session.ts';
-import {
-  configuration,
-  dataRoot,
-  desktopMode,
-  developmentMode,
-  ownerId,
-  publicOrigin,
-} from './config.ts';
+import { dataRoot, desktopMode, ownerId, publicOrigin } from './config.ts';
 import { createModelTraces, type ModelTraceGate } from './traces.ts';
-import { createTurnTraces } from './turn-traces.ts';
-import { createAccountSession } from './account.ts';
-import { loadPrivacyNoticeFile, registerPrivacyNotice } from './privacy.ts';
+import { loadPrivacyNoticeFile } from './privacy.ts';
 import { createDocumentation } from './documentation.ts';
 import { initializeDatabase, pool } from './db.ts';
 import { refresh } from './events.ts';
 import { createThreadDependencies } from './thread-dependencies.ts';
 import { createErrorRedactor, createCommandRedactor, environmentSecrets } from './redaction.ts';
 import { createLedger } from './ledger.ts';
-import { buildFeedbackReport, type FeedbackReportOptions } from './bug-report.ts';
 import { registerFeedback } from './feedback.ts';
-import { feedbackContext } from './feedback-context.ts';
 import { initializeMemoryLearning } from './memory-learning.ts';
 import { activeThread, boss, initializeThreads, startThreadWorkers, sweepTurns } from './thread.ts';
 import { createTriage } from './triage.ts';
 import { checkedKeyStore, sealedDataExists } from './vault.ts';
 import { createVaultAccess } from './vault-access.ts';
 import { createPayments } from './payments.ts';
-import { registerLinkOpened } from './link-previews.ts';
 export interface ApplicationAdapters {
   analytics?: ProductAnalytics;
   onboardingEmail?: OnboardingEmailDelivery;
@@ -771,8 +752,6 @@ export function createDefaultAdapters(
   };
 }
 
-const devTools = developmentMode && !desktopMode;
-
 function alternativeModel(models: ApplicationAdapters['models']) {
   const view = models?.view();
   const other = view?.connections.find(
@@ -1318,167 +1297,26 @@ async function initializeApplication(
     await procedureCurator.start();
     startThreadConsumers = startThreadWorkers.bind(undefined, createThreadDependencies(services));
   }
-  const welcome = async () => {
-    if (adapters.model.configured) {
-      void admission.run(integrations.resumeWritingStyle)?.catch(() => {});
-      await onboardingSuggestions.complete((await ownerNames().catch(() => []))[0]);
-    }
-  };
-  const developerIds = desktopMode ? new Set<string>() : new Set([ownerId]);
-  const turnTraceIds = devTools ? developerIds : new Set<string>();
-  let outputRetention: ReturnType<typeof startToolOutputRetention> | undefined;
-  const accountSession = createAccountSession({
-    analytics,
-    model: () => adapters.model,
-    accounts: localAccounts,
-    localUser: { id: ownerId, name: 'You', email: null, avatarUrl: null },
-    developerIds,
-    turnTraceIds,
-    start: welcome,
-    onboardingMissing: async () => (adapters.model.configured ? null : 'brain'),
-    traces: adapters.traces?.available ?? false,
-    onTraces: (enabled) => adapters.traces?.configure({ enabled }),
-    onToolOutputRetention: (days) => {
-      if (days > 0) outputRetention?.trigger();
+  const app = await createAppRoutes(
+    {
+      ...services,
+      alternativeModel,
+      ownerNames,
+      localAccounts,
+      onboardingProfile,
+      sleepNotice,
+      closing,
+      ownerProfile,
+      feedbackActivity,
+      privacyNotice,
+      scheduleIdeas,
     },
-    updatesEmail: onboardingProfile.available,
-    usageContext: async () => {
-      const count = async (sql: string) =>
-        (await pool.query<{ n: number }>(sql, [ownerId])).rows[0]?.n ?? 0;
-      const [connectedApps, schedules, completedTasks, connectedChannels] = await Promise.all([
-        count(
-          'SELECT count(DISTINCT slug)::int AS n FROM app_connections WHERE owner_id=$1 AND account_id IS NOT NULL AND NOT revoked AND account_active',
-        ),
-        count('SELECT count(*)::int AS n FROM schedules WHERE owner_id=$1 AND enabled'),
-        count("SELECT count(*)::int AS n FROM tasks WHERE owner_id=$1 AND state='done'"),
-        count('SELECT count(*)::int AS n FROM channel_settings WHERE owner_id=$1 AND enabled'),
-      ]);
-      return { connectedApps, schedules, completedTasks, connectedChannels };
+    {
+      feedbackDrafts: (value) => {
+        feedbackDrafts = value;
+      },
     },
-  });
-  const app = await createApp({
-    accountSession,
-    failureLog: diagnostics.failure,
-    rateLimit: options.rateLimit,
-    analytics: captureAnalytics,
-    admission,
-    artifacts,
-    submitMessage: userMessages.submit,
-    reactToMessage,
-    speech,
-    attributeAudioUsage: ledger.attributeMediaUsage,
-    verification: chatVerification,
-    taskLedger: tasks.read,
-    bots: { list: () => bots.list() },
-    forgetLearned: devTools ? async () => void (await memory.control({ clear: true })) : undefined,
-    activity: activity.current,
-    planningTasks: onboardingSuggestions.planning,
-    phoneOffer: phoneOffer.pending,
-    sleepNotice: sleepNotice?.pending,
-    computer,
-    saveLogin: (login) => vault.saveLogin(login),
-    configuration: () => {
-      const alternative = alternativeModel(adapters.models);
-      return configuration({
-        provider: adapters.model.provider,
-        model: adapters.model.name,
-        llmReady: adapters.model.configured,
-        modelReconnect: adapters.model.reconnect === true,
-        ...(adapters.models?.current.checking ? { modelChecking: true } : {}),
-        ...(adapters.model.issue ? { modelIssue: adapters.model.issue } : {}),
-        ...(alternative ? { modelAlternative: alternative } : {}),
-        integrationsReady: adapters.integrations.configured,
-      });
-    },
-  });
-  adapters.models?.register(app, captureAnalytics);
-  proactivity.registerRoutes(app);
-
-  const readRetentionMs = async () =>
-    toolOutputRetentionMs((await localAccounts.read(ownerId)).toolOutputRetentionDays);
-  outputRetention = startToolOutputRetention(async () => {
-    const keep = await protectedLegacyRecoveryOutputs(join(dataRoot, 'sessions'));
-    if (workspace.pruneToolOutputs)
-      return workspace.pruneToolOutputs(readRetentionMs, { signal: closing.signal, keep });
-    const maxAgeMs = await readRetentionMs();
-    return maxAgeMs > 0
-      ? pruneToolOutputs(join(dataRoot, 'workspaces'), maxAgeMs, Date.now(), keep)
-      : 0;
-  }, readRetentionMs);
-  app.addHook('preClose', async () => {
-    outputRetention?.stop();
-    closing.abort();
-    await adapters.models?.close();
-  });
-  const feedbackReportOptions: FeedbackReportOptions = {
-    pool,
-    ownerId,
-    secrets,
-    profile: ownerProfile,
-    logs: () => diagnostics.log!.snapshot(),
-    failures: () => diagnostics.failures!.snapshot(),
-    dataRoot,
-    trustModel: adapters.trustModel ?? 'selected',
-    context: await feedbackContext({ environment: process.env }),
-    get provider() {
-      return adapters.model.provider;
-    },
-    get model() {
-      return adapters.model.name;
-    },
-  };
-  feedbackDrafts = await registerFeedback(app, {
-    pool,
-    ownerId,
-    context: feedbackReportOptions.context!,
-    delivery: adapters.feedback ?? {
-      configured: false,
-      recipient: null,
-      submit: async (input) => ({ submissionId: input.submissionId, status: 'rejected' }),
-      status: async (submissionId) => ({ submissionId, status: 'rejected' }),
-    },
-    buildReport: (activity, errors, errorsAvailable, client) =>
-      buildFeedbackReport({
-        ...feedbackReportOptions,
-        errors,
-        errorsAvailable,
-        client,
-        activity: [...feedbackActivity.snapshot(), ...activity].sort((a, b) => b.ageMs - a.ageMs),
-      }),
-    analytics: captureAnalytics,
-  });
-  registerPrivacyNotice(app, privacyNotice);
-  if (turnTraceIds.has(ownerId)) {
-    const turnTraces = createTurnTraces({ pool, ownerId });
-    turnTraces.registerRoutes(app);
-    adapters.traces?.configure({ capture: turnTraces.record });
-  }
-  ledger.registerRoutes(app);
-  activityLog.registerRoutes(app);
-  registerSpeechSettings(app, {
-    speech,
-    preferences: speechPreferences,
-    local: adapters.localSpeech,
-    inputFormat: adapters.speechInputFormat,
-  });
-  registerLinkOpened(app);
-  vault.registerRoutes(app);
-  payments.registerRoutes(app);
-  vaultAccess.registerRoutes(app);
-  adapters.integrationBrowser?.registerRoutes(app);
-  integrations.registerRoutes(app);
-  localFiles.registerRoutes(app);
-  computerUse.registerRoutes(app);
-  chromeBrowser.registerRoutes(app);
-  personal.registerRoutes(app);
-  scheduleIdeas.registerRoutes(app);
-  phoneOffer.registerRoutes(app);
-  sleepNotice?.registerRoutes(app);
-  onboardingSuggestions.registerRoutes(app);
-  onboardingProfile.registerRoutes(app);
-  tasks.registerRoutes(app);
-  bots.registerRoutes(app);
-  triage.registerRoutes(app);
+  );
   let channelSettings: Awaited<ReturnType<typeof createChannelSettings>> | undefined;
   if (options.channels !== false && adapters.messagingSetup)
     await createChannelWiring(app, services, adapters.messagingSetup, {
