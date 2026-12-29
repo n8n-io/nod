@@ -203,6 +203,10 @@ On Windows, removal stops if WSL cannot list or remove the private computer. Nod
 
 Setup needs room for the private computer's disk and for the file it downloads. If your system drive is too full for the private computer during first setup, select **Choose folder** and pick a folder on another drive. Nod keeps the private computer there and tries again. The download still uses the system drive, so if the message names that drive, free space there. Your profile, keys and settings stay where they are. **Remove all data…** removes the private computer from the other drive too.
 
+### A Windows update did not install
+
+Nod opens on the version it had and shows the reason. Close any program that has files open in the Nod folder, such as a terminal, an editor or a file scan, and check that the drive has free space. Then select **Try again**.
+
 ### Windows keeps offering the same update
 
 Nod versions before 0.7.0 on Windows can't install their own updates. Quit Nod from the tray icon, then run the latest installer as described in [Update Nod](/get-started/install-desktop/#update-nod). It keeps your profile, keys and data. Don't uninstall Nod or delete its folders first.

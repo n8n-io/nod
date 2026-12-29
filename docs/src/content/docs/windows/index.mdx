@@ -46,7 +46,17 @@ flowchart TD
 
 ## How updates install
 
-Nod downloads the new installer, plus the runtime pack if it changed, and checks that n8n GmbH signed the installer. The update installs when the user selects **Restart to update**, quits Nod, or leaves it idle. Nod quits, a hidden PowerShell runs the installer silently over the current install, and Nod opens again after **Restart to update**.
+Nod downloads the new installer, plus the runtime pack if it changed, and checks that n8n GmbH signed the installer. The update installs when the user selects **Restart to update**, quits Nod, or leaves it idle. Nod quits, a hidden PowerShell runs the installer silently over the current install, and Nod opens again after **Restart to update**. An idle update waits until the private computer has started or failed, so it can't stop the computer in the middle of a start.
+
+The installer never leaves a mix of two versions:
+
+1. **It unpacks the whole new version** into `new`, inside the app folder. The current version stays complete, so a full drive or an interruption here changes nothing.
+2. **It switches to the new version.** It moves each old file or folder to `old1` and the new one into its place. If another program holds a file open, it tries for 30 seconds, then moves everything back.
+3. **It deletes the old version.**
+
+The installer keeps `.nod-update` open in the app folder until it's done. If it stops during the switch, the hidden PowerShell, the next sign-in to Windows or the next installer run finishes the switch. If someone opens Nod while files are being replaced, Nod says so and closes, then opens when the update is done.
+
+If an update fails, Nod opens on the version it had and shows the reason. It doesn't install that version again by itself, but **Try again** does.
 
 The profile and the private computer stay. On the next start, Nod loads the container images that the private computer doesn't have yet from the changed runtime pack. [`windows-guest.py`](https://github.com/n8n-io/nod/blob/main/desktop/runtime/windows-guest.py) ships with the app, and Nod copies it into the private computer at each start.
 

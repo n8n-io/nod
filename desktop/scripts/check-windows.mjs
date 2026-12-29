@@ -429,6 +429,7 @@ if (process.env.WORKSPACE_CONTAINER) {
       const upgrade = async () => {
         await database.close();
         await rm(join(profile, 'database'), { recursive: true, force: true });
+        await rm(join(profile, 'database-moved'), { force: true });
         database = await openDatabase({ dataRoot: profile, resourcesPath: engine });
         assert.equal(database.pendingMove, true);
         let moved = 0;

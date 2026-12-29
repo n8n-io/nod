@@ -31,11 +31,13 @@ flowchart TD
 
    In the log, these lines show how far Nod got:
 
-   | Line                                                 | Means                                          |
-   | ---------------------------------------------------- | ---------------------------------------------- |
-   | `Database opened.` or `Database failed.`             | The database opened, or why it didn't          |
-   | `Background service step: <step>`                    | The background service reached that step       |
-   | `Local runtime prepared.` or `Local runtime failed.` | The private computer is ready, or why it isn't |
+   | Line                                                 | Means                                                  |
+   | ---------------------------------------------------- | ------------------------------------------------------ |
+   | `Database opened.` or `Database failed.`             | The database opened, or why it didn't                  |
+   | `Background service step: <step>`                    | The background service reached that step               |
+   | `Local runtime prepared.` or `Local runtime failed.` | The private computer is ready, or why it isn't         |
+   | `update install-failed`                              | The last update failed, with the installer's exit code |
+   | `update installer-running`                           | Nod was opened during an update and waited             |
 
 2. **Find the step that failed.**
 
@@ -67,6 +69,8 @@ flowchart TD
    | `NOD_DATABASE_SETUP_FAILED` with exit code `3221225781`               | `initdb.exe` couldn't load a required DLL (`0xC0000135`). Nod 0.10.3 and earlier didn't bundle the Visual C++ runtime. On later versions, Nod found every library the database loads, so Windows or security software blocked loading one.                                                | Whether security software is blocking files in `resources\engine\postgres\bin`.                                                                                                                                                                                            |
    | **Nod’s background service did not respond.**                         | The service didn't reach its next step in time. It gets 10 minutes for each step. Nod shows this error after the second time and keeps trying. Defender scanning slows the first start after an install or update.                                                                        | `Last startup step:` in the log, and whether **Try again** works.                                                                                                                                                                                                          |
    | **Nod’s background service stopped before it was ready**, with a code | The service crashed more than once while it started. Nod keeps trying.                                                                                                                                                                                                                    | The log lines just before `Engine exited with code`.                                                                                                                                                                                                                       |
+
+   The installer ends with its own code when an update fails: `10` when another installer was running, `11` when Nod didn't quit, `12` when another program held files open, `13` when it couldn't write its files, and `14` when it couldn't copy the runtime pack.
 
    Windows exit codes are shown as unsigned numbers. To look one up, convert it to hexadecimal: `3221225781` is `0xC0000135`, a missing DLL.
 

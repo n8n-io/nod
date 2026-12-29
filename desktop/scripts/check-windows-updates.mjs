@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto';
+import { once } from 'node:events';
 import {
   copyFile,
   mkdir,
@@ -16,7 +17,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
 import { transformWithEsbuild } from 'vite';
-import { windowsInstallCommand } from '../main/windows-update.mjs';
+import { failedWindowsInstall, windowsInstallCommand } from '../main/windows-update.mjs';
 import {
   protectWindowsProfile,
   stageWindowsUpdate,
@@ -53,6 +54,7 @@ let child;
 let installed = false;
 let certificates = [];
 let failure;
+const installers = {};
 const fixtureSigning = [
   "$ErrorActionPreference = 'Stop'",
   "foreach ($name in 'foreign', 'n8n') {",
@@ -75,6 +77,12 @@ async function recorded() {
     .filter(Boolean)
     .map((line) => JSON.parse(line));
 }
+
+const exists = (path) =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
 
 async function waitFor(predicate) {
   for (let attempt = 0; attempt < 600; attempt++) {
@@ -104,6 +112,31 @@ async function start({ hold = false } = {}) {
     return ready;
   });
 }
+
+async function quit(entry) {
+  await run(executable, ['--quit'], { env: environment, timeout: 30_000 });
+  await waitFor((entries) =>
+    entries.find((item) => item.event === 'stopped' && item.pid === entry.pid),
+  );
+  await run(
+    powershell,
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "$ErrorActionPreference = 'Stop'; $process = Get-Process -Id ([int]$env:NOD_UPDATE_STOP_PID) -ErrorAction SilentlyContinue; if ($process) { Wait-Process -InputObject $process -Timeout 30 -ErrorAction Stop }; exit 0",
+    ],
+    { env: { ...environment, NOD_UPDATE_STOP_PID: String(entry.pid) }, timeout: 35_000 },
+  );
+}
+
+const install = (version) =>
+  run(installers[version], ['/S', `/D=${installation}`], {
+    env: environment,
+    timeout: 180_000,
+    windowsVerbatimArguments: true,
+    argv0: `"${installers[version]}"`,
+  });
 
 async function replace(directory, relaunch = true) {
   const { command, args, env } = windowsInstallCommand({
@@ -170,7 +203,7 @@ import { createHash, sign } from 'node:crypto';
 import { appendFile, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createSettingsStore } from './settings.mjs';
-import { startWindowsInstall } from './windows-update.mjs';
+import { startWindowsInstall, windowsInstallPending } from './windows-update.mjs';
 import { sealVaultValue, openVaultValue } from './vault-crypto.mjs';
 import { loadIntegrationIdentity } from './identity.mjs';
 const root = process.env.NOD_UPDATE_FIXTURE_ROOT;
@@ -187,7 +220,10 @@ const storageState = async () => Promise.all(['userData', 'sessionData'].map(asy
 app.setPath('userData', join(root, 'electron'));
 const folderFailure = async () => {};
 ${singleInstanceGuard}
-else {
+else if (!process.env.NOD_UPDATE_OPENED && (await windowsInstallPending(process.execPath))) {
+  await startWindowsInstall({ appPath: process.execPath, pid: process.pid, systemRoot: process.env.SYSTEMROOT });
+  app.exit();
+} else {
 app.on('second-instance', async (_event, argv) => {
   if (!argv.includes('--quit')) return;
   await record('stopped');
@@ -259,7 +295,6 @@ app.whenReady().then(async () => {
 }
 `,
   );
-  const installers = {};
   for (const version of ['1.0.0', '1.0.1']) {
     receipt.stage = `packaging ${version}`;
     await writeFile(
@@ -387,23 +422,7 @@ app.whenReady().then(async () => {
   const openedByInstaller = await waitFor((entries) =>
     entries.find((entry) => entry.event === 'ready' && entry.version === '1.0.0'),
   );
-  await run(executable, ['--quit'], { env: environment, timeout: 30_000 });
-  await waitFor((entries) =>
-    entries.find((entry) => entry.event === 'stopped' && entry.pid === openedByInstaller.pid),
-  );
-  await run(
-    powershell,
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      "$ErrorActionPreference = 'Stop'; $process = Get-Process -Id ([int]$env:NOD_UPDATE_STOP_PID) -ErrorAction SilentlyContinue; if ($process) { Wait-Process -InputObject $process -Timeout 30 -ErrorAction Stop }; exit 0",
-    ],
-    {
-      env: { ...environment, NOD_UPDATE_STOP_PID: String(openedByInstaller.pid) },
-      timeout: 35_000,
-    },
-  );
+  await quit(openedByInstaller);
   receipt.stage = 'starting 1.0.0';
   const first = await start();
   const identityPublicKey = createPublicKey({
@@ -427,8 +446,8 @@ app.whenReady().then(async () => {
     );
   };
   verifyIdentity(first);
-  const rejected = join(root, 'rejected');
-  await mkdir(rejected);
+  const rejected = join(root, 'rejected', '1.0.1');
+  await mkdir(rejected, { recursive: true });
   const rejectedSource = join(rejected, 'failed.nsi');
   await writeFile(
     rejectedSource,
@@ -436,29 +455,21 @@ app.whenReady().then(async () => {
   );
   await run(nsis, [rejectedSource]);
   receipt.stage = 'rejecting failed update';
-  const readyBeforeRejection = (await recorded()).filter((entry) => entry.event === 'ready').length;
+  const beforeRejection = (await recorded()).length;
   const rejectedUpdate = await replace(rejected);
-  assert.equal(rejectedUpdate.ok, false, 'A rejected installer must fail without opening Nod.');
-  await delay(500);
-  assert.equal(
-    (await recorded()).filter((entry) => entry.event === 'ready').length,
-    readyBeforeRejection,
+  assert.equal(rejectedUpdate.ok, false, 'A rejected installer must report its failure.');
+  const recovered = await waitFor((entries) =>
+    entries.slice(beforeRejection).find((entry) => entry.event === 'ready'),
   );
-  receipt.stage = 'restarting 1.0.0';
-  const recovered = await start();
   assert.equal(recovered.version, '1.0.0');
+  assert.equal((await failedWindowsInstall(dirname(rejected), '1.0.0')).exitCode, 5);
   assert.deepEqual(recovered.files, first.files);
   assert.equal(recovered.keyHash, first.keyHash);
   verifyIdentity(recovered);
   receipt.stage = 'reinstalling 1.0.0 while it runs';
-  await run(installers['1.0.0'], ['/S', `/D=${installation}`], {
-    env: environment,
-    timeout: 180_000,
-    windowsVerbatimArguments: true,
-    argv0: `"${installers['1.0.0']}"`,
-  });
+  await install('1.0.0');
   await waitFor((entries) =>
-    entries.find((entry) => entry.event === 'stopped' && entry.pid === child.pid),
+    entries.find((entry) => entry.event === 'stopped' && entry.pid === recovered.pid),
   );
   verifyIdentity(await start());
   receipt.stage = 'updating to 1.0.1 from the running app';
@@ -506,6 +517,58 @@ app.whenReady().then(async () => {
   await waitFor((entries) =>
     entries.find((entry) => entry.event === 'stopped' && entry.pid === reopened.pid),
   );
+  receipt.stage = 'finishing an update whose installer was killed';
+  await install('1.0.0');
+  await start();
+  const held = spawn(
+    powershell,
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "$file = [IO.File]::Open($env:NOD_UPDATE_HELD, 'Open', 'Read', 'Read'); Write-Output 'held'; Start-Sleep -Seconds 300",
+    ],
+    { env: { ...environment, NOD_UPDATE_HELD: join(installation, 'icudtl.dat') } },
+  );
+  await once(held.stdout, 'data');
+  const interrupted = replace(dirname(installers['1.0.1']));
+  for (let attempt = 0; !(await exists(join(installation, 'old1/resources'))); attempt++) {
+    assert.ok(attempt < 1200, 'The installer did not start to replace Nod.');
+    await delay(100);
+  }
+  const beforeOpening = (await recorded()).length;
+  await once(spawn(executable, [], { env: environment, stdio: 'ignore' }), 'exit');
+  assert.equal(
+    (await recorded()).slice(beforeOpening).filter((entry) => entry.event === 'ready').length,
+    0,
+    'Nod must not open while its files are replaced.',
+  );
+  await run(powershell, [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    'Stop-Process -Name nod-Setup-x64 -Force',
+  ]);
+  held.kill();
+  await interrupted;
+  const finished = await waitFor((entries) =>
+    entries.slice(beforeOpening).find((entry) => entry.event === 'ready'),
+  );
+  assert.equal(finished.version, '1.0.1');
+  assert.deepEqual(finished.files, first.files);
+  verifyIdentity(finished);
+  await run(
+    powershell,
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "while (Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*NOD_UPDATE_SCRIPT*' }) { Start-Sleep -Milliseconds 200 }",
+    ],
+    { timeout: 60_000 },
+  );
+  for (const name of ['.nod-update', 'new', 'old1'])
+    assert.equal(await exists(join(installation, name)), false, `${name} was left behind.`);
   Object.assign(receipt, {
     passed: true,
     stage: 'completed',

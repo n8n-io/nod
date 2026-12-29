@@ -137,7 +137,11 @@ import {
   startDesktopUpdateChecks,
 } from '../main/updates.mjs';
 import { createFlatpakUpdater } from '../main/flatpak-update.mjs';
-import { clearInstalledWindowsUpdates } from '../main/windows-update.mjs';
+import {
+  clearInstalledWindowsUpdates,
+  failedWindowsInstall,
+  windowsInstallPending,
+} from '../main/windows-update.mjs';
 import {
   protectWindowsProfile,
   stageWindowsUpdate,
@@ -989,6 +993,8 @@ async function runningDesktop(
     process: {
       platform,
       argv,
+      pid: 4242,
+      execPath: join(dirname(storage.path), 'installed', 'nod.exe'),
       env: typeof environment === 'function' ? environment(dirname(storage.path)) : environment,
       resourcesPath: resourcesPath ?? dirname(storage.path),
       versions: { electron: '0.0.0' },
@@ -996,6 +1002,8 @@ async function runningDesktop(
     },
     ipcMain: ipc,
     startWindowsInstall,
+    failedWindowsInstall,
+    windowsInstallPending,
     autoUpdater: Object.assign(new EventEmitter(), {
       quitAndInstall() {
         quitAndInstall();
@@ -1436,6 +1444,7 @@ async function runningDesktop(
       turnOff,
       closeApp,
       updateWhenIdle,
+      reportFailedInstall,
       setUpdates: (updater) => { updates = updater; },
     };
     })()`,
@@ -1444,6 +1453,10 @@ async function runningDesktop(
   initialized = true;
   return {
     ...context.running,
+    computerSettled: async () => {
+      while (!['ready', 'error'].includes(context.running.status().runtime?.phase))
+        await new Promise(setImmediate);
+    },
     openLink: (value) => appEvents.emit('open-url', { preventDefault() {} }, value),
     activate: () => appEvents.emit('activate'),
     secondInstance: (argv) => appEvents.emit('second-instance', {}, argv),
@@ -6459,6 +6472,7 @@ test('a ready update installs by itself only when Nod is idle, closed and no run
   t.after(() => f.close());
   f.crash();
   assert.equal((await f.prepare()).phase, 'ready');
+  await f.computerSettled();
   let latest = '0.10.2';
   const updater = {
     ready: { version: latest },
@@ -6519,6 +6533,7 @@ test('idle auto-updates wait for system idle or screen lock and abort if the use
   t.after(() => f.close());
   f.crash();
   assert.equal((await f.prepare()).phase, 'ready');
+  await f.computerSettled();
   const updater = {
     ready: { version: '0.10.4' },
     check: async () => {
@@ -6541,6 +6556,157 @@ test('idle auto-updates wait for system idle or screen lock and abort if the use
   becomeActiveOnCheck = false;
   await idle();
   assert.deepEqual(installs, [true]);
+});
+
+test('an idle update waits until the private computer has started or failed', async (t) => {
+  for (const outcome of ['ready', 'failed']) {
+    const installs = [];
+    const asked = deferred();
+    const starting = deferred();
+    const f = await runningDesktop(
+      t,
+      async (url) =>
+        new URL(url).pathname === '/api/desktop/status'
+          ? Response.json({ running: [], next: null, channels: [] })
+          : Response.json({ ok: true }),
+      {
+        platform: 'win32',
+        allowStart: true,
+        prepareRuntime: () => {
+          asked.resolve();
+          return starting.promise;
+        },
+        startWindowsInstall: async (options) => installs.push(options.relaunch),
+      },
+    );
+    t.after(() => f.close());
+    f.crash();
+    assert.equal((await f.prepare()).phase, 'ready');
+    const updater = {
+      ready: { version: '0.10.4' },
+      check: async () => updater.ready,
+      dispose: async () => {},
+    };
+    f.setUpdates(updater);
+    await asked.promise;
+    await f.updateWhenIdle(await f.checkWaiting());
+    assert.deepEqual(installs, []);
+    if (outcome === 'ready') starting.resolve({ environment: {} });
+    else starting.reject(new Error('Synthetic computer failure'));
+    await f.computerSettled();
+    await f.updateWhenIdle(await f.checkWaiting());
+    assert.deepEqual(installs, [true]);
+  }
+});
+
+test('a failed Windows install states its reason and only repeats when the owner asks', async (t) => {
+  const installs = [];
+  const f = await runningDesktop(
+    t,
+    async (url) =>
+      new URL(url).pathname === '/api/desktop/status'
+        ? Response.json({ running: [], next: null, channels: [] })
+        : Response.json({ ok: true }),
+    {
+      platform: 'win32',
+      allowStart: true,
+      version: '0.10.3',
+      environment: (path) => ({ LOCALAPPDATA: path }),
+      startWindowsInstall: async (options) => installs.push(options.relaunch),
+    },
+  );
+  t.after(() => f.close());
+  f.crash();
+  assert.equal((await f.prepare()).phase, 'ready');
+  await f.computerSettled();
+  const updates = join(dirname(f.storage.path), 'nod', 'updates');
+  await mkdir(updates, { recursive: true });
+  await writeFile(
+    join(updates, 'result.json'),
+    JSON.stringify({ version: '0.10.4', exitCode: 12 }),
+  );
+  await f.reportFailedInstall();
+  assert.deepEqual(await readdir(updates), []);
+  const updater = {
+    ready: { version: '0.10.4' },
+    check: async () => updater.ready,
+    restart: () => f.restartForUpdate(),
+    dispose: async () => {},
+  };
+  await f.checkUpdates(updater, false);
+  f.showEngine();
+  await new Promise(setImmediate);
+  const window = f.windows.at(-1);
+  const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+  const { failure } = f.handlers.get('nod:updates:status')(event);
+  assert.equal(failure.phase, 'install');
+  assert.match(failure.message, /files open in the Nod folder/);
+  window.close();
+  await f.updateWhenIdle(await f.checkWaiting());
+  assert.deepEqual(installs, []);
+  f.showEngine();
+  await new Promise(setImmediate);
+  const opened = f.windows.at(-1);
+  await f.handlers.get('nod:updates:retry')(
+    { sender: opened.webContents, senderFrame: opened.webContents.mainFrame },
+    failure.id,
+  );
+  assert.deepEqual(installs, [true]);
+});
+
+test('the installer result counts as a failure only while the older version runs', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'nod-install-result-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const failed = async (result, version = '0.10.3') => {
+    await writeFile(
+      join(directory, 'result.json'),
+      typeof result === 'string' ? result : JSON.stringify(result),
+    );
+    return failedWindowsInstall(directory, version);
+  };
+  assert.equal(await failedWindowsInstall(directory, '0.10.3'), undefined);
+  assert.equal(await failed({ version: '0.10.4', exitCode: 0 }), undefined);
+  assert.equal(await failed({ version: '0.10.4', exitCode: 1 }, '0.10.4'), undefined);
+  assert.equal(await failed('{"version'), undefined);
+  assert.equal((await failed({ version: '0.10.4', exitCode: 1 })).exitCode, 1);
+  assert.match(
+    (await failed({ version: '0.10.4', error: 'Synthetic policy refusal' })).message,
+    /Synthetic policy refusal/,
+  );
+  assert.deepEqual(await readdir(directory), []);
+});
+
+test('Nod opened during a Windows install leaves the files alone and opens after it', async (t) => {
+  const waits = [];
+  const opened = async (options = {}) => {
+    const f = await runningDesktop(t, () => assert.fail('No engine request is needed.'), {
+      platform: 'win32',
+      packaged: true,
+      startWindowsInstall: async (value) => {
+        waits.push(value);
+        if (options.refused) throw new Error('Synthetic PowerShell refusal');
+      },
+      ...options,
+    });
+    t.after(() => f.close());
+    f.crash();
+    const installation = join(dirname(f.storage.path), 'installed');
+    await mkdir(installation, { recursive: true });
+    if (options.state !== undefined)
+      await writeFile(join(installation, '.nod-update'), options.state);
+    return f.detectInstaller();
+  };
+  assert.equal(await opened(), false);
+  assert.equal(await opened({ state: '' }), false);
+  assert.equal(waits.length, 0);
+  assert.equal(await opened({ state: '1' }), true);
+  assert.equal(waits.length, 1);
+  assert.equal(waits[0].directory, undefined);
+  assert.equal(waits[0].relaunch, undefined);
+  assert.equal(await opened({ state: '1', refused: true }), false);
+  assert.equal(waits.length, 2);
+  assert.equal(await opened({ state: '1', environment: { NOD_UPDATE_OPENED: '1' } }), false);
+  assert.equal(waits.length, 2);
 });
 
 test('relaunching after an update reopens windows without stealing focus and handles hidden resumes without bounds', async (t) => {

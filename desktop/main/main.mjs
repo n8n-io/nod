@@ -76,7 +76,12 @@ import {
   startDesktopUpdateChecks,
 } from './updates.mjs';
 import { connectFlatpakPortal, createFlatpakUpdater } from './flatpak-update.mjs';
-import { clearInstalledWindowsUpdates, startWindowsInstall } from './windows-update.mjs';
+import {
+  clearInstalledWindowsUpdates,
+  failedWindowsInstall,
+  startWindowsInstall,
+  windowsInstallPending,
+} from './windows-update.mjs';
 import { appOpenPath, appWindowPath } from './app-links.mjs';
 import { trustSystemCertificates } from './system-certificates.mjs';
 import {
@@ -323,6 +328,7 @@ let updateStep = 'checking';
 let updateProgress;
 let updateFailure;
 let nextUpdateFailureId = 0;
+let failedInstallVersion;
 let installUpdateOnQuit = true;
 let dismissedUpdateVersion;
 let pendingPreload;
@@ -2781,9 +2787,12 @@ async function updateWhenIdle(current) {
     !userIdleForUpdate()
   )
     return;
+  if (updates.ready.version === failedInstallVersion) return;
   if (
     !remoteConnection &&
     (!current ||
+      !computerState ||
+      computerState.preparing ||
       current.running.length ||
       (current.next && current.next.at.getTime() - Date.now() < 15 * 60_000))
   )
@@ -3352,7 +3361,7 @@ async function checkForUpdates(
           return updates.ready;
         });
         void updateEvent('check-finished', { ready: candidate?.version ?? 'none' });
-        if (!restartReady) updateFailure = undefined;
+        if (!restartReady && updateFailure?.phase !== 'install') updateFailure = undefined;
         if (quitting) return;
         if (!candidate) {
           if (updatePrompts)
@@ -3523,7 +3532,24 @@ async function rememberState(window, hidden = false) {
 }
 
 async function openedDuringUpdateRestart() {
-  if (process.platform !== 'darwin' || !app.isPackaged || testInstall) return false;
+  if (!app.isPackaged || testInstall) return false;
+  if (process.platform === 'win32') {
+    if (process.env.NOD_UPDATE_OPENED || !(await windowsInstallPending(process.execPath)))
+      return false;
+    await updateEvent('installer-running', { restart: true });
+    return startWindowsInstall({
+      appPath: process.execPath,
+      pid: process.pid,
+      systemRoot: process.env.SystemRoot,
+    }).then(
+      () => true,
+      async (error) => {
+        await updateEvent('error', { phase: 'install', message: updateFailureDetails(error) });
+        return false;
+      },
+    );
+  }
+  if (process.platform !== 'darwin') return false;
   const running = await macInstallerRunning('dev.nod.desktop.ShipIt').catch(async (error) => {
     await updateEvent('installer-check-failed', { code: error.code, signal: error.signal });
   });
@@ -3533,6 +3559,16 @@ async function openedDuringUpdateRestart() {
   const restart = typeof version === 'string' && version !== app.getVersion();
   await updateEvent('installer-running', { restart });
   return restart;
+}
+
+async function reportFailedInstall() {
+  const failed = await failedWindowsInstall(windowsUpdates, app.getVersion());
+  if (!failed) return;
+  const { version, exitCode } = failed;
+  const message = updateFailureDetails(failed);
+  failedInstallVersion = version;
+  updateFailure = { id: ++nextUpdateFailureId, phase: 'install', message };
+  await updateEvent('install-failed', { version, exit_code: exitCode, message });
 }
 
 async function resumeState() {
@@ -4366,8 +4402,10 @@ else {
       if (app.isPackaged && !testInstall && ['darwin', 'win32'].includes(process.platform)) {
         const { nodBuild } = JSON.parse(await readFile(join(desktopRoot, 'package.json'), 'utf8'));
         const windows = process.platform === 'win32';
-        if (windows)
+        if (windows) {
+          await reportFailedInstall();
           await clearInstalledWindowsUpdates(windowsUpdates, app.getVersion()).catch(() => {});
+        }
         updateSource = createUpdateSource({
           sourceUrl: nodBuild?.updateSourceUrl,
           fetch: chromiumFetch,
@@ -4681,7 +4719,7 @@ else {
         if (!isEngine(event)) throw new Error('This action is unavailable.');
         if (!updateFailure || updateFailure.id !== id || checkingUpdates || quitting)
           throw new Error('The update failure has changed. Check the update notice.');
-        const restart = updateFailure.phase === 'restart';
+        const restart = ['restart', 'install'].includes(updateFailure.phase);
         await checkForUpdates(true, restart, restart, false);
       });
       ipcMain.handle('nod:updates:restart', async (event) => {

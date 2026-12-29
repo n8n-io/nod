@@ -66,7 +66,7 @@ export type DesktopUpdateStatus = {
   dismissedVersion?: string;
   failure?: {
     id: number;
-    phase: 'checking' | 'preparing' | 'downloading' | 'restart';
+    phase: 'checking' | 'preparing' | 'downloading' | 'restart' | 'install';
     message: string;
     dismissed?: boolean;
   };
