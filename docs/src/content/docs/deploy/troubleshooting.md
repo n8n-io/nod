@@ -155,7 +155,9 @@ On macOS, unlock your Mac keychain, then quit and reopen Nod. On Windows, sign i
 
 On a Mac, the message says how much free space Nod needs and how much more to free. Nod needs room for the extracted runtime plus 512 MiB. Free that space, then retry. Your conversations and settings are kept.
 
-On Windows, allow at least 20 GB, then select **Try again**. For a new private computer, you can select **Choose folder** to use another drive. Nod can unpack the image on that drive if the profile drive has space for the download but cannot hold the unpacked image. If setup stops, Nod removes its temporary image before the next space check. During an update, Nod checks the drive that holds the existing computer.
+On Windows, allow at least 20 GB. The message names the drive, how much free space Nod needs there and how much is free. Free that space, and Nod continues by itself. For a new private computer, you can also select **Choose folder** to use another drive.
+
+A private computer that already exists needs more space only when an update brings new container images. Nod checks the drive that holds the computer and counts the unused space inside the computer's disk.
 
 ### Setup fails or stops partway
 
@@ -168,8 +170,9 @@ Nod repairs its database and its private computer by itself and keeps your data.
 - **The private computer was replaced.** Nod renames a damaged disk instead of deleting it. On Windows, it's `ext4.vhdx.damaged-<time>` in the same folder. On a Mac or Linux, see [where the old computer stays](#nods-private-computer-did-not-finish-booting). A notice names the folder. **Remove all data…** deletes the old disk.
 - **The files in the private computer are gone.** You start with an empty workspace and sign in to websites again. Your conversations and settings are in your database, so they stay.
 - **Your saved data is still in an earlier computer that is gone or can't be opened** (`NOD_DATABASE_MOVE_FAILED`). Nod names the folder and doesn't start with an empty database in its place. Put the folder back, and Nod continues by itself. If you can't, you can [start fresh and keep the old data](#start-fresh-and-keep-the-old-data).
+- **The computer is on a drive that isn't connected** (`NOD_COMPUTER_FOLDER_UNAVAILABLE`). Connect the drive and Nod continues. To set up a new computer on another drive instead, select **Choose folder**. The old computer stays on its drive.
 
-On Windows, an unfinished import is replaced on the next attempt. Nod removes its registration and imports the computer into a new, empty disk folder. This avoids a location conflict with an older disk or another WSL registration. A failed setup keeps its verified download, so **Try again** does not download it again.
+If setup needs more disk space, free space or, on Windows, select a folder on another drive. The top folder of a drive works too. If Windows can't use the folder you chose, the message says why and you can select another one.
 
 On a Mac, setup keeps runtime files that passed their checks, even if a later download fails. **Try again** checks and reuses those files. It does not remove a verified image while the private computer loads it.
 
@@ -198,7 +201,7 @@ On Windows, removal stops if WSL cannot list or remove the private computer. Nod
 
 ### Windows setup says Nod needs more free disk space
 
-Setup needs room for the private computer's disk and for the files it downloads and unpacks. If your system drive is too full for the private computer during first setup, select **Choose folder** and pick a folder on another drive. Nod keeps the private computer there and tries again. The download and unpacked files still use the system drive, so if the same message returns, free space there and select **Try again**. Your profile, keys and settings stay where they are. **Remove all data…** removes the private computer from that folder too.
+Setup needs room for the private computer's disk and for the file it downloads. If your system drive is too full for the private computer during first setup, select **Choose folder** and pick a folder on another drive. Nod keeps the private computer there and tries again. The download still uses the system drive, so if the message names that drive, free space there. Your profile, keys and settings stay where they are. **Remove all data…** removes the private computer from the other drive too.
 
 ### Windows keeps offering the same update
 

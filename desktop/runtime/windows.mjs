@@ -13,7 +13,7 @@ import {
   stat,
   statfs,
 } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, uptime } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -21,7 +21,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { assetHash, gigabytes, resumableDownload } from './assets.mjs';
 import { execute } from './commands.mjs';
 import { savedDataMissing } from './computer.mjs';
-import { failureReason, repairable, withRepairs } from '../../src/shared/failures.mjs';
+import { failureReason, ownerAction, repairable, withRepairs } from '../../src/shared/failures.mjs';
 import { movePath, readState, removePath, setAside, writeState } from './files.mjs';
 import { rebuildStore } from './guest-config.mjs';
 import { startupWslCode } from '../../src/shared/startup-feedback-facts.mjs';
@@ -392,6 +392,7 @@ export async function prepareWindowsRuntime(options, onComputerStart, progress =
   try {
     return await prepareWindows(options, onComputerStart, progress);
   } catch (error) {
+    await progress.explain?.(error).catch(() => {});
     throw Object.assign(error, { step: error.step ?? progress.step });
   }
 }
@@ -454,11 +455,28 @@ async function prepareWindows(options, onComputerStart, progress) {
   const { ready, registered } = await distributions(host);
   let listed = registered.includes(distribution);
 
+  const missingDrive = (folder) =>
+    inspect(parse(folder).root).then(
+      () => false,
+      () => true,
+    );
+
   let current;
   const findDisks = async () => {
     progress.step = 'start';
     current = listed && (await registeredFolder(distribution, hostEnvironment, signal));
     const known = [...new Set([saved.computerPath, current])].filter(Boolean);
+    for (const folder of known) {
+      if (!(await missingDrive(folder))) continue;
+      if (!chosen || options.database?.pendingMove || (await missingDrive(chosen)))
+        throw Object.assign(
+          new Error(
+            `Nod’s private computer is on drive ${parse(folder).root}, which isn’t connected. Connect it and Nod continues by itself. To set up a new private computer on another drive, select Choose folder.`,
+          ),
+          { code: 'NOD_COMPUTER_FOLDER_UNAVAILABLE' },
+        );
+      await keep(folder);
+    }
     const parents = [chosen, ...(saved.keptPaths ?? []).map(dirname)];
     const disks = await computerDisks({ controlRoot, distribution, known, parents });
     return { known, disks };
@@ -570,6 +588,22 @@ async function prepareWindows(options, onComputerStart, progress) {
       message: `${reason} Free space on drive ${root}${movable ? ', or select Choose folder to keep the private computer on another drive' : ''}. Nod then continues by itself.`,
     });
   };
+  progress.explain = async (error) => {
+    const target = { download: controlRoot, import: newFolder }[progress.step];
+    const path = target ?? saved.computerPath ?? newFolder;
+    const freeBytes = await inspect(path).then(freeSpace, () => undefined);
+    const full = target && failureReason(error) === 'no-space';
+    if (full || (!ownerAction(error) && freeBytes < 1024 ** 3))
+      return storageError(path, Object.assign(error, { freeBytes }));
+    if (error.code || error.wslCode !== 'E_FAIL') return;
+    saved.refused ??= Date.now();
+    await save();
+    if (saved.refused > Date.now() - uptime() * 1000)
+      Object.assign(error, {
+        code: 'NOD_WSL_RESTART_REQUIRED',
+        message: `Windows could not start Nod’s private computer. This can happen after its drive was full. Nod tries again by itself. If this stays, restart your PC. Your files stay. ${error.message}`,
+      });
+  };
 
   const placedPack = join(assets, manifest.guest.file);
   const packName = `guest-${manifest.guest.sha256.slice(0, 12)}.tar.gz`;
@@ -643,12 +677,15 @@ async function prepareWindows(options, onComputerStart, progress) {
     await save();
   };
   const useFolder = (action) =>
-    action().catch((error) => {
+    action().catch(async (error) => {
       signal?.throwIfAborted();
       if (!chosen) throw error;
+      const reason = (await missingDrive(newFolder))
+        ? `Drive ${parse(newFolder).root} isn’t connected.`
+        : error.message;
       throw Object.assign(
         new Error(
-          `Nod can’t keep its private computer in ${newFolder}. ${error.message} Select Choose folder to use another one.`,
+          `Nod can’t keep its private computer in ${newFolder}. ${reason} Select Choose folder to use another one.`,
           { cause: error },
         ),
         { code: 'NOD_COMPUTER_FOLDER_UNAVAILABLE', details: error.details },

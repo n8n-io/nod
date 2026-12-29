@@ -62,6 +62,7 @@ import {
   computerBroken,
   failureReason,
   ownerAction,
+  resettable,
   withRepairs,
 } from '../../src/shared/failures.mjs';
 import { movePath, readState, removePath, setAside, writeState } from '../runtime/files.mjs';
@@ -5824,6 +5825,24 @@ test(
           assert.equal((await f.disk(computer)).docker, 'owner data aaaaaa');
         });
 
+    await scenario('its drive is not connected', async () => {
+      const computer = await f.computer('aaaaaa');
+      await record(computer);
+      const away = `${f.elsewhere} away`;
+      await rename(f.elsewhere, away);
+      const inspectDisk = async () => {
+        throw Object.assign(new Error('Synthetic missing drive'), { code: 'ENOENT' });
+      };
+      await assert.rejects(f.prepare({ inspectDisk }), {
+        code: 'NOD_COMPUTER_FOLDER_UNAVAILABLE',
+      });
+      assert.equal((await f.saved()).computerPath, computer);
+      await rename(away, f.elsewhere);
+      await f.prepare();
+      assert.equal(await f.attached(), computer);
+      assert.equal((await f.disk(computer)).docker, 'owner data aaaaaa');
+    });
+
     await scenario('its record is out of date and Windows does not say where it is', async () => {
       const computer = await f.computer('aaaaaa');
       const disk = join(computer, 'ext4.vhdx');
@@ -5939,6 +5958,7 @@ test(
     assert.equal(failed.initializing, true);
     assert.deepEqual(await readFile(f.pack), f.archive);
     for (const [context, code] of [
+      ['Service/RegisterDistro/ERROR_DISK_FULL', 'NOD_COMPUTER_STORAGE_FULL'],
       ['Service/RegisterDistro/E_ACCESSDENIED'],
       ['Service/RegisterDistro/0x80072747'],
       ['Service/RegisterDistro/ERROR_TIMEOUT', 'NOD_WSL_FAILED'],
@@ -5998,6 +6018,256 @@ test(
     assert.equal(await f.attached(), undefined);
     assert.deepEqual((await readdir(f.elsewhere)).sort(), ['keep.txt', f.distribution]);
     assert.deepEqual(await readdir(occupied), ['ext4.vhdx']);
+  },
+);
+
+test(
+  'a Windows computer that a full drive cut short is built again before its first use and never after it',
+  windowsOnly,
+  async (t) => {
+    const f = await windowsComputerFixture(t);
+    const gigabyte = 1024 ** 3;
+    const space = { free: 100 * gigabyte };
+    const inspectDisk = async () => ({ bavail: space.free, bsize: 1, dev: 1 });
+    const prepare = (options) => f.prepare({ inspectDisk, ...options });
+    const failure = async (options) => {
+      let failed;
+      await assert.rejects(prepare(options), (error) => Boolean((failed = error)));
+      const action = ownerAction(failed);
+      assert.notEqual(action, 'install-wsl');
+      return { failed, action };
+    };
+    const reset = async (values) => {
+      await f.removeWindowsComputer(f.profile);
+      await rm(f.configPath, { force: true });
+      space.free = 100 * gigabyte;
+      await f.wsl({ created: 0, fresh: undefined, ...values });
+    };
+    const refused = async () =>
+      writeFile(join((await f.saved()).computerPath, 'ext4.vhdx'), 'cut short');
+    const created = async () => (await f.wsl()).created;
+    const broken = Object.assign(new Error('Synthetic browser failure'), { step: 'browser' });
+    const fails = async () => {
+      throw broken;
+    };
+
+    await t.test('the drive fills during the import', async () => {
+      await reset({ fresh: 'cut short' });
+      const { failed, action } = await failure({
+        inspectDisk: async () => ({
+          bavail: (await created()) ? 0.4 * gigabyte : 100 * gigabyte,
+          bsize: 1,
+          dev: 1,
+        }),
+      });
+      assert.equal(action, 'choose-folder');
+      assert.equal(failed.freeBytes, 0.4 * gigabyte);
+      assert.equal(await f.attached(), undefined);
+      await f.wsl({ fresh: undefined });
+      await prepare();
+      const { computerPath, unproven } = await f.saved();
+      assert.equal(await f.attached(), computerPath);
+      assert.equal((await f.disk(computerPath)).docker, 'new computer');
+      assert.equal(unproven, undefined);
+      assert.equal(f.downloads, 1);
+    });
+
+    await t.test('the drive fills while the first images load', async () => {
+      await reset();
+      const { failed, action } = await failure({
+        finishRuntime: async () => {
+          await refused();
+          space.free = 0.4 * gigabyte;
+          throw Object.assign(new Error('Synthetic load failure'), {
+            exitCode: 1,
+            details: 'write /blobs/sha256/1: read-only file system',
+          });
+        },
+      });
+      assert.equal(action, 'free-space');
+      assert.equal(failed.freeBytes, 0.4 * gigabyte);
+      assert.ok(failed.details.includes('Synthetic load failure'));
+      space.free = 100 * gigabyte;
+      await prepare();
+      assert.equal(await created(), 2);
+      assert.equal((await f.disk((await f.saved()).computerPath)).docker, 'new computer');
+    });
+
+    await t.test('another failure of the first setup keeps the computer', async () => {
+      await reset();
+      for (let attempt = 0; attempt < 3; attempt++)
+        await assert.rejects(prepare({ finishRuntime: fails }), broken);
+      await prepare();
+      assert.equal(await created(), 1);
+    });
+
+    await t.test('a computer that is refused again after its first start', async () => {
+      await reset();
+      const finishRuntime = async () => {
+        await refused();
+        throw broken;
+      };
+      for (let attempt = 0; attempt < 3; attempt++) await failure({ finishRuntime });
+      assert.equal(await created(), 2);
+      const { replaceComputer } = await import('../runtime/index.mjs');
+      await replaceComputer({ dataRoot: f.profile });
+      await prepare();
+      assert.equal(await created(), 3);
+    });
+
+    await t.test('every new computer is damaged at once', async () => {
+      await reset({ fresh: 'ERROR_FILE_CORRUPT' });
+      for (let attempt = 0; attempt < 4; attempt++) await failure();
+      assert.equal(await created(), 2);
+      const { computerPath, keptPaths } = await f.saved();
+      assert.equal(keptPaths, undefined);
+      const names = await readdir(dirname(computerPath), { recursive: true });
+      assert.equal(names.filter((name) => name.includes('ext4.vhdx')).length, 1);
+      await f.wsl({ computers: {}, fresh: undefined });
+      await prepare();
+      assert.equal((await f.disk((await f.saved()).computerPath)).docker, 'new computer');
+      await assert.rejects(stat(computerPath), { code: 'ENOENT' });
+    });
+
+    await t.test('a second computer that is refused too', async () => {
+      await reset({ fresh: 'cut short' });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const { failed, action } = await failure();
+        assert.equal(failed.wslCode, 'E_FAIL');
+        assert.equal(action, 'restart-windows');
+        assert.equal(resettable(failed), false);
+      }
+      assert.equal(await created(), 2);
+      await writeFile(f.configPath, JSON.stringify({ ...(await f.saved()), refused: 1 }));
+      const { failed } = await failure();
+      assert.equal(resettable(failed), true);
+    });
+
+    for (const [name, change] of [
+      ['a computer that was ready once', {}],
+      ['a computer that an earlier version used', { unproven: true, guest: '1'.repeat(64) }],
+    ])
+      await t.test(name, async () => {
+        await reset();
+        await prepare();
+        const saved = await f.saved();
+        await writeFile(f.configPath, JSON.stringify({ ...saved, ...change }));
+        const disk = join(saved.computerPath, 'ext4.vhdx');
+        const bytes = await readFile(disk);
+        await refused();
+        space.free = 0.4 * gigabyte;
+        assert.equal((await failure()).action, 'free-space');
+        space.free = 100 * gigabyte;
+        for (let attempt = 0; attempt < 2; attempt++)
+          assert.equal((await failure()).action, 'restart-windows');
+        assert.equal(await readFile(disk, 'utf8'), 'cut short');
+        assert.equal(await f.attached(), saved.computerPath);
+        await writeFile(disk, bytes);
+        await prepare();
+        assert.equal(await created(), 1);
+        assert.equal((await f.saved()).refused, undefined);
+      });
+  },
+);
+
+test(
+  'WSL failures keep the code Windows reported and lead to the step that fits it',
+  windowsOnly,
+  async (t) => {
+    const f = await windowsComputerFixture(t);
+    await writeFile(
+      f.configPath,
+      JSON.stringify({ ...f.state, computerPath: await f.computer('aaaaaa') }),
+    );
+    for (const [command, context, code, action] of [
+      ['--status', 'WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED', 'NOD_WSL_REQUIRED', 'install-wsl'],
+      ['--status', 'CallMsi/Install/REGDB_E_CLASSNOTREG', 'NOD_WSL_FAILED', 'install-wsl'],
+      ['--list', 'Service/E_FAIL', 'NOD_WSL_FAILED', 'install-wsl'],
+      ['--status', 'Service/ERROR_SERVICE_DISABLED', 'NOD_WSL_FAILED', 'enable-wsl-service'],
+      ...['HCS_E_HYPERV_NOT_INSTALLED', 'HCS_E_SERVICE_NOT_AVAILABLE'].map((wslCode) => [
+        '--distribution',
+        `Service/CreateInstance/CreateVm/HCS/${wslCode}`,
+        'NOD_WSL_FAILED',
+        wslCode === 'HCS_E_HYPERV_NOT_INSTALLED' ? 'virtualization' : 'restart-windows',
+      ]),
+      ['--distribution', 'Service/CreateInstance/CreateVm/HCS/ERROR_TIMEOUT', 'NOD_WSL_FAILED'],
+      [
+        '--distribution',
+        'Service/CreateInstance/E_FAIL',
+        'NOD_WSL_RESTART_REQUIRED',
+        'restart-windows',
+      ],
+    ]) {
+      await f.wsl({ failing: { [command]: [context, 'Synthetic Windows reason.'] } });
+      await assert.rejects(f.prepare(), (error) => {
+        assert.equal(error.code, code, context);
+        assert.equal(ownerAction(error), action, context);
+        assert.equal(error.wslCode, context.split('/').at(-1));
+        assert.match(error.message, /Synthetic Windows reason/);
+        return true;
+      });
+    }
+    await f.wsl({ failing: {} });
+    await f.prepare();
+    assert.equal(f.downloads, 0);
+
+    await f.wsl({ removed: true });
+    await assert.rejects(f.prepare(), (error) => {
+      assert.equal(error.code, 'NOD_WSL_REQUIRED');
+      assert.equal(ownerAction(error), 'install-wsl');
+      return true;
+    });
+    const { computerPath } = await f.saved();
+    await f.stopWindowsRuntime({ dataRoot: f.profile });
+    assert.ok(await f.disk(computerPath));
+    await f.removeWindowsComputer(f.profile);
+    await assert.rejects(stat(computerPath), { code: 'ENOENT' });
+  },
+);
+
+test(
+  'folder permissions stop only a chosen folder, and an unusable one leads to choosing another',
+  windowsOnly,
+  async (t) => {
+    const f = await windowsComputerFixture(t);
+    await f.wsl({ unprotectable: true });
+    const notes = [];
+    const onNote = (note) => notes.push(note);
+    await f.prepare({ onNote });
+    const { computerPath } = await f.saved();
+    assert.equal(dirname(computerPath), dirname(f.configPath));
+    assert.equal(notes.length, 1);
+    await f.wsl({ protected: [] });
+    await f.prepare({ onNote });
+    assert.deepEqual((await f.wsl()).protected, []);
+    await f.stopWindowsRuntime({ dataRoot: f.profile });
+
+    await f.removeWindowsComputer(f.profile);
+    await rm(f.configPath);
+    const file = join(f.root, 'synthetic-file');
+    await writeFile(file, '');
+    const refused = async () => {
+      throw Object.assign(new Error('operation not permitted, statfs'), { code: 'EPERM' });
+    };
+    const { downloads } = f;
+    for (const options of [
+      { computerDirectory: f.elsewhere, inspectDisk: refused },
+      { computerDirectory: join(file, 'folder') },
+      { computerDirectory: f.elsewhere },
+    ]) {
+      assert.equal(f.downloads, downloads);
+      await assert.rejects(f.prepare(options), (error) => {
+        assert.equal(error.code, 'NOD_COMPUTER_FOLDER_UNAVAILABLE');
+        assert.equal(ownerAction(error), 'choose-folder');
+        return true;
+      });
+    }
+    assert.equal(await f.attached(), undefined);
+    const another = join(f.root, 'another folder');
+    await f.wsl({ unprotectable: false });
+    await f.prepare({ computerDirectory: another });
+    assert.equal(dirname((await f.saved()).computerPath), another);
+    assert.deepEqual(await readdir(f.elsewhere), []);
   },
 );
 

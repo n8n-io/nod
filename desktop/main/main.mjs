@@ -512,6 +512,7 @@ const lifecycle = createDesktopLifecycle({
         resourcesPath: engineRoot,
         preserveRuntimeCache: testInstall,
         computerDirectory: await settings.computerDirectory(),
+        onNote: (note) => void writeDiagnostic(note).catch(() => {}),
         resolveDownloadUrl: updateSource?.runtimeDownloadUrl,
         fetch: chromiumFetch,
         signal,
