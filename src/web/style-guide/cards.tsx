@@ -11,16 +11,15 @@ import { IntegrationCard } from '../components/integration-card';
 import { ConnectRow } from '../components/connect-row';
 import { Cell, Grid, Section, selectOptions, type Repeat } from './parts';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
-const emailFields = [
-  { label: i18n.t('common:presentation.draftTo'), value: 'alex@example.com' },
-  { label: 'Subject', value: 'Friday plans' },
-];
 const emailBody = 'Hi Alex,\n\nDoes lunch at noon on Friday still work for you?';
 
 export function ActionCardPage() {
   const { t } = useTranslation('common');
+  const emailFields = [
+    { label: t('common:presentation.draftTo'), value: 'alex@example.com' },
+    { label: 'Subject', value: 'Friday plans' },
+  ];
 
   return (
     <Section>
@@ -247,7 +246,7 @@ export function SettingRowPage() {
         <SettingRow label={t('settings:schedules.repeat')} description="How often the plan runs.">
           <Select
             aria-label="Repeat setting"
-            options={selectOptions}
+            options={selectOptions.map((option) => ({ ...option, label: t(option.label) }))}
             value={repeat}
             onValueChange={setRepeat}
           />

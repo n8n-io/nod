@@ -1,5 +1,4 @@
 import { useId, type ReactNode } from 'react';
-import i18n from '../lib/i18n';
 
 export const controlSizes = ['sm', 'md', 'lg'] as const;
 
@@ -74,9 +73,9 @@ export function StateRow({
 }
 
 export const selectOptions = [
-  { value: 'daily', label: i18n.t('settings:schedules.everyDay') },
-  { value: 'weekly', label: i18n.t('settings:schedules.freqWeekly') },
-  { value: 'monthly', label: i18n.t('settings:schedules.freqMonthly') },
+  { value: 'daily', label: 'settings:schedules.everyDay' },
+  { value: 'weekly', label: 'settings:schedules.freqWeekly' },
+  { value: 'monthly', label: 'settings:schedules.freqMonthly' },
 ] as const;
 
 export type Repeat = (typeof selectOptions)[number]['value'];

@@ -32,7 +32,6 @@ import { Bubble, Footer, Messages, useReveal } from '../motion';
 import { readStored, writeStored } from '../storage';
 import './about.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../../../lib/i18n';
 
 type Question = 'scope' | 'roles' | 'whoFor' | 'size' | 'jobs';
 type State = {
@@ -43,12 +42,12 @@ type State = {
   canContinue: boolean;
 };
 
-const prompts: Record<Question, string> = {
-  scope: i18n.t('common:onboarding.about.promptScope'),
-  roles: i18n.t('common:onboarding.about.promptRoles'),
-  whoFor: i18n.t('common:onboarding.about.promptWhoFor'),
-  size: i18n.t('common:onboarding.about.promptSize'),
-  jobs: i18n.t('common:onboarding.about.promptJobs'),
+const promptKeys: Record<Question, string> = {
+  scope: 'common:onboarding.about.promptScope',
+  roles: 'common:onboarding.about.promptRoles',
+  whoFor: 'common:onboarding.about.promptWhoFor',
+  size: 'common:onboarding.about.promptSize',
+  jobs: 'common:onboarding.about.promptJobs',
 };
 
 const fresh: State = {
@@ -493,7 +492,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
               ]
             : []),
           <Bubble>
-            <strong>{prompts[question]}</strong>
+            <strong>{t(promptKeys[question])}</strong>
             {(question === 'roles' || question === 'jobs') && ' Pick as many as you like.'}
           </Bubble>,
         ]}

@@ -10,32 +10,22 @@ import { DialogActions } from '../ui/dialog';
 import './whatsapp-setup.css';
 import './models.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
+import type { TFunction } from 'i18next';
 
 export type WhatsAppSetupStep = 'start' | 'link' | 'linked' | 'hello' | 'done' | 'reconnect';
 
-const linking = {
-  title: i18n.t('common:whatsapp.connectTitle'),
-  description: i18n.t('common:whatsapp.stepOne'),
-};
-const linked = {
-  title: i18n.t('common:whatsapp.linkedTitle'),
-  description: i18n.t('common:whatsapp.keepRunning'),
-};
-export const whatsappSetupHeading: Record<
-  WhatsAppSetupStep,
-  { title: string; description: string }
-> = {
-  start: linking,
-  link: linking,
-  linked: linking,
-  hello: {
-    title: i18n.t('common:whatsapp.linkedTitle'),
-    description: i18n.t('common:whatsapp.stepTwo'),
-  },
-  done: linked,
-  reconnect: { title: 'WhatsApp', description: i18n.t('common:whatsapp.keepRunning') },
-};
+export function whatsappSetupHeading(step: WhatsAppSetupStep, t: TFunction<'common'>) {
+  if (step === 'start' || step === 'link' || step === 'linked')
+    return { title: t('common:whatsapp.connectTitle'), description: t('common:whatsapp.stepOne') };
+  if (step === 'hello')
+    return { title: t('common:whatsapp.linkedTitle'), description: t('common:whatsapp.stepTwo') };
+  if (step === 'done')
+    return {
+      title: t('common:whatsapp.linkedTitle'),
+      description: t('common:whatsapp.keepRunning'),
+    };
+  return { title: 'WhatsApp', description: t('common:whatsapp.keepRunning') };
+}
 
 function Viewfinder({ done, children }: { done: boolean; children: ReactNode }) {
   return (

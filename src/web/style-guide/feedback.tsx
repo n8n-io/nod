@@ -8,7 +8,7 @@ import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { ChoiceBadge } from '../components/choice';
 import { LiveLine } from '../components/live-line';
 import { TaskMark } from '../components/task-mark';
-import { StatusIcon, statusLabels } from '../components/turn-status';
+import { StatusIcon, statusLabel } from '../components/turn-status';
 import { SetupProgress } from '../components/setup-progress';
 import { ArrowUpIcon } from '../ui/core-icons';
 import { taskLabels } from '../../shared/task-status';
@@ -226,7 +226,7 @@ export function StatusPage() {
           {turnStatuses.map((status) => (
             <Cell key={status} label={status}>
               <span className="gallery-inline">
-                <StatusIcon status={status} /> {statusLabels[status]}
+                <StatusIcon status={status} /> {statusLabel(status, t)}
               </span>
             </Cell>
           ))}

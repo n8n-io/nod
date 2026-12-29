@@ -11,8 +11,6 @@ export {
   type ScheduleFrequency,
 } from '../../shared/schedule-timing';
 
-export const newPlanPrompt = i18n.t('settings:schedules.newPlanPrompt');
-
 export function scheduleExpression(
   frequency: ScheduleFrequency,
   time: string,

@@ -95,31 +95,31 @@ export type MemoryNavigationState = {
 type Section = 'notes' | 'skills';
 
 const stageLabel: Record<MemoryStatus, string> = {
-  tentative: 'Not sure',
-  observed: i18n.t('settings:memory.stageLearned'),
-  stated: i18n.t('settings:memory.stageConfirmed'),
+  tentative: 'settings:memory.stageTentative',
+  observed: 'settings:memory.stageLearned',
+  stated: 'settings:memory.stageConfirmed',
 };
 const skillStages: Array<{ id: Stage; label: string; hint: string }> = [
   {
     id: 'skills',
-    label: i18n.t('settings:memory.stageActive'),
-    hint: i18n.t('settings:memory.hintActive'),
+    label: 'settings:memory.stageActive',
+    hint: 'settings:memory.hintActive',
   },
   {
     id: 'archive',
-    label: i18n.t('settings:memory.stageDisabled'),
-    hint: i18n.t('settings:memory.hintDisabled'),
+    label: 'settings:memory.stageDisabled',
+    hint: 'settings:memory.hintDisabled',
   },
 ];
 const reasons: Record<MemoryArchived['reason'], string> = {
-  superseded: i18n.t('settings:memory.reasonSuperseded'),
-  merged: i18n.t('settings:memory.reasonMerged'),
-  duplicate: i18n.t('settings:memory.reasonDuplicate'),
-  expired: i18n.t('settings:memory.reasonExpired'),
-  stale: i18n.t('settings:memory.reasonStale'),
-  obsolete: i18n.t('settings:memory.reasonObsolete'),
-  contradicted: i18n.t('settings:memory.reasonContradicted'),
-  manual: i18n.t('settings:memory.reasonManual'),
+  superseded: 'settings:memory.reasonSuperseded',
+  merged: 'settings:memory.reasonMerged',
+  duplicate: 'settings:memory.reasonDuplicate',
+  expired: 'settings:memory.reasonExpired',
+  stale: 'settings:memory.reasonStale',
+  obsolete: 'settings:memory.reasonObsolete',
+  contradicted: 'settings:memory.reasonContradicted',
+  manual: 'settings:memory.reasonManual',
 };
 const channels: Record<string, string> = {
   web: 'Nod web',
@@ -164,10 +164,10 @@ function Stages({
       onValueChange={([value]) => onSelect(value ?? null)}
     >
       {skillStages.map((stage) => (
-        <Tooltip key={stage.id} content={stage.hint}>
+        <Tooltip key={stage.id} content={t(stage.hint)}>
           <Toggle value={stage.id} className="memory-stage">
             <MemoryMark stage={stage.id} />
-            {stage.label}
+            {t(stage.label)}
             <span className="memory-stage-count">{counts[stage.id]}</span>
           </Toggle>
         </Tooltip>
@@ -264,7 +264,8 @@ function MemoryDetails({
           <div className="memory-history">
             {history.map((item) => (
               <p key={archivedKey(item)}>
-                {reasons[item.reason]} “{item.text}” · {formatDayLabel(item.archived, format)}
+                {i18n.t(reasons[item.reason])} “{item.text}” ·{' '}
+                {formatDayLabel(item.archived, format)}
               </p>
             ))}
           </div>
@@ -522,7 +523,7 @@ function NoteDetail({
           </Fact>
           <Fact label={t('settings:memory.status')}>
             <div className="memory-fact-status">
-              {stageLabel[note.status]}
+              {i18n.t(stageLabel[note.status])}
               {note.status !== 'stated' && (
                 <Button
                   variant="secondary"
@@ -643,7 +644,7 @@ function ArchivedDetail({
           <Fact label={t('settings:memory.noteField')}>
             <p className="memory-text">{item.text}</p>
           </Fact>
-          <Fact label={t('settings:memory.reason')}>{reasons[item.reason]}</Fact>
+          <Fact label={t('settings:memory.reason')}>{i18n.t(reasons[item.reason])}</Fact>
         </MemoryDetails>
       )}
     </article>
@@ -1961,7 +1962,7 @@ export function Memory({
       <span className="memory-row-text">{item.text}</span>
       <span className="memory-row-meta">
         {item.status === 'tentative' ? (
-          <span className="memory-unsure">{stageLabel.tentative}</span>
+          <span className="memory-unsure">{i18n.t(stageLabel.tentative)}</span>
         ) : item.expires ? (
           `Until ${formatCalendarDate(item.expires, format)}`
         ) : (
@@ -2022,7 +2023,7 @@ export function Memory({
               onClick={() => setChosen({ archived: archivedKey(item) })}
             >
               <span className="memory-row-text is-muted">{item.text}</span>
-              <span className="memory-row-meta">{reasons[item.reason]}</span>
+              <span className="memory-row-meta">{i18n.t(reasons[item.reason])}</span>
               <CaretRightIcon aria-hidden="true" className="memory-row-chevron" />
             </button>
           )),
@@ -2418,7 +2419,12 @@ export function Memory({
               <Stages counts={counts} selected={stage} onSelect={filter} disabled={locked} />
             )}
             {stage && !onlyActiveSkills && (
-              <p className="memory-hint">{skillStages.find((item) => item.id === stage)?.hint}</p>
+              <p className="memory-hint">
+                {i18n.t(
+                  skillStages.find((item) => item.id === stage)?.hint ??
+                    'settings:memory.hintActive',
+                )}
+              </p>
             )}
             {listRegion}
           </>

@@ -29,8 +29,8 @@ import { useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
 
 const kinds = [
-  { value: 'login', label: 'Logins' },
-  { value: 'card', label: i18n.t('vault:payments') },
+  { value: 'login', label: 'vault:logins' },
+  { value: 'card', label: 'vault:payments' },
 ] as const;
 
 function subtitle(item: VaultListEntry) {
@@ -303,7 +303,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               className="vault-kinds"
               label={t('settings:artifacts.showOneType')}
               value={kind}
-              options={kinds}
+              options={kinds.map((item) => ({ ...item, label: t(item.label) }))}
               onValueChange={setKind}
             />
             {!entries ? (

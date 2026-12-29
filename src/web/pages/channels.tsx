@@ -45,18 +45,18 @@ const providers = [
   {
     id: 'telegram' as const,
     name: 'Telegram',
-    description: i18n.t('settings:channels.telegramDescription'),
+    description: 'settings:channels.telegramDescription',
   },
   {
     id: 'whatsapp' as const,
     name: 'WhatsApp',
-    description: i18n.t('settings:channels.whatsappDescription'),
+    description: 'settings:channels.whatsappDescription',
   },
 ];
 const channelStatus = {
-  'needs-setup': i18n.t('settings:channels.statusNeedsSetup'),
-  'connection-failed': i18n.t('settings:channels.statusConnectionFailed'),
-  connecting: 'Connecting',
+  'needs-setup': 'settings:channels.statusNeedsSetup',
+  'connection-failed': 'settings:channels.statusConnectionFailed',
+  connecting: 'settings:channels.statusConnecting',
 };
 const whatsappSteps = [
   'Before you begin',
@@ -288,7 +288,7 @@ function ChannelCard({
       className="channel-option"
       name={provider.name}
       logo={<img src={`/logos/${provider.id}.svg`} alt="" width={24} height={24} />}
-      description={provider.description}
+      description={t(provider.description)}
       detail={
         [
           setup?.managed ? t('settings:channels.managedByServer') : '',
@@ -305,7 +305,7 @@ function ChannelCard({
       badge={
         status && (
           <span className="channel-chip" data-status={status}>
-            {channelStatus[status]}
+            {t(channelStatus[status])}
           </span>
         )
       }
@@ -798,10 +798,10 @@ export function Channels() {
               <>
                 <DialogTitle className="channel-wizard-title">
                   <img src="/logos/whatsapp.svg" alt="" width={24} height={24} />
-                  {whatsappSetupHeading[whatsappStep].title}
+                  {whatsappSetupHeading(whatsappStep, t).title}
                 </DialogTitle>
                 <DialogDescription>
-                  {whatsappSetupHeading[whatsappStep].description}
+                  {whatsappSetupHeading(whatsappStep, t).description}
                 </DialogDescription>
                 <WhatsAppSetup
                   setup={channels.find((item) => item.provider.id === 'whatsapp')?.setup}

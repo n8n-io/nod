@@ -5,7 +5,6 @@ import { integrationServices } from '../../shared/integrations';
 import { usePageData } from '../hooks/use-page-data';
 import { ServiceLogo } from './service-logo';
 import './schedule-ideas.css';
-import i18n from '../lib/i18n';
 
 type Idea = {
   title: string;
@@ -17,107 +16,107 @@ type Idea = {
 
 const ideas: Idea[] = [
   {
-    title: i18n.t('settings:schedules.ideaPlanWeek'),
-    when: 'Fridays',
+    title: 'schedules.ideaPlanWeek',
+    when: 'schedules.whenFridays',
     titleKey: 'schedules.ideaPlanWeek',
     whenKey: 'schedules.whenFridays',
   },
   {
-    title: i18n.t('settings:schedules.ideaRecap'),
-    when: 'Fridays',
+    title: 'schedules.ideaRecap',
+    when: 'schedules.whenFridays',
     titleKey: 'schedules.ideaRecap',
     whenKey: 'schedules.whenFridays',
   },
   {
-    title: i18n.t('settings:schedules.ideaNewsBrief'),
-    when: 'Weekdays',
+    title: 'schedules.ideaNewsBrief',
+    when: 'schedules.freqWeekdays',
     titleKey: 'schedules.ideaNewsBrief',
     whenKey: 'schedules.freqWeekdays',
   },
   {
-    title: 'Watch a product’s price and tell me when it drops',
-    when: i18n.t('settings:schedules.everyDay'),
+    title: 'schedules.ideaPriceWatch',
+    when: 'schedules.everyDay',
     titleKey: 'schedules.ideaPriceWatch',
     whenKey: 'schedules.everyDay',
   },
   {
-    title: i18n.t('settings:schedules.ideaInvoices'),
-    when: i18n.t('settings:schedules.freqMonthly'),
+    title: 'schedules.ideaInvoices',
+    when: 'schedules.freqMonthly',
     titleKey: 'schedules.ideaInvoices',
     whenKey: 'schedules.freqMonthly',
   },
   {
-    title: 'Check my competitors’ websites for news',
-    when: i18n.t('settings:schedules.freqWeekly'),
+    title: 'schedules.ideaCompetitors',
+    when: 'schedules.freqWeekly',
     titleKey: 'schedules.ideaCompetitors',
     whenKey: 'schedules.freqWeekly',
   },
   {
-    title: i18n.t('settings:schedules.ideaDayBrief'),
-    when: i18n.t('settings:schedules.whenWeekdayMornings'),
+    title: 'schedules.ideaDayBrief',
+    when: 'schedules.whenWeekdayMornings',
     titleKey: 'schedules.ideaDayBrief',
     whenKey: 'schedules.whenWeekdayMornings',
     app: 'googlecalendar',
   },
   {
-    title: 'Brief me on tomorrow’s meetings',
-    when: i18n.t('settings:schedules.whenEveryEvening'),
+    title: 'schedules.ideaTomorrowMeetings',
+    when: 'schedules.whenEveryEvening',
     titleKey: 'schedules.ideaTomorrowMeetings',
     whenKey: 'schedules.whenEveryEvening',
     app: 'googlecalendar',
   },
   {
-    title: i18n.t('settings:schedules.ideaWeekFreeTime'),
-    when: 'Mondays',
+    title: 'schedules.ideaWeekFreeTime',
+    when: 'schedules.whenMondays',
     titleKey: 'schedules.ideaWeekFreeTime',
     whenKey: 'schedules.whenMondays',
     app: 'googlecalendar',
   },
   {
-    title: i18n.t('settings:schedules.ideaMeetingPrepare'),
-    when: i18n.t('settings:schedules.everyHour'),
+    title: 'schedules.ideaMeetingPrepare',
+    when: 'schedules.everyHour',
     titleKey: 'schedules.ideaMeetingPrepare',
     whenKey: 'schedules.everyHour',
     app: 'googlecalendar',
   },
   {
-    title: i18n.t('settings:schedules.ideaEmailReplies'),
-    when: 'Weekdays',
+    title: 'schedules.ideaEmailReplies',
+    when: 'schedules.freqWeekdays',
     titleKey: 'schedules.ideaEmailReplies',
     whenKey: 'schedules.freqWeekdays',
     app: 'gmail',
   },
   {
-    title: 'Summarize today’s important email',
-    when: i18n.t('settings:schedules.whenEveryEvening'),
+    title: 'schedules.ideaTodayEmail',
+    when: 'schedules.whenEveryEvening',
     titleKey: 'schedules.ideaTodayEmail',
     whenKey: 'schedules.whenEveryEvening',
     app: 'gmail',
   },
   {
-    title: i18n.t('settings:schedules.ideaSlackThreads'),
-    when: i18n.t('settings:schedules.whenEveryEvening'),
+    title: 'schedules.ideaSlackThreads',
+    when: 'schedules.whenEveryEvening',
     titleKey: 'schedules.ideaSlackThreads',
     whenKey: 'schedules.whenEveryEvening',
     app: 'slack',
   },
   {
-    title: 'Remind me what’s still open in Notion',
-    when: 'Fridays',
+    title: 'schedules.ideaNotionOpen',
+    when: 'schedules.whenFridays',
     titleKey: 'schedules.ideaNotionOpen',
     whenKey: 'schedules.whenFridays',
     app: 'notion',
   },
   {
-    title: i18n.t('settings:schedules.ideaLinearMoved'),
-    when: 'Weekdays',
+    title: 'schedules.ideaLinearMoved',
+    when: 'schedules.freqWeekdays',
     titleKey: 'schedules.ideaLinearMoved',
     whenKey: 'schedules.freqWeekdays',
     app: 'linear',
   },
   {
-    title: i18n.t('settings:schedules.ideaOutlookReplies'),
-    when: 'Weekdays',
+    title: 'schedules.ideaOutlookReplies',
+    when: 'schedules.freqWeekdays',
     titleKey: 'schedules.ideaOutlookReplies',
     whenKey: 'schedules.freqWeekdays',
     app: 'outlook',
@@ -136,6 +135,8 @@ function shuffled<T>(items: T[]) {
 
 export function ScheduleIdeas({ first, onAsk }: { first: boolean; onAsk(text: string): void }) {
   const { t } = useTranslation('settings');
+  const ideaTitle = (idea: Idea) => (idea.titleKey ? t(idea.titleKey) : idea.title);
+  const ideaWhen = (idea: Idea) => (idea.whenKey ? t(idea.whenKey) : idea.when);
   const { data: connections } = usePageData<Connection[]>('/api/apps');
   const { data: personal, loading } = usePageData<{ ideas: Idea[] }>('/api/schedules/ideas');
   const [order] = useState(() => shuffled(ideas));
@@ -148,11 +149,11 @@ export function ScheduleIdeas({ first, onAsk }: { first: boolean; onAsk(text: st
     .filter(
       (idea) =>
         (!idea.app || connected.has(idea.app)) &&
-        idea.title.toLowerCase() !== invite?.title.toLowerCase(),
+        ideaTitle(idea).toLowerCase() !== (invite ? ideaTitle(invite).toLowerCase() : undefined),
     )
     .slice(0, 2);
-  const titles = new Set(mined.map((idea) => idea.title.toLowerCase()));
-  const fixed = order.filter((idea) => !titles.has(idea.title.toLowerCase()));
+  const titles = new Set(mined.map((idea) => ideaTitle(idea).toLowerCase()));
+  const fixed = order.filter((idea) => !titles.has(ideaTitle(idea).toLowerCase()));
   const shown = [
     ...mined,
     ...fixed
@@ -171,24 +172,24 @@ export function ScheduleIdeas({ first, onAsk }: { first: boolean; onAsk(text: st
           const name = app ? (integrationServices[app]?.name ?? app) : '';
           return (
             <button
-              key={idea.title}
+              key={ideaTitle(idea)}
               type="button"
               className="task-card"
               onClick={() =>
                 onAsk(
                   t(app ? 'schedules.ideasAskApp' : 'schedules.ideasAsk', {
                     name,
-                    title: idea.titleKey ? t(idea.titleKey) : idea.title,
-                    when: (idea.whenKey ? t(idea.whenKey) : idea.when).toLowerCase(),
+                    title: ideaTitle(idea),
+                    when: ideaWhen(idea).toLowerCase(),
                   }),
                 )
               }
             >
-              <span className="task-title">{idea.titleKey ? t(idea.titleKey) : idea.title}</span>
+              <span className="task-title">{ideaTitle(idea)}</span>
               <span className="task-meta">
                 {idea.app && <ServiceLogo slug={idea.app} size="md" />}
                 <span>
-                  {idea.whenKey ? t(idea.whenKey) : idea.when}
+                  {ideaWhen(idea)}
                   {app ? ` · ${t('apps.connectNamed', { name })}` : ''}
                 </span>
               </span>

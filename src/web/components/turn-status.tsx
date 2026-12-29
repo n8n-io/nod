@@ -1,15 +1,19 @@
 import { ChatCircleIcon, WarningCircleIcon } from '../ui/icons';
 import type { TurnStatus } from '../../shared/contracts';
-import i18n from '../lib/i18n';
+import type { TFunction } from 'i18next';
 
-export const statusLabels: Record<TurnStatus, string> = {
-  queued: i18n.t('common:turnStatus.queued'),
-  running: i18n.t('common:turnStatus.running'),
-  waiting: i18n.t('common:turnStatus.waiting'),
-  succeeded: i18n.t('common:turnStatus.succeeded'),
-  failed: i18n.t('common:turnStatus.failed'),
-  cancelled: i18n.t('common:turnStatus.cancelled'),
+export const statusLabelKeys: Record<TurnStatus, string> = {
+  queued: 'common:turnStatus.queued',
+  running: 'common:turnStatus.running',
+  waiting: 'common:turnStatus.waiting',
+  succeeded: 'common:turnStatus.succeeded',
+  failed: 'common:turnStatus.failed',
+  cancelled: 'common:turnStatus.cancelled',
 };
+
+export function statusLabel(status: TurnStatus, t: TFunction<'common'>) {
+  return t(statusLabelKeys[status]);
+}
 
 export function StatusIcon({ status }: { status: TurnStatus | 'check' }) {
   if (status === 'waiting') return <ChatCircleIcon aria-hidden="true" />;

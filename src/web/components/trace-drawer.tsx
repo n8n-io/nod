@@ -84,11 +84,11 @@ type TraceTurn = {
 type View = 'timeline' | 'prompt' | 'tools' | 'messages' | 'raw';
 
 const views: { value: View; label: string }[] = [
-  { value: 'timeline', label: i18n.t('common:trace.viewTimeline') },
-  { value: 'prompt', label: i18n.t('common:trace.viewPrompt') },
-  { value: 'tools', label: i18n.t('common:trace.viewTools') },
-  { value: 'messages', label: i18n.t('common:trace.viewMessages') },
-  { value: 'raw', label: i18n.t('common:trace.viewRaw') },
+  { value: 'timeline', label: 'common:trace.viewTimeline' },
+  { value: 'prompt', label: 'common:trace.viewPrompt' },
+  { value: 'tools', label: 'common:trace.viewTools' },
+  { value: 'messages', label: 'common:trace.viewMessages' },
+  { value: 'raw', label: 'common:trace.viewRaw' },
 ];
 const minimumWidth = 360;
 
@@ -723,7 +723,7 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
         <Tabs value={view} onValueChange={setView}>
           <TabsList
             label={t('common:trace.viewAria')}
-            items={views}
+            items={views.map((view) => ({ ...view, label: t(view.label) }))}
             variant="underline"
             size="sm"
             className="trace-tabs"

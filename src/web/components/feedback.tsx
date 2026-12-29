@@ -48,9 +48,9 @@ import { useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
 
 const categories = [
-  { id: 'bug', title: i18n.t('common:feedback.bug') },
-  { id: 'feature', title: i18n.t('common:feedback.idea') },
-  { id: 'other', title: i18n.t('common:feedback.other') },
+  { id: 'bug', title: 'common:feedback.bug' },
+  { id: 'feature', title: 'common:feedback.idea' },
+  { id: 'other', title: 'common:feedback.other' },
 ] as const;
 
 async function encodeAttachment(file: File): Promise<SubmittedAttachment> {
@@ -823,7 +823,7 @@ function FeedbackDraftDialog({
                   >
                     {categories.map((item) => (
                       <Toggle key={item.id} value={item.id} className="feedback-category-option">
-                        {item.title}
+                        {t(item.title)}
                       </Toggle>
                     ))}
                   </ToggleGroup>

@@ -8,7 +8,6 @@ import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import './meet-nods.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 const avatars: ClayAvatarConfig[] = [
   { character: 'nod', color: 'pink' },
@@ -17,24 +16,6 @@ const avatars: ClayAvatarConfig[] = [
   { character: 'duck', color: 'butter' },
   { character: 'cat', color: 'iris' },
   { character: 'frog', color: 'leaf' },
-];
-
-const features = [
-  {
-    icon: ChatCircleIcon,
-    title: i18n.t('common:meetNods.feature1Title'),
-    text: i18n.t('common:meetNods.feature1Body'),
-  },
-  {
-    icon: CalendarDotsIcon,
-    title: i18n.t('common:meetNods.feature2Title'),
-    text: i18n.t('common:meetNods.feature2Body'),
-  },
-  {
-    icon: BrainIcon,
-    title: i18n.t('common:meetNods.feature3Title'),
-    text: i18n.t('common:meetNods.feature3Body'),
-  },
 ];
 
 function Parade() {
@@ -61,6 +42,23 @@ function Parade() {
 
 export default function MeetNods({ onDone, onCreate }: { onDone(): void; onCreate(): void }) {
   const { t } = useTranslation('common');
+  const features = [
+    {
+      icon: ChatCircleIcon,
+      title: t('common:meetNods.feature1Title'),
+      text: t('common:meetNods.feature1Body'),
+    },
+    {
+      icon: CalendarDotsIcon,
+      title: t('common:meetNods.feature2Title'),
+      text: t('common:meetNods.feature2Body'),
+    },
+    {
+      icon: BrainIcon,
+      title: t('common:meetNods.feature3Title'),
+      text: t('common:meetNods.feature3Body'),
+    },
+  ];
 
   const answered = useRef(false);
   const answer = (choice: 'create' | 'later' | 'close') => {

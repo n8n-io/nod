@@ -21,15 +21,14 @@ import { Tooltip } from '../ui/tooltip';
 import { isPrimaryModifier, shortcutLabel } from '../lib/navigation';
 import './editor-formatting.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 const styles = [
-  ['paragraph', 'Text', 'T'],
-  ['heading1', i18n.t('common:format.heading1'), 'H₁'],
-  ['heading2', i18n.t('common:format.heading2'), 'H₂'],
-  ['heading3', i18n.t('common:format.heading3'), 'H₃'],
-  ['orderedList', i18n.t('common:format.orderedList'), ListNumbersIcon],
-  ['bulletList', i18n.t('common:format.bulletList'), ListBulletsIcon],
+  ['paragraph', 'common:format.paragraph', 'T'],
+  ['heading1', 'common:format.heading1', 'H₁'],
+  ['heading2', 'common:format.heading2', 'H₂'],
+  ['heading3', 'common:format.heading3', 'H₃'],
+  ['orderedList', 'common:format.orderedList', ListNumbersIcon],
+  ['bulletList', 'common:format.bulletList', ListBulletsIcon],
 ] as const;
 
 function activeBlock(editor: Editor) {
@@ -337,7 +336,7 @@ export function FormattingMenu({
               aria-label={t('common:format.textStyle')}
               onMouseDown={(event) => event.preventDefault()}
             >
-              {styles.find(([value]) => value === state.block)?.[1] ?? 'Text'}
+              {t(styles.find(([value]) => value === state.block)?.[1] ?? 'common:format.paragraph')}
               <CaretDownIcon size="sm" />
             </Toolbar.Button>
             <Menu.Portal container={toolbar}>
@@ -361,7 +360,7 @@ export function FormattingMenu({
                         <span className="editor-style-icon">
                           {typeof Icon === 'string' ? Icon : <Icon />}
                         </span>
-                        <span>{label}</span>
+                        <span>{t(label)}</span>
                         {state.block === value && <CheckIcon size="sm" />}
                       </Menu.RadioItem>
                     ))}

@@ -15,7 +15,6 @@ import { bot, Bubble, Thread } from './chat';
 import { Cell, Grid, Section } from './parts';
 import { bugSummary, handoffs } from './sample-server';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 const uuid = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 const common = { version: 1 as const, sources: [] };
@@ -268,15 +267,15 @@ export function ScheduleRunPage() {
   );
 }
 
-const reports = [
-  { id: 'ready', label: 'Ready to send' },
-  { id: 'sent', label: 'Sent' },
-  { id: 'partial', label: i18n.t('common:bugReport.sentWithoutReport') },
-  { id: 'unknown', label: 'Not confirmed' },
-  { id: 'disabled', label: 'Sending not available' },
-];
-
 export function BugReportPage() {
+  const { t } = useTranslation('common');
+  const reports = [
+    { id: 'ready', label: 'Ready to send' },
+    { id: 'sent', label: 'Sent' },
+    { id: 'partial', label: t('common:bugReport.sentWithoutReport') },
+    { id: 'unknown', label: 'Not confirmed' },
+    { id: 'disabled', label: 'Sending not available' },
+  ];
   const title = 'Invoice export stops halfway';
   return (
     <>

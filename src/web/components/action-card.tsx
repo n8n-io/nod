@@ -73,13 +73,13 @@ export function ApprovalFields({
   );
 }
 
-const askTexts: Record<AskReason, string> = {
-  unrequested: i18n.t('common:actionCard.approvalUnrequested'),
-  rule: i18n.t('common:actionCard.approvalRule'),
-  background: i18n.t('common:actionCard.approvalBackground'),
-  schedule: i18n.t('common:actionCard.approvalSchedule'),
-  check_failed: i18n.t('common:actionCard.approvalCheckFailed'),
-  answer_rejected: i18n.t('common:actionCard.approvalAnswerRejected'),
+const askReasonKeys: Record<AskReason, string> = {
+  unrequested: 'common:actionCard.approvalUnrequested',
+  rule: 'common:actionCard.approvalRule',
+  background: 'common:actionCard.approvalBackground',
+  schedule: 'common:actionCard.approvalSchedule',
+  check_failed: 'common:actionCard.approvalCheckFailed',
+  answer_rejected: 'common:actionCard.approvalAnswerRejected',
 };
 
 function ApprovalReason({
@@ -87,6 +87,7 @@ function ApprovalReason({
 }: {
   approval: MessageApproval;
 }) {
+  const { t } = useTranslation('common');
   if (!reason) return null;
   const detail =
     reason === 'answer_rejected' && check && 'rejection' in check
@@ -96,7 +97,7 @@ function ApprovalReason({
         : undefined;
   return (
     <p className="approval-reason">
-      {askTexts[reason]}
+      {t(askReasonKeys[reason])}
       {detail?.length ? ` (${detail.join(', ')})` : ''}
     </p>
   );

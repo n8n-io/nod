@@ -47,8 +47,8 @@ import { useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
 
 const viewModes = [
-  { value: 'preview', label: i18n.t('common:artifactDrawer.preview'), icon: <EyeIcon /> },
-  { value: 'code', label: i18n.t('common:artifactDrawer.code'), icon: <CodeIcon /> },
+  { value: 'preview', label: 'common:artifactDrawer.preview', icon: <EyeIcon /> },
+  { value: 'code', label: 'common:artifactDrawer.code', icon: <CodeIcon /> },
 ] as const;
 
 const minimumWidth = 360;
@@ -527,7 +527,7 @@ export default function ArtifactDrawer({
                 aria-label={t('common:artifactDrawer.viewAria')}
                 iconOnly
                 value={mode}
-                options={viewModes}
+                options={viewModes.map((mode) => ({ ...mode, label: t(mode.label) }))}
                 onValueChange={setMode}
               />
             )}

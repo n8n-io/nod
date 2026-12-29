@@ -179,7 +179,7 @@ export function SelectPage() {
           <Cell label="With value">
             <Select
               aria-label={t('settings:schedules.repeat')}
-              options={selectOptions}
+              options={selectOptions.map((option) => ({ ...option, label: t(option.label) }))}
               value={repeat}
               onValueChange={setRepeat}
             />
@@ -187,7 +187,7 @@ export function SelectPage() {
           <Cell label="Placeholder">
             <Select
               aria-label="Repeat placeholder"
-              options={selectOptions}
+              options={selectOptions.map((option) => ({ ...option, label: t(option.label) }))}
               value=""
               placeholder="Choose…"
               onValueChange={() => {}}
@@ -196,7 +196,7 @@ export function SelectPage() {
           <Cell label={t('settings:memory.stageDisabled')}>
             <Select
               aria-label="Repeat disabled"
-              options={selectOptions}
+              options={selectOptions.map((option) => ({ ...option, label: t(option.label) }))}
               value="daily"
               disabled
               onValueChange={() => {}}
@@ -206,7 +206,7 @@ export function SelectPage() {
             <Select
               aria-label="Repeat tooltip"
               title="How often it runs"
-              options={selectOptions}
+              options={selectOptions.map((option) => ({ ...option, label: t(option.label) }))}
               value="monthly"
               onValueChange={() => {}}
             />
@@ -216,7 +216,7 @@ export function SelectPage() {
               <Select
                 size={size}
                 aria-label={`Repeat ${size}`}
-                options={selectOptions}
+                options={selectOptions.map((option) => ({ ...option, label: t(option.label) }))}
                 value={repeat}
                 onValueChange={setRepeat}
               />
@@ -226,14 +226,18 @@ export function SelectPage() {
             <Select
               plain
               aria-label="Repeat plain"
-              options={selectOptions}
+              options={selectOptions.map((option) => ({ ...option, label: t(option.label) }))}
               value={repeat}
               onValueChange={setRepeat}
             />
           </Cell>
           <Cell label="Inside Field" wide>
             <Field label={t('settings:schedules.repeat')}>
-              <Select options={selectOptions} value={repeat} onValueChange={setRepeat} />
+              <Select
+                options={selectOptions.map((option) => ({ ...option, label: t(option.label) }))}
+                value={repeat}
+                onValueChange={setRepeat}
+              />
             </Field>
           </Cell>
         </Grid>
@@ -300,7 +304,7 @@ export function SelectPage() {
             <Select
               aria-label={`Select ${state}`}
               className={stateClass[state]}
-              options={selectOptions}
+              options={selectOptions.map((option) => ({ ...option, label: t(option.label) }))}
               value="daily"
               onValueChange={() => {}}
             />

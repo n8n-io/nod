@@ -45,10 +45,10 @@ import i18n from '../lib/i18n';
 type Bounds = { x: number; y: number; width: number; height: number };
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
 const resizeCorners: { corner: Corner; label: string }[] = [
-  { corner: 'nw', label: i18n.t('common:feedbackEditor.cornerNw') },
-  { corner: 'ne', label: i18n.t('common:feedbackEditor.cornerNe') },
-  { corner: 'sw', label: i18n.t('common:feedbackEditor.cornerSw') },
-  { corner: 'se', label: i18n.t('common:feedbackEditor.cornerSe') },
+  { corner: 'nw', label: 'common:feedbackEditor.cornerNw' },
+  { corner: 'ne', label: 'common:feedbackEditor.cornerNe' },
+  { corner: 'sw', label: 'common:feedbackEditor.cornerSw' },
+  { corner: 'se', label: 'common:feedbackEditor.cornerSe' },
 ];
 
 function commentLayout(
@@ -1451,61 +1451,67 @@ function AttachmentEditor({
                           canvas.current.height,
                       }}
                     >
-                      {resizeCorners.map(({ corner, label }) => (
-                        <button
-                          type="button"
-                          key={corner}
-                          className="feedback-image-resize"
-                          data-corner={corner}
-                          aria-label={`Resize ${label}`}
-                          disabled={locked || panMode}
-                          style={{
-                            left: corner.includes('e') ? '100%' : 0,
-                            top: corner.includes('s') ? '100%' : 0,
-                          }}
-                          onPointerDown={(event) => {
-                            event.stopPropagation();
-                            if (selectedMark !== undefined) beginMove(event, selectedMark, corner);
-                          }}
-                          onClick={(event) => event.stopPropagation()}
-                          onKeyDown={(event) => {
-                            const x =
-                              event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
-                            const y =
-                              event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
-                            if (!x && !y) return;
-                            event.stopPropagation();
-                            event.preventDefault();
-                            if (
-                              locked ||
-                              moving.current ||
-                              selectedMark === undefined ||
-                              !canvas.current ||
-                              !context
-                            )
-                              return;
-                            const distance =
-                              ((event.shiftKey ? 10 : 1) * canvas.current.width) / fitted.width;
-                            const mark = marks.current[selectedMark];
-                            const next = resizeMark(
-                              context,
-                              mark,
-                              canvas.current,
-                              corner,
-                              { x: x * distance, y: y * distance },
-                              (12 * canvas.current.width) / fitted.width,
-                            );
-                            if (next !== mark)
-                              changeMarks(
-                                marks.current.map((current, index) =>
-                                  index === selectedMark ? next : current,
-                                ),
-                                selectedMark,
+                      {resizeCorners.map(({ corner, label }) => {
+                        const cornerLabel = t(label);
+                        return (
+                          <button
+                            type="button"
+                            key={corner}
+                            className="feedback-image-resize"
+                            data-corner={corner}
+                            aria-label={t('common:feedbackEditor.resizeAria', {
+                              corner: cornerLabel,
+                            })}
+                            disabled={locked || panMode}
+                            style={{
+                              left: corner.includes('e') ? '100%' : 0,
+                              top: corner.includes('s') ? '100%' : 0,
+                            }}
+                            onPointerDown={(event) => {
+                              event.stopPropagation();
+                              if (selectedMark !== undefined)
+                                beginMove(event, selectedMark, corner);
+                            }}
+                            onClick={(event) => event.stopPropagation()}
+                            onKeyDown={(event) => {
+                              const x =
+                                event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+                              const y =
+                                event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+                              if (!x && !y) return;
+                              event.stopPropagation();
+                              event.preventDefault();
+                              if (
+                                locked ||
+                                moving.current ||
+                                selectedMark === undefined ||
+                                !canvas.current ||
+                                !context
+                              )
+                                return;
+                              const distance =
+                                ((event.shiftKey ? 10 : 1) * canvas.current.width) / fitted.width;
+                              const mark = marks.current[selectedMark];
+                              const next = resizeMark(
+                                context,
+                                mark,
+                                canvas.current,
+                                corner,
+                                { x: x * distance, y: y * distance },
+                                (12 * canvas.current.width) / fitted.width,
                               );
-                            redraw();
-                          }}
-                        />
-                      ))}
+                              if (next !== mark)
+                                changeMarks(
+                                  marks.current.map((current, index) =>
+                                    index === selectedMark ? next : current,
+                                  ),
+                                  selectedMark,
+                                );
+                              redraw();
+                            }}
+                          />
+                        );
+                      })}
                     </span>
                   )}
                 {draft && (

@@ -38,14 +38,14 @@ import i18n from '../lib/i18n';
 
 type ThumbnailKind = ComponentProps<typeof DataThumbnail>['kind'];
 
-const typeLabels: Record<ArtifactType, string> = {
-  docs: 'Docs',
-  slides: 'Slides',
-  data: 'Data',
-  images: 'Images',
-  files: 'Files',
+const typeLabelKeys: Record<ArtifactType, string> = {
+  docs: 'settings:artifacts.typeDocs',
+  slides: 'settings:artifacts.typeSlides',
+  data: 'settings:artifacts.typeData',
+  images: 'settings:artifacts.typeImages',
+  files: 'settings:artifacts.typeFiles',
 };
-const typeOptions = artifactTypes.map((value) => ({ value, label: typeLabels[value] }));
+const typeOptions = artifactTypes.map((value) => ({ value, label: typeLabelKeys[value] }));
 
 function EmptyState({ children }: { children: string }) {
   return (
@@ -56,8 +56,8 @@ function EmptyState({ children }: { children: string }) {
 }
 
 const sortLabels: Record<ArtifactSort, string> = {
-  newest: i18n.t('settings:artifacts.sortNewest'),
-  oldest: i18n.t('settings:artifacts.sortOldest'),
+  newest: 'settings:artifacts.sortNewest',
+  oldest: 'settings:artifacts.sortOldest',
   title: 'Title, A to Z',
 };
 
@@ -77,6 +77,7 @@ function ArtifactCards({
   onVersions(entry: ArtifactEntry, versions: ArtifactVersion[]): void;
   onDelete(entry: ArtifactEntry): void;
 }) {
+  const { t } = useTranslation('common');
   const drawer = useArtifactDrawer();
   const format = useDateFormat();
   const [failed, setFailed] = useState<string | null>(null);
@@ -138,7 +139,7 @@ function ArtifactCards({
                       ? 'Audio'
                       : kind === 'video'
                         ? 'Video'
-                        : typeLabels[entry.type]}{' '}
+                        : t(typeLabelKeys[entry.type])}{' '}
                     · Version {entry.version} ·{' '}
                     <time dateTime={entry.createdAt}>
                       {formatDateTime(entry.createdAt, format)}
@@ -181,6 +182,8 @@ export function Artifacts({
   onAttach?(artifact: Artifact, botId?: string): void;
 }) {
   const { t } = useTranslation('common');
+  const sortLabel = (value: ArtifactSort) =>
+    value === 'title' ? sortLabels[value] : t(sortLabels[value]);
 
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -338,13 +341,13 @@ export function Artifacts({
               className="artifacts-types"
               label={t('settings:artifacts.showOneType')}
               value={type}
-              options={typeOptions}
+              options={typeOptions.map((option) => ({ ...option, label: t(option.label) }))}
               onValueChange={setType}
             />
             <ActionMenu
               label={t('settings:artifacts.sort')}
               trigger={
-                <Button variant="ghost" square title={`Sort: ${sortLabels[sort]}`}>
+                <Button variant="ghost" square title={`Sort: ${sortLabel(sort)}`}>
                   <FilterIcon />
                 </Button>
               }
@@ -358,7 +361,7 @@ export function Artifacts({
               >
                 {artifactSorts.map((item) => (
                   <ActionMenuRadioItem key={item} value={item}>
-                    {sortLabels[item]}
+                    {sortLabel(item)}
                   </ActionMenuRadioItem>
                 ))}
               </Menu.RadioGroup>
@@ -407,7 +410,9 @@ export function Artifacts({
             ) : !shown.length && search ? (
               <EmptyState>{`Nothing matches “${search}”.`}</EmptyState>
             ) : !shown.length && type ? (
-              <EmptyState>{`Nothing in ${typeLabels[type]} yet.`}</EmptyState>
+              <EmptyState>
+                {t('settings:artifacts.noneInType', { type: t(typeLabelKeys[type]) })}
+              </EmptyState>
             ) : !shown.length ? (
               <EmptyState>
                 No artifacts yet. Every file Nod shares is kept here, with every version.

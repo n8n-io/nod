@@ -6,13 +6,12 @@ import { SegmentedControl } from '../ui/segmented-control';
 import { Tooltip } from '../ui/tooltip';
 import './presentation-places.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 type PlacesVisual = Extract<Presentation, { type: 'map' }>;
 
 const placeViews = [
-  { value: 'overview', label: i18n.t('common:places.overview') },
-  { value: 'map', label: i18n.t('common:places.map') },
+  { value: 'overview', label: 'common:places.overview' },
+  { value: 'map', label: 'common:places.map' },
 ] as const;
 
 export function Places({ visual }: { visual: PlacesVisual }) {
@@ -146,7 +145,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
           size="sm"
           aria-label={t('common:places.viewAria')}
           value={map ? 'map' : 'overview'}
-          options={placeViews}
+          options={placeViews.map((view) => ({ ...view, label: t(view.label) }))}
           onValueChange={(value) => setMap(value === 'map')}
         />
       </div>

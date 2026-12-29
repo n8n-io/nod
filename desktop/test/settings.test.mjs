@@ -13393,6 +13393,36 @@ test('native texts initialize and resolve automatic language from the system loc
     await import('../main/texts.mjs');
   const root = fileURLToPath(new URL('../../', import.meta.url));
   await initDesktopTexts(root);
+  const { languageCodes } = await import('../../src/shared/locales/canonical.mjs');
+  for (const code of languageCodes) {
+    await setDesktopTextLanguage(code);
+    const desktop = JSON.parse(
+      readFileSync(
+        new URL(`../../src/shared/locales/${code}/desktop.json`, import.meta.url),
+        'utf8',
+      ),
+    );
+    const common = JSON.parse(
+      readFileSync(
+        new URL(`../../src/shared/locales/${code}/common.json`, import.meta.url),
+        'utf8',
+      ),
+    );
+    assert.equal(
+      desktopText('desktop:native.menu.needsAttention'),
+      desktop.native.menu.needsAttention,
+    );
+    assert.equal(desktopText('desktop:native.menu.on'), desktop.native.menu.on);
+    assert.equal(
+      desktopText('common:liveLine.idle.untanglingTheWires'),
+      common.liveLine.idle.untanglingTheWires,
+    );
+    assert.equal(desktopText('common:vaultReason.check_failed'), common.vaultReason.check_failed);
+    assert.equal(
+      desktopText('common:vaultReason.answer_rejected'),
+      common.vaultReason.answer_rejected,
+    );
+  }
   await setDesktopTextLanguage('automatic', 'he-IL');
   assert.equal(desktopLanguage(), 'he');
   const catalog = JSON.parse(

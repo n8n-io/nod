@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { IntlMessageFormat } from 'intl-messageformat';
 import { JSDOM } from 'jsdom';
 import pg from 'pg';
+import ts from 'typescript';
 import {
   canonicalLanguage,
   fallbackLanguage,
@@ -18,6 +19,7 @@ import {
 import { loadTranslations } from '../src/shared/locales/catalogs.ts';
 import { settingsSections } from '../src/web/lib/settings-sections.ts';
 import { sidebarItems } from '../src/web/lib/navigation.ts';
+import type { VaultActivityEntry, VaultActivityReason } from '../src/shared/contracts.ts';
 
 const translations = Object.fromEntries(
   await Promise.all(
@@ -27,6 +29,18 @@ const translations = Object.fromEntries(
     ]),
   ),
 ) as Record<LanguageCode, Record<string, object>>;
+
+async function sourceFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files = await Promise.all(
+    entries.map(async (entry) => {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) return sourceFiles(path);
+      return /\.tsx?$/.test(entry.name) ? [path] : [];
+    }),
+  );
+  return files.flat();
+}
 
 function flatten(value: unknown, prefix = ''): Map<string, string> {
   const leaves = new Map<string, string>();
@@ -148,6 +162,64 @@ test('translations preserve ICU arguments, tags, plurals and number marks', () =
   }
 });
 
+test('dynamic keys and shared text helpers resolve in every locale', async () => {
+  const { serverTexts } = await import('../src/server/texts.ts');
+  const { vaultActivityTitle, vaultReasonText } = await import('../src/shared/vault-activity.ts');
+  const { becauseText } = await import('../src/shared/trust.ts');
+  const { senderLine } = await import('../src/shared/sender-apps.ts');
+  const entry = {
+    action: 'asked',
+    reason: 'check_failed',
+    origin: 'not a URL',
+    itemKind: 'login',
+  } as VaultActivityEntry;
+  const idle = [...messages('en', 'common').keys()].filter((key) =>
+    key.startsWith('common.liveLine.idle.'),
+  );
+  const vaultReasons = [...messages('en', 'common').keys()].filter((key) =>
+    key.startsWith('common.vaultReason.'),
+  );
+  for (const code of Object.keys(translations) as LanguageCode[]) {
+    const t = serverTexts(code);
+    for (const key of idle) {
+      const path = key.slice('common.'.length);
+      assert.equal(t(path), messages(code, 'common').get(key), `${code}/${path}`);
+      assert.notEqual(t(path), path, `${code}/${path} returned its key`);
+    }
+    for (const key of vaultReasons) {
+      const path = key.slice('common.'.length);
+      const reason = path.slice('vaultReason.'.length);
+      assert.equal(
+        vaultReasonText(reason as VaultActivityReason, t),
+        messages(code, 'common').get(key),
+      );
+      assert.notEqual(t(path), path, `${code}/${path} returned its key`);
+    }
+    for (const path of ['server.schedules.runInProgress', 'server.errors.botRemoved']) {
+      assert.equal(t(`common:${path}`), messages(code, 'common').get(`common.${path}`));
+      assert.notEqual(t(`common:${path}`), `common:${path}`);
+      if (code !== fallbackLanguage)
+        assert.notEqual(
+          t(`common:${path}`),
+          messages(fallbackLanguage, 'common').get(`common.${path}`),
+          `${code}/${path} is still English`,
+        );
+    }
+    assert.equal(
+      vaultActivityTitle(entry, 'en', t),
+      t('vaultActivity.asked', { where: t('vaultActivity.website') }),
+    );
+    assert.equal(
+      becauseText({ kind: 'message', text: 'synthetic' }, t),
+      t('trustBecause.message', { quote: '“synthetic”' }),
+    );
+    assert.equal(
+      senderLine(['linear'], t),
+      `${t('senderApps.emailFromLead')} Linear. ${t('senderApps.offerClose', { count: 1 })}`,
+    );
+  }
+});
+
 test('the registry canonicalizes browser languages and applies RTL direction', () => {
   assert.equal(fallbackLanguage, 'en');
   assert.equal(canonicalLanguage('fr-FR'), 'fr');
@@ -179,13 +251,7 @@ test('preferences accept registered languages and preserve explicit clears', asy
 });
 
 test('literal source keys and stable navigation ids resolve in the catalogs', async () => {
-  const files = [
-    'src/web/components/settings-preferences.tsx',
-    'src/web/components/settings-nav.tsx',
-    'src/web/components/page-title.tsx',
-    'src/web/components/bots.tsx',
-    'src/web/pages/chat/chat-search.tsx',
-  ];
+  const files = await sourceFiles('src/web');
   const catalogs = new Map<string, Map<string, string>>();
   for (const code of Object.keys(translations) as LanguageCode[])
     for (const namespace of Object.keys(translations[code]))
@@ -216,6 +282,36 @@ test('literal source keys and stable navigation ids resolve in the catalogs', as
     );
   for (const section of settingsSections)
     assert.ok(messages('en', 'settings').has(`settings.sections.${section.id}`));
+});
+
+test('web modules do not evaluate translations while loading', async () => {
+  const failures: string[] = [];
+  for (const file of await sourceFiles('src/web')) {
+    const source = ts.createSourceFile(
+      file,
+      await readFile(file, 'utf8'),
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    const visit = (node: ts.Node, insideFunction = false) => {
+      const nested = insideFunction || ts.isFunctionLike(node);
+      if (
+        !nested &&
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 't' &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.expression.expression.text === 'i18n'
+      ) {
+        const position = source.getLineAndCharacterOfPosition(node.getStart(source));
+        failures.push(`${file}:${position.line + 1}`);
+      }
+      ts.forEachChild(node, (child) => visit(child, nested));
+    };
+    visit(source);
+  }
+  assert.deepEqual(failures, []);
 });
 
 test('language selection loads catalogs, updates direction and falls back to English', async (t) => {
@@ -620,6 +716,10 @@ test('access language mapping validates the token before writing', async (t) => 
     });
   const rejected = await exchange({ key: 'wrong', language: 'fr', languageChanged: false });
   assert.equal(rejected.statusCode, 401);
+  assert.deepEqual(rejected.json(), {
+    error: messages('en', 'common').get('common.server.errors.linkInvalid'),
+    messageKey: 'common:server.errors.linkInvalid',
+  });
   assert.deepEqual(writes, []);
   const invalid = await exchange({ key, language: 'not-a-language' });
   assert.equal(invalid.statusCode, 400);

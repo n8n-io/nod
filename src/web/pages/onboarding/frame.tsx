@@ -3,16 +3,15 @@ import { BugIcon } from '../../ui/icons';
 import { onboardingSteps, type OnboardingStep } from '../../../shared/onboarding';
 import { Button } from '../../ui/button';
 import { useTranslation } from 'react-i18next';
-import i18n from '../../lib/i18n';
 
 const stepNames: Record<OnboardingStep, string> = {
-  welcome: i18n.t('common:onboardingFrame.steps.welcome'),
-  about: 'About you',
-  email: i18n.t('common:onboardingFrame.steps.email'),
-  brain: i18n.t('common:onboardingFrame.steps.brain'),
-  notifications: 'Notifications',
-  privacy: i18n.t('common:onboardingFrame.steps.privacy'),
-  join: i18n.t('common:onboardingFrame.steps.join'),
+  welcome: 'common:onboardingFrame.steps.welcome',
+  about: 'common:onboardingFrame.steps.about',
+  email: 'common:onboardingFrame.steps.email',
+  brain: 'common:onboardingFrame.steps.brain',
+  notifications: 'common:onboardingFrame.steps.notifications',
+  privacy: 'common:onboardingFrame.steps.privacy',
+  join: 'common:onboardingFrame.steps.join',
 };
 
 export function OnboardingFrame({
@@ -46,7 +45,10 @@ export function OnboardingFrame({
           <div
             className="ob-dots"
             role="img"
-            aria-label={`Step ${index + 1} of ${progressSteps.length}`}
+            aria-label={t('common:onboardingFrame.stepOf', {
+              current: index + 1,
+              total: progressSteps.length,
+            })}
           >
             {progressSteps.map((dot, at) => (
               <span
@@ -71,7 +73,7 @@ export function OnboardingFrame({
           </div>
         </header>
       )}
-      <main className="ob-main" ref={mainRef} tabIndex={-1} aria-label={stepNames[step]}>
+      <main className="ob-main" ref={mainRef} tabIndex={-1} aria-label={t(stepNames[step])}>
         {children}
       </main>
       {footer && <footer className="ob-frame-footer">{footer}</footer>}

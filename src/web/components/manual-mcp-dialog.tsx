@@ -8,12 +8,11 @@ import { Notice } from '../ui/notice';
 import Select from '../ui/select';
 import './app-discovery-dialog.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 const authOptions = [
-  { value: 'oauth', label: i18n.t('settings:apps.mcpAuthBrowser') },
-  { value: 'bearer', label: i18n.t('settings:apps.mcpAuthToken') },
-  { value: 'x-api-key', label: i18n.t('settings:apps.mcpAuthApiKey') },
+  { value: 'oauth', label: 'settings:apps.mcpAuthBrowser' },
+  { value: 'bearer', label: 'settings:apps.mcpAuthToken' },
+  { value: 'x-api-key', label: 'settings:apps.mcpAuthApiKey' },
 ];
 
 export function ManualMcpDialog({
@@ -91,7 +90,7 @@ export function ManualMcpDialog({
           <Field label={t('settings:apps.mcpAuthentication')}>
             <Select
               name="auth"
-              options={authOptions}
+              options={authOptions.map((option) => ({ ...option, label: t(option.label) }))}
               value={auth}
               onValueChange={setAuth}
               disabled={saving}
@@ -100,7 +99,7 @@ export function ManualMcpDialog({
           {error && <Notice>{error}</Notice>}
           <DialogActions>
             <Button type="submit" disabled={saving}>
-              {saving ? t('settings:apps.mcpChecking') : 'Continue'}
+              {saving ? t('settings:apps.mcpChecking') : t('settings:apps.mcpContinue')}
             </Button>
           </DialogActions>
         </form>

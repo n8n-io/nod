@@ -8,7 +8,6 @@ import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
 import './notifications.css';
 import { useTranslation } from 'react-i18next';
-import i18n from '../../../lib/i18n';
 
 type Choice = {
   on: boolean;
@@ -21,7 +20,6 @@ type Choice = {
 };
 
 const sequence: RevealStep[] = [{ typing: 450 }, { wait: 200 }];
-const sample = i18n.t('common:onboarding.notifications.sample');
 
 function SampleBanner() {
   const { t } = useTranslation('common');
@@ -39,7 +37,7 @@ function SampleBanner() {
           <img src="/nod-logo.png" alt="" />
           <span className="ob-notify-text">
             <strong>Nod</strong>
-            <span>{sample}</span>
+            <span>{t('common:onboarding.notifications.sample')}</span>
           </span>
         </span>
       </div>
@@ -52,7 +50,7 @@ function SampleBanner() {
           <strong>Nod</strong>
           <span>{t('common:onboarding.notifications.now')}</span>
         </span>
-        <span>{sample}</span>
+        <span>{t('common:onboarding.notifications.sample')}</span>
       </div>
     </div>
   );

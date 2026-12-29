@@ -39,7 +39,6 @@ import { SegmentedControl } from '../ui/segmented-control';
 import { BrandMark } from '../components/brand';
 import { groups, pages } from './pages';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 const pseudoStates = {
   hover: 'pseudo-hover',
@@ -121,8 +120,8 @@ function useHash() {
 }
 
 const themes = [
-  { value: 'light', label: i18n.t('settings:appearance.light') },
-  { value: 'dark', label: i18n.t('settings:appearance.dark') },
+  { value: 'light', label: 'settings:appearance.light' },
+  { value: 'dark', label: 'settings:appearance.dark' },
 ];
 
 export function StyleGuide() {
@@ -150,7 +149,7 @@ export function StyleGuide() {
           aria-label={t('settings:appearance.theme')}
           className="gallery-theme"
           value={theme}
-          options={themes}
+          options={themes.map((theme) => ({ ...theme, label: t(theme.label) }))}
           onValueChange={setTheme}
         />
         {groups.map((group) => (
@@ -160,7 +159,7 @@ export function StyleGuide() {
               {group.pages.map((page) => (
                 <li key={page.id}>
                   <a href={`#${page.id}`} aria-current={page.id === id ? 'page' : undefined}>
-                    {page.title}
+                    {t(page.title)}
                   </a>
                 </li>
               ))}

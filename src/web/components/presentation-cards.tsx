@@ -1096,9 +1096,9 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
 }
 
 const draftStatus = {
-  draft: i18n.t('common:presentation.draftNotSent'),
-  sent: 'Sent',
-  scheduled: 'Scheduled',
+  draft: 'common:presentation.draftNotSent',
+  sent: 'common:presentation.draftSent',
+  scheduled: 'common:presentation.draftScheduled',
 } as const;
 
 export function Draft({ visual }: { visual: Visual<'draft'> }) {
@@ -1114,7 +1114,7 @@ export function Draft({ visual }: { visual: Visual<'draft'> }) {
       <header className="card-head card-draft-head">
         <strong>{visual.subject || visual.title}</strong>
         <em className="card-status" data-tone={visual.status === 'draft' ? undefined : 'done'}>
-          {draftStatus[visual.status]}
+          {t(draftStatus[visual.status])}
           {visual.when ? ` · ${visual.when}` : ''}
         </em>
       </header>

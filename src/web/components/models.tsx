@@ -485,10 +485,10 @@ type ModelPanel =
   | { type: 'connect'; provider: ModelProvider; connectionId?: string };
 
 const priceFields = [
-  ['input', i18n.t('settings:models.priceInput')],
-  ['output', i18n.t('settings:models.priceOutput')],
-  ['cacheRead', i18n.t('settings:models.priceCacheRead')],
-  ['cacheWrite', i18n.t('settings:models.priceCacheWrite')],
+  ['input', 'settings:models.priceInput'],
+  ['output', 'settings:models.priceOutput'],
+  ['cacheRead', 'settings:models.priceCacheRead'],
+  ['cacheWrite', 'settings:models.priceCacheWrite'],
 ] as const;
 
 function ModelPricingForm({
@@ -579,7 +579,7 @@ function ModelPricingForm({
             {priceFields.map(([name, label]) => {
               const required = name === 'input' || name === 'output';
               return (
-                <Field key={name} label={label}>
+                <Field key={name} label={t(label)}>
                   <Input
                     type="number"
                     name={name}
@@ -609,9 +609,9 @@ function ModelPricingForm({
 }
 
 const backupLabels = [
-  'Backup',
-  i18n.t('settings:models.secondBackup'),
-  i18n.t('settings:models.thirdBackup'),
+  'settings:models.backup',
+  'settings:models.secondBackup',
+  'settings:models.thirdBackup',
 ];
 
 function ModelChoices() {
@@ -647,7 +647,7 @@ function ModelChoices() {
           return (
             <SettingRow
               key={label}
-              label={label}
+              label={t(label)}
               description={
                 index
                   ? i18n.t('settings:models.backupTakesOver')

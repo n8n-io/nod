@@ -14,14 +14,22 @@ import { ModelProviderLogo } from './models';
 import { Button } from '../ui/button';
 import { SearchField } from '../ui/search-field';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
+import type { TFunction } from 'i18next';
 
-export const voiceProviderNames = {
-  local: i18n.t('common:voicePicker.providerLocal'),
+export const voiceProviderNameKeys = {
+  local: 'common:voicePicker.providerLocal',
   elevenlabs: 'ElevenLabs',
   openrouter: 'OpenRouter',
   openai: 'OpenAI',
 } as const;
+
+export function voiceProviderName(
+  provider: keyof typeof voiceProviderNameKeys,
+  t: TFunction<'common'>,
+) {
+  const key = voiceProviderNameKeys[provider];
+  return key.startsWith('common:') ? t(key) : key;
+}
 export type ConnectedVoiceProvider = 'elevenlabs' | 'openrouter' | 'openai';
 export interface LocalVoiceStatus {
   state: 'not_downloaded' | 'downloading' | 'ready' | 'failed';
@@ -39,10 +47,10 @@ export function voiceProvider(voice: SpeechVoice | string): NonNullable<SpeechVo
         : 'openrouter';
 }
 
-function sourceLabel(voice: SpeechVoice) {
+function sourceLabel(voice: SpeechVoice, t: TFunction<'common'>) {
   return voiceProvider(voice) === 'openrouter'
     ? `${voice.engine} · OpenRouter`
-    : voiceProviderNames[voiceProvider(voice)];
+    : voiceProviderName(voiceProvider(voice), t);
 }
 
 export function VoiceSample({
@@ -152,14 +160,14 @@ export function VoicePicker({
     );
   const matches = voices.filter((voice) =>
     matchesText(
-      `${voice.name} ${voice.description} ${voice.language ?? 'Multilingual'} ${voice.engine} ${sourceLabel(voice)}`,
+      `${voice.name} ${voice.description} ${voice.language ?? 'Multilingual'} ${voice.engine} ${sourceLabel(voice, t)}`,
     ),
   );
   const groups = [...new Set(matches.map(voiceProvider))];
   const showAutomatic =
     voices.length > 0 && matchesText('Automatic matches the conversation language');
   const showLocal = local?.state !== 'ready' && matchesText('Free voices on this device local');
-  const more = providers.filter((provider) => matchesText(voiceProviderNames[provider.id]));
+  const more = providers.filter((provider) => matchesText(voiceProviderName(provider.id, t)));
   const downloading = preparing || local?.state === 'downloading';
   const progress = Math.max(0, Math.min(100, local?.progress ?? 0));
   const initializing = downloading && progress >= 100;
@@ -261,11 +269,11 @@ export function VoicePicker({
               className="voice-choice-group"
               key={group}
               role="group"
-              aria-label={voiceProviderNames[group]}
+              aria-label={voiceProviderName(group, t)}
             >
               <div className="voice-choice-heading">
                 {group !== 'local' && <ModelProviderLogo provider={group} />}
-                <span>{voiceProviderNames[group]}</span>
+                <span>{voiceProviderName(group, t)}</span>
               </div>
               {matches
                 .filter((voice) => voiceProvider(voice) === group)
@@ -280,7 +288,7 @@ export function VoicePicker({
                       value={voice.id}
                       label={voice.name}
                       closeOnClick={false}
-                      aria-label={`Choose ${voice.name}, ${voice.description}, ${sourceLabel(voice)}`}
+                      aria-label={`Choose ${voice.name}, ${voice.description}, ${sourceLabel(voice, t)}`}
                     >
                       <span className="voice-picker-label">
                         <span>{voice.name}</span>
@@ -379,7 +387,7 @@ export function VoicePicker({
                   onClick={() => onConnect(provider.id)}
                 >
                   <ModelProviderLogo provider={provider.id} />
-                  <span>{voiceProviderNames[provider.id]}</span>
+                  <span>{voiceProviderName(provider.id, t)}</span>
                   <small>{provider.action}</small>
                 </ActionMenuItem>
               ))}

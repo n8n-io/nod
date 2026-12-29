@@ -12,14 +12,7 @@ import Select, { type SelectOption } from '../ui/select';
 import { SettingRow } from '../ui/setting-row';
 import { errorMessage } from '../lib/api';
 import type { ToolOutputRetentionDays } from '../../shared/account';
-import i18n from '../lib/i18n';
-
-const choices: readonly SelectOption<`${ToolOutputRetentionDays}`>[] = [
-  { value: '0', label: i18n.t('settings:analytics.never') },
-  { value: '7', label: 'After 7 days' },
-  { value: '30', label: 'After 30 days' },
-  { value: '90', label: 'After 90 days' },
-];
+import { useTranslation } from 'react-i18next';
 
 export function ToolOutputRetention({
   days,
@@ -30,6 +23,13 @@ export function ToolOutputRetention({
   disabled: boolean;
   onSave(days: ToolOutputRetentionDays): Promise<unknown>;
 }) {
+  const { t } = useTranslation('common');
+  const choices: readonly SelectOption<`${ToolOutputRetentionDays}`>[] = [
+    { value: '0', label: t('settings:analytics.never') },
+    { value: '7', label: 'After 7 days' },
+    { value: '30', label: 'After 30 days' },
+    { value: '90', label: 'After 90 days' },
+  ];
   const [next, setNext] = useState(days);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -92,7 +92,7 @@ export function ToolOutputRetention({
           {error && <Notice>{error}</Notice>}
           <DialogActions>
             <Button variant="ghost" disabled={busy} onClick={cancel}>
-              {i18n.t('common:cancel')}
+              {t('common:cancel')}
             </Button>
             <Button variant="destructive" disabled={busy} onClick={() => void save(next)}>
               {busy ? 'Saving…' : 'Delete outputs'}

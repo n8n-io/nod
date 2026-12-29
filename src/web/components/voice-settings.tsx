@@ -15,7 +15,7 @@ import {
   VoicePicker,
   VoiceSample,
   voiceProvider,
-  voiceProviderNames,
+  voiceProviderName,
   type ConnectedVoiceProvider,
   type LocalVoiceStatus,
 } from './voice-picker';
@@ -39,10 +39,10 @@ interface SpeechSettings {
 }
 
 const replyOptions = [
-  { value: 'auto', label: i18n.t('settings:voice.replyAuto') },
-  { value: 'voice', label: i18n.t('settings:voice.replyAfterAudio') },
-  { value: 'always', label: i18n.t('settings:voice.replyAlways') },
-  { value: 'never', label: i18n.t('settings:voice.replyOff') },
+  { value: 'auto', label: 'settings:voice.replyAuto' },
+  { value: 'voice', label: 'settings:voice.replyAfterAudio' },
+  { value: 'always', label: 'settings:voice.replyAlways' },
+  { value: 'never', label: 'settings:voice.replyOff' },
 ] as const;
 
 export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): void }) {
@@ -453,7 +453,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
             <Select
               aria-labelledby={`${id}-replies`}
               value={pendingReply ?? data.speechReply}
-              options={replyOptions}
+              options={replyOptions.map((option) => ({ ...option, label: t(option.label) }))}
               disabled={saving}
               onValueChange={(speechReply) => {
                 if (speechReply !== data.speechReply) void save({ speechReply });
@@ -500,7 +500,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
       >
         <DialogContent className="voice-connection-dialog" finalFocus={false}>
           <DialogTitle>
-            {connection ? voiceProviderNames[connection] : t('settings:voice.voiceConnection')}
+            {connection ? voiceProviderName(connection, t) : t('settings:voice.voiceConnection')}
           </DialogTitle>
           {connection && (
             <VoiceConnections

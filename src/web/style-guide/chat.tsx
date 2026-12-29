@@ -12,7 +12,6 @@ import { Button } from '../ui/button';
 import { Cell, Grid, Section } from './parts';
 import { heldUpload, refusedUpload, sampleFile, samplePicture, sampleSound } from './sample-server';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 export const bot: Bot = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -370,7 +369,7 @@ const pictures = [
 
 const attachments: { title: string; examples: { label: string; files: Artifact[] }[] }[] = [
   {
-    title: i18n.t('settings:artifacts.typeImages'),
+    title: 'settings:artifacts.typeImages',
     examples: [
       { label: 'One', files: pictures.slice(0, 1) },
       { label: 'Two', files: pictures.slice(0, 2) },
@@ -378,7 +377,7 @@ const attachments: { title: string; examples: { label: string; files: Artifact[]
     ],
   },
   {
-    title: i18n.t('settings:artifacts.typeFiles'),
+    title: 'settings:artifacts.typeFiles',
     examples: [
       {
         label: 'PDF, table and text',
@@ -464,8 +463,9 @@ const attachments: { title: string; examples: { label: string; files: Artifact[]
 ];
 
 export function AttachmentsPage() {
+  const { t } = useTranslation('common');
   return attachments.map(({ title, examples }) => (
-    <Section key={title} title={title}>
+    <Section key={title} title={t(title)}>
       <Grid columns={2}>
         {examples.map(({ label, files }) => (
           <Cell key={label} label={label} wide>

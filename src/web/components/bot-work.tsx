@@ -6,7 +6,7 @@ import type { Activity, Schedule, Task } from '../../shared/contracts';
 import { taskHeadline, taskLabels } from '../../shared/task-status';
 import { usePageData } from '../hooks/use-page-data';
 import { useDateFormat } from '../lib/date-format';
-import { newPlanPrompt, scheduleDate, scheduleLabel } from '../lib/schedules';
+import { scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import { CalendarDotsIcon, CheckIcon, CaretRightIcon, ListChecksIcon } from '../ui/common-icons';
 import { Loading } from '../ui/loading';
@@ -282,7 +282,7 @@ export function PanelWork({
             icon={<CalendarDotsIcon />}
             title={t('settings:tasks.emptyTitle')}
             text={`${name} can do something for you every day or week.`}
-            onClick={() => onAsk(newPlanPrompt)}
+            onClick={() => onAsk(t('settings:schedules.newPlanPrompt'))}
           />
         )}
       </section>

@@ -9,32 +9,32 @@ import { Tabs, TabsList } from '../ui/tabs';
 import { CodeIcon, EyeIcon } from '../ui/icons';
 import { Cell, Grid, Section, controlSizes } from './parts';
 import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
 
 const viewOptions = [
   {
     value: 'preview',
-    label: i18n.t('common:artifactDrawer.preview'),
+    label: 'common:artifactDrawer.preview',
     icon: <EyeIcon size="sm" aria-hidden="true" />,
   },
   {
     value: 'code',
-    label: i18n.t('common:artifactDrawer.code'),
+    label: 'common:artifactDrawer.code',
     icon: <CodeIcon size="sm" aria-hidden="true" />,
   },
 ] as const;
 const filterOptions = [
-  { value: 'login', label: 'Logins' },
-  { value: 'card', label: i18n.t('vault:payments') },
+  { value: 'login', label: 'vault:logins' },
+  { value: 'card', label: 'vault:payments' },
 ] as const;
 const tabItems = [
   { value: 'all', label: 'All', count: 12 },
-  { value: 'running', label: i18n.t('common:workspaceCommand.running'), count: 2 },
-  { value: 'done', label: 'Done' },
-  { value: 'archived', label: i18n.t('settings:memory.archived'), disabled: true },
+  { value: 'running', label: 'common:workspaceCommand.running', count: 2 },
+  { value: 'done', label: 'common:turnStatus.succeeded' },
+  { value: 'archived', label: 'settings:memory.archived', disabled: true },
 ];
 
 export function TabsPage() {
+  const { t } = useTranslation('common');
   const [tab, setTab] = useState('all');
   return (
     <Section>
@@ -44,7 +44,10 @@ export function TabsPage() {
             <Tabs value={tab} onValueChange={setTab}>
               <TabsList
                 label={`Tabs ${variant} ${size}`}
-                items={tabItems}
+                items={tabItems.map((item) => ({
+                  ...item,
+                  label: item.label === 'All' ? item.label : t(item.label),
+                }))}
                 variant={variant}
                 size={size}
               />
@@ -68,7 +71,7 @@ export function SegmentedControlPage() {
             aria-label={`View, ${size}`}
             size={size}
             value={view}
-            options={viewOptions}
+            options={viewOptions.map((option) => ({ ...option, label: t(option.label) }))}
             onValueChange={setView}
           />
         </Cell>
@@ -79,7 +82,7 @@ export function SegmentedControlPage() {
             aria-label="Icon view"
             iconOnly
             value={view}
-            options={viewOptions}
+            options={viewOptions.map((option) => ({ ...option, label: t(option.label) }))}
             onValueChange={setView}
           />
         </Cell>
@@ -88,7 +91,7 @@ export function SegmentedControlPage() {
             aria-label="Disabled view"
             disabled
             value="preview"
-            options={viewOptions}
+            options={viewOptions.map((option) => ({ ...option, label: t(option.label) }))}
             onValueChange={setView}
           />
         </Cell>
@@ -106,7 +109,7 @@ export function FilterChipsPage() {
       <FilterChips
         label={t('settings:artifacts.showOneType')}
         value={filter}
-        options={filterOptions}
+        options={filterOptions.map((option) => ({ ...option, label: t(option.label) }))}
         onValueChange={setFilter}
       />
     </Section>

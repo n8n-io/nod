@@ -13,7 +13,7 @@ import type {
   ScheduleHistory,
   ScheduleRun,
 } from '../../shared/contracts';
-import { StatusIcon, statusLabels } from '../components/turn-status';
+import { StatusIcon, statusLabel } from '../components/turn-status';
 import { usePageData } from '../hooks/use-page-data';
 import { api, errorMessage, requestAccountVersion } from '../lib/api';
 import { pageDataCache } from '../lib/page-data-cache';
@@ -34,8 +34,7 @@ import { ScheduleCost, ScheduleModel } from '../components/model-choices';
 import './tasks.css';
 import { useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
-
-const instructionNotice = <Notice>{i18n.t('settings:schedules.instructionNotice')}</Notice>;
+import type { TFunction } from 'i18next';
 
 const focusMessage = (messageId: string) =>
   window.dispatchEvent(new CustomEvent('nod:focus-message', { detail: { messageId } }));
@@ -45,10 +44,15 @@ export function scheduleAskText(
   date: (value: string) => string,
   label: string,
 ) {
-  return `Help me adjust the schedule ${JSON.stringify(schedule.title)}, ${schedule.kind === 'once' && schedule.runAt ? date(schedule.runAt) : label} (${schedule.timeZone}). Ask me what I want to change.`;
+  return i18n.t('settings:schedules.adjustPrompt', {
+    title: JSON.stringify(schedule.title),
+    when: schedule.kind === 'once' && schedule.runAt ? date(schedule.runAt) : label,
+    timeZone: schedule.timeZone,
+  });
 }
 
 function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: () => void) {
+  const { t } = useTranslation('common');
   const dateFormat = useDateFormat();
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -82,9 +86,9 @@ function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: (
   const questionMessageId =
     activeStatus === 'waiting' ? (activeRun?.questionMessageId ?? null) : null;
   const runLabel = starting
-    ? 'Starting…'
+    ? t('settings:schedules.starting')
     : activeStatus
-      ? statusLabels[activeStatus]
+      ? statusLabel(activeStatus, t)
       : pendingRun.current
         ? i18n.t('common:tryAgain')
         : i18n.t('settings:schedules.runNow');
@@ -177,7 +181,7 @@ function useScheduleRunner(schedule: Schedule, activity: Activity[], onStart?: (
   }
   const timing = [
     ranOnce
-      ? runState(schedule.lastRun!).label
+      ? runState(schedule.lastRun!, t).label
       : !schedule.enabled
         ? 'Paused'
         : schedule.kind === 'once'
@@ -307,7 +311,7 @@ export function ScheduleRow({
               activeStatus && (
                 <span className="task-status" data-status={activeStatus}>
                   <StatusIcon status={activeStatus} />
-                  {statusLabels[activeStatus]}
+                  {statusLabel(activeStatus, t)}
                 </span>
               )
             )}
@@ -354,7 +358,7 @@ export function ScheduleRow({
           <LiveLine item={live} quiet={false} />
         </div>
       )}
-      {schedule.needsInstruction && instructionNotice}
+      {schedule.needsInstruction && <Notice>{t('settings:schedules.instructionNotice')}</Notice>}
       {runError && <Notice>{runError}</Notice>}
       {!onOpen && (
         <div
@@ -498,7 +502,7 @@ export function ScheduleDetail({
           <LiveLine item={live} quiet={false} />
         </div>
       )}
-      {schedule.needsInstruction && instructionNotice}
+      {schedule.needsInstruction && <Notice>{t('settings:schedules.instructionNotice')}</Notice>}
       {runError && <Notice>{runError}</Notice>}
       <div className="schedule-detail-card">
         <div className="schedule-detail-row">
@@ -546,40 +550,46 @@ function quietScheduleRun(run: ScheduleRun) {
 
 const channelNames = { telegram: 'Telegram', whatsapp: 'WhatsApp' } as const;
 
-const blockReasons: Record<ChannelBlockReason, string> = {
-  message_owner_changed: i18n.t('settings:schedules.block.message_owner_changed'),
-  question_closed: i18n.t('settings:schedules.block.question_closed'),
-  channel_access_changed: i18n.t('settings:schedules.block.channel_access_changed'),
-  reply_window_closed: "the chat app's reply window closed",
-  message_changed: i18n.t('settings:schedules.block.message_changed'),
-  presentation_unavailable: "Nod couldn't prepare the message",
-  thread_changed: i18n.t('settings:schedules.block.thread_changed'),
-  service_refused: 'the chat app refused it',
+const blockReasonKeys: Record<ChannelBlockReason, string> = {
+  message_owner_changed: 'settings:schedules.block.message_owner_changed',
+  question_closed: 'settings:schedules.block.question_closed',
+  channel_access_changed: 'settings:schedules.block.channel_access_changed',
+  reply_window_closed: 'settings:schedules.block.reply_window_closed',
+  message_changed: 'settings:schedules.block.message_changed',
+  presentation_unavailable: 'settings:schedules.block.presentation_unavailable',
+  thread_changed: 'settings:schedules.block.thread_changed',
+  service_refused: 'settings:schedules.block.service_refused',
 };
 
-function runState(run: ScheduleRun) {
+function runState(run: ScheduleRun, t: TFunction<'common'>) {
   const result = run.status === 'succeeded' ? run.delivery?.result : undefined;
-  if (result === 'blocked') return { status: 'failed', label: 'Not delivered' } as const;
-  if (result === 'not_confirmed') return { status: 'failed', label: 'Not confirmed' } as const;
+  if (result === 'blocked')
+    return { status: 'failed', label: t('settings:schedules.deliveryNotDelivered') } as const;
+  if (result === 'not_confirmed')
+    return { status: 'failed', label: t('settings:schedules.deliveryNotConfirmed') } as const;
   if (run.status === 'succeeded' && run.error)
     return { status: 'check', label: 'Check result' } as const;
-  return { status: run.status, label: statusLabels[run.status] };
+  return { status: run.status, label: statusLabel(run.status, t) };
 }
 
-function deliveryText(delivery: ScheduleRun['delivery']) {
+function deliveryText(delivery: ScheduleRun['delivery'], t: TFunction<'common'>) {
   if (!delivery || delivery.result === 'nothing_sent') return null;
   const channel =
-    delivery.target === 'web'
-      ? i18n.t('settings:schedules.chatApp')
-      : channelNames[delivery.target];
-  if (delivery.result === 'sent') return `Sent to ${channel}`;
-  if (delivery.result === 'waiting') return `Waiting to send to ${channel}`;
-  if (delivery.result === 'not_confirmed') return `${channel} didn't confirm delivery`;
+    delivery.target === 'web' ? t('settings:schedules.chatApp') : channelNames[delivery.target];
+  if (delivery.result === 'sent') return t('settings:schedules.deliverySent', { channel });
+  if (delivery.result === 'waiting') return t('settings:schedules.deliveryWaiting', { channel });
+  if (delivery.result === 'not_confirmed')
+    return t('settings:schedules.deliveryUnconfirmed', { channel });
   if (delivery.result === 'blocked')
-    return `Didn't reach ${channel}${delivery.reason ? `: ${blockReasons[delivery.reason]}` : ''}`;
+    return delivery.reason
+      ? t('settings:schedules.deliveryBlocked', {
+          channel,
+          reason: t(blockReasonKeys[delivery.reason]),
+        })
+      : t('settings:schedules.deliveryBlockedNoReason', { channel });
   return delivery.target === 'web'
-    ? i18n.t('settings:schedules.deliveryWeb')
-    : `Not sent to ${channel}`;
+    ? t('settings:schedules.deliveryWeb')
+    : t('settings:schedules.deliveryNotSent', { channel });
 }
 
 function ScheduleRunLine({
@@ -593,8 +603,9 @@ function ScheduleRunLine({
   detailId: string;
   onSelect(): void;
 }) {
+  const { t } = useTranslation('common');
   const dateFormat = useDateFormat();
-  const state = runState(run);
+  const state = runState(run, t);
   return (
     <li>
       <button
@@ -645,19 +656,27 @@ function ScheduleRunDetail({
   const dateFormat = useDateFormat();
   const date = (value: string) => scheduleDate(value, run.timeZone, dateFormat);
   const text = run.messageText || run.messagePreview || '';
-  const state = runState(run);
+  const state = runState(run, t);
   const facts = [
     typeof run.costUsd === 'number'
-      ? `${money(run.costUsd)}${['queued', 'running', 'waiting'].includes(run.status) ? ' so far' : ' recorded cost'}`
+      ? t(
+          ['queued', 'running', 'waiting'].includes(run.status)
+            ? 'settings:schedules.costSoFar'
+            : 'settings:schedules.costRecorded',
+          { cost: money(run.costUsd) },
+        )
       : null,
     run.timeZone !== dateFormat.timeZone ? run.timeZone : null,
-    deliveryText(run.delivery),
+    deliveryText(run.delivery, t),
   ].filter(Boolean);
   return (
     <section
       className="schedule-run-detail"
       id={id}
-      aria-label={`${run.title}, ${date(run.scheduledFor)}`}
+      aria-label={t('settings:schedules.runDetailAria', {
+        title: run.title,
+        when: date(run.scheduledFor),
+      })}
     >
       <div className="schedule-run-detail-heading">
         <time dateTime={run.scheduledFor}>{date(run.scheduledFor)}</time>
@@ -666,11 +685,11 @@ function ScheduleRunDetail({
             type="button"
             className="task-status"
             data-status={run.status}
-            aria-label={`Open the question for ${run.title}`}
+            aria-label={t('settings:schedules.openQuestion', { title: run.title })}
             onClick={() => focusMessage(questionMessageId)}
           >
             <StatusIcon status={run.status} />
-            {statusLabels[run.status]}
+            {statusLabel(run.status, t)}
           </button>
         ) : (
           <span className="task-status" data-status={state.status}>
@@ -698,7 +717,7 @@ function ScheduleRunDetail({
           {run.observation.status === 'verified'
             ? run.observation.value
             : t('settings:schedules.sourceUnavailable')}{' '}
-          · Checked{' '}
+          · {t('settings:schedules.checked')}{' '}
           <time dateTime={run.observation.checkedAt}>{date(run.observation.checkedAt)}</time> ·{' '}
           {run.observation.summary}{' '}
           <a href={run.observation.sourceUrl} target="_blank" rel="noopener noreferrer">

@@ -23,7 +23,6 @@ import {
 } from '../lib/schedule-reconciliation';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import {
-  newPlanPrompt,
   readSchedule,
   scheduleExpression,
   scheduleLocalTime,
@@ -229,16 +228,16 @@ type ScheduleChange = ReturnType<typeof useDirectChange>;
 
 function pauseNote(pausing: boolean, title: string) {
   return pausing
-    ? `Paused ${title}. Nod will not run it until you resume it.`
-    : `Resumed ${title}.`;
+    ? i18n.t('settings:schedules.pausedToast', { title })
+    : i18n.t('settings:schedules.resumedToast', { title });
 }
 
 const frequencies = [
-  { value: 'daily', label: i18n.t('settings:schedules.everyDay') },
-  { value: 'weekdays', label: i18n.t('settings:schedules.freqWeekdays') },
-  { value: 'weekends', label: i18n.t('settings:schedules.freqWeekends') },
-  { value: 'weekly', label: i18n.t('settings:schedules.freqWeekly') },
-  { value: 'monthly', label: i18n.t('settings:schedules.freqMonthly') },
+  { value: 'daily', label: 'settings:schedules.everyDay' },
+  { value: 'weekdays', label: 'settings:schedules.freqWeekdays' },
+  { value: 'weekends', label: 'settings:schedules.freqWeekends' },
+  { value: 'weekly', label: 'settings:schedules.freqWeekly' },
+  { value: 'monthly', label: 'settings:schedules.freqMonthly' },
 ];
 
 const weekDays = [1, 2, 3, 4, 5, 6, 0].map((day) => ({
@@ -807,7 +806,10 @@ function TaskScheduleForm({
               <Select
                 value={frequency}
                 placeholder={t('settings:schedules.chooseFrequencyOption')}
-                options={frequencies}
+                options={frequencies.map((frequency) => ({
+                  ...frequency,
+                  label: t(frequency.label),
+                }))}
                 disabled={busy}
                 onValueChange={(value) => {
                   setFrequency(value as ScheduleFrequency);
@@ -911,7 +913,7 @@ export function NewPlan({ onAsk }: { onAsk(text: string): void }) {
   const { t } = useTranslation('common');
 
   return (
-    <Button onClick={() => onAsk(newPlanPrompt)}>
+    <Button onClick={() => onAsk(t('settings:schedules.newPlanPrompt'))}>
       <PlusIcon aria-hidden="true" />
       {t('settings:schedules.newSchedule')}
     </Button>

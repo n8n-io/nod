@@ -46,7 +46,6 @@ import {
   SurveyPage,
 } from './chat-cards';
 import { ComparePage, DraftPage, FactsPage, ItemsPage, SchedulePage } from './presentations';
-import i18n from '../lib/i18n';
 
 interface GuidePage {
   id: string;
@@ -182,11 +181,11 @@ export const groups: { title: string; pages: GuidePage[] }[] = [
   {
     title: 'Presentation cards',
     pages: [
-      { id: 'items-card', title: i18n.t('common:presentation.types.items'), Page: ItemsPage },
-      { id: 'compare-card', title: i18n.t('common:presentation.types.compare'), Page: ComparePage },
+      { id: 'items-card', title: 'common:presentation.types.items', Page: ItemsPage },
+      { id: 'compare-card', title: 'common:presentation.types.compare', Page: ComparePage },
       { id: 'schedule-card', title: 'Schedule', Page: SchedulePage },
-      { id: 'facts-card', title: i18n.t('common:presentation.types.facts'), Page: FactsPage },
-      { id: 'draft-card', title: i18n.t('common:presentation.types.draft'), Page: DraftPage },
+      { id: 'facts-card', title: 'common:presentation.types.facts', Page: FactsPage },
+      { id: 'draft-card', title: 'common:presentation.types.draft', Page: DraftPage },
     ],
   },
 ];

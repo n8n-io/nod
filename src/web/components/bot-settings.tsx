@@ -195,8 +195,8 @@ function resizedImage(file: File) {
 }
 
 const avatarTabs = [
-  { value: 'emoji', label: i18n.t('settings:botPanel.emoji') },
-  { value: 'upload', label: i18n.t('settings:botPanel.upload') },
+  { value: 'emoji', label: 'settings:botPanel.emoji' },
+  { value: 'upload', label: 'settings:botPanel.upload' },
 ] as const;
 
 function AvatarMenu({
@@ -233,7 +233,12 @@ function AvatarMenu({
         </Button>
       )}
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList label="Avatar type" className="avatar-tabs" size="sm" items={avatarTabs} />
+        <TabsList
+          label="Avatar type"
+          className="avatar-tabs"
+          size="sm"
+          items={avatarTabs.map((tab) => ({ ...tab, label: t(tab.label) }))}
+        />
         <TabsPanel value="emoji">
           <div className="avatar-catalog">
             <Suspense fallback={<Loading />}>
