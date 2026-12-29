@@ -27,7 +27,6 @@ import type {
   Connection,
   Message,
   MessageHistoryPage,
-  SubmitMessageResponse,
   Task,
 } from '../../../shared/contracts';
 import type { TrustView } from '../../../shared/trust';
@@ -37,7 +36,6 @@ import { choiceAnswerText } from '../../../shared/answer-text';
 import type { QuestionAnswer } from '../../../shared/answer-choices';
 import { integrationServices } from '../../../shared/integrations';
 import { usePresentations } from '../../hooks/use-presentations';
-import { classifyVerificationReply, securityCodeIn } from '../../../shared/verification-code';
 import { ChatTools } from './chat-tools';
 import { Composer, type ComposerHandle, type ComposerSendResult } from './composer';
 import type { Bot } from '../../lib/bots';
@@ -55,7 +53,7 @@ import { Notice } from '../../ui/notice';
 import type { ModelSelection } from '../../../shared/models';
 import { desktopSettingsAvailable, type ChatReadCursor } from '../../lib/desktop';
 import { usePageData } from '../../hooks/use-page-data';
-import { api, apiResponse, ApiError, errorMessage, post, responseError } from '../../lib/api';
+import { api, ApiError, errorMessage, post } from '../../lib/api';
 import { analyticsForCurrentSession, captureAnalytics } from '../../lib/analytics';
 import {
   collapseScreenshotMessages,
@@ -65,6 +63,7 @@ import {
 } from './chat-messages';
 import { formatDayLabel, isSameDay, useDateFormat } from '../../lib/date-format';
 import { HelperChoices, SenderOffer, TaskCards } from './chat-cards';
+import { sendChatMessage, type ChatSendOptions, type ComposerReply } from './chat-send';
 import { Working } from './working';
 import { recordingSource } from '../../lib/recording';
 import { money } from '../../lib/money';
@@ -76,17 +75,12 @@ import './chat.css';
 import '../../components/schedule-ideas.css';
 
 const ResetChat = lazy(() => import('./reset-chat').then((m) => ({ default: m.ResetChat })));
-const TraceDrawer = lazy(() =>
-  import('./trace-drawer').then((m) => ({ default: m.TraceDrawer })),
-);
+const TraceDrawer = lazy(() => import('./trace-drawer').then((m) => ({ default: m.TraceDrawer })));
 const PhoneOfferCard = lazy(() =>
   import('../../components/phone-offer').then((m) => ({ default: m.PhoneOfferCard })),
 );
-const TaskChip = lazy(() =>
-  import('./task-stack').then((m) => ({ default: m.TaskChip })),
-);
+const TaskChip = lazy(() => import('./task-stack').then((m) => ({ default: m.TaskChip })));
 
-type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true; from?: string };
 type UnreadVisit = {
   ownerId: string;
   threadId: string;
@@ -96,16 +90,6 @@ type UnreadVisit = {
   hasEarlier: boolean;
 };
 
-function verificationFailure(
-  status: SubmitMessageResponse['verificationStatus'],
-  ambiguous: boolean,
-) {
-  if (ambiguous)
-    return 'More than one payment needs a security code. Reply to the payment request you want to complete.';
-  if (status === 'unavailable')
-    return 'The result could not be confirmed. Check the payment before trying again.';
-  return 'The security code could not be confirmed. Check the payment request and try again.';
-}
 function scrollBehavior(): ScrollBehavior {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
 }
@@ -1379,7 +1363,7 @@ export function Chat({
             effort: selection.effort,
           }),
         });
-      if (failedRequest) await send(failedRequest, [], null);
+      if (failedRequest) await send({ value: failedRequest, attachments: [], reply: null });
       else setRecovered(lastMessage?.id);
     } catch (error) {
       setError(errorMessage(error));
@@ -1388,464 +1372,50 @@ export function Chat({
     }
   }
 
-  async function send(
-    value: string,
-    attachments: Artifact[],
-    reply: ComposerReply | null | undefined = replyTo,
-    source:
-      | 'composer'
-      | 'task_card'
-      | 'ask_nod'
-      | 'pass'
-      | 'task_reply'
-      | 'answer_choice'
-      | 'approval_card' = reply && reply.id === taskReply.current ? 'task_reply' : 'composer',
-    recording?: File,
-    questionAnswer?: QuestionAnswer,
-    displayText?: string,
-    approvalAnswer?: { approvalId: string; approved: boolean },
-    inlineError = false,
-    mentions?: Message['mentions'],
-  ): Promise<ComposerSendResult & { error?: string; questionUnavailable?: true }> {
-    if (welcoming) return { sent: false, restoreText: true };
-    if (value.trim().toLowerCase() === '/clear' && (attachments.length || recording)) {
-      setError('Send /clear as a text message without attachments or a recording.');
-      return { sent: false, restoreText: true, restoreRecording: true };
-    }
-    unreadPositioned.current = currentUnreadVisit.current;
-    const replyId = reply?.id;
-    questionAnswer ??=
-      !approvalAnswer &&
-      reply &&
-      !unavailableQuestions.has(reply.id) &&
-      (reply.answerQuestion ||
-        allMessages.some((message) => message.id === replyId && message.answerChoicesPending) ||
-        state.pendingAnswerChoiceMessageIds?.includes(reply.id))
-        ? { custom: true }
-        : undefined;
-    const cardChoice =
-      source === 'answer_choice' && !questionAnswer && !approvalAnswer && Boolean(replyId);
-    const directAnswer = source === 'answer_choice' || source === 'approval_card';
-    const silentError = directAnswer || inlineError;
-    const captureAnalytics = analyticsForCurrentSession();
-    const sentThread = threadId;
-    const sentChatClearedAt = state.chatClearedAt ?? null;
-    const activeReply = { retired: false };
-    const replyRetired = () => activeReply.retired;
-    const verificationRequests = (
-      (questionAnswer && !('custom' in questionAnswer)) || approvalAnswer
-        ? []
-        : (state.verificationRequests ?? [])
-    ).filter(
-      (request) =>
-        !reply || request.turnId === allMessages.find((message) => message.id === replyId)?.turnId,
+  function send(options: ChatSendOptions) {
+    return sendChatMessage(
+      {
+        welcoming,
+        replyTo,
+        unavailableQuestions,
+        allMessages,
+        persistedMessages,
+        state,
+        threadId,
+        chat,
+        aroundScope,
+        refresh,
+        taskReply,
+        unreadPositioned,
+        currentUnreadVisit,
+        recordingIds,
+        retry,
+        acknowledgedIds,
+        audioPreviews,
+        sendQueue,
+        sendCount,
+        pendingSends,
+        outstandingSends,
+        historyVersion,
+        stickToBottom,
+        activeReplySends,
+        clearedHistory,
+        hiddenMessageIds,
+        hiddenHistory,
+        threadRef,
+        setError,
+        setReplyTo,
+        setUnavailableQuestions,
+        setOptimistic,
+        setLoadingHistory,
+        setSending,
+        releaseRead,
+        replyNeedsValidation,
+        retireReplyTarget,
+        confirmReplyTarget,
+      },
+      options,
     );
-    const explicitVerification =
-      classifyVerificationReply(value).kind !== 'ordinary' || Boolean(securityCodeIn(value));
-    let privateVerification = Boolean(securityCodeIn(value)) && verificationRequests.length > 0;
-    const verificationRequestId =
-      privateVerification && verificationRequests.length === 1
-        ? verificationRequests[0].id
-        : undefined;
-    let verificationStatus: SubmitMessageResponse['verificationStatus'];
-    const masked = 'Security code sent securely.';
-    const recordingKey = recording && recordingSource(recording);
-    if (recordingKey && !recordingIds.current.has(recordingKey))
-      recordingIds.current.set(recordingKey, crypto.randomUUID());
-    const attachmentIds = attachments.map((item) => item.id);
-    const recordingId = recordingKey ? recordingIds.current.get(recordingKey) : null;
-    const plainSignature = privateVerification
-      ? null
-      : JSON.stringify([value, attachmentIds, null, null, false, recordingId, null, displayText]);
-    const signature = privateVerification
-      ? null
-      : JSON.stringify([
-          value,
-          attachmentIds,
-          reply?.id ?? null,
-          reply?.text ?? null,
-          reply?.isQuote === true,
-          recordingId,
-          questionAnswer ?? null,
-          displayText,
-          approvalAnswer ?? null,
-        ]);
-    if (privateVerification) retry.current = null;
-    const unresolvedReply =
-      !reply &&
-      retry.current?.threadId === sentThread &&
-      (retry.current.replyId || retry.current.retired)
-        ? retry.current
-        : null;
-    if (unresolvedReply) {
-      if (acknowledgedIds.current.has(unresolvedReply.id) || unresolvedReply.warned)
-        retry.current = null;
-      else {
-        retry.current = { ...unresolvedReply, warned: true };
-        setError(
-          'The previous reply may have been sent. Check this chat before sending a new message.',
-        );
-        return { sent: false, restoreText: true, restoreRecording: true };
-      }
-    }
-    const previousAttempt =
-      signature !== null &&
-      retry.current?.threadId === sentThread &&
-      retry.current.retired !== true &&
-      retry.current.signature === signature
-        ? retry.current
-        : null;
-    const id = previousAttempt?.id ?? crypto.randomUUID();
-    const submittedRecording = previousAttempt?.recording ?? recording;
-    let audio: ImagePreview | undefined;
-    if (submittedRecording && !privateVerification) {
-      const previousUrl = audioPreviews.current.get(id);
-      if (previousUrl) URL.revokeObjectURL(previousUrl);
-      const url = URL.createObjectURL(submittedRecording);
-      audioPreviews.current.set(id, url);
-      audio = {
-        id,
-        name: submittedRecording.name,
-        mimeType: submittedRecording.type,
-        size: submittedRecording.size,
-        url,
-      };
-    }
-    const previous = sendQueue.current;
-    let finished!: (sent: boolean) => void;
-    sendQueue.current = new Promise<boolean>((resolve) => {
-      finished = resolve;
-    });
-    const sequence = ++sendCount.current;
-    pendingSends.current++;
-    outstandingSends.current++;
-    let failed = false;
-    let retryableFailure = false;
-    let questionUnavailable = false;
-    let replyUnavailable = false;
-    let responseConflict = false;
-    let submittedBody = previousAttempt?.body;
-    if (reply && !directAnswer) {
-      taskReply.current = null;
-      setReplyTo(null);
-    }
-    const message: Message = {
-      id,
-      role: 'user',
-      text: privateVerification ? masked : value,
-      ...(!privateVerification && mentions?.length ? { mentions } : {}),
-      ...(!privateVerification && displayText ? { displayText } : {}),
-      attachments,
-      turnId: null,
-      createdAt: new Date().toISOString(),
-      ...((questionAnswer || approvalAnswer) && value.trim() && !attachments.length && !recording
-        ? { cardAnswer: true as const }
-        : {}),
-      ...(cardChoice ? { cardChoice: true as const } : {}),
-      ...(reply
-        ? {
-            replyToMessageId: reply.id,
-            replyTo: { id: reply.id, role: reply.role, text: reply.text, isQuote: reply.isQuote },
-          }
-        : {}),
-    };
-    setOptimistic((current) => [
-      ...current.filter((item) => item.message.id !== id),
-      { threadId: sentThread, message, audio },
-    ]);
-    historyVersion.current++;
-    setLoadingHistory(false);
-    setSending(true);
-    if (!silentError) setError('');
-    stickToBottom.current = true;
-    releaseRead();
-    const seenMessageId = persistedMessages.findLast((item) => item.role === 'assistant')?.id;
-    if (replyId) {
-      const sends = activeReplySends.current.get(replyId) ?? new Set<{ retired: boolean }>();
-      sends.add(activeReply);
-      activeReplySends.current.set(replyId, sends);
-    }
-    try {
-      if (!(await previous)) {
-        failed = true;
-        setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        return {
-          sent: false,
-          restoreText: !privateVerification || !explicitVerification,
-          restoreRecording: !privateVerification,
-        };
-      }
-      if (!replyId && (clearedHistory.current.at ?? null) !== sentChatClearedAt) {
-        failed = true;
-        retry.current = null;
-        if (recordingKey) recordingIds.current.delete(recordingKey);
-        setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        setError('This message was cancelled when the chat was cleared.');
-        return { sent: false, restoreText: true, restoreRecording: true };
-      }
-      if (replyId && (hiddenMessageIds.current.has(replyId) || replyRetired())) {
-        failed = true;
-        retry.current = previousAttempt
-          ? { ...previousAttempt, replyId: undefined, body: undefined, retired: true }
-          : null;
-        setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        setError('The reply is unavailable in this conversation.');
-        return {
-          sent: false,
-          restoreText: !privateVerification || !explicitVerification,
-          restoreRecording: !privateVerification,
-        };
-      }
-      if (replyId && replyNeedsValidation(replyId)) {
-        const expectedEpoch = hiddenHistory.current.epoch;
-        try {
-          const nearby = await api<Message[]>(
-            `/api/messages/around/${encodeURIComponent(replyId)}${aroundScope}`,
-            { signal: AbortSignal.timeout(15_000) },
-          );
-          if (threadRef.current !== sentThread) return { sent: true };
-          if (hiddenHistory.current.epoch !== expectedEpoch) {
-            failed = true;
-            setOptimistic((current) => current.filter((item) => item.message.id !== id));
-            setError('The reply changed while sending. Try again.');
-            return { sent: false, restoreText: true, restoreRecording: true };
-          }
-          if (!nearby.some((message) => message.id === replyId)) {
-            replyUnavailable = true;
-            retireReplyTarget(replyId);
-          } else confirmReplyTarget(replyId, expectedEpoch);
-        } catch (cause) {
-          if (threadRef.current !== sentThread) return { sent: true };
-          if (cause instanceof ApiError && cause.status === 404) {
-            replyUnavailable = true;
-            retireReplyTarget(replyId);
-          } else setError(errorMessage(cause));
-          failed = true;
-          setOptimistic((current) => current.filter((item) => item.message.id !== id));
-          if (replyUnavailable) setError('The reply is unavailable in this conversation.');
-          return { sent: false, restoreText: true, restoreRecording: true };
-        }
-        if (replyUnavailable) {
-          failed = true;
-          setOptimistic((current) => current.filter((item) => item.message.id !== id));
-          setError('The reply is unavailable in this conversation.');
-          return { sent: false, restoreText: true, restoreRecording: true };
-        }
-      }
-      const messageBody =
-        submittedBody ??
-        JSON.stringify({
-          threadId: sentThread,
-          ...(chat ? { botId: chat.id } : {}),
-          chatClearedAt: sentChatClearedAt,
-          clientMessageId: id,
-          text: value,
-          ...(displayText ? { displayText } : {}),
-          ...(mentions?.length ? { mentions } : {}),
-          attachmentIds,
-          ...(replyId
-            ? {
-                replyToMessageId: replyId,
-                ...(reply?.isQuote ? { replyQuote: reply.text.slice(0, 4000) } : {}),
-              }
-            : {}),
-          ...(seenMessageId ? { seenMessageId } : {}),
-          ...(verificationRequestId ? { verificationRequestId } : {}),
-          ...(questionAnswer ? { questionAnswer } : {}),
-          ...(cardChoice ? { cardChoice: true } : {}),
-          ...(approvalAnswer ? { approvalAnswer } : {}),
-        });
-      submittedBody = messageBody;
-      let body: string | FormData = messageBody;
-      if (submittedRecording) {
-        body = new FormData();
-        body.append('message', messageBody);
-        body.append('file', submittedRecording);
-      }
-      const response = await apiResponse(recording ? '/api/messages/audio' : '/api/messages', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: recording ? undefined : { 'Content-Type': 'application/json' },
-        body,
-      });
-      const result = (await response
-        .clone()
-        .json()
-        .catch(() => ({}))) as Partial<SubmitMessageResponse> & {
-        error?: string;
-        attachments?: Artifact[];
-        retryable?: boolean;
-        code?: string;
-      };
-      verificationStatus = result.verificationStatus;
-      privateVerification ||= verificationStatus !== undefined;
-      if (!response.ok) {
-        retryableFailure = result.retryable === true;
-        responseConflict = response.status === 409;
-        replyUnavailable =
-          Boolean(replyId) &&
-          (response.status === 404 ||
-            (response.status === 400 &&
-              result.error === 'The reply is unavailable in this conversation.'));
-        questionUnavailable =
-          response.status === 409 &&
-          (result.code === 'question_unavailable' || result.code === 'approval_unavailable') &&
-          Boolean((questionAnswer || approvalAnswer) && replyId) &&
-          !privateVerification;
-        if (response.status === 409 && verificationStatus === undefined)
-          void refresh().catch(() => {});
-        throw await responseError(response);
-      }
-      if (threadRef.current !== sentThread) return { sent: true };
-      if (result.messageId !== id || typeof result.turnId !== 'string')
-        throw new Error('The message could not be confirmed. Try sending it again.');
-      const turnId = result.turnId;
-      if (!privateVerification)
-        captureAnalytics('chat_message_sent', {
-          has_attachments: attachments.length > 0 || Boolean(recording),
-          input: recording ? 'voice' : 'text',
-          is_reply: Boolean(replyId),
-          source,
-        });
-      const messageText =
-        typeof result.messageText === 'string'
-          ? result.messageText
-          : privateVerification
-            ? masked
-            : message.text;
-      retry.current = null;
-      setOptimistic((current) =>
-        current.map((item) =>
-          item.message.id === id
-            ? {
-                ...item,
-                audio:
-                  privateVerification ||
-                  result.attachments?.some((attachment) => attachment.mimeType.startsWith('audio/'))
-                    ? undefined
-                    : item.audio,
-                message: {
-                  ...item.message,
-                  turnId,
-                  text: messageText,
-                  ...(privateVerification
-                    ? { displayText: undefined }
-                    : typeof result.displayText === 'string'
-                      ? { displayText: result.displayText }
-                      : {}),
-                  ...(typeof result.audioCaption === 'string'
-                    ? { audioCaption: result.audioCaption }
-                    : {}),
-                  ...(result.attachments ? { attachments: result.attachments } : {}),
-                },
-              }
-            : item,
-        ),
-      );
-      if (verificationStatus === 'unavailable')
-        setError(verificationFailure(verificationStatus, false));
-      await refresh().catch(() => {});
-      return { sent: true };
-    } catch (cause) {
-      if (threadRef.current !== sentThread) return { sent: true };
-      const acknowledged = acknowledgedIds.current.has(id);
-      if (acknowledged && !responseConflict) {
-        retry.current = null;
-        return { sent: true };
-      }
-      failed = true;
-      const retiredReply = Boolean(
-        replyId && (replyUnavailable || hiddenMessageIds.current.has(replyId) || replyRetired()),
-      );
-      if (questionUnavailable && replyId && !retiredReply) {
-        retry.current = null;
-        setOptimistic((current) => current.filter((item) => item.message.id !== id));
-        setUnavailableQuestions((current) => new Set([...current, replyId]));
-        if (reply) reply = { ...reply, answerQuestion: undefined };
-        setReplyTo((current) =>
-          current?.id === replyId ? { ...current, answerQuestion: undefined } : current,
-        );
-        return {
-          sent: false,
-          restoreText: true,
-          restoreRecording: true,
-          questionUnavailable: true,
-        };
-      }
-      if (retryableFailure && recordingKey && !retiredReply)
-        recordingIds.current.delete(recordingKey);
-      if (retiredReply && replyId) retireReplyTarget(replyId);
-      retry.current =
-        responseConflict && acknowledged
-          ? null
-          : retiredReply &&
-              !replyUnavailable &&
-              !questionUnavailable &&
-              !privateVerification &&
-              signature !== null &&
-              plainSignature !== null &&
-              submittedBody
-            ? {
-                id,
-                threadId: sentThread,
-                signature,
-                plainSignature,
-                retired: true,
-                recording: submittedRecording,
-              }
-            : !retiredReply &&
-                !privateVerification &&
-                !retryableFailure &&
-                signature !== null &&
-                plainSignature !== null &&
-                submittedBody
-              ? {
-                  id,
-                  threadId: sentThread,
-                  signature,
-                  plainSignature,
-                  replyId,
-                  recording: submittedRecording,
-                  body: submittedBody,
-                }
-              : null;
-      setOptimistic((current) => current.filter((item) => item.message.id !== id));
-      const failure = privateVerification
-        ? attachments.length
-          ? 'Send the security code by itself, without attachments.'
-          : verificationFailure(verificationStatus, verificationRequests.length > 1)
-        : errorMessage(cause);
-      if (!silentError) setError(failure);
-      captureAnalytics('ui_error', { area: 'chat', action: 'send' });
-      return {
-        sent: false,
-        restoreText: !privateVerification || !explicitVerification,
-        restoreRecording: !privateVerification,
-        error: failure,
-      };
-    } finally {
-      if (replyId) {
-        const sends = activeReplySends.current.get(replyId);
-        sends?.delete(activeReply);
-        if (!sends?.size) activeReplySends.current.delete(replyId);
-      }
-      outstandingSends.current--;
-      finished(!failed);
-      if (
-        failed &&
-        reply &&
-        !directAnswer &&
-        !replyUnavailable &&
-        !hiddenMessageIds.current.has(reply.id) &&
-        !replyRetired() &&
-        sequence === sendCount.current
-      )
-        setReplyTo((current) => current ?? reply);
-      if (threadRef.current === sentThread && --pendingSends.current === 0) {
-        sendQueue.current = Promise.resolve(true);
-        setSending(false);
-      }
-    }
   }
   useEffect(() => {
     if (!requestedMessage || !state.configuration.llmReady || welcoming) return;
@@ -1858,7 +1428,12 @@ export function Chat({
       text: requestedMessage.text,
     };
     requestedSends.current.push(request);
-    void send(requestedMessage.text, [], null, 'ask_nod').then((result) => {
+    void send({
+      value: requestedMessage.text,
+      attachments: [],
+      reply: null,
+      source: 'ask_nod',
+    }).then((result) => {
       if (threadRef.current !== requestedThread) return;
       request.result = result;
       if (requestedSends.current.some((item) => !item.result)) return;
@@ -2353,21 +1928,21 @@ export function Chat({
       void recover(useAlternative ? state.configuration.modelAlternative : undefined);
     },
     retry(message) {
-      void send(
-        'Continue',
-        [],
-        { id: message.id, role: 'assistant', text: message.text },
-        'composer',
-      );
+      void send({
+        value: 'Continue',
+        attachments: [],
+        reply: { id: message.id, role: 'assistant', text: message.text },
+        source: 'composer',
+      });
     },
     async choose(message, value) {
       ensureNoReplyDraft(message.id);
-      const result = await send(
+      const result = await send({
         value,
-        [],
-        { id: message.id, role: 'assistant', text: message.text },
-        'answer_choice',
-      );
+        attachments: [],
+        reply: { id: message.id, role: 'assistant', text: message.text },
+        source: 'answer_choice',
+      });
       if (!result.sent && result.error) throw new Error(result.error);
       if (result.sent) clearUneditedReply(message.id);
       return result.sent;
@@ -2392,14 +1967,13 @@ export function Chat({
           throw caught;
         }
       }
-      const result = await send(
+      const result = await send({
         value,
-        [],
-        { id: message.id, role: 'assistant', text: message.text },
-        'answer_choice',
-        undefined,
-        answer,
-      );
+        attachments: [],
+        reply: { id: message.id, role: 'assistant', text: message.text },
+        source: 'answer_choice',
+        questionAnswer: answer,
+      });
       if (result.questionUnavailable) return 'unavailable';
       if (!result.sent && result.error) throw new Error(result.error);
       if (result.sent) clearUneditedReply(message.id);
@@ -2447,16 +2021,13 @@ export function Chat({
       }
     },
     async approve(message, approved, label) {
-      const result = await send(
-        label,
-        [],
-        { id: message.id, role: 'assistant', text: message.text },
-        'approval_card',
-        undefined,
-        undefined,
-        undefined,
-        { approvalId: message.approval!.id, approved },
-      );
+      const result = await send({
+        value: label,
+        attachments: [],
+        reply: { id: message.id, role: 'assistant', text: message.text },
+        source: 'approval_card',
+        approvalAnswer: { approvalId: message.approval!.id, approved },
+      });
       if (result.questionUnavailable) return 'unavailable';
       if (!result.sent && result.error) throw new Error(result.error);
       return result.sent;
@@ -2581,17 +2152,13 @@ export function Chat({
                   )}
                 disabled={sending || !state.configuration.llmReady || welcoming || spendingPaused}
                 onPick={async (text, position) => {
-                  const result = await send(
-                    text,
-                    [],
-                    null,
-                    position >= 0 ? 'task_card' : 'composer',
-                    undefined,
-                    undefined,
-                    undefined,
-                    undefined,
-                    true,
-                  );
+                  const result = await send({
+                    value: text,
+                    attachments: [],
+                    reply: null,
+                    source: position >= 0 ? 'task_card' : 'composer',
+                    inlineError: true,
+                  });
                   if (!result.sent && result.error) throw new Error(result.error);
                   if (result.sent && position >= 0)
                     captureAnalytics('task_card_started', {
@@ -2627,7 +2194,12 @@ export function Chat({
                     origin: task.origin ?? 'learned',
                     position,
                   });
-                  void send(task.title, [], null, 'task_card');
+                  void send({
+                    value: task.title,
+                    attachments: [],
+                    reply: null,
+                    source: 'task_card',
+                  });
                 }}
               />
             ) : (
@@ -3171,18 +2743,15 @@ export function Chat({
               }}
               enableMentions={!chat && !!state.bots?.length}
               onSend={(value, attachments, recording, displayText, mentions) =>
-                send(
+                send({
                   value,
                   attachments,
-                  replyTo,
-                  undefined,
+                  reply: replyTo,
                   recording,
-                  undefined,
                   displayText,
-                  undefined,
-                  false,
+                  inlineError: false,
                   mentions,
-                )
+                })
               }
               onStop={
                 working ||
