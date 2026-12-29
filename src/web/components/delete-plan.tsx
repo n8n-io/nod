@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { TrashIcon } from '../ui/icons';
 import { Button } from '../ui/button';
 import {
@@ -18,6 +18,7 @@ import {
   schedulesPath,
   uncertainScheduleMutation,
 } from '../lib/schedule-reconciliation';
+import { useAbortOnUnmount } from '../hooks/use-abort-on-unmount';
 
 export function DeletePlan({ id, title }: { id: string; title: string }) {
   const [open, setOpen] = useState(false);
@@ -26,7 +27,7 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
   const [retryable, setRetryable] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  useAbortOnUnmount(request);
   function removed(schedules?: Schedule[]) {
     setOpen(false);
     setError('');

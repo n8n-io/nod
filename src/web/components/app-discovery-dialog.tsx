@@ -14,6 +14,7 @@ import { Input } from '../ui/input';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import './app-discovery-dialog.css';
+import { useAbortOnUnmount } from '../hooks/use-abort-on-unmount';
 
 type Discovery = {
   name: string;
@@ -127,7 +128,7 @@ export function AppDiscoveryDialog({
     else onClose();
   }
 
-  useEffect(() => () => action.current?.abort(), []);
+  useAbortOnUnmount(action);
   useEffect(() => {
     let timer: number | undefined;
     let checks = 0;
