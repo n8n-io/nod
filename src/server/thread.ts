@@ -62,8 +62,7 @@ import type { GeneratedAudio } from '../ports/speech.ts';
 import type { PreviewImage } from '../ports/link-preview.ts';
 import type { Artifact, MessageReaction, SpeechReplyMode } from '../shared/contracts.ts';
 import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
-import { integrationResultSucceeded, ScheduledAppReadError } from '../ports/integrations.ts';
-import { scheduleReadPlan, type ScheduleScope, type ScheduleTools } from './schedule-read-plan.ts';
+import { integrationResultSucceeded } from '../ports/integrations.ts';
 import {
   appConfirmation,
   ContextLimitError,
@@ -381,11 +380,7 @@ export interface ThreadDependencies {
   ) => Promise<void>;
   spendingLimit?: () => Promise<{ monthlyUsd: number } | null>;
   checkIn?: (sessionId: string, turnId: string) => Promise<RuntimeContext['checkIn']>;
-  scheduleCache?: (
-    turnId: string,
-    scope?: (value: ScheduleScope) => void,
-  ) => Promise<RuntimeContext['scheduleCache']>;
-  scheduleTools?: ScheduleTools;
+  scheduleCache?: (turnId: string) => Promise<RuntimeContext['scheduleCache']>;
   scheduleDefault?: (turnId: string) => Promise<ScheduleDefaultKey | undefined>;
   skipTurn?: (sourceId: string) => Promise<boolean>;
   accountProfile?: () => Promise<RuntimeContext['account']>;
@@ -433,14 +428,7 @@ export interface ThreadDependencies {
     turn: TurnRef,
     action: string,
     args: Record<string, unknown>,
-    options: {
-      signal: AbortSignal;
-      admit?: (asks: boolean, read?: boolean) => Promise<void>;
-      scheduleRead?: {
-        binding: string;
-        beforeDispatch: (attempt?: 'initial' | 'retry') => Promise<void>;
-      };
-    },
+    options: { signal: AbortSignal; admit?: (asks: boolean, read?: boolean) => Promise<void> },
   ) => Promise<unknown>;
   connections?: (
     action: 'list' | 'discover' | 'connect' | 'propose',
@@ -3337,9 +3325,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         ),
       };
     };
-    let reads: Awaited<ReturnType<typeof scheduleReadPlan>> | undefined;
     const emit = async (type: string, summary: string, event?: ExecutionEvent) => {
-      if (type === 'tool_failed' || event?.execution.parentRunId) reads?.invalidate();
       touchProgress();
       await current((client) => insertEvent(client, turnId, type, summary, event));
       working();
@@ -3360,41 +3346,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
     let scheduleCache: RuntimeContext['scheduleCache'];
     if (turn.source === 'schedule')
       try {
-        let scope: ScheduleScope | undefined;
-        scheduleCache = await dependencies.scheduleCache?.(turnId, (value) => {
-          scope = value;
-        });
-        if (
-          scheduleCache &&
-          scope &&
-          dependencies.scheduleTools &&
-          loaded.context.connectedApps?.length &&
-          turn.background &&
-          !turn.parent_turn_id &&
-          !proactivity &&
-          !taskContext &&
-          !confirmed
-        ) {
-          reads = await scheduleReadPlan(
-            turnId,
-            scope,
-            [
-              threadId,
-              turn.channel,
-              initialPrompt,
-              loaded,
-              tasks,
-              speech,
-              checkIn,
-              routed?.selection,
-              selectedModel,
-            ],
-            loaded.context.connectedApps,
-            dependencies.scheduleTools,
-            dependencies.integration,
-            ensureCurrent,
-          );
-        }
+        scheduleCache = await dependencies.scheduleCache?.(turnId);
       } catch (error) {
         logFailure('schedule_cache_policy_failed', error, { threadId, turnId });
       }
@@ -3423,7 +3375,6 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       background: turn.background,
       ...(scheduledRun ? { scheduledRun: true } : {}),
       ...(scheduleCache ? { scheduleCache } : {}),
-      ...(reads?.plan.length ? { scheduleReadPlan: reads.plan } : {}),
       ...(routed ? { model: routed.selection } : {}),
       channel: String(turn.channel).split(':')[0],
       ...loaded.context,
@@ -3534,10 +3485,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         async (action, args, callSignal?: AbortSignal, admit?, nested?, onReadResult?) => {
           const operation = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
           operation.throwIfAborted();
-          if (nested) reads?.invalidate();
-          if (action === 'SCHEDULE_READ' && !reads)
-            throw new ScheduledAppReadError('No scheduled read plan is available.', false);
-          const result = await (reads?.integration ?? dependencies.integration)(ref, action, args, {
+          const result = await dependencies.integration(ref, action, args, {
             signal: operation,
             admit,
           });
@@ -3859,7 +3807,6 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       if (result.status === 'succeeded') {
         await cardInteractions.fulfillSession(client, turn.session_id);
         if (!(await finishTurn(client, turnId, 'succeeded', { error: result.error }))) return;
-        if (reads) afterCommit(client, reads.commit);
         const notice = await scheduleRunNotice(client, turnId, { outcome: 'ran' });
         if (notice?.type === 'schedule-run')
           await insertAssistantMessage(

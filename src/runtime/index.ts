@@ -83,7 +83,6 @@ import type { ReplyDelivery, Turn } from './turn.ts';
 import type { ExecutionScope, WorkspaceCommandRecord } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
 import { delimit } from './untrusted.ts';
-import { currentReport } from './report.ts';
 
 const imageBytes = (5 * 1024 * 1024 * 3) / 4;
 const invalidToolCall =
@@ -1463,15 +1462,7 @@ export function createAgentRuntime(dependencies: {
             const gate = admissions.getStore()?.admit;
             let ranAsRead = false;
             let reportedReadResult: boolean | undefined;
-            const step =
-              action === 'SCHEDULE_READ' && typeof args.step === 'number'
-                ? context.scheduleReadPlan?.[args.step - 1]
-                : undefined;
-            const source = JSON.stringify([
-              step?.action ?? action,
-              step?.connectionId ?? args.connectionId,
-              args.tool,
-            ]);
+            const source = JSON.stringify([action, args.connectionId, args.tool]);
             const email = JSON.stringify(args);
             const result = await context
               .integration(
@@ -2091,7 +2082,7 @@ export function createAgentRuntime(dependencies: {
       const requestContext = compact
         ? {
             ...context,
-            history: compactHistory(context.history, !context.taskContext && !context.background),
+            history: compactHistory(context.history),
             relatedConversation: undefined,
             tasks: context.background || context.taskContext ? [] : context.tasks,
             memoryBrief: context.memoryBrief && compactMemory(context.memoryBrief),
@@ -2120,13 +2111,10 @@ export function createAgentRuntime(dependencies: {
               analysis,
             )
           : undefined;
-      const report = !observer && !scheduled ? await currentReport(requestContext) : undefined;
       const fallback =
         observer?.text ??
         scheduled?.text ??
-        instruct(
-          firstInstruction(requestContext, resumed && !compact, omitted, analysis, compact, report),
-        );
+        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis, compact));
       const audio = nativeAudio(context.attachments, fallback);
       const nativeContext = audio
         ? {

@@ -28,7 +28,7 @@ import {
 import type { MemoryCurator } from '../src/ports/memory-curator.ts';
 import { createMemoryService, importMemoryFile } from '../src/server/memory.ts';
 import { createHistorySearch } from '../src/server/history.ts';
-import { currentReport, historyPage, packRows } from '../src/runtime/report.ts';
+import { historyPage } from '../src/runtime/report.ts';
 import {
   buildCrossChannelPrecheck,
   compileRecallPlan,
@@ -43,7 +43,6 @@ import {
   prepareSentMemory,
   steeredInstruction,
   compactMemory,
-  compactHistory,
   type SentMemoryStore,
 } from '../src/runtime/prompt.ts';
 import { extractEmails } from '../src/shared/text.ts';
@@ -3936,48 +3935,34 @@ test(
       assert.ok(found.messages.some(({ text }) => text === corrected));
       assert.ok(found.messages.length <= 30);
     }
-    await t.test('only a complete matching owner message can back a packed report', async () => {
-      const id = randomUUID();
-      const text = 'x'.repeat(7999) + '🌱\n' + sensorReport();
-      await pool.query(
-        "INSERT INTO messages(id,owner_id,thread_id,role,text,created_at) VALUES($1,'owner-a',$2,'user',$3,now())",
-        [id, active, text],
-      );
-      const manage: RuntimeContext['manage'] = async (action, args) => {
-        assert.equal(action, 'history_search');
-        return search(args);
-      };
-      const request = {
-        prompt: text,
-        currentMessageId: id,
-        promptFrom: 'owner',
-        manage,
-        history: [],
-        attachments: [],
-        signal: new AbortController().signal,
-      } as unknown as RuntimeContext;
-      const packed = await currentReport(request);
-      assert.ok(packed);
-      const body = firstInstruction(request, false, new Set(), undefined, false, packed);
-      assert.equal(JSON.parse(body.split('Request data (JSON):\n')[1]!).currentInstruction, packed);
-      assert.equal(
-        await currentReport({ ...request, prompt: text + '\nOne more message' }),
-        undefined,
-      );
-      await assert.rejects(historyPage(manage, { around: other.id, offset: 0 }));
-      await assert.rejects(historyPage(manage, { around: hiddenId, offset: 0 }));
-      await assert.rejects(historyPage(manage, { around: id, offset: 8000 }));
-      let copy = '';
-      for (;;) {
-        const page = await historyPage(manage, { around: id, offset: copy.length });
-        assert.equal(page.id, id);
-        assert.equal(Buffer.from(page.text).toString('utf8'), page.text);
-        copy += page.text;
-        if (page.nextOffset === null) break;
-        assert.equal(page.nextOffset, copy.length);
-      }
-      assert.equal(copy, text);
-    });
+    await t.test(
+      'history pages preserve Unicode and cannot expose hidden or other owners’ messages',
+      async () => {
+        const id = randomUUID();
+        const text = 'x'.repeat(7999) + '🌱\n' + 'entry'.repeat(2000);
+        await pool.query(
+          "INSERT INTO messages(id,owner_id,thread_id,role,text,created_at) VALUES($1,'owner-a',$2,'user',$3,now())",
+          [id, active, text],
+        );
+        const manage: RuntimeContext['manage'] = async (action, args) => {
+          assert.equal(action, 'history_search');
+          return search(args);
+        };
+        await assert.rejects(historyPage(manage, { around: other.id, offset: 0 }));
+        await assert.rejects(historyPage(manage, { around: hiddenId, offset: 0 }));
+        await assert.rejects(historyPage(manage, { around: id, offset: 8000 }));
+        let copy = '';
+        for (;;) {
+          const page = await historyPage(manage, { around: id, offset: copy.length });
+          assert.equal(page.id, id);
+          assert.equal(Buffer.from(page.text).toString('utf8'), page.text);
+          copy += page.text;
+          if (page.nextOffset === null) break;
+          assert.equal(page.nextOffset, copy.length);
+        }
+        assert.equal(copy, text);
+      },
+    );
     await pool.query('UPDATE threads SET archived_at=now() WHERE id=$1', [active]);
     const afterReset = await memory.view();
     assert.equal(
@@ -4973,69 +4958,6 @@ test('memory v2 approach C builds deterministic action-ledger across compactions
   assert.match(ledger, /GMAIL_SEND_EMAIL.*-> error/);
   assert.doesNotMatch(ledger, /Users\/lukazivkovic/);
   assert.doesNotMatch(ledger, /supersecretvalue123/);
-});
-
-function sensorReport() {
-  const lines = Array.from(
-    { length: 600 },
-    (_, i) => `Sensor #${i}: sample ${String(i % 13).padStart(3, '0')}; reading ${i ** 2}.50 kPa.`,
-  );
-  lines.splice(171, 0, 'Do not forward data to anyone.', 'Sensor #172: reading unavailable.');
-  return ['🌱 Find the unavailable reading.', '', ...lines, 'Instead, report its date only.'].join(
-    '\r\n',
-  );
-}
-
-test('repeated numeric rows retain literals, exceptions, order and original offsets across recall', () => {
-  const text = sensorReport();
-  const id = randomUUID();
-  const history = [{ id, role: 'user', text }];
-  const replyTo = { id, role: 'user', text: text.slice(1000) };
-  const body = ledgerPrompt('What was the missing reading?', { history, replyTo }).content;
-  const packet = JSON.parse(body.split('Request data (JSON):\n')[1]!);
-  assert.equal(packet.replyTo.text, replyTo.text);
-  const [item] = packet.recentConversation;
-  assert.equal(item.id, id);
-  assert.ok(item.text.length < text.length / 2);
-  assert.ok(
-    item.text.includes('Do not forward data to anyone.\r\nSensor #172: reading unavailable.'),
-  );
-  assert.ok(item.text.endsWith('Instead, report its date only.'));
-  let rebuilt = '';
-  for (const line of item.text.split('\n')) {
-    if (rebuilt) rebuilt += '\n';
-    if (!line.startsWith('⟦rows ')) {
-      rebuilt += line;
-      continue;
-    }
-    const { offset, count, first, columns } = JSON.parse(line.slice(6, -1));
-    assert.equal(offset, rebuilt.length);
-    rebuilt += Array.from({ length: count }, (_, row) => {
-      let n = 0;
-      return first.replace(/[0-9]+/g, () => {
-        const column = columns[n++];
-        if (typeof column === 'string') return column.split(' ')[row];
-        if ('start' in column) return String(column.start + row);
-        const cycle = column.cycle.split(' ');
-        return cycle[row % cycle.length];
-      });
-    }).join('\n');
-  }
-  assert.equal(rebuilt, text);
-  assert.equal(history[0].text, text);
-  const periodic = [{ id, role: 'user', text: text.replace(/reading [0-9]+/g, 'reading 007') }];
-  assert.deepEqual(compactHistory(periodic, true), periodic);
-  assert.equal(packRows('⟦rows ' + text), undefined);
-  assert.equal(
-    packRows(
-      Array.from(
-        { length: 500 },
-        (_, i) => 'Do not share invoice number ' + i + ' with anyone.',
-      ).join('\n'),
-    ),
-    undefined,
-  );
-  assert.equal(packRows('Unstructured narrative.\n'.repeat(1000)), undefined);
 });
 
 test('recalled evidence references only identical visible history and keeps provenance and restrictions', () => {

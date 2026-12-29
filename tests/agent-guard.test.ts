@@ -5039,13 +5039,14 @@ test('a scheduled run fails when its email was not sent, keeps the message it wr
 
 test('scheduled reads recover only for the same account and never clear an uncertain email', async () => {
   const action = 'GMAIL_FETCH_EMAILS';
-  const run = (end: 'unread' | 'recovered' | 'uncertain') =>
-    fixture(
+  const run = (end: 'unread' | 'recovered' | 'uncertain') => {
+    let failed = false;
+    return fixture(
       async (tools, emit) => {
-        const read = (step: number) =>
-          call(tools, 'apps', { action: 'SCHEDULE_READ', args: { step, input: {} } });
-        await assert.rejects(read(1), /mailbox unavailable/);
-        await read(2);
+        const read = (connectionId: string) =>
+          call(tools, 'apps', { action, args: { connectionId } });
+        await assert.rejects(read('first'), /mailbox unavailable/);
+        await read('second');
         if (end === 'uncertain')
           await assert.rejects(
             call(tools, 'apps', {
@@ -5063,21 +5064,19 @@ test('scheduled reads recover only for the same account and never clear an uncer
       {
         background: true,
         scheduledRun: true,
-        scheduleReadPlan: ['first', 'second'].map((connectionId) => ({
-          action,
-          connectionId,
-          inputSchema: {},
-        })),
         integration: async (name, args, _signal, admit) => {
           await admit?.(false, name !== 'GMAIL_SEND_EMAIL');
-          if (name === 'SCHEDULE_READ' && args.step === 1)
+          if (name === action && args.connectionId === 'first' && !failed) {
+            failed = true;
             throw new ScheduledAppReadError('Synthetic mailbox unavailable.', false, true);
+          }
           if (name === 'GMAIL_SEND_EMAIL')
             throw new ScheduledEmailError('Synthetic delivery uncertain.', false, true);
           return { items: [] };
         },
       },
     );
+  };
   const unread = await run('unread');
   assert.equal(unread.result.status, 'failed');
   assert.match(unread.result.error ?? '', /mailbox unavailable/);

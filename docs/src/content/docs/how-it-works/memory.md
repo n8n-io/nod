@@ -84,8 +84,6 @@ On a resumed conversation turn, Nod skips unchanged facts and messages it alread
 
 `history_search` returns `totalMatches`, `nextCursor` and `complete`. Continue with `cursor: nextCursor`, keeping the same query, dates and order. `before` limits the message date; it is not a relevance-page cursor. `order` can be `relevance` or `newest`. Dates filter when messages were sent, not when their events happened. A reset conversation is not searched.
 
-For a long pasted report, Nod can represent repeated rows as a template and ordered numeric columns. Different lines stay in place. If the whole message would become rows, Nod keeps the original text instead. The compact form does not replace the message or create a personal memory note. The model is told to read the original for exact row details and to inspect every page for a comprehensive review.
-
 To read an original message in pages, call `history_search` with `around` set to its message ID and `offset: 0`. Follow `nextOffset` until it is null. Direct calls return shorter pages when needed so the text and cursor fit together. Codemode can read up to 8,000 UTF-16 code units at a time. Neither method splits a surrogate pair or changes which messages Nod can read.
 
 Counts need all relevant searches, event dates, duplicate removal and the requested conditions.

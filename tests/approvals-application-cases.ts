@@ -235,7 +235,6 @@ export const approvalCases = inParts(
     let appOutage = false;
     let connectionWait: IntegrationBackoff | undefined;
     let appRefusal: { status?: number; code?: string; reason?: string; draft?: string } | undefined;
-    let onAppRefusal: (() => Promise<void>) | undefined;
     let scheduledReadRetryDelay = () => 150;
     let appSessions = 0;
     let unoffered: string | undefined;
@@ -822,8 +821,7 @@ export const approvalCases = inParts(
               if (input[0] === 'GMAIL_GET_DRAFT') draftReadArgs.push({ ...input[1] });
               if (input[0] === 'GMAIL_SEND_EMAIL') sendArgs.push({ ...input[1] });
               if (input[0] === 'GMAIL_FETCH_EMAILS') fetchArgs.push({ ...input[1] });
-              if (appRefusal && (!appRefusal.draft || appRefusal.draft === input[1]?.draft_id)) {
-                await onAppRefusal?.();
+              if (appRefusal && (!appRefusal.draft || appRefusal.draft === input[1]?.draft_id))
                 throw Object.assign(
                   new Error(
                     `${appRefusal.code ? `${appRefusal.code}, ` : ''}${appRefusal.status ? `HTTP ${appRefusal.status}` : 'Synthetic connection reset'}`,
@@ -834,7 +832,6 @@ export const approvalCases = inParts(
                     ...(appRefusal.reason ? { reason: appRefusal.reason } : {}),
                   },
                 );
-              }
               if (appOutage) throw new Error('Synthetic provider outage.');
               if (calendarExecute && input[0].startsWith('GOOGLECALENDAR_'))
                 return calendarExecute(...input);
@@ -2896,11 +2893,12 @@ export const approvalCases = inParts(
               },
             );
 
-            const draftTool = {
-              description: 'Read one Gmail draft by ID.',
-              inputSchema: { type: 'object', properties: { draft_id: { type: 'string' } } },
+            toolSearch = {
+              GMAIL_GET_DRAFT: {
+                description: 'Read one Gmail draft by ID.',
+                inputSchema: { type: 'object', properties: { draft_id: { type: 'string' } } },
+              },
             };
-            toolSearch = { GMAIL_GET_DRAFT: draftTool };
             const primeScheduledPrompt = `Synthetic scheduled prime schema ${randomUUID()}`;
             plans.set(primeScheduledPrompt, {
               tool: 'apps',
@@ -2914,104 +2912,6 @@ export const approvalCases = inParts(
             });
             await waitFor(primeScheduledTurn, 'succeeded');
             toolSearch = undefined;
-
-            await t.test(
-              'a saved read retries a 429 once with fresh input unless its binding or schema changes',
-              async (t) => {
-                const prompt = `Synthetic recurring draft ${randomUUID()}`;
-                const recurring = await reminder({
-                  prompt,
-                  kind: 'recurring',
-                  cron: '*/10 * * * *',
-                  runAt: null,
-                });
-                const { id: connectionId, watch_revision: revision } = (
-                  await pool.query(
-                    "SELECT id, watch_revision FROM app_connections WHERE owner_id=$1 AND slug='gmail' AND NOT revoked",
-                    [ownerId],
-                  )
-                ).rows[0];
-                const field = draftTool.inputSchema.properties.draft_id;
-                t.after(async () => {
-                  onAppRefusal = undefined;
-                  appRefusal = undefined;
-                  scheduledReadRetryDelay = () => 30;
-                  field.type = 'string';
-                  await pool.query('UPDATE app_connections SET watch_revision=$2 WHERE id=$1', [
-                    connectionId,
-                    revision,
-                  ]);
-                  await request('DELETE', `/api/schedules/${recurring.id}`);
-                });
-                const fire = async (
-                  action: string,
-                  args: Record<string, unknown>,
-                  status: string,
-                ) => {
-                  plans.set(prompt, { tool: 'apps', action, args });
-                  const turn = await transaction(async (client) => {
-                    const id = await enqueueTurn(prompt, {
-                      source: 'schedule',
-                      sourceId: randomUUID(),
-                      background: true,
-                      client,
-                    });
-                    await client.query(
-                      `INSERT INTO schedule_runs(id,owner_id,schedule_id,schedule_revision,job_id,title,turn_id,scheduled_for,time_zone,authority)
-                       SELECT $1,owner_id,id,revision,$4,title,$5,now(),time_zone,authority FROM schedules WHERE owner_id=$2 AND id=$3`,
-                      [randomUUID(), ownerId, recurring.id, randomUUID(), id],
-                    );
-                    return id;
-                  }, pool);
-                  await waitFor(turn, status);
-                  assert.deepEqual(await approvalsFor(turn), []);
-                  if (status === 'failed') {
-                    for (let attempt = 0; attempt < 100; attempt++) {
-                      if (
-                        (await pool.query('SELECT 1 FROM messages WHERE turn_id=$1', [turn]))
-                          .rowCount
-                      )
-                        return;
-                      await delay(10);
-                    }
-                    assert.fail('The failed schedule did not finish posting its notice.');
-                  }
-                };
-                for (const scenario of ['success', 'persistent', 'binding', 'schema']) {
-                  await fire('GMAIL_GET_DRAFT', { connectionId, draft_id: 'initial' }, 'succeeded');
-                  const before = draftReadArgs.length;
-                  const input = { draft_id: scenario };
-                  let waits = 0;
-                  appRefusal = { status: 429 };
-                  onAppRefusal = async () => {
-                    if (scenario === 'binding')
-                      await pool.query(
-                        'UPDATE app_connections SET watch_revision=watch_revision+1 WHERE id=$1',
-                        [connectionId],
-                      );
-                  };
-                  scheduledReadRetryDelay = () => {
-                    waits++;
-                    if (scenario !== 'persistent') appRefusal = undefined;
-                    if (scenario === 'schema') field.type = 'number';
-                    return 10;
-                  };
-                  await fire(
-                    'SCHEDULE_READ',
-                    { step: 1, input },
-                    scenario === 'success' ? 'succeeded' : 'failed',
-                  );
-                  assert.equal(waits, 1, scenario);
-                  const invalidated = scenario === 'binding' || scenario === 'schema';
-                  assert.deepEqual(
-                    draftReadArgs.slice(before),
-                    invalidated ? [input] : [input, input],
-                    scenario,
-                  );
-                  appRefusal = undefined;
-                }
-              },
-            );
 
             await t.test(
               'an app 429, 5xx or connection reset without a connection-service code retries once',

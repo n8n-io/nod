@@ -21,8 +21,6 @@ Pasted text stays literal by default. Nod uses the clipboard's plain text even w
 
 Messages can contain up to 100,000 characters. Some emoji and symbols count as two characters toward this limit. If your text is longer, the composer keeps your draft and asks you to shorten it or attach the content as a file.
 
-If you paste a long report with many rows that differ only in their numbers, Nod can show the model the repeated wording once, with the numbers in order. Your original text stays in chat. Nod can read it again for exact quotes, details or a full review.
-
 Web and desktop chat limit text message attempts to 120 per minute and audio message attempts to 120 per minute. If you reach either limit, wait and send again.
 
 Use the formatting toolbar to add underline, links, and other formatting to typed or pasted text. To link a selection within one paragraph, paste a single URL beginning with `https://` or `http://`. Code stays literal, including text that looks like a link or a code fence.

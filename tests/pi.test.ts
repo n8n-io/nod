@@ -6263,15 +6263,7 @@ test('each model call yields one chat-format trace without image data', async ()
   const { piModelCallTrace } = await import('../src/providers/pi/traces.ts');
   const { createModelMessages } = await import('../src/providers/pi/context.ts');
   const modelMessages = createModelMessages();
-  const { packRows } = await import('../src/runtime/report.ts');
-  const packed = packRows(
-    'Check the report.\n' +
-      Array.from(
-        { length: 500 },
-        (_, i) => 'Record ' + i + ': synthetic private identifier 998811, status confirmed.',
-      ).join('\n'),
-  );
-  assert.ok(packed);
+  const packed = '⟦rows {"first":"synthetic private identifier 998811"}⟧';
   const source = result(
     'table',
     'apps',
