@@ -28,6 +28,7 @@ import {
   checkNetworks,
   rebuildStore,
 } from './guest-config.mjs';
+import { settleComputer } from './computer.mjs';
 import { failureReason, ownerAction, repairable, withRepairs } from '../../src/shared/failures.mjs';
 import { startupErrorFacts } from '../../src/shared/startup-feedback-facts.mjs';
 import { containerFacts } from './computer-facts.mjs';
@@ -538,6 +539,7 @@ async function prepare(options, onComputerStart, progress = {}) {
     manifest,
     identity,
     saved,
+    save: saveState,
     controlRoot,
     docker,
     path,
@@ -549,6 +551,8 @@ async function prepare(options, onComputerStart, progress = {}) {
     prepareImage,
     database: options.database,
     onMoved: options.onMoved,
+    onEvent: options.onEvent,
+    onNote: options.onNote,
     runtimeReady: runtimeAssets.done,
     engineCpus,
     swap,
@@ -754,6 +758,7 @@ async function moveComputerDatabase({
   database,
   names,
   identity,
+  volumes,
   saved,
   dockerEnvironment,
   runDocker,
@@ -763,6 +768,14 @@ async function moveComputerDatabase({
   lowMemory,
 }) {
   const volume = `nod-postgres-${identity}`;
+  const kept = saved.keptPaths ?? [];
+  if (kept.length && !volumes.includes(volume))
+    throw Object.assign(
+      new Error(
+        `Your saved data is still in an earlier private computer that Nod could not open. Nod kept its disk in ${kept.at(-1)}.`,
+      ),
+      { code: 'NOD_DATABASE_MOVE_FAILED' },
+    );
   const port = process.platform === 'win32' ? await availablePort() : saved.port;
   await runContainer(
     'postgres',
@@ -882,6 +895,7 @@ export async function finishRuntime({
   manifest,
   identity,
   saved,
+  save,
   controlRoot,
   docker,
   path,
@@ -895,6 +909,7 @@ export async function finishRuntime({
   database,
   onMoved,
   onEvent,
+  onNote,
   runtimeReady,
   engineCpus,
   memoryBytes = totalmem(),
@@ -1027,12 +1042,20 @@ exec "$docker" "$@"
     const needed = ['workspace', 'browser', ...(database?.pendingMove ? ['postgres'] : [])];
     if (await removeImages(runDocker, reload ? [] : needed.map(image)))
       await runGuest('fstrim / || true\n').catch(() => {});
+    const volumes = lines(await runDocker(['volume', 'ls', '--format', '{{.Name}}']));
+    if (saved.used && !volumes.includes(`nod-workspace-${identity}`)) {
+      saved.notice =
+        'The storage of Nod’s private computer was lost. Your workspace files, the tools Nod installed there and your browser sign-ins start empty. Your conversations and settings are kept.';
+      saved.used = false;
+      await save();
+    }
     if (database?.pendingMove) {
       status('starting', 'Opening your saved data…', 'storage');
       await moveComputerDatabase({
         database,
         names,
         identity,
+        volumes,
         saved,
         dockerEnvironment,
         runDocker,
@@ -1150,8 +1173,9 @@ exec "$docker" "$@"
   });
   rebuilt.delete(identity);
   await runtimeReady;
+  const notice = await settleComputer({ saved, save, onNote });
   status('ready', 'Your private computer is ready.', 'ready');
-  return runtime;
+  return { ...runtime, notice };
 }
 
 export function prepareRuntime(options) {

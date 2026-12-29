@@ -159,7 +159,7 @@ On Mac, Windows and Linux the app download is small, and local setup downloads a
 - On a Mac and Linux, Nod checks every extracted file. Verified packs live in `~/Library/Application Support/nod/runtime/<release>` on a Mac, or `$XDG_DATA_HOME/nod/runtime/<release>` on Linux (`~/.local/share/nod/runtime/<release>` by default, `~/.var/app/io.n8n.Nod/data/nod/runtime/<release>` in the Flatpak). The VM mounts them read-only. After the VM starts, Nod deletes packs that no Nod VM mounts and that are more than a day old, so a downloaded update waits for its restart.
 - Before it loads new container images, Nod removes the ones from earlier runtimes, so an update doesn't need room for both. On a Mac and Linux, the freed space returns to your disk.
 - Loading an image can take long on a slow computer. Nod lets it run while the private computer's disk keeps changing, and stops it when your drive is full, after 10 minutes without a change or after 3 hours in total.
-- On Windows, Nod imports the pack into its WSL distribution, then deletes the archive.
+- On Windows, Nod imports the pack into its WSL distribution and deletes the archive once the private computer has started. After an update, it downloads the pack only when the private computer lacks one of the new container images.
 - An app update reuses the runtime when it hasn't changed. The first release built each week rebuilds it, which also refreshes its system packages, such as the browser.
 
 The Mac container profile comes from [Docker 28.5.1](https://github.com/moby/moby/blob/v28.5.1/vendor/github.com/moby/profiles/apparmor/template.go), under the Apache 2.0 license. Nod adds exact `docker-default//&unconfined` peers for signals and process tracing. The runtime pack includes Docker's license and notices.
@@ -195,7 +195,7 @@ App connections use Nod's connection service. The private installation identity 
 | Database                 | `%APPDATA%\nod\profiles\local\database` |
 | Private computer         | WSL distribution `nod-<profile>`        |
 
-Nod sets private access rules on the Windows profile folder each time it starts. If your account already owns the folder, Nod keeps that owner without requesting permission to change it. Uninstalling removes the app but keeps the profile and the distribution.
+Nod sets private access rules on the Windows profile folder during the first setup. If Windows refuses, setup continues and the startup log says so. If your account already owns the folder, Nod keeps that owner without requesting permission to change it. Uninstalling removes the app but keeps the profile and the distribution.
 
 </TabItem>
 <TabItem label="Linux (preview)" icon="linux">

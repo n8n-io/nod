@@ -163,25 +163,13 @@ Nod [tries again by itself](#nod-keeps-trying-to-start). To try right away, sele
 
 The background service reports each startup step, and the startup log records each step with the time since the service started. A slow or busy computer can take a long time. Nod waits as long as the service reports a new step at least every ten minutes, and time asleep doesn't count. If a step takes longer, Nod starts the service again. The log records the elapsed wait, the last health check failure, the last startup step and whether the service reported its port. An unexpected service exit has a separate log entry.
 
-An interrupted Mac setup from an older version can lack that record. If retry still fails, keep its files and [report a bug with the startup log](#report-a-bug-with-a-diagnostic-report).
+Nod repairs its database and its private computer by itself and keeps your data. A first setup that never finished starts over, because none of your files are in it yet. Nod tells you when it needs you or when something changed:
 
-The background service reports each startup step, and the startup log records each step with the time since the service started. Loading its code can take up to ten minutes on a slow or busy computer. Each later step can take two minutes. If a step takes longer, Nod stops waiting, and the log records the elapsed wait, the last health check failure, the last startup step and whether the service reported its port. An unexpected service exit has a separate log entry.
+- **The private computer was replaced.** Nod renames a damaged disk instead of deleting it. On Windows, it's `ext4.vhdx.damaged-<time>` in the same folder. On a Mac or Linux, see [where the old computer stays](#nods-private-computer-did-not-finish-booting). A notice names the folder. **Remove all data…** deletes the old disk.
+- **The files in the private computer are gone.** You start with an empty workspace and sign in to websites again. Your conversations and settings are in your database, so they stay.
+- **Your saved data is still in an earlier computer that is gone or can't be opened** (`NOD_DATABASE_MOVE_FAILED`). Nod names the folder and doesn't start with an empty database in its place. Put the folder back, and Nod continues by itself. If you can't, you can [start fresh and keep the old data](#start-fresh-and-keep-the-old-data).
 
 On Windows, an unfinished import is replaced on the next attempt. Nod removes its registration and imports the computer into a new, empty disk folder. This avoids a location conflict with an older disk or another WSL registration. A failed setup keeps its verified download, so **Try again** does not download it again.
-
-Before another import, Nod removes a partial disk only from a generated folder named in its valid unfinished-import record. Older and unknown folders are kept.
-
-During startup, Nod checks each Docker network and container. If Docker returns incomplete data, Nod asks for a compact copy once. If the second reply is also incomplete, setup stops. Nod creates a missing network only if Docker confirms that it is missing.
-
-Startup repairs the private computer instead of stopping:
-
-- If the workspace or browser stops right after it starts, Nod deletes its container images and loads them again from the runtime files. It does this once per start. Your data stays.
-- If WSL no longer lists a completed computer, Nod registers its saved disk again. Your data stays.
-- If that disk is gone or WSL can't open it, Nod sets up a new computer and leaves the old disk where it was.
-- If the saved configuration is missing, damaged or invalid while WSL still lists the computer, Nod can't open it. It removes that computer, which deletes its workspace files, and sets up a new one. Conversations and settings stay in your database, unless its data had not moved out of that computer yet.
-- If WSL lists the computer but still reports it as installing or uninstalling, its disk is unfinished. Nod removes it, which deletes its workspace files, and sets up a new one.
-
-If setup needs more disk space, select a folder on another drive or free space. A different folder on the same drive still needs space for both the setup files and the private computer. Nod keeps a verified download for the next attempt.
 
 On a Mac, setup keeps runtime files that passed their checks, even if a later download fails. **Try again** checks and reuses those files. It does not remove a verified image while the private computer loads it.
 
@@ -206,6 +194,7 @@ Choose **Turn Off Nod** in the tray and open Nod again. If the error continues, 
 To start over, select **Remove all data…** in the **Nod** menu. Nod deletes your profile and private computer, then restarts and opens setup. See [Remove Nod](/get-started/install-desktop/#remove-nod) for what it keeps.
 
 On Windows, removal stops if WSL cannot list or remove the private computer. Nod keeps the profile so you can restore WSL and retry.
+On Windows, removal stops if WSL cannot list or remove the private computer. Nod keeps the profile so you can restore WSL and retry. If WSL isn't installed, Nod deletes the private computer's files and the profile.
 
 ### Windows setup says Nod needs more free disk space
 

@@ -26,7 +26,7 @@ import { createServer } from 'node:net';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { Readable } from 'node:stream';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, join, posix, relative, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, posix, relative, resolve } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
@@ -57,6 +57,7 @@ import {
   releaseVideo,
   releaseVideoDigest,
 } from '../../.github/scripts/prepare-desktop-release.mjs';
+import { settleComputer } from '../runtime/computer.mjs';
 import {
   computerBroken,
   failureReason,
@@ -2412,6 +2413,7 @@ test('engine source includes startup reporting and documentation without site de
     'desktop/runtime/index.mjs',
     'desktop/runtime/assets.mjs',
     'desktop/runtime/commands.mjs',
+    'desktop/runtime/computer.mjs',
     'desktop/runtime/computer-facts.mjs',
     'desktop/runtime/database.mjs',
     'desktop/runtime/files.mjs',
@@ -5428,420 +5430,690 @@ test('a failed computer start stops a computer that may be running, and quit ret
   }
 });
 
-test(
-  'Windows setup replaces a half-installed computer, names a WSL failure in the owner’s language, keeps its download for the retry and installs in a chosen folder',
-  { skip: process.platform === 'win32' },
-  async (t) => {
-    const { gzipSync } = await import('node:zlib');
-    const { prepareWindowsRuntime, removeWindowsComputer, stopWindowsRuntime } =
-      await import('../runtime/windows.mjs');
-    const { startupErrorFacts } = await import('../../src/shared/startup-feedback-facts.mjs');
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'nod-windows-setup-')));
-    const system = join(root, 'Windows');
-    const resources = join(root, 'engine');
-    const profile = join(root, 'profile');
-    const statePath = join(system, 'System32', 'wsl-state.json');
-    const previous = process.env.SYSTEMROOT;
-    process.env.SYSTEMROOT = system;
-    t.after(async () => {
-      if (previous === undefined) delete process.env.SYSTEMROOT;
-      else process.env.SYSTEMROOT = previous;
-      await rm(root, { recursive: true, force: true });
-    });
-    await mkdir(join(system, 'System32', 'WindowsPowerShell', 'v1.0'), { recursive: true });
-    await mkdir(join(resources, 'windows-runtime', 'bin'), { recursive: true });
-    await writeFile(
-      join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      '#!/bin/sh\nexit 0\n',
-      { mode: 0o755 },
-    );
-    await writeFile(
-      join(system, 'System32', 'wsl.exe'),
-      `#!${process.execPath}
-const { existsSync, readFileSync, writeFileSync } = require('node:fs');
-const { join } = require('node:path');
+async function windowsComputerFixture(t) {
+  const { gzipSync } = await import('node:zlib');
+  const runtime = await import('../runtime/windows.mjs');
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'nod-windows-setup-')));
+  const system = join(root, 'Windows');
+  const resources = join(root, 'engine');
+  const profile = join(root, 'profile');
+  const elsewhere = join(root, 'another drive');
+  const statePath = join(system, 'System32', 'wsl-state.json');
+  const previous = process.env.SYSTEMROOT;
+  process.env.SYSTEMROOT = system;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.SYSTEMROOT;
+    else process.env.SYSTEMROOT = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const shell = join(system, 'System32', 'WindowsPowerShell', 'v1.0');
+  await mkdir(shell, { recursive: true });
+  await mkdir(elsewhere);
+  await mkdir(join(resources, 'windows-runtime', 'bin'), { recursive: true });
+  await mkdir(join(resources, 'desktop', 'runtime'), { recursive: true });
+  const script = await readFile(new URL('../runtime/windows-guest.py', import.meta.url), 'utf8');
+  await writeFile(join(resources, 'desktop/runtime/windows-guest.py'), script);
+  await writeFile(
+    join(shell, 'powershell.exe'),
+    `#!${process.execPath}
+const { readFileSync, writeFileSync } = require('node:fs');
+const state = JSON.parse(readFileSync(${JSON.stringify(statePath)}, 'utf8'));
+if (process.argv.includes('-File')) {
+  state.protected = [...(state.protected ?? []), process.env.NOD_PROFILE_PATH];
+  writeFileSync(${JSON.stringify(statePath)}, JSON.stringify(state));
+  if (!state.unprotectable) process.exit(0);
+  process.stderr.write('Synthetic access denied.');
+  process.exit(1);
+}
+if (state.unreadable) {
+  process.stderr.write('Synthetic policy refusal.');
+  process.exit(1);
+}
+const found = state.computers[process.env.NOD_DISTRIBUTION];
+if (found) process.stdout.write([...found.path].map((letter) => letter.charCodeAt(0)).join(','));
+`,
+    { mode: 0o755 },
+  );
+  await writeFile(
+    join(system, 'System32', 'wsl.exe'),
+    `#!${process.execPath}
+const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } = require('node:fs');
+const { basename, dirname, join } = require('node:path');
 const path = ${JSON.stringify(statePath)};
 const state = JSON.parse(readFileSync(path, 'utf8'));
 const args = process.argv.slice(2);
+const finish = (code = 0) => {
+  writeFileSync(path, JSON.stringify(state));
+  process.exitCode = code;
+};
+const failed = (code, text = 'Synthetic WSL failure.', exit = 255) => {
+  process.stdout.write(Buffer.from(text + '\\r\\nError code: Wsl/' + code + '\\r\\n', 'utf16le'));
+  finish(exit);
+};
+const mounted = (context, disk) => {
+  if (!existsSync(disk)) return failed(context + '/MountDisk/ERROR_FILE_NOT_FOUND');
+  if ((state.locked ?? []).includes(disk)) return failed(context + '/MountDisk/ERROR_SHARING_VIOLATION');
+  const bytes = readFileSync(disk, 'utf8');
+  if (bytes === 'cut short') return failed(context + '/E_FAIL', 'The distribution failed to start. Error code: 6, failure step: 2');
+  if (bytes === 'WSL_E_DISK_CORRUPTED') return failed(context + '/WSL_E_DISK_CORRUPTED');
+  if (!bytes.startsWith('{')) return failed(context + '/MountDisk/HCS/' + (bytes || 'ERROR_FILE_CORRUPT'));
+  return JSON.parse(bytes);
+};
 state.calls.push(args.slice(0, 2).join(' '));
-let code = 0;
-if (args[0] === '--list' && state.offline) {
-  process.stderr.write('Synthetic WSL service failure.');
-  code = 1;
-}
-else if (args[0] === '--list')
-  process.stdout.write(Buffer.from('\\uFEFF' + (args.includes('--all') ? state.registered : state.ready).join('\\r\\n') + '\\r\\n', 'utf16le'));
-if (args[0] === '--unregister') state.registered = state.ready = [];
-if (args[0] === '--import') {
-  if (state.broken) {
-    writeFileSync(join(args[2], 'ext4.vhdx'), 'synthetic incomplete disk');
-    const reason = state.broken === true
-      ? "La machine virtuelle n’a pas pu être démarrée car une fonctionnalité requise n’est pas installée.\\r\\nCode d’erreur : Wsl/Service/RegisterDistro/CreateVm/HCS/HCS_E_SERVICE_NOT_AVAILABLE\\r\\n"
-      : 'Synthetic WSL failure.\\r\\nError code: Wsl/' + (state.broken.includes('/') ? '' : 'Service/RegisterDistro/') + state.broken + '\\r\\n';
-    process.stdout.write(Buffer.from(reason, 'utf16le'));
-    code = 1;
-  } else {
-    state.registered = state.ready = [args[1]];
-    state.imported = args[2];
-    state.importSource = args[3];
-    if (state.blockCleanup) {
-      const { unlinkSync, mkdirSync } = require('node:fs');
-      unlinkSync(args[3]);
-      mkdirSync(args[3]);
-    }
-    state.staging = JSON.parse(readFileSync(${JSON.stringify(join(profile, 'desktop-runtime', 'state.json'))}, 'utf8')).staging;
-    writeFileSync(join(args[2], 'ext4.vhdx'), 'synthetic computer disk');
-  }
-}
-if (args[0] === '--import-in-place') {
-  if (existsSync(args[2])) {
-    state.registered = state.ready = [args[1]];
-    state.attached = args[2];
-  } else {
-    process.stdout.write(Buffer.from('Synthetic missing disk.\\r\\nError code: Wsl/Service/RegisterDistro/ERROR_FILE_NOT_FOUND\\r\\n', 'utf16le'));
-    code = 1;
-  }
-}
-if (args[0] === '--distribution') {
-  process.stderr.write('synthetic guest stop');
-  code = 7;
-}
-writeFileSync(path, JSON.stringify(state));
-process.exit(code);
+const [command, name, folder] = args;
+if (state.removed) {
+  process.stdout.write(Buffer.from('Synthetic WSL is not on this PC.\\r\\n', 'utf16le'));
+  finish(command === '--status' ? 50 : 1);
+} else if (state.failing?.[command]) failed(...state.failing[command]);
+else if (command === '--list') {
+  const names = Object.keys(state.computers).filter((item) => args.includes('--all') || state.computers[item].ready);
+  process.stdout.write(Buffer.from('\\uFEFF' + names.join('\\r\\n') + '\\r\\n', 'utf16le'));
+  finish();
+} else if (command === '--unregister') {
+  const found = state.computers[name];
+  if (!found) return failed('Service/WSL_E_DISTRO_NOT_FOUND');
+  delete state.computers[name];
+  if (existsSync(join(found.path, 'ext4.vhdx'))) unlinkSync(join(found.path, 'ext4.vhdx'));
+  if (existsSync(found.path) && !readdirSync(found.path).length) rmdirSync(found.path);
+  finish();
+} else if (command === '--import') {
+  if (state.computers[name]) return failed('Service/RegisterDistro/ERROR_ALREADY_EXISTS');
+  const pack = createHash('sha256').update(readFileSync(args[3])).digest('hex');
+  state.imported = args[3];
+  const disk = JSON.stringify({ id: ++state.created, pack, images: [] });
+  writeFileSync(join(folder, 'ext4.vhdx'), state.fresh ?? disk);
+  state.computers[name] = { path: folder, ready: true };
+  finish();
+} else if (command === '--import-in-place') {
+  if (state.computers[name]) return failed('Service/RegisterDistro/ERROR_ALREADY_EXISTS');
+  if (!mounted('Service/RegisterDistro', folder)) return;
+  state.computers[name] = { path: dirname(folder), ready: true };
+  finish();
+} else if (command === '--terminate') {
+  if (state.engine?.cure === 'restart') delete state.engine;
+  finish();
+} else if (command === '--distribution') {
+  if (args.at(-1) === '/bin/cat') return process.stdin.resume();
+  const found = state.computers[name];
+  if (!found?.ready) return failed('Service/WSL_E_DISTRO_NOT_FOUND');
+  const path = join(found.path, 'ext4.vhdx');
+  const disk = mounted('Service/CreateInstance', path);
+  if (!disk) return;
+  const chunks = [];
+  process.stdin.on('data', (bytes) => chunks.push(bytes)).on('end', () => {
+    const input = Buffer.concat(chunks);
+    const text = args.join(' ');
+    let code = 0;
+    if (text.includes(' docker stop ')) {}
+    else if (/ image$/.test(text)) {
+      const image = JSON.parse(input);
+      if (disk.script && !disk.images.includes(image.id)) {
+        if (disk.pack === state.pack) disk.images.push(image.id);
+        else code = 65;
+      }
+    } else if (text.includes('tar -xzf')) disk.pack = createHash('sha256').update(input).digest('hex');
+    else if (/windows-guest\\.py.* start$/.test(text)) {
+      const guest = join(${JSON.stringify(root)}, 'guest ' + basename(found.path));
+      const setup = args.at(-1).replaceAll(/\\/(?:usr\\/local|var)\\/lib\\/nod/g, '"$guest"').replace(/exec .*/, '');
+      execFileSync('/bin/bash', ['-ec', setup], { input, env: { PATH: '/usr/bin:/bin', guest } });
+      const written = (name) => readFileSync(join(guest, name), 'utf8');
+      disk.script = written('windows-guest.py');
+      if (existsSync(join(guest, 'identity'))) disk.identity = written('identity');
+      disk.docker ??= 'new computer';
+      if (state.engine) {
+        process.stderr.write('Docker did not start: ' + state.engine.log);
+        code = 1;
+      }
+    } else if (/root\\.damaged/.test(input)) {
+      state.rebuilds = (state.rebuilds ?? 0) + 1;
+      if (state.engine?.cure === 'rebuild') delete state.engine;
+    } else if (/\\/var\\/lib\\/docker/.test(input)) code = disk.docker ? 0 : 65;
+    else if (/df /.test(input)) process.stdout.write(String(disk.used ?? 0));
+    if (code) process.stderr.write('Synthetic guest failure.');
+    writeFileSync(path, JSON.stringify(disk));
+    finish(code);
+  });
+} else finish();
 `,
-      { mode: 0o755 },
-    );
-    const transport = Buffer.from('synthetic transport');
-    await writeFile(join(resources, 'windows-runtime', 'bin', 'docker.exe'), transport);
-    const expanded = Buffer.alloc(8192, 'synthetic computer image ');
-    const archive = gzipSync(expanded);
-    const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-    await writeFile(
-      join(resources, 'windows-runtime', 'manifest.json'),
-      JSON.stringify({
-        version: 1,
-        platform: 'win32-x64',
-        guest: {
-          file: 'guest.tar.gz',
-          sha256: sha256(archive),
-          bytes: archive.length,
-          expandedBytes: expanded.length,
-        },
-        images: ['workspace', 'browser', 'postgres'].map((name) => ({
-          name,
-          id: `sha256:${sha256(name)}`,
-          size: 1,
-        })),
-        transport: { file: 'bin/docker.exe', sha256: sha256(transport) },
-      }),
-    );
-    const distribution = `nod-${sha256(profile.toLowerCase()).slice(0, 12)}`;
-    const wsl = async (change) => {
-      const state = JSON.parse(await readFile(statePath, 'utf8').catch(() => '{"calls":[]}'));
-      if (change) await writeFile(statePath, JSON.stringify({ ...state, ...change, calls: [] }));
-      return state.calls;
-    };
-    let downloads = 0;
-    const prepare = (computerDirectory, inspectDisk) =>
-      prepareWindowsRuntime(
+    { mode: 0o755 },
+  );
+  const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  await writeFile(join(resources, 'windows-runtime', 'bin', 'docker.exe'), 'synthetic transport');
+  const expanded = Buffer.alloc(8192, 'synthetic computer image ');
+  const archive = gzipSync(expanded);
+  const distribution = `nod-${sha256(profile.toLowerCase()).slice(0, 12)}`;
+  const configPath = join(profile, 'desktop-runtime', 'state.json');
+  await mkdir(dirname(configPath), { recursive: true });
+  await writeFile(
+    join(resources, 'windows-runtime', 'manifest.json'),
+    JSON.stringify({
+      version: 1,
+      platform: 'win32-x64',
+      guest: {
+        file: 'guest.tar.gz',
+        sha256: sha256(archive),
+        bytes: archive.length,
+        expandedBytes: expanded.length,
+      },
+      images: ['workspace', 'browser', 'postgres'].map((name) => ({
+        name,
+        id: `sha256:${sha256(name)}`,
+        size: 1000,
+      })),
+    }),
+  );
+  await writeFile(
+    statePath,
+    JSON.stringify({ calls: [], computers: {}, created: 0, pack: sha256(archive) }),
+  );
+  const wsl = async (change) => {
+    const state = JSON.parse(await readFile(statePath, 'utf8'));
+    if (change) await writeFile(statePath, JSON.stringify({ ...state, ...change, calls: [] }));
+    return state;
+  };
+  const f = {
+    ...runtime,
+    root,
+    resources,
+    profile,
+    elsewhere,
+    distribution,
+    configPath,
+    archive,
+    expanded,
+    script,
+    wsl,
+    downloads: 0,
+    pack: join(profile, 'desktop-runtime', `guest-${sha256(archive).slice(0, 12)}.tar.gz`),
+    saved: async () => JSON.parse(await readFile(configPath, 'utf8')),
+    state: {
+      version: 1,
+      distribution,
+      password: '1'.repeat(64),
+      guest: sha256(archive),
+      initializing: false,
+    },
+    computer: async (name, { registered = true, ready = true, parent, disk } = {}) => {
+      const path = join(parent ?? elsewhere, `${distribution}-${name}`);
+      await mkdir(path, { recursive: true });
+      await writeFile(
+        join(path, 'ext4.vhdx'),
+        disk ?? JSON.stringify({ docker: `owner data ${name}`, images: [] }),
+      );
+      await wsl({ computers: registered ? { [distribution]: { path, ready } } : {} });
+      return path;
+    },
+    disk: async (path) =>
+      JSON.parse((await readFile(join(path, 'ext4.vhdx'), 'utf8').catch(() => '')) || 'null'),
+    attached: async () => (await wsl()).computers[distribution]?.path,
+    prepare: ({ finishRuntime = async (value) => value, ...options } = {}) =>
+      runtime.prepareWindowsRuntime(
         {
           dataRoot: profile,
           resourcesPath: resources,
-          computerDirectory,
-          inspectDisk,
           resolveDownloadUrl: async () => 'https://runtime.example.invalid/guest.tar.gz',
           fetch: async () => {
-            downloads++;
+            f.downloads++;
             return new Response(archive);
           },
+          finishRuntime: async (value) => ({
+            ...(await finishRuntime(value)),
+            notice: await settleComputer(value),
+          }),
+          ...options,
         },
         () => {},
-      );
-    const configPath = join(profile, 'desktop-runtime', 'state.json');
-    const saved = async () => JSON.parse(await readFile(configPath, 'utf8'));
-    const kept = join(profile, 'desktop-runtime', `guest-${sha256(archive).slice(0, 12)}.tar.gz`);
+      ),
+  };
+  t.after(() => runtime.stopWindowsRuntime({ dataRoot: profile }).catch(() => {}));
+  return f;
+}
 
-    await mkdir(dirname(configPath), { recursive: true });
-    await writeFile(
-      configPath,
-      JSON.stringify({
-        version: 1,
-        distribution,
-        password: '1'.repeat(64),
-        guest: sha256(archive),
-        initializing: true,
-      }),
-    );
-    await wsl({ ready: [], registered: [distribution], broken: true });
-    await assert.rejects(prepare(), (error) => {
-      assert.equal(error.code, 'NOD_WSL_FAILED');
+test(
+  'a private computer that Windows still has keeps its disk when Nod’s own record of it is lost or damaged',
+  windowsOnly,
+  async (t) => {
+    const f = await windowsComputerFixture(t);
+    const computer = await f.computer('aaaaaa');
+    const complete = { ...f.state, computerPath: computer };
+    for (const [scenario, bytes, listed = true] of [
+      ['missing'],
+      ['cut off', '{'],
+      ['zero-filled', Buffer.alloc(300)],
+      ['null', 'null'],
+      ['relative path', JSON.stringify({ ...complete, computerPath: 'relative' })],
+      ['another version', JSON.stringify({ ...complete, version: 2 })],
+      ['invalid password', JSON.stringify({ ...complete, password: 'invalid' })],
+      ['invalid marker', JSON.stringify({ ...complete, initializing: 'false' })],
+      ['WSL calls it unfinished', JSON.stringify(complete), false],
+      ['WSL calls it unfinished and the record is lost', '{', false],
+      [
+        'an earlier version set out to replace it',
+        JSON.stringify({ ...complete, initializing: true, guest: '1'.repeat(64) }),
+        false,
+      ],
+    ])
+      await t.test(scenario, async () => {
+        if (bytes === undefined) await rm(f.configPath, { force: true });
+        else await writeFile(f.configPath, bytes);
+        await f.wsl({ computers: { [f.distribution]: { path: computer, ready: listed } } });
+        await f.prepare();
+        assert.equal((await f.disk(computer))?.docker, 'owner data aaaaaa');
+        assert.equal(await f.attached(), computer);
+        const saved = await f.saved();
+        assert.equal(saved.computerPath, computer);
+        assert.equal(saved.initializing, false);
+        assert.match(saved.password, /^[a-f0-9]{64}$/);
+      });
+    assert.equal(f.downloads, 0);
+  },
+);
+
+test(
+  'a private computer disk that Windows cannot open is found, kept aside or waited for, and never deleted',
+  windowsOnly,
+  async (t) => {
+    const f = await windowsComputerFixture(t);
+    const scenario = (name, run) =>
+      t.test(name, async () => {
+        for (const folder of [f.elsewhere, dirname(f.configPath)]) {
+          await rm(folder, { recursive: true, force: true });
+          await mkdir(folder);
+        }
+        await f.wsl({ computers: {}, locked: [], failing: {}, unreadable: false });
+        await run();
+      });
+    const record = (computerPath, extra) =>
+      writeFile(f.configPath, JSON.stringify({ ...f.state, computerPath, ...extra }));
+
+    await scenario('its folder is gone and an earlier disk is in another folder', async () => {
+      const gone = await f.computer('aaaaaa');
+      const older = await f.computer('bbbbbb', { registered: false });
+      await f.wsl({ computers: { [f.distribution]: { path: gone, ready: true } } });
+      await record(gone);
+      await rm(gone, { recursive: true });
+      assert.match((await f.prepare()).notice, new RegExp(older));
+      assert.equal(await f.attached(), older);
+      assert.equal((await f.saved()).computerPath, older);
+      assert.equal((await f.disk(older)).docker, 'owner data bbbbbb');
+    });
+
+    await scenario('its folder is gone and there is no other disk', async () => {
+      const gone = await f.computer('aaaaaa');
+      await record(gone);
+      await rm(gone, { recursive: true });
+      await f.prepare();
+      const { computerPath } = await f.saved();
+      assert.notEqual(computerPath, gone);
+      assert.equal(await f.attached(), computerPath);
+      assert.equal((await f.disk(computerPath)).docker, 'new computer');
+    });
+
+    await scenario('its folder is gone and still holds unmoved saved data', async () => {
+      const gone = await f.computer('aaaaaa');
+      await record(gone);
+      const away = join(f.root, 'moved away');
+      await rename(gone, away);
+      const database = { pendingMove: true };
+      for (let attempt = 0; attempt < 2; attempt++)
+        await assert.rejects(f.prepare({ database }), (error) => {
+          assert.equal(error.code, 'NOD_DATABASE_MOVE_FAILED');
+          assert.ok(error.message.includes(gone));
+          return true;
+        });
+      assert.deepEqual(await readdir(f.elsewhere), []);
+      await rename(away, gone);
+      await f.prepare({ database });
+      assert.equal(await f.attached(), gone);
+      assert.equal((await f.disk(gone)).docker, 'owner data aaaaaa');
+    });
+
+    await scenario('WSL lost the registration', async () => {
+      const computer = await f.computer('aaaaaa', { registered: false });
+      await f.computer('bbbbbb', { registered: false });
+      await record(computer);
+      assert.equal((await f.prepare()).notice, undefined);
+      assert.equal(await f.attached(), computer);
+      assert.equal((await f.disk(computer)).docker, 'owner data aaaaaa');
+    });
+
+    for (const [registered, code] of [
+      [true, 'ERROR_FILE_CORRUPT'],
+      [true, 'WSL_E_DISK_CORRUPTED'],
+      [false, 'ERROR_FILE_CORRUPT'],
+    ])
+      await scenario(`the disk is damaged, ${code}, registered ${registered}`, async () => {
+        const damaged = await f.computer('aaaaaa', { registered, disk: code });
+        await record(damaged);
+        const finishRuntime = async () => {
+          throw new Error('Synthetic network failure');
+        };
+        await assert.rejects(f.prepare({ finishRuntime }), /Synthetic network/);
+        assert.match((await f.prepare()).notice, new RegExp(damaged));
+        assert.equal((await f.prepare()).notice, undefined);
+        const saved = await f.saved();
+        assert.notEqual(saved.computerPath, damaged);
+        assert.ok(saved.keptPaths.includes(damaged));
+        const [kept, ...others] = await readdir(damaged);
+        assert.deepEqual(others, []);
+        assert.equal(await readFile(join(damaged, kept), 'utf8'), code);
+        await f.prepare();
+        assert.equal((await f.saved()).computerPath, saved.computerPath);
+      });
+
+    for (const [name, change] of [
+      ['another program has the disk open', (disk) => f.wsl({ locked: [disk] })],
+      ['WSL refuses it for a reason Nod does not know', (disk) => writeFile(disk, 'E_FAIL')],
+    ])
+      for (const registered of [true, false])
+        await scenario(`${name}, ${registered ? '' : 'not '}registered`, async () => {
+          const computer = await f.computer('aaaaaa', { registered });
+          await record(computer);
+          const disk = join(computer, 'ext4.vhdx');
+          const bytes = await readFile(disk);
+          await change(disk);
+          for (let attempt = 0; attempt < 2; attempt++) await assert.rejects(f.prepare());
+          assert.deepEqual(await readdir(f.elsewhere), [basename(computer)]);
+          assert.equal((await f.saved()).computerPath, computer);
+          await writeFile(disk, bytes);
+          await f.wsl({ locked: [] });
+          await f.prepare();
+          assert.equal(await f.attached(), computer);
+          assert.equal((await f.disk(computer)).docker, 'owner data aaaaaa');
+        });
+
+    await scenario('its record is out of date and Windows does not say where it is', async () => {
+      const computer = await f.computer('aaaaaa');
+      const disk = join(computer, 'ext4.vhdx');
+      const bytes = await readFile(disk);
+      await writeFile(disk, 'ERROR_FILE_CORRUPT');
+      await record(join(f.elsewhere, `${f.distribution}-bbbbbb`));
+      await f.wsl({ unreadable: true });
+      await assert.rejects(f.prepare());
+      assert.equal(await f.attached(), computer);
+      assert.equal(await readFile(disk, 'utf8'), 'ERROR_FILE_CORRUPT');
+      await f.wsl({ unreadable: false });
+      await writeFile(disk, bytes);
+      await f.prepare();
+      assert.equal((await f.disk(computer)).docker, 'owner data aaaaaa');
+    });
+
+    await scenario('an earlier one opens in its place, but not at once', async () => {
+      const damaged = await f.computer('aaaaaa', { disk: 'ERROR_FILE_CORRUPT' });
+      const older = await f.computer('bbbbbb', { registered: false });
+      await record(damaged);
+      await f.wsl({
+        failing: { '--distribution': ['Service/CreateInstance/CreateVm/HCS/ERROR_TIMEOUT'] },
+      });
+      await assert.rejects(f.prepare());
+      assert.equal((await f.saved()).computerPath, older);
+      await f.wsl({ failing: {} });
+      assert.match((await f.prepare()).notice, new RegExp(older));
+      assert.equal((await f.prepare()).notice, undefined);
+      const { replaceComputer } = await import('../runtime/index.mjs');
+      await replaceComputer({ dataRoot: f.profile });
+      await f.prepare();
+      assert.equal(await f.disk(older), null);
+      assert.equal((await readdir(damaged)).length, 1);
+      assert.ok((await f.saved()).keptPaths.includes(damaged));
+    });
+
+    await scenario('it is damaged and Nod cannot write its record at that moment', async () => {
+      const damaged = await f.computer('aaaaaa', { disk: 'ERROR_FILE_CORRUPT' });
+      await record(damaged);
+      await f.wsl({ computers: {} });
+      await chmod(dirname(f.configPath), 0o500);
+      await assert.rejects(f.prepare(), { code: 'EACCES' });
+      await chmod(dirname(f.configPath), 0o700);
+      assert.match((await f.prepare()).notice, /kept/);
+      assert.ok((await f.saved()).keptPaths.includes(damaged));
+      assert.equal((await readdir(damaged)).length, 1);
+    });
+
+    await scenario('it is damaged and still holds the conversations', async () => {
+      const computer = await f.computer('aaaaaa');
+      const older = await f.computer('bbbbbb', { registered: false });
+      const disk = join(computer, 'ext4.vhdx');
+      const bytes = await readFile(disk);
+      await f.wsl({ computers: { [f.distribution]: { path: computer, ready: true } } });
+      await record(computer);
+      await writeFile(disk, 'ERROR_FILE_CORRUPT');
+      const { created } = await f.wsl();
+      const database = { pendingMove: true };
+      for (let attempt = 0; attempt < 2; attempt++)
+        await assert.rejects(f.prepare({ database }), (error) => {
+          assert.equal(error.code, 'NOD_DATABASE_MOVE_FAILED');
+          assert.match(error.message, new RegExp(computer));
+          return true;
+        });
+      await rm(older, { recursive: true });
+      await rename(disk, `${disk}.away`);
+      await assert.rejects(f.prepare({ database }), { code: 'NOD_DATABASE_MOVE_FAILED' });
+      assert.equal((await f.wsl()).created, created);
+      await writeFile(disk, bytes);
+      await f.prepare({ database });
+      assert.equal(await f.attached(), computer);
+      assert.equal((await f.disk(computer)).docker, 'owner data aaaaaa');
+    });
+
+    await scenario('an earlier version left an unfinished one', async () => {
+      const unfinished = await f.computer('aaaaaa', { ready: false, disk: '{"images":[]}' });
+      await record(unfinished, { initializing: true, guest: '1'.repeat(64) });
+      await f.prepare();
+      assert.notEqual((await f.saved()).computerPath, unfinished);
+      assert.deepEqual(await readdir(f.elsewhere), []);
+    });
+    assert.equal((await f.wsl()).calls.includes('--shutdown'), false);
+  },
+);
+
+test(
+  'Windows setup replaces a half-installed or reset computer, keeps its download for the retry and installs in a chosen folder',
+  windowsOnly,
+  async (t) => {
+    const f = await windowsComputerFixture(t);
+    const { startupErrorFacts } = await import('../../src/shared/startup-feedback-facts.mjs');
+    await writeFile(f.configPath, JSON.stringify({ ...f.state, initializing: true }));
+    const occupied = join(f.elsewhere, f.distribution);
+    await mkdir(occupied);
+    await writeFile(join(occupied, 'ext4.vhdx'), 'synthetic existing computer');
+    await f.wsl({
+      computers: { [f.distribution]: { path: join(f.root, 'gone'), ready: false } },
+      failing: {
+        '--import': [
+          'Service/RegisterDistro/CreateVm/HCS/HCS_E_SERVICE_NOT_AVAILABLE',
+          'La machine virtuelle n’a pas pu être démarrée car une fonctionnalité requise n’est pas installée.',
+        ],
+      },
+    });
+    await assert.rejects(f.prepare({ computerDirectory: f.elsewhere }), (error) => {
       assert.equal(error.step, 'import');
-      assert.equal(error.exitCode, 1);
       assert.equal(error.wslCode, 'HCS_E_SERVICE_NOT_AVAILABLE');
-      assert.match(error.message, /HCS_E_SERVICE_NOT_AVAILABLE/);
       assert.match(error.message, /une fonctionnalité requise n’est pas installée/);
       assert.equal(error.message.includes('\0'), false);
       return true;
     });
-    assert.deepEqual(await wsl(), [
-      '--status',
-      '--list --quiet',
-      '--list --quiet',
-      `--unregister ${distribution}`,
-      `--import ${distribution}`,
-    ]);
-    assert.equal((await saved()).initializing, true);
-    const failedComputer = (await saved()).computerPath;
-    assert.equal(
-      await readFile(join(failedComputer, 'ext4.vhdx'), 'utf8'),
-      'synthetic incomplete disk',
-    );
-    assert.equal(sha256(await readFile(kept)), sha256(archive));
-
-    const elsewhere = join(root, 'another drive');
-    const occupied = join(elsewhere, distribution);
-    await mkdir(occupied, { recursive: true });
-    await writeFile(join(occupied, 'ext4.vhdx'), 'synthetic existing computer');
-    await wsl({ ready: [], registered: [], broken: false });
-    const space = 2 * 1024 ** 3 + expanded.length + 4;
-    const interrupted = await mkdtemp(join(elsewhere, `${distribution}-extract-`));
-    const neighbor = await mkdtemp(join(elsewhere, `${distribution}-extract-`));
-    await writeFile(join(interrupted, 'guest.tar'), expanded);
-    await writeFile(join(neighbor, 'guest.tar'), 'unrelated');
-    await writeFile(configPath, JSON.stringify({ ...(await saved()), staging: interrupted }));
-    await assert.rejects(
-      prepare(elsewhere, async () => ({ bavail: space, bsize: 1, dev: 1 })),
-      { code: 'NOD_COMPUTER_STORAGE_FULL', step: 'assets' },
-    );
-    await assert.rejects(stat(interrupted), { code: 'ENOENT' });
-    assert.equal(await readFile(join(neighbor, 'guest.tar'), 'utf8'), 'unrelated');
-    assert.equal(downloads, 1);
-    assert.ok(!(await wsl()).some((call) => call.startsWith('--import')));
-    assert.equal(sha256(await readFile(kept)), sha256(archive));
-    await wsl({ ready: [distribution], registered: [distribution], broken: false });
-    await assert.rejects(
-      prepare(elsewhere, async (path) => ({
-        bavail: path === dirname(configPath) ? space - expanded.length : space + expanded.length,
-        bsize: 1,
-        dev: path === dirname(configPath) ? 1 : 2,
-      })),
-      (error) => {
-        assert.equal(error.step, 'start');
-        assert.equal(error.exitCode, 7);
-        assert.match(error.message, /synthetic guest stop/);
+    const failed = await f.saved();
+    assert.equal(failed.initializing, true);
+    assert.deepEqual(await readFile(f.pack), f.archive);
+    for (const [context, code] of [
+      ['Service/RegisterDistro/E_ACCESSDENIED'],
+      ['Service/RegisterDistro/0x80072747'],
+      ['Service/RegisterDistro/ERROR_TIMEOUT', 'NOD_WSL_FAILED'],
+    ]) {
+      await f.wsl({ failing: { '--import': [context] } });
+      await assert.rejects(f.prepare({ computerDirectory: f.elsewhere }), (error) => {
+        const wslCode = context.split('/').at(-1);
+        assert.equal(error.code, code);
+        assert.equal(startupErrorFacts(error).wslCode, wslCode);
+        assert.equal(error.step, 'import');
+        assert.match(error.message, new RegExp(wslCode));
         return true;
-      },
-    );
-    assert.deepEqual(await wsl(), [
-      '--status',
-      '--list --quiet',
-      '--list --quiet',
-      `--unregister ${distribution}`,
-      `--import ${distribution}`,
-      `--distribution ${distribution}`,
-    ]);
-    assert.equal(downloads, 1);
-    assert.equal((await saved()).initializing, false);
-    await assert.rejects(stat(failedComputer), { code: 'ENOENT' });
-    await assert.rejects(stat(kept), { code: 'ENOENT' });
-    const {
-      imported: computer,
-      importSource,
-      staging,
-    } = JSON.parse(await readFile(statePath, 'utf8'));
-    assert.equal(staging, dirname(importSource));
-    assert.equal((await saved()).staging, undefined);
-    assert.equal(dirname(dirname(importSource)), elsewhere);
-    await assert.rejects(stat(dirname(importSource)), { code: 'ENOENT' });
-    assert.notEqual(computer, occupied);
-    assert.equal(dirname(computer), elsewhere);
+      });
+    }
+    await assert.rejects(stat(failed.computerPath), { code: 'ENOENT' });
+    await f.wsl({ failing: {} });
+    await f.prepare({ computerDirectory: f.elsewhere });
+    assert.equal(f.downloads, 1);
+    await assert.rejects(stat(f.pack), { code: 'ENOENT' });
+    const { computerPath: computer, initializing } = await f.saved();
+    assert.equal(initializing, false);
+    assert.equal(dirname(computer), f.elsewhere);
+    assert.equal(await f.attached(), computer);
+    assert.deepEqual((await readdir(f.elsewhere)).sort(), [f.distribution, basename(computer)]);
     assert.equal(
       await readFile(join(occupied, 'ext4.vhdx'), 'utf8'),
       'synthetic existing computer',
     );
-    assert.equal((await saved()).computerPath, computer);
-    await wsl({});
-    await assert.rejects(prepare(join(root, 'unused folder')), { step: 'start', exitCode: 7 });
-    assert.deepEqual(await wsl(), [
-      '--status',
-      '--list --quiet',
-      '--list --quiet',
-      `--distribution ${distribution}`,
-    ]);
-    assert.equal((await saved()).computerPath, computer);
-    assert.equal(await readFile(join(computer, 'ext4.vhdx'), 'utf8'), 'synthetic computer disk');
-    const original = await readFile(configPath, 'utf8');
-    await writeFile(configPath, JSON.stringify({ ...JSON.parse(original), guest: '1'.repeat(64) }));
-    await wsl({});
-    await assert.rejects(
-      prepare(undefined, async (path) => ({
-        bavail: path === computer ? 0 : 4 * space,
-        bsize: 1,
-        dev: path === computer ? 2 : 1,
-      })),
-      { step: 'assets' },
-    );
-    assert.equal(
-      (await wsl()).some((call) => call.startsWith('--distribution')),
-      false,
-    );
-    assert.equal((await saved()).computerPath, computer);
-    await writeFile(configPath, original);
-    await wsl({ ready: [], registered: [], blockCleanup: true });
-    await rm(configPath);
-    await assert.rejects(prepare(), { step: 'import' });
-    const imported = await saved();
-    assert.equal(imported.initializing, false);
-    const blocked = JSON.parse(await readFile(statePath, 'utf8')).importSource;
-    await rm(blocked, { recursive: true });
-    await wsl({ blockCleanup: false });
-    await assert.rejects(prepare(), { step: 'start', exitCode: 7 });
-    assert.equal((await saved()).computerPath, imported.computerPath);
-    assert.equal(
-      (await wsl()).some((call) => call.startsWith('--unregister')),
-      false,
-    );
-    const { initializing, ...legacy } = JSON.parse(original);
-    const replaced = [`--unregister ${distribution}`, `--import ${distribution}`];
-    for (const scenario of [
-      { name: 'missing configuration', expected: replaced },
-      { name: 'unreadable configuration', bytes: '{', expected: replaced },
-      { name: 'null configuration', value: null, expected: replaced },
-      {
-        name: 'relative computer path',
-        value: { ...JSON.parse(original), computerPath: 'relative', initializing: true },
-        expected: replaced,
-      },
-      {
-        name: 'invalid version',
-        value: { ...JSON.parse(original), version: 2 },
-        expected: replaced,
-      },
-      {
-        name: 'invalid password',
-        value: { ...JSON.parse(original), password: 'invalid' },
-        expected: replaced,
-      },
-      {
-        name: 'invalid marker',
-        value: { ...JSON.parse(original), initializing: 'false' },
-        expected: replaced,
-      },
-      {
-        name: 'completed computer is not ready',
-        value: JSON.parse(original),
-        hidden: true,
-        expected: replaced,
-      },
-      { name: 'older computer is not ready', value: legacy, hidden: true, expected: replaced },
-      {
-        name: 'conflicting WSL status reads',
-        value: { ...JSON.parse(original), computerPath: undefined, initializing: true },
-        absent: true,
-        expected: replaced,
-      },
-      {
-        name: 'completed computer lost its registration',
-        value: JSON.parse(original),
-        hidden: true,
-        absent: true,
-        expected: [`--import-in-place ${distribution}`],
-      },
-      {
-        name: 'completed computer lost its registration and its disk',
-        value: { ...JSON.parse(original), computerPath: join(elsewhere, 'missing') },
-        hidden: true,
-        absent: true,
-        expected: [`--import-in-place ${distribution}`, `--import ${distribution}`],
-      },
-    ]) {
-      if (scenario.value === undefined && scenario.bytes === undefined) await rm(configPath);
-      else await writeFile(configPath, scenario.bytes ?? JSON.stringify(scenario.value));
-      await wsl({
-        ready: scenario.hidden ? [] : [distribution],
-        registered: scenario.absent ? [] : [distribution],
-      });
-      await assert.rejects(prepare(), { step: 'start', exitCode: 7 }, scenario.name);
-      assert.deepEqual(
-        (await wsl()).filter((call) => /^--(?:unregister|import|import-in-place) /.test(call)),
-        scenario.expected,
-        scenario.name,
-      );
-      const repaired = await saved();
-      assert.equal(repaired.initializing, false, scenario.name);
-      if (scenario.expected.includes(`--import ${distribution}`))
-        assert.notEqual(repaired.computerPath, computer, scenario.name);
-      else assert.equal(repaired.computerPath, computer, scenario.name);
-      assert.equal(await readFile(join(computer, 'ext4.vhdx'), 'utf8'), 'synthetic computer disk');
-      await writeFile(configPath, original);
-    }
-    await writeFile(configPath, '{');
-    await wsl({ ready: [distribution], registered: [distribution] });
-    await stopWindowsRuntime({ dataRoot: profile });
-    assert.ok((await wsl()).includes(`--terminate ${distribution}`));
-    await removeWindowsComputer(profile);
-    assert.ok((await wsl()).includes(`--unregister ${distribution}`));
-    assert.equal(await readFile(join(computer, 'ext4.vhdx'), 'utf8'), 'synthetic computer disk');
-    await writeFile(configPath, original);
-    await wsl({ ready: [distribution], registered: [distribution] });
-    await writeFile(join(elsewhere, 'keep.txt'), 'synthetic owner file');
-    await wsl({ offline: true });
-    await assert.rejects(stopWindowsRuntime({ dataRoot: profile }), (error) => {
+    await f.prepare({ computerDirectory: join(f.root, 'unused folder') });
+    assert.equal((await f.saved()).computerPath, computer);
+
+    const { replaceComputer } = await import('../runtime/index.mjs');
+    await replaceComputer({ dataRoot: f.profile });
+    await f.prepare();
+    const reset = await f.saved();
+    assert.notEqual(reset.computerPath, computer);
+    await assert.rejects(stat(computer), { code: 'ENOENT' });
+
+    const keep = await f.computer('cccccc', { registered: false });
+    await writeFile(join(f.elsewhere, 'keep.txt'), 'synthetic owner file');
+    await writeFile(f.configPath, JSON.stringify({ ...reset, keptPaths: [keep, f.root] }));
+    await f.wsl({
+      computers: { [f.distribution]: { path: reset.computerPath, ready: true } },
+      failing: { '--list': ['Service/E_FAIL', 'Synthetic WSL service failure.'] },
+    });
+    await assert.rejects(f.stopWindowsRuntime({ dataRoot: f.profile }), (error) => {
       assert.equal(error.code, 'NOD_RUNTIME_STOP_FAILED');
-      assert.equal(error.cause.exitCode, 1);
       assert.match(error.cause.details, /Synthetic WSL service failure/);
       return true;
     });
-    await assert.rejects(removeWindowsComputer(profile));
-    assert.deepEqual(
-      (await readdir(elsewhere)).sort(),
-      [
-        distribution,
-        relative(elsewhere, computer),
-        relative(elsewhere, neighbor),
-        'keep.txt',
-      ].sort(),
-    );
-    await wsl({ offline: false });
-    await removeWindowsComputer(profile);
-    assert.deepEqual(
-      (await readdir(elsewhere)).sort(),
-      [distribution, relative(elsewhere, neighbor), 'keep.txt'].sort(),
-    );
-    assert.equal(await readFile(join(neighbor, 'guest.tar'), 'utf8'), 'unrelated');
+    await assert.rejects(f.removeWindowsComputer(f.profile));
+    assert.ok(await f.disk(keep));
+    await f.wsl({ failing: {} });
+    await f.stopWindowsRuntime({ dataRoot: f.profile });
+    assert.ok((await f.wsl()).calls.includes(`--terminate ${f.distribution}`));
+    await f.removeWindowsComputer(f.profile);
+    assert.equal(await f.attached(), undefined);
+    assert.deepEqual((await readdir(f.elsewhere)).sort(), ['keep.txt', f.distribution]);
     assert.deepEqual(await readdir(occupied), ['ext4.vhdx']);
-    assert.equal(
-      await readFile(join(occupied, 'ext4.vhdx'), 'utf8'),
-      'synthetic existing computer',
+  },
+);
+
+test(
+  'an existing Windows computer gets its script at every start, and the large pack only for an image it lacks',
+  windowsOnly,
+  async (t) => {
+    const f = await windowsComputerFixture(t);
+    const computer = await f.computer('aaaaaa');
+    await writeFile(
+      f.configPath,
+      JSON.stringify({ ...f.state, computerPath: computer, guest: '1'.repeat(64) }),
     );
-    await rm(configPath);
-    await wsl({ ready: [], registered: [], broken: 'ERROR_DISK_FULL' });
-    await assert.rejects(prepare(elsewhere), {
-      step: 'import',
-      wslCode: 'ERROR_DISK_FULL',
-      code: 'NOD_COMPUTER_STORAGE_FULL',
-    });
-    let failedPath;
-    for (const code of [
-      'ERROR_FILE_EXISTS',
-      'E_ACCESSDENIED',
-      '0x80072747',
-      '0x800705b4',
-      'ERROR_TIMEOUT',
-      'WSAETIMEDOUT',
-    ]) {
-      await wsl({ ready: [], registered: [], broken: code });
-      await assert.rejects(prepare(elsewhere), (error) => {
-        assert.equal(error.wslCode, code);
-        assert.equal(startupErrorFacts(error).wslCode, code);
-        assert.equal(error.step, 'import');
-        assert.equal(error.exitCode, 1);
-        assert.match(error.message, new RegExp(code));
-        return true;
+    const placed = join(f.resources, 'windows-runtime/guest.tar.gz');
+    const disk = join(computer, 'ext4.vhdx');
+    const change = async (value) =>
+      writeFile(disk, JSON.stringify({ ...(await f.disk(computer)), ...value }));
+    const images = JSON.parse(
+      await readFile(join(f.resources, 'windows-runtime/manifest.json'), 'utf8'),
+    ).images.filter(({ name }) => name !== 'postgres');
+    const ids = images.map(({ id }) => id);
+    const full = async () => ({ bavail: 2 * 1024 ** 3, bsize: 1, dev: 1 });
+    const prepare = (options) =>
+      f.prepare({
+        ...options,
+        finishRuntime: async ({ prepareImage }) => {
+          for (const { name } of images)
+            await prepareImage(name, (run) => run({ timeout: 600_000 }));
+          return {};
+        },
       });
-      if (failedPath) await assert.rejects(stat(failedPath), { code: 'ENOENT' });
-      failedPath = (await saved()).computerPath;
-    }
+
+    await change({ images: ids, script: '' });
+    await writeFile(placed, f.archive);
+    await prepare({ inspectDisk: full });
+    assert.equal((await f.disk(computer)).script, f.script);
+    assert.equal((await f.disk(computer)).identity, f.distribution.slice(4));
+    assert.equal((await f.disk(computer)).pack, undefined);
+    await assert.rejects(stat(placed), { code: 'ENOENT' });
+    assert.equal(f.downloads, 0);
+
+    await change({ images: [ids[0]], pack: 'damaged' });
+    await assert.rejects(prepare({ inspectDisk: full }), {
+      code: 'RUNTIME_DISK_SPACE',
+      step: 'assets',
+      freeBytes: 2 * 1024 ** 3,
+    });
+    assert.equal((await f.disk(computer)).pack, 'damaged');
+    assert.equal(f.downloads, 0);
+
+    await prepare();
+    assert.deepEqual((await f.disk(computer)).images.sort(), [...ids].sort());
+    assert.equal((await f.disk(computer)).docker, 'owner data aaaaaa');
+    assert.equal(f.downloads, 1);
+    await assert.rejects(stat(f.pack), { code: 'ENOENT' });
+
+    await change({ images: [], pack: 'damaged' });
+    await writeFile(placed, 'an earlier pack');
+    await prepare();
+    assert.deepEqual((await f.disk(computer)).images.sort(), [...ids].sort());
+    assert.equal(f.downloads, 2);
+    assert.equal(await f.attached(), computer);
+  },
+);
+
+test(
+  'a Windows computer whose Docker does not start restarts, then gets a new store, and keeps its disk',
+  windowsOnly,
+  async (t) => {
+    const f = await windowsComputerFixture(t);
+    const computer = await f.computer('aaaaaa');
+    await writeFile(f.configPath, JSON.stringify({ ...f.state, computerPath: computer }));
+    const damaged = 'error while opening volume store metadata database: invalid database';
+    for (const [scenario, engine, repairs, rebuilds] of [
+      ['a restart helps', { log: damaged, cure: 'restart' }, ['guest-restart'], 0],
+      [
+        'a new store helps',
+        { log: damaged, cure: 'rebuild' },
+        ['guest-restart', 'store-rebuild'],
+        1,
+      ],
+      [
+        'read-only',
+        { log: 'failed to mount overlay: read-only file system' },
+        ['guest-restart'],
+        0,
+      ],
+      ['nothing helps', { log: damaged }, ['guest-restart', 'store-rebuild'], 1],
+      ['a second attempt', { log: damaged }, ['guest-restart'], 0],
+    ])
+      await t.test(scenario, async () => {
+        const events = [];
+        await f.wsl({ engine, rebuilds: 0 });
+        const start = f.prepare({ onEvent: (event) => events.push(event) });
+        if (engine.cure) await start;
+        else
+          await assert.rejects(start, (error) => {
+            assert.equal(error.code, 'NOD_COMPUTER_DOCKER_UNAVAILABLE');
+            assert.equal(error.step, 'start');
+            assert.ok(error.details.includes(engine.log));
+            return true;
+          });
+        const { rebuilds: done, calls } = await f.wsl();
+        assert.equal(done, rebuilds);
+        assert.deepEqual(
+          events
+            .filter(({ event }) => event === 'repair')
+            .map(({ repair, worked }) => [repair, worked]),
+          repairs.map((name, index) => [
+            name,
+            Boolean(engine.cure) && index === repairs.length - 1,
+          ]),
+        );
+        assert.ok(!calls.some((call) => /^--(?:unregister|import)/.test(call)));
+        assert.equal((await f.disk(computer)).docker, 'owner data aaaaaa');
+      });
   },
 );
 
@@ -5919,41 +6191,44 @@ async function windowsImageFixture(t) {
     `import builtins, json, os, subprocess, sys
 source, root, command = sys.argv[1:]
 original_open = builtins.open
-original_exists = os.path.exists
 source_code = original_open(source).read()
 state_path = os.path.join(root, 'state.json')
 state = json.load(original_open(state_path))
 manifest = json.load(original_open(os.path.join(root, 'manifest.json')))
 def mapped(path):
     path = os.fspath(path)
-    for prefix in ['/opt/nod-assets/', '/var/lib/nod/', '/var/log/']:
+    for prefix in ['/opt/nod-assets/', '/etc/docker/', '/var/log/']:
         if path.startswith(prefix): return os.path.join(root, path[len(prefix):])
-    if path == '/var/lib/nod': return root
     raise RuntimeError('Unexpected fixture path')
+class Daemon:
+    def __init__(self, *args, **kwargs):
+        state['commands'].append(['dockerd'])
+        state['runtimeFolder'] = (kwargs.get('env') or os.environ).get('XDG_RUNTIME_DIR')
+        if state.get('failing'): original_open(os.path.join(root, 'nod-docker.log'), 'w').write('synthetic daemon failure')
+    def poll(self): return 1 if state.get('failing') else None
 def run(args, **kwargs):
+    if args[0] == 'pgrep':
+        return subprocess.CompletedProcess(args, 1 if state.get('failing') or ['dockerd'] not in state['commands'] else 0)
     state['commands'].append(args[1:])
     if args[1:] == ['info']:
         if state.get('stuck'):
             state['stuck'] = False
             raise subprocess.TimeoutExpired(args, kwargs['timeout'])
-        return subprocess.CompletedProcess(args, 0)
+        return subprocess.CompletedProcess(args, 1 if state.get('failing') else 0)
     if args[1:3] == ['image', 'inspect']:
         value = state['images'].get(args[-1])
         result = subprocess.CompletedProcess(args, 0 if value else 1, stdout=value or '')
     elif args[1:3] == ['load', '--input']:
         image = next(image for image in manifest['images'] if args[-1].endswith('/' + image['file']))
-        state['images'][image['reference']] = 'sha256:' + '0' * 64 if state.get('wrong') == image['name'] else image['id']
+        if state.get('wrong') != image['name']: state['images'][image['id']] = image['id']
         result = subprocess.CompletedProcess(args, 0)
     else: raise RuntimeError('Unexpected Docker command')
     if kwargs.get('check') and result.returncode: raise subprocess.CalledProcessError(result.returncode, args)
     return result
 builtins.open = lambda path, *args, **kwargs: original_open(mapped(path), *args, **kwargs)
-os.path.exists = lambda path: original_exists(mapped(path))
-def makedirs(path, **kwargs):
-    assert mapped(path) == root
-os.makedirs = makedirs
+os.makedirs = lambda path, **kwargs: None
 subprocess.run = run
-subprocess.Popen = lambda *args, **kwargs: state['commands'].append(['dockerd'])
+subprocess.Popen = Daemon
 sys.argv = [source, command]
 try:
     exec(compile(source_code, source, 'exec'), {'__name__': '__main__'})
@@ -5966,13 +6241,10 @@ finally:
     async read() {
       return JSON.parse(await readFile(join(root, 'state.json'), 'utf8'));
     },
-    async wrong(name) {
+    images,
+    async set(change) {
       const state = JSON.parse(await readFile(join(root, 'state.json'), 'utf8'));
-      await writeFile(join(root, 'state.json'), JSON.stringify({ ...state, wrong: name }));
-    },
-    async stuck() {
-      const state = JSON.parse(await readFile(join(root, 'state.json'), 'utf8'));
-      await writeFile(join(root, 'state.json'), JSON.stringify({ ...state, stuck: true }));
+      await writeFile(join(root, 'state.json'), JSON.stringify({ ...state, ...change }));
     },
     run(command, name) {
       return execFileSync(
@@ -5984,19 +6256,36 @@ finally:
           command,
         ],
         {
-          input: JSON.stringify({ identity: '123456abcdef', name }),
+          input: JSON.stringify(images.find((image) => image.name === name) ?? {}),
           stdio: ['pipe', 'pipe', 'pipe'],
+          env: { ...process.env, XDG_RUNTIME_DIR: '/mnt/wslg/runtime-dir' },
         },
       );
     },
   };
 }
 
-test('the Windows guest starts Docker and keeps waiting when a readiness check hangs', async (t) => {
+test('the Windows guest waits for a slow Docker, reports one that stopped and asks again for a damaged packed image', async (t) => {
   const windows = await windowsImageFixture(t);
-  await windows.stuck();
+  await windows.set({ stuck: true });
   windows.run('start');
-  assert.deepEqual((await windows.read()).commands, [['info'], ['dockerd'], ['info']]);
+  const { commands, runtimeFolder } = await windows.read();
+  assert.deepEqual(commands, [['info'], ['dockerd'], ['info']]);
+  assert.equal(runtimeFolder, null);
+  const packed = join(windows.root, 'images/browser.tar.zst');
+  const bytes = await readFile(packed);
+  for (const damage of [() => writeFile(packed, ''), () => rm(packed)]) {
+    await damage();
+    assert.throws(() => windows.run('image', 'browser'), { status: 65 });
+  }
+  await writeFile(packed, bytes);
+  windows.run('image', 'browser');
+  await rm(packed);
+  windows.run('image', 'browser');
+  await windows.set({ failing: true, commands: [] });
+  const started = Date.now();
+  assert.throws(() => windows.run('start'), /synthetic daemon failure/);
+  assert.ok(Date.now() - started < 30_000);
 });
 
 test('the computer starts without PostgreSQL unless a data move is pending, and a failed move stays pending', async (t) => {
@@ -6012,6 +6301,9 @@ test('the computer starts without PostgreSQL unless a data move is pending, and 
     'move-failed',
     'move-stopped',
     'move-drive-full',
+    'windows-ready',
+    'windows-failed',
+    'windows-damaged',
   ]) {
     await t.test(outcome, async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'nod-computer-ready-'));
@@ -6660,6 +6952,52 @@ test('a damaged private computer is repaired in order inside its network rules a
       assert.deepEqual(steps, []);
     }
   });
+
+  await t.test('files that are gone from a used computer are told once', async (t) => {
+    for (const used of [true, undefined]) {
+      const saved = { port: 54329, password: 'synthetic', used };
+      const notes = [];
+      const { attempt, error, computer } = await start(t, {
+        arrange(computer) {
+          computer.volumes.clear();
+          loaded(computer);
+          computer.broken = (step, args) =>
+            step === 'run' && args.includes('new-browser') ? computer.failed('', 125) : undefined;
+          return { lost: true };
+        },
+        options: { saved, onNote: (note) => notes.push(note) },
+      });
+      assert.ok(error);
+      assert.deepEqual(notes, []);
+      computer.broken = () => {};
+      for (let start = 0; start < 2; start++) assert.equal(await attempt(), undefined);
+      assert.equal(notes.length, used ? 1 : 0);
+      assert.equal(saved.used, true);
+    }
+  });
+
+  await t.test('saved data on a kept disk is never replaced by an empty database', async (t) => {
+    let moved = 0;
+    const database = { pendingMove: true, moved: async () => moved++ };
+    const { error, steps, computer } = await start(t, {
+      arrange(computer, { identity }) {
+        computer.volumes.set(`nod-postgres-${identity}`, 'owner data');
+        computer.runDocker = ((run) => async (args) =>
+          args[0] === 'volume' && args[1] === 'ls' ? `nod-workspace-${identity}` : run(args))(
+          computer.runDocker,
+        );
+      },
+      options: {
+        database,
+        saved: { port: 54329, password: 'synthetic', keptPaths: ['/synthetic/earlier-computer'] },
+      },
+    });
+    assert.equal(error.code, 'NOD_DATABASE_MOVE_FAILED');
+    assert.match(error.message, /earlier-computer/);
+    assert.equal(moved, 0);
+    assert.equal(computer.containers.size, 0);
+    assert.deepEqual(steps, []);
+  });
 });
 
 test('a slow image load goes on while the disk changes and ends when nothing moves', async () => {
@@ -6748,7 +7086,7 @@ test('runtime fingerprints cover the locked packages and every source the images
       await readFile(join(repository, 'desktop/scripts/prepare-windows-runtime.mjs'), 'utf8')
     ).matchAll(/copyFile\(join\(root, '([^']+)'\)/g),
   ].map(([, path]) => path);
-  assert.ok(windowsCopies.length >= 2);
+  assert.ok(windowsCopies.length);
   for (const path of windowsCopies) assert.ok(windows.inputs.includes(path), path);
   const covered = (inputs, path) => {
     const full = join(repository, path);

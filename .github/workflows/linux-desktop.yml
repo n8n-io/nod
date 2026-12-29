@@ -33,6 +33,7 @@ on:
       - 'desktop/runtime/commands.mjs'
       - 'desktop/runtime/computer-facts.mjs'
       - 'desktop/runtime/database.mjs'
+      - 'desktop/runtime/computer.mjs'
       - 'desktop/runtime/files.mjs'
       - 'desktop/scripts/postgres-binaries.mjs'
       - 'desktop/test/*linux*.test.mjs'

@@ -41,17 +41,16 @@ flowchart TD
 
    The bug report names the step. The log shows the background service's steps by name. For the private computer, it shows the last progress message instead.
 
-   | Step                              | Progress message in the log                              | What Nod was doing                            |
-   | --------------------------------- | -------------------------------------------------------- | --------------------------------------------- |
-   | None                              | `Database failed.` with a `NOD_DATABASE_` code           | Opening the database, before every other step |
-   | `wsl`                             | None                                                     | Checking WSL and finding the private computer |
-   | `profile`                         | None                                                     | Locking the profile folder                    |
-   | `assets`                          | None                                                     | Checking the runtime pack and free space      |
-   | `download`                        | Downloading your private computer…                       | Downloading the runtime pack                  |
-   | `extract`, `import`, `update`     | Installing your private computer…                        | Installing or updating the private computer   |
-   | `start`                           | Starting your private computer…                          | Starting the private computer                 |
-   | `storage`, `workspace`, `browser` | A `Preparing` message, such as Preparing your workspace… | Starting Docker and the containers            |
-   | `loading` to `listening`          | `Background service step: <step>`                        | Starting the background service               |
+   | Step                              | Progress message in the log                              | What Nod was doing                                                     |
+   | --------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- |
+   | None                              | `Database failed.` with a `NOD_DATABASE_` code           | Opening the database, before every other step                          |
+   | `wsl`                             | None                                                     | Checking WSL and finding the private computer                          |
+   | `assets`                          | None, or Installing or Updating your private computer…   | Checking the runtime pack and free space, or updating container images |
+   | `download`                        | Downloading your private computer…                       | Downloading the runtime pack                                           |
+   | `import`                          | Installing your private computer…                        | Installing the private computer                                        |
+   | `start`                           | Starting your private computer…                          | Starting the private computer                                          |
+   | `storage`, `workspace`, `browser` | A `Preparing` message, such as Preparing your workspace… | Starting Docker and the containers                                     |
+   | `loading` to `listening`          | `Background service step: <step>`                        | Starting the background service                                        |
 
 3. **Match the code to a known cause.**
 
@@ -91,6 +90,7 @@ flowchart TD
 
 - **Runners run everything elevated. Real PCs don't.** On a real PC, Nod runs without elevation, even for administrators. Locking the profile once failed on every launch after the first, because it needed a privilege only elevated processes have. CI missed it until the check dropped those privileges.
 - **Runners don't scan files.** With Defender scanning on, an idle runner took 56 to 85 seconds to load the background service, instead of 11. A fixed two-minute wait failed on slower PCs, so Nod now waits up to 10 minutes for each step.
+- **WSL can name a folder that isn't there.** WSL sets `XDG_RUNTIME_DIR` to its folder for Linux windows. When that folder was missing, as it was when Nod ran without administrator rights on a runner, every `docker exec` failed and setup stopped at the browser. Nod starts Docker without this setting.
 - **PostgreSQL refuses some settings on Windows.** It rejects `client_connection_check_interval`, so every chat turn failed in Nod 0.10.1 and 0.10.2. The Windows check now runs the same kind of stoppable transaction a chat turn uses, not only setup.
 - **A detached PowerShell started by Nod exits before it runs.** Start PowerShell without `detached: true`, and let it call `Start-Process`. Until this was fixed, Windows updates never installed.
 

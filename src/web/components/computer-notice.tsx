@@ -29,7 +29,7 @@ export function ComputerNotice() {
     const receive = (value: DesktopStatus) => {
       received = true;
       setStatus(value);
-      if (value.runtime?.phase === 'ready') setDismissed(undefined);
+      if (value.runtime?.phase === 'ready' && !value.runtime.notice) setDismissed(undefined);
     };
     const unsubscribe = subscribeDesktopStatus(receive);
     void desktopStatus()
@@ -41,6 +41,21 @@ export function ComputerNotice() {
   }, []);
 
   const runtime = status?.runtime;
+  const notice = runtime?.phase === 'ready' ? runtime.notice : undefined;
+  if (notice && status?.phase === 'ready' && dismissed !== notice)
+    return (
+      <aside className="desktop-update-toast" role="status" aria-label="Private computer">
+        <div className="desktop-update-toast-content">
+          <strong>Nod’s private computer changed</strong>
+          <p>{notice}</p>
+          <div className="desktop-update-toast-actions">
+            <Button type="button" variant="secondary" onClick={() => setDismissed(notice)}>
+              OK
+            </Button>
+          </div>
+        </div>
+      </aside>
+    );
   if (status?.phase !== 'ready' || runtime?.phase !== 'error') return null;
   const message = runtime.message ?? '';
   const specific = specificAction(runtime);
