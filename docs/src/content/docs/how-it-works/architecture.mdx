@@ -115,7 +115,7 @@ Inside `web`, `web/ui` imports only `web/ui`, `web/lib` and `shared`, and `web/c
 
 The check reads every way one file loads another: `import`, `export … from`, `import()`, inline `import('…')` types, `require()` and a function made with `createRequire`. Type-only imports must keep to the boundaries too, but they don't count towards a cycle. Files that import each other at runtime fail the check.
 
-Each exception is one exact pair: a file and the file or package it imports. The list sits at the top of the script. An exception that no import uses fails the check, so the list can only shrink. Each failure names the file, the line, the import and what to do instead.
+Each exception is one exact pair: a file and the file or package it imports. The list sits at the top of the script. Today it holds the desktop and feedback bridges below, the database and fixture helpers `evals` shares with `scripts` and `tests`, the eval files that drive Pi, and three stylesheet or lazy page imports in `web/components`. An exception that no import uses fails the check, so the list can only shrink. Each failure names the file, the line, the import and what to do instead.
 
 The same check keeps vendor packages (Pi, Composio, chat adapters and agent-browser) inside `providers`. Four eval files that drive Pi directly are listed exceptions. It also stops `runtime`, `ports`, `shared` and `web` from reading `process.env`. Configuration belongs in [`src/server/composition.ts`](https://github.com/n8n-io/nod/blob/main/src/server/composition.ts), with the feedback-only exception below.
 
