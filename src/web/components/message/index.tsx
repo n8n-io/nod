@@ -32,6 +32,8 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { choiceAnswerText, splitQuestion } from '../../../shared/answer-text';
 import type { Activity, Message, Schedule } from '../../../shared/contracts';
 import { usePageData } from '../../hooks/use-page-data';
+import { useTimeout } from '../../hooks/use-timeout';
+import { useDocumentEvent, useWindowEvent } from '../../hooks/use-window-event';
 import { schedulesPath } from '../../lib/schedule-reconciliation';
 import { describeModelFailure, modelFailureAlternative } from '../../../shared/model-quota';
 import { ModelFailureCard, type ModelRecovery } from '../model-failure';
@@ -150,11 +152,7 @@ const ScheduleRunTrack = lazy(() =>
 function CopyBlock({ children, table = false }: { children: React.ReactNode; table?: boolean }) {
   const content = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState('');
-  useEffect(() => {
-    if (!status) return;
-    const timer = setTimeout(() => setStatus(''), 3000);
-    return () => clearTimeout(timer);
-  }, [status]);
+  useTimeout(() => setStatus(''), status ? 3000 : null, status);
   return (
     <div className="message-copy-block" ref={content}>
       {children}
@@ -926,21 +924,16 @@ export const MessageBubble = memo(function MessageBubble({
       ),
     });
   }, [quote]);
-  useEffect(() => {
-    if (!quote) return;
-    const clear = () => setQuote('');
-    const selectionChanged = () => {
-      if (selectedText(articleElement.current).trim().slice(0, 4000) !== quote) clear();
-    };
-    window.addEventListener('scroll', clear, true);
-    window.addEventListener('resize', clear);
-    document.addEventListener('selectionchange', selectionChanged);
-    return () => {
-      window.removeEventListener('scroll', clear, true);
-      window.removeEventListener('resize', clear);
-      document.removeEventListener('selectionchange', selectionChanged);
-    };
-  }, [quote]);
+  const clearQuote = () => setQuote('');
+  useWindowEvent('scroll', clearQuote, Boolean(quote), { capture: true });
+  useWindowEvent('resize', clearQuote, Boolean(quote));
+  useDocumentEvent(
+    'selectionchange',
+    () => {
+      if (selectedText(articleElement.current).trim().slice(0, 4000) !== quote) clearQuote();
+    },
+    Boolean(quote),
+  );
   const [reaction, setReaction] = useState(message.reaction ?? null);
   const [reacting, setReacting] = useState(false);
   const [selectedName, setSelectedName] = useState('');

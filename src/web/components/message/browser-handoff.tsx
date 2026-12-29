@@ -16,6 +16,7 @@ import { isPrimaryModifier } from '../../lib/navigation';
 import { BrandMark } from '../brand';
 import { Button } from '../../ui/button';
 import { Loading } from '../../ui/loading';
+import { useTimeout } from '../../hooks/use-timeout';
 import { useDocumentEvent } from '../../hooks/use-window-event';
 import './browser-handoff.css';
 
@@ -567,17 +568,17 @@ export function BrowserHandoff({
     return () => observer?.disconnect();
   }, [shown, turnId]);
 
-  useEffect(() => {
-    if (closed || live || failures >= 3) return;
-    const timer = window.setTimeout(() => setFailures((value) => value + 1), 15_000);
-    return () => window.clearTimeout(timer);
-  }, [attempt, closed, live, failures]);
+  useTimeout(
+    () => setFailures((value) => value + 1),
+    closed || live || failures >= 3 ? null : 15_000,
+    `${attempt}:${failures}`,
+  );
 
-  useEffect(() => {
-    if (closed || !failures || failures >= 3) return;
-    const timer = window.setTimeout(() => setAttempt((value) => value + 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [closed, failures]);
+  useTimeout(
+    () => setAttempt((value) => value + 1),
+    closed || !failures || failures >= 3 ? null : 1000,
+    failures,
+  );
 
   useEffect(() => {
     const element = screen.current;
