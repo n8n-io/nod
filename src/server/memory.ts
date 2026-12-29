@@ -31,6 +31,7 @@ import {
   slug,
   slugFor,
   unsafe,
+  verifiedSuccessor,
   view as memoryView,
   type Area,
   type Entry,
@@ -474,12 +475,8 @@ export function createMemoryService(options: {
       if (!item) fail('This note is no longer in the archive.', 404);
       if (ambiguous) fail('More than one archived version matches this note.', 409);
       const current = locate(tree, input.path);
-      const successor =
-        item.reason === 'superseded' ? locate(tree, item.by ?? input.path) : undefined;
-      if (
-        item.reason === 'superseded' &&
-        (!item.successor || successor?.revision !== item.successor)
-      )
+      const successor = verifiedSuccessor(tree, item);
+      if (item.reason === 'superseded' && !successor)
         fail(
           'Nod can’t verify a single unchanged replacement for this note. Review your current notes before editing them.',
           409,

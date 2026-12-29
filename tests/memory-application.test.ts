@@ -18,8 +18,10 @@ import {
   emptyTree,
   fits,
   parse,
+  pathOf,
   render,
   unsafe,
+  view,
   type Entry,
   type Tree,
 } from '../src/server/memory-tree.ts';
@@ -919,6 +921,8 @@ const entry = (overrides: Partial<Entry> = {}): Entry => ({
   ...overrides,
 });
 const treeOf = (...entries: Entry[]): Tree => ({ ...emptyTree(), entries });
+const archiveView = (tree: Tree) =>
+  view(tree, (id) => ({ id, text: null, at: null, channel: null })).archive;
 
 test('a full memory file sheds the oldest archive entries before refusing a save', () => {
   const large = (index: number) =>
@@ -3105,6 +3109,7 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
   const repeated = await memory.load();
   assert.equal(repeated.archive.length, 1);
   assert.equal(repeated.archive[0].by, current);
+  assert.equal(archiveView(repeated)[0].recovery, 'restore');
   assert.deepEqual(
     repeated.entries.map((note) => note.text),
     [other.text, 'Uses metric units.', add.text],
@@ -3153,6 +3158,10 @@ test('bringing back a chat correction swaps only the linked note and keeps both 
 
   const refused = async (service: typeof memory) => {
     const snapshot = await service.load();
+    const item = archiveView(snapshot).find(
+      (note) => note.path === previous.path && note.archived === previous.archived,
+    );
+    assert.equal(item?.recovery, 'copy');
     await assert.rejects(service.restore(previous), { statusCode: 409 });
     assert.deepEqual(await service.load(), snapshot);
   };
@@ -3449,7 +3458,7 @@ test('a persisted pre-grouping correction still protects a reused path on replay
   assert.deepEqual(fresh.archive, []);
 });
 
-test('an unlinked correction cannot return alongside a newer preference after its path is vacated', async () => {
+test('a correction without a version link needs a reviewed copy even after its path is vacated', async () => {
   const store = memoryObjectStore();
   const tree = treeOf(entry({ slug: 'updates', text: 'Prefers phone updates.' }));
   tree.archive.push({
@@ -3487,6 +3496,24 @@ test('an unlinked correction cannot return alongside a newer preference after it
   );
   await assert.rejects(memory.restore(previous), { statusCode: 409 });
   assert.deepEqual(await memory.load(), before);
+  const item = archiveView(before).find(
+    (note) => note.path === previous.path && note.archived === previous.archived,
+  )!;
+  assert.equal(item.recovery, 'copy');
+  const path = await memory.add({
+    area: item.area,
+    text: 'Prefers email updates for receipts only.',
+  });
+  const saved = await memory.load();
+  assert.deepEqual(saved.archive, before.archive);
+  assert.deepEqual(
+    saved.entries.filter((note) => pathOf(note) !== path),
+    before.entries,
+  );
+  const copy = saved.entries.find((note) => pathOf(note) === path)!;
+  assert.equal(copy.text, 'Prefers email updates for receipts only.');
+  assert.equal(copy.origin, 'stated');
+  assert.deepEqual(copy.sources, []);
 });
 
 test('manual archive preserves facts and evidence, restores the note and stays separate from forgetting', async () => {
@@ -3517,6 +3544,7 @@ test('manual archive preserves facts and evidence, restores the note and stays s
   assert.equal(archived.archive.length, 2);
   const last = archived.archive.at(-1)!;
   assert.deepEqual(last, { ...original, reason: 'manual', archived: last.archived });
+  assert.equal(archiveView(archived)[0].recovery, 'restore');
   await assert.rejects(memory.archiveNote('about/workshop'), { statusCode: 404 });
   await assert.rejects(memory.archiveNote('../workshop'));
   const restoredPath = await memory.restore({ path: 'about/workshop', archived: last.archived });

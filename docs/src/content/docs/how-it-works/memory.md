@@ -232,4 +232,6 @@ Settings writes use the owner’s existing Memory service. Editing note text cle
 
 **Archive** moves the active entry into **Archived** with a manual reason. It preserves the text, source evidence, fact details and earlier versions, and works while saving new notes is off. **Bring back** restores it as confirmed, keeping an end date that is still valid. **Forget** remains a separate deletion operation.
 
+For a replaced note, **Bring back** swaps versions only if the current note at the replacement path still has the recorded revision. The server checks again when you restore it. If the revision is missing or no longer matches, even if the original path is free, **Review copy** opens the add form with the archived text and category alongside your current notes. Only **Add note** saves a new note. It runs the usual safety and duplicate checks and doesn’t carry over sources or fact details from the archive.
+
 The source-navigation flag is read-time metadata, not saved memory content. It never grants access to another owner’s message or a reset conversation. Learned skills expose their originating task text, not a chat-message navigation target.

@@ -233,6 +233,12 @@ export const slugFor = (tree: Tree, target: Area, text: string) =>
 export const areaEntries = (tree: Tree, target: Area) =>
   tree.entries.filter((entry) => entry.area === target);
 
+export function verifiedSuccessor(tree: Tree, item: Archived) {
+  if (item.reason !== 'superseded' || !item.successor) return;
+  const current = locate(tree, item.by ?? pathOf(item));
+  return current?.revision === item.successor ? current : undefined;
+}
+
 export function archive(
   tree: Tree,
   entry: Entry,
@@ -492,6 +498,8 @@ export function view(
       area: entry.area,
       text: entry.text,
       reason: entry.reason,
+      recovery:
+        entry.reason === 'superseded' && !verifiedSuccessor(tree, entry) ? 'copy' : 'restore',
       by: entry.by ?? null,
       archived: entry.archived,
       sources: sources(entry),
