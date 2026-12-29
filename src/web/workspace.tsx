@@ -46,7 +46,7 @@ const Scheduled = lazy(() =>
   import('./features/scheduled/tasks').then((m) => ({ default: m.Scheduled })),
 );
 const PreparedWork = lazy(() =>
-  import('./pages/prepared').then((m) => ({ default: m.PreparedWork })),
+  import('./features/prepared/prepared').then((m) => ({ default: m.PreparedWork })),
 );
 const MeetNods = lazy(() => import('./components/meet-nods'));
 

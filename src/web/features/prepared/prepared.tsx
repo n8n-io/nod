@@ -1,11 +1,11 @@
-import { proactiveIssueSchema } from '../../shared/proactivity';
-import { Button } from '../ui/button';
-import { Loading } from '../ui/loading';
-import { Notice } from '../ui/notice';
-import { usePageData } from '../hooks/use-page-data';
-import { navigate } from '../lib/navigation';
-import { safeMessageLink } from '../lib/message-links';
-import { formatDateTime, useDateFormat } from '../lib/date-format';
+import { proactiveIssueSchema } from '../../../shared/proactivity';
+import { Button } from '../../ui/button';
+import { Loading } from '../../ui/loading';
+import { Notice } from '../../ui/notice';
+import { usePageData } from '../../hooks/use-page-data';
+import { navigate } from '../../lib/navigation';
+import { safeMessageLink } from '../../lib/message-links';
+import { formatDateTime, useDateFormat } from '../../lib/date-format';
 import './prepared.css';
 
 export function PreparedWork({ id }: { id: string }) {

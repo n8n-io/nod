@@ -62,8 +62,7 @@
     "prepared": {
       "name": "Prepared work",
       "where": "A prepared result opened from a link in the chat: its title, Needs checking and Sources",
-      "current": ["src/web/pages/prepared.tsx", "src/web/pages/prepared.css"],
-      "planned": "src/web/features/prepared"
+      "current": ["src/web/features/prepared"]
     }
   },
   "shared": {
