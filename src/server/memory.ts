@@ -8,9 +8,11 @@ import { captureSettingChanges } from './analytics-settings.ts';
 import { activeThreadSql } from './history.ts';
 import {
   archive,
+  archiveRecovery,
   area,
   areaEntries,
   find,
+  fits,
   foldQuote,
   freeSlug,
   id,
@@ -391,9 +393,12 @@ export function createMemoryService(options: {
       for (const note of notes) {
         const current = locate(tree, pathOf(note));
         if (current?.origin === 'stated' && current.text === note.text) continue;
-        if (current) archive(tree, current, 'superseded', now);
-        if (areaEntries(tree, note.area).some((entry) => same(entry.text, note.text))) continue;
-        tree.entries.push({ ...note, origin: 'stated', updated: now, edited: now, sources: [] });
+        const other = areaEntries(tree, note.area).find(
+          (entry) => entry !== current && same(entry.text, note.text),
+        );
+        const next: Entry = { ...note, origin: 'stated', updated: now, edited: now, sources: [] };
+        if (current) archive(tree, current, 'superseded', now, other ? pathOf(other) : next);
+        if (!other) tree.entries.push(next);
       }
     });
   }
@@ -407,15 +412,16 @@ export function createMemoryService(options: {
       const now = new Date().toISOString();
       const current = locate(tree, 'preferences/writing-style');
       if (current && (current.origin !== 'email' || current.text === text)) return;
-      if (current) archive(tree, current, 'superseded', now);
-      tree.entries.push({
+      const next: Entry = {
         area: 'preferences',
         slug: 'writing-style',
         text,
         origin: 'email',
         updated: now,
         sources: [],
-      });
+      };
+      if (current) archive(tree, current, 'superseded', now, next);
+      tree.entries.push(next);
     });
   }
 
@@ -429,26 +435,18 @@ export function createMemoryService(options: {
       const expires = input.expires === undefined ? entry.expires : (input.expires ?? undefined);
       const rewritten = text !== entry.text;
       if (!rewritten && expires === entry.expires && !input.confirm) return false;
+      const next: Entry = {
+        ...(rewritten ? { area: entry.area, slug: entry.slug, text, sources: [] } : entry),
+        origin: rewritten || input.confirm ? 'stated' : entry.origin,
+        updated: now,
+        edited: now,
+        expires,
+      };
       if (rewritten) {
         duplicate(tree, entry.area, text, entry);
-        archive(tree, entry, 'superseded', now);
+        archive(tree, entry, 'superseded', now, next);
       }
-      tree.entries = [
-        ...tree.entries.filter((item) => item !== entry),
-        {
-          area: entry.area,
-          slug: entry.slug,
-          text,
-          ...(!rewritten && entry.abstract ? { abstract: entry.abstract } : {}),
-          ...(!rewritten && entry.fact ? { fact: entry.fact } : {}),
-          ...(!rewritten && entry.quote ? { quote: entry.quote } : {}),
-          origin: rewritten || input.confirm ? 'stated' : entry.origin,
-          updated: now,
-          edited: now,
-          sources: rewritten ? [] : entry.sources,
-          ...(expires ? { expires } : {}),
-        },
-      ];
+      tree.entries = [...tree.entries.filter((item) => item !== entry), next];
       return true;
     });
   }
@@ -464,19 +462,26 @@ export function createMemoryService(options: {
   async function restore(raw: unknown) {
     const input = archivedInput.parse(raw);
     return owned((tree, now) => {
-      const item =
-        tree.archive.find(
-          (entry) => pathOf(entry) === input.path && entry.archived === input.archived,
-        ) ?? fail('This note is no longer in the archive.', 404);
+      const [item, ambiguous] = tree.archive.filter(
+        (entry) => pathOf(entry) === input.path && entry.archived === input.archived,
+      );
+      if (!item) fail('This note is no longer in the archive.', 404);
+      if (ambiguous) fail('More than one archived version matches this note.', 409);
       const current = locate(tree, input.path);
-      const replaces =
-        !!current && item.reason === 'superseded' && (item.by ?? input.path) === input.path;
-      duplicate(tree, item.area, item.text, replaces ? current : undefined);
-      tree.archive = tree.archive.filter((entry) => entry !== item);
-      if (current && replaces) archive(tree, current, 'superseded', now);
+      const { recovery, successor } = archiveRecovery(tree)(item);
+      if (recovery === 'copy')
+        fail(
+          'Nod can’t verify which note replaced this version. Review your current notes before editing them.',
+          409,
+        );
+      duplicate(tree, item.area, item.text, successor);
+      const moved = current && current !== successor;
       const entry: Entry = {
         area: item.area,
-        slug: current && !replaces ? freeSlug(tree, item.area, item.slug) : item.slug,
+        slug: moved ? freeSlug(tree, item.area, item.slug) : item.slug,
+        ...(item.corrections ? { corrections: item.corrections } : {}),
+        ...(item.revision ? { revision: item.revision } : {}),
+        ...(item.bot ? { bot: item.bot } : {}),
         text: item.text,
         ...(item.abstract ? { abstract: item.abstract } : {}),
         ...(item.fact ? { fact: item.fact } : {}),
@@ -487,7 +492,11 @@ export function createMemoryService(options: {
         sources: item.sources,
         ...(item.expires && item.expires >= now.slice(0, 10) ? { expires: item.expires } : {}),
       };
+      if (successor) archive(tree, successor, 'superseded', now, entry);
+      tree.archive = tree.archive.filter((archived) => archived !== item);
       tree.entries.push(entry);
+      if (successor && !fits(tree, { preserveArchive: true }))
+        fail('Memory is full. Forget a note first.');
       return pathOf(entry);
     });
   }
