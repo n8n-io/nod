@@ -57,7 +57,7 @@ Changing the view or selecting **Return to Nod** waits for pending input to reac
 
 If a site blocks a public lookup, Nod can try your connected Chrome or another public source.
 
-For a CAPTCHA in its own browser, Nod reads the instructions, looks at fresh screenshots and makes up to three attempts. It stops at a block, rate limit or lockout. If a check blocks checkout, Nod hands you the current page instead of starting over in another browser.
+For a CAPTCHA in its own browser, Nod reads the instructions, looks at fresh screenshots and makes up to three attempts. It stops at a block, rate limit or lockout. If a page never loads and nothing could have been submitted, Nod can try an existing sign-in in your connected Chrome. If a check blocks a checkout already in progress, Nod hands you the current page instead of starting over.
 
 :::caution
 Solving a challenge is up to the model. Some challenges block automated browsers, and Nod won't always succeed.

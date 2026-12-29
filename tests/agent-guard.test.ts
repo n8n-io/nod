@@ -6929,6 +6929,23 @@ describe('memory evidence resend through the runtime', () => {
   });
 });
 
+test('web chat keeps the complete answer before a tool even when a short closing reply follows', async () => {
+  const answer = 'Your itinerary.\nThe meeting starts at noon.';
+  const run = await fixture(
+    async (tools, emit) => {
+      emit({ type: 'message_start' });
+      emit({ type: 'text_delta', text: answer });
+      emit({ type: 'message_end', status: 'succeeded', beforeTool: 'apps' });
+      await call(tools, 'apps', { action: 'CALENDAR_LIST_EVENTS', args: {} });
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: 'Enjoy!' });
+      emit({ type: 'message_end', status: 'succeeded' });
+    },
+    { channel: 'web' },
+  );
+  assert.deepEqual(run.replies, [answer, 'Enjoy!']);
+});
+
 test('desktop tools and both owner contexts follow the work origin and helper role', async () => {
   const capabilities = {
     files: 'localFiles',

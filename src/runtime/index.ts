@@ -2005,13 +2005,7 @@ export function createAgentRuntime(dependencies: {
               !modelError &&
               (event.status === undefined || event.status === 'succeeded')
             ) {
-              const liveStep =
-                coordinator &&
-                context.channel === 'web' &&
-                event.beforeTool &&
-                event.beforeTool !== 'ask_user' &&
-                event.beforeTool !== 'send_message';
-              if ((speakNext && !liveStep) || owed.length) {
+              if (speakNext || owed.length) {
                 queueStreamReply(text, streamId ?? randomUUID());
                 lastNote = '';
                 owed = [];

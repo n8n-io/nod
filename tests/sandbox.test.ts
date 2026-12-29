@@ -2654,6 +2654,10 @@ test('local files stay in home, skip secrets and kept-out folders, and never ove
       entries: Array<{ name: string }>;
     };
     assert.ok(!listed.entries.some((item) => item.name.startsWith('.')));
+    const source = join(shared, 'report.py');
+    await files.execute('LOCAL_FILES_WRITE', { path: source, text: 'print(42)' });
+    assert.equal(await readFile(source, 'utf8'), 'print(42)');
+    assert.equal((await fs.stat(source)).mode & 0o111, 0);
     const script = join(shared, 'deploy.sh');
     await writeFile(script, 'echo ok', { mode: 0o755 });
     await assert.rejects(

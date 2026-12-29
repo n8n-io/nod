@@ -152,7 +152,7 @@ For longer tasks you request, Nod looks for a small useful part it can check bef
 
 Nod sends the first result that meets these conditions as soon as it is ready, then continues the full request. It follows your delivery instructions. Later related findings arrive together. Each partial result states material limits and checked coverage.
 
-In the web and desktop apps, routine activity stays in the live line, including the step Nod names before the first lookup. Answers to messages you send while Nod works still appear in chat. Time passing alone does not trigger another message. If no useful result is supported, Nod keeps checking. The status line continues while work remains.
+In the web and desktop apps, Nod’s opening reply stays in chat even if it starts a lookup or pauses for approval. Routine updates appear in the live line. Answers to messages you send while Nod works still appear in chat. Time passing alone does not trigger another message. If no useful result is supported, Nod keeps checking. The status line continues while work remains.
 
 ### When Nod stops
 
@@ -168,7 +168,7 @@ In the sidebar, a dot next to Nod marks new messages you haven't read.
 
 - **typing…** shows while Nod works on something you asked for, and stays on during slow steps.
 - Nod uses 👀 while it works on your first reply. A message you send while Nod works gets a 👀 reaction until Nod reads it.
-- Telegram also shows a quoted progress section when its first message [supports live updates](/use/channels/#while-nod-works). Named steps use your conversation language; fallbacks such as **Using Gmail** or **Running code**, and retry notes, are in English. Telegram doesn't show the **Waiting for** line. A longer request has one short opening message so the progress has a place to update; a saved task uses its start message.
+- Telegram also shows a quoted progress section when its first message [supports live updates](/use/channels/#while-nod-works). Named steps use your conversation language; fallbacks such as **Using Gmail** or **Running code**, and retry notes, are in English. Telegram doesn't show the **Waiting for** line. If Nod sends an opening reply, it can update the progress there. A saved task uses its start message.
 - WhatsApp Business Cloud connections stop typing when the 24-hour reply window closes. QR connections have no such limit.
 
 None of these send a notification. See [Message cadence](/how-it-works/agent-runtime/#message-cadence). A file Nod shares is attached to its next answer, or sent on its own when none follows.

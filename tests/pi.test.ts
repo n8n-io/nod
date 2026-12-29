@@ -3357,18 +3357,19 @@ test('a turn posts its opening line and final reply, shows the lines between as 
       [
         'Summarize the synthetic comments on the web',
         undefined,
-        ['The synthetic summary is ready.'],
-        ['Reading the synthetic comments.', 'Found three synthetic threads.'],
+        ['Reading the synthetic comments.', 'The synthetic summary is ready.'],
+        ['Found three synthetic threads.'],
         'web',
       ],
       [
         'Summarize the synthetic comments while the owner steers on the web',
         undefined,
         [
+          'Reading the synthetic comments.',
           'Found three synthetic threads.\nAll of them mention pricing.',
           'The synthetic summary is ready.',
         ],
-        ['Reading the synthetic comments.'],
+        [],
         'web',
       ],
       [
