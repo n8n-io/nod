@@ -8807,3 +8807,116 @@ test('the Windows database tools get a path they can open', windowsOnly, async (
     assert.equal(used.startsWith(join(root, 'links')), linked, name);
   }
 });
+
+test('computer facts name what this computer has, and how far the guest booted, without a path', async (t) => {
+  const { bootLog } = await import('../runtime/computer.mjs');
+  const { computerFacts, containerFacts } = await import('../runtime/computer-facts.mjs');
+  const { startupComputerFacts } = await import('../../src/shared/startup-feedback-facts.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'nod-synthetic-owner-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const identity = createHash('sha256').update(root).digest('hex').slice(0, 12);
+  const limaHome = join(root, '.nod-desktop', identity);
+  const inspectDisk = async (path) => {
+    if (path !== root && (path !== limaHome || !existsSync(path))) throw new Error('No drive');
+    return { bavail: path === root ? 5 : 3, bsize: 1024 ** 3 };
+  };
+  const read = async (options) => {
+    const { host, error } = await computerFacts({
+      dataRoot: root,
+      home: root,
+      inspectDisk,
+      ...options,
+    });
+    const facts = startupComputerFacts(host);
+    assert.ok(facts.memoryMb > 0);
+    delete facts.memoryMb;
+    return { facts, error };
+  };
+  const mac = { platform: 'darwin', osVersion: '15.7.2', remote: false };
+  const base = { osVersion: '15.7.2', otherDrive: false, remote: false, profileFreeMb: 5120 };
+  assert.deepEqual((await read(mac)).facts, { ...base, computer: 'missing', computerDisk: false });
+  const statePath = join(root, 'desktop-runtime', 'state.json');
+  await mkdir(dirname(statePath), { recursive: true });
+  await writeFile(statePath, '');
+  assert.equal((await read(mac)).facts.computer, 'damaged');
+  await mkdir(join(limaHome, 'nod'), { recursive: true });
+  await writeFile(join(limaHome, 'nod', 'diffdisk'), '');
+  assert.deepEqual((await read(mac)).facts, {
+    ...base,
+    computer: 'damaged',
+    computerDisk: true,
+    computerFreeMb: 3072,
+  });
+  await writeFile(statePath, JSON.stringify({ version: 1, limaHome, initializing: false }));
+  assert.deepEqual((await read(mac)).facts, {
+    ...base,
+    computer: 'ready',
+    computerDisk: true,
+    computerFreeMb: 3072,
+  });
+
+  const systemRoot = process.env.SYSTEMROOT;
+  process.env.SYSTEMROOT ??= join(root, 'Windows');
+  t.after(() => {
+    if (systemRoot === undefined) delete process.env.SYSTEMROOT;
+  });
+  await writeFile(
+    statePath,
+    JSON.stringify({ version: 1, initializing: true, computerPath: join(root, 'missing-drive') }),
+  );
+  const windows = {
+    platform: 'win32',
+    osVersion: '10.0.26100',
+    run: async () =>
+      'Versión de WSL: 2.6.1.0\nVersión de kernel: 6.6.87.2-1\nVersión de WSLg: 1.0.66',
+  };
+  const found = await read(windows);
+  assert.equal(found.error, undefined);
+  assert.deepEqual(found.facts, {
+    osVersion: '10.0.26100',
+    wslVersion: '2.6.1',
+    wslKernelVersion: '6.6.87',
+    computer: 'unfinished',
+    computerDisk: false,
+    otherDrive: true,
+    profileFreeMb: 5120,
+  });
+  const refused = await read({
+    ...windows,
+    run: async () => {
+      throw Object.assign(new Error('Synthetic'), { exitCode: 1 });
+    },
+  });
+  assert.equal(refused.error.exitCode, 1);
+  assert.equal(refused.facts.computer, 'unfinished');
+
+  const instance = join(limaHome, 'nod');
+  assert.deepEqual(await bootLog(instance, 0), { text: '', stage: 'silent' });
+  const kernel = '[    0.000000] Linux version 7.0.0-synthetic\n';
+  for (const [stage, text] of [
+    ['other', kernel],
+    ['login', `${kernel}\u001b[!p\u001b[0m\r\nlima-nod login: `],
+    [
+      'filesystem-error',
+      `${kernel}/dev/vda1: UNEXPECTED INCONSISTENCY\nYou are in emergency mode.`,
+    ],
+  ]) {
+    await writeFile(join(instance, 'serialv.log'), text);
+    const log = await bootLog(instance, 0);
+    assert.equal(log.stage, stage);
+    assert.ok(log.text.startsWith('serialv.log:\n[    0.000000] Linux version'));
+    assert.doesNotMatch(log.text, /\u001b/);
+  }
+  assert.equal((await bootLog(instance, Date.now() + 60_000)).stage, 'silent');
+
+  assert.deepEqual(
+    await containerFacts(async () => 'exited 137 true synthetic reason', 'one', 'browser'),
+    {
+      container: 'browser',
+      containerState: 'exited',
+      containerExitCode: 137,
+      outOfMemory: true,
+      reason: 'synthetic reason',
+    },
+  );
+});

@@ -42,7 +42,7 @@ flowchart TD
 
 2. **Find the step that failed.**
 
-   The bug report names the step. The log shows the background service's steps by name. For the private computer, it shows the last progress message instead.
+   The bug report names the step. The log shows the background service's steps by name. For the private computer, it shows the last progress message, then a `Private computer steps.` line with the milliseconds each step took. After the first failure, a `Computer facts.` line holds the WSL and Windows versions, memory, free space and the state of the private computer.
 
    | Step                              | Progress message in the log                              | What Nod was doing                                                     |
    | --------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- |

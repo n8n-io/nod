@@ -1406,6 +1406,7 @@ async function runningDesktop(
     isQuietTime,
     watchAssistantMessages: () => () => {},
     startupErrorDetails,
+    readComputerFacts: async () => ({ host: { computer: 'ready', computerDisk: true } }),
     createDesktopLifecycle: (options) =>
       createDesktopLifecycle({
         ...options,
@@ -1633,6 +1634,7 @@ async function runningDesktop(
       /^const \{ failureReason, ownerAction, resettable \} = await import\([\s\S]*?\);\n/m,
       '',
     )
+    .replace(/^ +const \{ computerFacts: readComputerFacts \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^  const \{ computerNames \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^ +const \{ computerPlaces \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^  const \{ installWsl \} = await import\([\s\S]*?\);\n/m, '')
@@ -15933,6 +15935,9 @@ test('startup report facts survive retry and disk failure without keeping diagno
   );
   assert.equal(initial.startupLog.entries.length, 100);
   assert.equal(initial.startupLog.truncated, true);
+  const [facts, first] = initial.startupLog.entries;
+  assert.deepEqual(facts.host, { computer: 'ready', computerDisk: true });
+  assert.deepEqual([first.event, first.count, first.error.errno], ['startup_failed', 2, 'EACCES']);
   assert.equal(initial.status.failure.errno, 'EACCES');
   assert.equal(initial.status.failure.syscall, 'open');
   assert.equal(initial.status.detailsOmitted, true);

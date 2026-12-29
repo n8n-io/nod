@@ -407,6 +407,10 @@ const startupFeedback = createStartupFeedbackClient({
     ),
   ),
   input: async () => {
+    await Promise.race([
+      recordComputerFacts(),
+      new Promise((resolve) => setTimeout(resolve, 3_000).unref?.()),
+    ]);
     return {
       dataRoot: profileRoot,
       context: await feedbackContext(),
@@ -436,6 +440,33 @@ let chatReadCursors = createChatReadCursorStore(join(profileRoot, 'chat-read-cur
   owner: async () => localOwner,
 });
 
+let computerFacts;
+
+function recordComputerFacts() {
+  computerFacts ??= (async () => {
+    const { computerFacts: readComputerFacts } = await import(
+      pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'computer-facts.mjs')).href
+    );
+    const facts = await readComputerFacts({
+      dataRoot: profileRoot,
+      computerDirectory: await settings.computerDirectory().catch(() => undefined),
+      osVersion: process.getSystemVersion(),
+      remote: Boolean(remoteConnection || status.remote),
+    });
+    void writeDiagnostic(['Computer facts.', facts.error?.message].filter(Boolean).join(' '), {
+      event: 'computer_facts',
+      ...facts,
+    }).catch(() => {});
+  })().catch(
+    (error) =>
+      void writeDiagnostic(`Computer facts could not be read. ${error.message}`, {
+        event: 'computer_facts',
+        error,
+      }).catch(() => {}),
+  );
+  return computerFacts;
+}
+
 const loggedFailures = new Set();
 
 function failureLogged(error) {
@@ -446,6 +477,7 @@ function failureLogged(error) {
 async function logFailure(title, fields, { started, ...facts }) {
   const { error, automatic } = facts;
   const details = { ...facts, durationMs: Date.now() - started };
+  void recordComputerFacts();
   const logged = failureLogged(error);
   if (logged && automatic) return void recordEvent(details);
   const line = `${title} ${diagnosticFields({ ...fields, code: error.code, reason: failureReason(error), ms: details.durationMs })}`;
