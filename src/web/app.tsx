@@ -54,7 +54,9 @@ export const loadWorkspace = () =>
         : undefined,
   ]).then(([view]) => view));
 const WorkspaceView = lazy(loadWorkspace);
-const Payment = lazy(() => import('./pages/payment').then((m) => ({ default: m.Payment })));
+const Payment = lazy(() =>
+  import('./features/payment/payment').then((m) => ({ default: m.Payment })),
+);
 const BrowserWindow = lazy(() =>
   import('./pages/browser').then((m) => ({ default: m.BrowserWindow })),
 );

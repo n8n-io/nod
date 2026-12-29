@@ -5,7 +5,7 @@ import { act, createElement } from 'react';
 import { JSDOM } from 'jsdom';
 import { runProcess } from '../src/providers/process.ts';
 import { Vault } from '../src/web/features/settings/vault.tsx';
-import { Payment } from '../src/web/pages/payment.tsx';
+import { Payment } from '../src/web/features/payment/payment.tsx';
 import { SetupActions } from '../src/web/components/message/setup-link.tsx';
 import { messageSetupLinks } from '../src/web/lib/message-links.ts';
 import { paymentInvitation } from '../src/runtime/communication.ts';

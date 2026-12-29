@@ -9,7 +9,9 @@ import './private-entry.css';
 const VaultItemForm = lazy(() =>
   import('./vault-item-form').then((m) => ({ default: m.VaultItemForm })),
 );
-const Payment = lazy(() => import('../pages/payment').then((m) => ({ default: m.Payment })));
+const Payment = lazy(() =>
+  import('../features/payment/payment').then((m) => ({ default: m.Payment })),
+);
 
 type Entry = { kind: 'payment' | 'card'; id: string; path: string; serial: number };
 type PrivateEntry = { open(href: string, trigger?: HTMLElement): boolean };

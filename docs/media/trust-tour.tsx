@@ -3,7 +3,7 @@ import { BrandMark } from '../../src/web/components/brand';
 import { MessageBubble } from '../../src/web/components/message';
 import { Usage } from '../../src/web/features/settings/usage';
 import { Vault } from '../../src/web/features/settings/vault';
-import { Payment } from '../../src/web/pages/payment';
+import { Payment } from '../../src/web/features/payment/payment';
 import { pageDataCache } from '../../src/web/lib/page-data-cache';
 import '../../src/web/styles.css';
 import '../../src/web/theme.css';

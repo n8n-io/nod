@@ -47,8 +47,7 @@
     "payment": {
       "name": "Payment",
       "where": "A payment card in the chat opens the secure payment page (/payments/<id>), where the owner types the security code",
-      "current": ["src/web/pages/payment.tsx", "src/web/pages/payment.css"],
-      "planned": "src/web/features/payment"
+      "current": ["src/web/features/payment"]
     },
     "browser": {
       "name": "Browser",

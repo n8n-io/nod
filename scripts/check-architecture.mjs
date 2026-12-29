@@ -72,7 +72,7 @@ const knownEvalsVendorImports = [
 ];
 const knownUpwardWebImports = [
   'src/web/components/plan-controls.tsx -> src/web/pages/plan-controls.css',
-  'src/web/components/private-entry.tsx -> src/web/pages/payment.tsx',
+  'src/web/components/private-entry.tsx -> src/web/features/payment/payment.tsx',
   'src/web/hooks/use-presentations.ts -> src/web/components/message-presentation.tsx',
 ];
 const knownOneUserComponents = [
