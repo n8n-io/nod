@@ -642,7 +642,7 @@ export function Chat({
       if (previous.recording) recordingIds.current.delete(recordingSource(previous.recording));
       retry.current = null;
     } else if (previous) retry.current = { ...previous, warned: true };
-  }, [threadId, state.chatClearedAt]);
+  }, [threadId, state.chatClearedAt, setReplyTo, setOptimistic, retry, recordingIds]);
   if (hiddenHistory.current.threadId !== threadId)
     hiddenHistory.current = { threadId, count: hiddenCount, epoch: 0, oldest: null };
   else if (hiddenHistory.current.count !== hiddenCount) {
@@ -773,7 +773,7 @@ export function Chat({
     if (historyEpoch === 0) return;
     setUnreadHistory(null);
     setUnreadFailure(null);
-  }, [threadId, historyEpoch]);
+  }, [threadId, historyEpoch, setUnreadHistory, setUnreadFailure]);
   const allMessages = useMemo(
     () => [
       ...persistedMessages,
@@ -1158,7 +1158,7 @@ export function Chat({
       );
       return next.length === current.length ? current : next;
     });
-  }, [state.messages, threadId]);
+  }, [state.messages, threadId, setOptimistic]);
   useEffect(() => {
     if (initializedThread.current === threadId) return;
     initializedThread.current = threadId;
@@ -1692,7 +1692,7 @@ export function Chat({
       historyRequest.current?.controller.abort();
       historyRequest.current = null;
     };
-  }, []);
+  }, [latestScrollUpdate, historyRequest]);
   async function history(retryHistory = false) {
     const first = persistedMessages[0];
     const element = scroll.current;
