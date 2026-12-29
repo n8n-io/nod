@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Configuration, Connection } from '../../../../shared/contracts';
+import { configurationSchema } from '../../../../shared/configuration';
+import type { Connection } from '../../../../shared/contracts';
 import {
   onboardingCalendarProviders,
   onboardingEmailProviders,
@@ -58,7 +59,7 @@ export function PersonalConnection({
   const { revealed, typing, done, skip } = useReveal(connectionSequence, {
     enabled: arrived === 'forward' && !quiet,
   });
-  const configuration = usePageData<Configuration>('/api/configuration');
+  const configuration = usePageData('/api/configuration', configurationSchema);
   const apps = usePageData<Connection[]>('/api/apps');
   const refreshApps = apps.refresh;
   const [reloading, setReloading] = useState(false);

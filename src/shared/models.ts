@@ -1,3 +1,7 @@
+import type { ModelEffort, ModelIssue, ModelSelection } from './model-selection.ts';
+
+export type { ModelEffort, ModelIssue, ModelSelection };
+
 export const apiKeyModelProviders = [
   'openai',
   'anthropic',
@@ -48,7 +52,6 @@ export const usesServerAddress = (provider: ModelProvider) =>
   provider === 'compatible' || provider === 'bifrost';
 export type ModelMethod = 'api_key' | 'subscription' | 'oauth';
 export type SignInModelProvider = 'openai' | 'anthropic' | 'openrouter';
-export type ModelEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export const openAIRegions = {
   global: 'Global',
@@ -106,12 +109,6 @@ export interface ModelPricing {
   cacheWrite?: number;
   longCacheWrites?: boolean;
   tiers?: Array<Omit<ModelPricing, 'tiers'> & { inputTokensAbove: number }>;
-}
-
-export interface ModelSelection {
-  connectionId: string;
-  modelId: string;
-  effort: ModelEffort;
 }
 
 export type ModelLane = 'schedule';
@@ -311,10 +308,6 @@ export interface ModelConnection {
   managed: boolean;
   keyEnding?: string;
   issue?: ModelIssue;
-}
-
-export interface ModelIssue {
-  reason: string;
 }
 
 export interface ModelsResponse {

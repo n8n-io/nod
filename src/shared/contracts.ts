@@ -2,10 +2,11 @@ import type { Presentation } from './presentation';
 import type { TaskSuggestions } from './onboarding';
 import type { AskReason, TrustBecause, TrustCheck } from './trust';
 import type { AnswerChoices } from './answer-choices';
-import type { ModelIssue, ModelSelection, WorkKind } from './models';
+import type { ModelSelection, WorkKind } from './models';
 import type { Bot } from './bots';
 import type { VaultCardEntry, VaultLoginEntry } from './vault-entries';
 import type { Artifact } from './artifact-entries';
+import type { Configuration } from './configuration';
 import type { Preferences } from './preferences';
 export type TurnStatus = 'queued' | 'running' | 'succeeded' | 'waiting' | 'failed' | 'cancelled';
 export type { Artifact, ArtifactEntry, ArtifactVersion } from './artifact-entries';
@@ -225,17 +226,7 @@ export interface AppSetupStatus {
     error?: string;
   }>;
 }
-export interface Configuration {
-  provider: string;
-  model: string;
-  llmReady: boolean;
-  modelReconnect: boolean;
-  modelChecking?: boolean;
-  modelIssue?: ModelIssue;
-  modelAlternative?: ModelSelection & { label: string };
-  integrationsReady: boolean;
-  conversationResetEnabled: boolean;
-}
+export type { Configuration } from './configuration';
 export interface AppState {
   eventRevision?: string;
   chatRecovery?: { turnId: string };
