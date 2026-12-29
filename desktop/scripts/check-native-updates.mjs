@@ -16,7 +16,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
-import { transformWithEsbuild } from 'vite';
+import { build } from 'esbuild';
 import { withAppleSigning } from '../../.github/scripts/with-apple-signing.mjs';
 import { macInstallerRunning } from '../main/updates.mjs';
 import { copyAppSource } from './engine-dependencies.mjs';
@@ -42,11 +42,13 @@ async function packageFixtures(planPath) {
     const folder = join(dirname(planPath), `source-${fixture.name}-${fixture.version}`);
     const directory = join(folder, 'main');
     await copyAppSource(repository, folder);
-    const identityPath = join(repository, 'src/providers/composio/identity.ts');
-    await writeFile(
-      join(directory, 'identity.mjs'),
-      (await transformWithEsbuild(await readFile(identityPath, 'utf8'), identityPath)).code,
-    );
+    await build({
+      entryPoints: [join(repository, 'src/providers/composio/identity.ts')],
+      outfile: join(directory, 'identity.mjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+    });
     await writeFile(
       join(folder, 'package.json'),
       JSON.stringify({

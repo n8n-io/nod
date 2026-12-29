@@ -297,6 +297,23 @@ A sign-in link expires after 10 minutes. The diagnostic report then records the 
 
 If you cancel in the app, or the app refuses access, the connection service marks the sign-in as failed. While Nod waits for the sign-in, it sees this within a few seconds, ends the sign-in and records it as cancelled. You can connect again at once.
 
+### Nod's saved app identity is missing or damaged
+
+Nod signs each request to the connection service with a private key that only your installation has. This app identity is in the `integration-identity` folder of your profile or server data folder, encrypted with the Vault key. If it's gone or can't be read, Nod starts and the chat works, but the apps that use the connection service don't:
+
+- **Apps** shows the reason at the top and lists these apps as disconnected.
+- Scheduled work that needs one of these apps fails with that reason.
+- If you approve an action in one of these apps, the action doesn't run. The approval expires with that reason, and connecting the app again doesn't run it later.
+
+Notion, Linear and the other [custom apps](/connect/community-apps/) connect directly, so they keep working. Nod doesn't replace the identity by itself.
+
+- **If you can bring the folder back**, for example from a backup of your profile, turn Nod off, restore the folder and start Nod. Your apps are connected again.
+- **Otherwise**, select **Reconnect** or **Connect** on an app in **Apps**. Nod then makes a new identity and keeps the old files in the same folder, with `.damaged-` and the time in their names. Connect your other apps again too: the new identity can't use the connections of the old one. To withdraw an old connection, revoke Nod's access in that app's own settings.
+
+If only the permissions of the folder or its files changed, Nod makes them private again and keeps the identity. Nod doesn't follow a link or change files of another user. The reason then names the `integration-identity` folder. Restore that folder with the user that runs Nod as its owner, or rename it and connect your apps again.
+
+If your key store is only locked, or refuses access, Nod never replaces the identity. The desktop app needs the key before it starts, so unlock the key store and open Nod again. A server you run from source stops at startup with the key store's reason if it has a saved model connection or channel. Unlock the key store and start the server again.
+
 ### An app tool or file upload fails with HTTP 403
 
 If an app tool or file upload error shows `HTTP 403` and a UTC time, [report a bug with a diagnostic report](/deploy/troubleshooting/#report-a-bug-with-a-diagnostic-report). Include that time and any Cloudflare Ray ID in your feedback text. The displayed `0x` is a formatting prefix; support removes it before searching Cloudflare.

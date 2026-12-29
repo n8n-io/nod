@@ -522,6 +522,8 @@ function lazyComposio(
     ownsConnectionUrl: (url) =>
       loaded?.provider.ownsConnectionUrl?.(url) ?? proxyOptions.browser?.owns(url) ?? false,
     connectionBackoff: () => loaded?.provider.connectionBackoff?.(),
+    unavailable: () => load().then(({ provider }) => provider.unavailable!()),
+    renew: () => load().then(({ provider }) => provider.renew!()),
     listServices: () => load().then(({ provider }) => provider.listServices!()),
     webhooksConfigured: false,
     supportsSubscriptions: [],
@@ -560,7 +562,10 @@ function lazyComposio(
       loaded ? loaded.provider.matchesSubscription(service, trigger) : false,
   };
   return {
-    initialize: () => load().then(({ proxy }) => proxy.initialize()),
+    initialize: () =>
+      load().then(({ proxy }) =>
+        proxy.initialize().catch((error: unknown) => logFailure('app_identity_unavailable', error)),
+      ),
     provider,
   };
 }
@@ -3257,7 +3262,7 @@ async function initializeApplication(
                 new ScheduledEmailError(
                   safeIntegrationFailure(cause, 2_000),
                   emailNotSent(cause),
-                  Boolean(transientAppFailure(cause)),
+                  transientAppFailure(cause) ? 'later' : 'correct',
                 );
               const fenceToken = runningTurnFence(turn.turnId);
               if (!emailNotSent(error) || !transientAppFailure(error) || fenceToken === undefined)
@@ -3408,7 +3413,15 @@ async function initializeApplication(
             },
           });
         }
-        await integrations.assertOffered(ownerId, action, options.signal);
+        await integrations
+          .assertOffered(ownerId, action, options.signal)
+          .catch((error: Error & { notRun?: boolean }) => {
+            if (!scheduled || !error.notRun) throw error;
+            const reason = safeIntegrationFailure(error, 2_000);
+            throw sendsEmail(action)
+              ? new ScheduledEmailError(reason, true, 'owner')
+              : new ScheduledAppReadError(reason);
+          });
         const prepare = async () => {
           if (hasWorkspaceFiles(args)) {
             const ref = options.signal

@@ -19,7 +19,17 @@ import pg from 'pg';
 import { createKeychainKeyStore } from '../src/providers/keychain/key-store.ts';
 import { createFilesystemKeyStore } from '../src/providers/filesystem/key-store.ts';
 import { openCredential, sealCredential } from '../src/server/vault.ts';
-import { chmod, lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProductAnalytics } from '../src/ports/analytics.ts';
@@ -3774,6 +3784,19 @@ describe('keychain', () => {
 });
 
 describe('filesystem Vault key', { skip: process.platform === 'win32' }, () => {
+  test('a file error keeps its code and hides the path', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'nod-vault-key-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, 'vault'), { mode: 0o700 });
+    await symlink(join(root, 'elsewhere'), join(root, 'vault', 'master-key'));
+    const store = createFilesystemKeyStore({ dataRoot: root, canCreate: async () => true });
+    await assert.rejects(store.getKey(), (error: Error) => {
+      assert.match(error.message, /Vault key.*ELOOP/);
+      assert.ok(!error.message.includes(root));
+      return true;
+    });
+  });
+
   test('concurrent instances publish one private key and decrypt after restart', async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'nod-vault-key-'));
     t.after(() => rm(root, { recursive: true, force: true }));

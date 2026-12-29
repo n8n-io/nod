@@ -4896,7 +4896,11 @@ test('delegated tool failure limits do not stop the parent or carry into another
 const finishedAnotherWay = /^Nod says it finished another way after this failed: /;
 
 test('a scheduled run fails when its email was not sent, keeps the message it wrote, and succeeds once that email is sent', async () => {
-  type Email = { to: string; body?: string; fails?: 'refused' | 'unclear' | 'rejected' };
+  type Email = {
+    to: string;
+    body?: string;
+    fails?: 'refused' | 'unclear' | 'rejected' | 'blocked';
+  };
   const report = (
     emails: Email[],
     after:
@@ -4959,7 +4963,7 @@ test('a scheduled run fails when its email was not sent, keeps the message it wr
             throw new ScheduledEmailError(
               `Synthetic ${fails}.`,
               fails !== 'unclear',
-              fails !== 'rejected',
+              fails === 'rejected' ? 'correct' : fails === 'blocked' ? 'owner' : 'later',
             );
           return { id: 'synthetic-email' };
         },
@@ -4972,6 +4976,7 @@ test('a scheduled run fails when its email was not sent, keeps the message it wr
     [[{ to: ana, fails: 'refused' }], /^The email was not sent\. Synthetic refused\./],
     [[{ to: ana, fails: 'unclear' }], /^The email may have reached its recipient/],
     [[{ to: ana, fails: 'rejected' }], /^The email was not sent\. Synthetic rejected\./],
+    [[{ to: ana, fails: 'blocked' }], /^The email was not sent\. Synthetic blocked\./],
     [[{ to: ana, fails: 'refused' }, { to: ben }], /Synthetic refused/],
     [[{ to: ana, fails: 'rejected' }, { to: ben }], /Synthetic rejected/],
     [
@@ -4994,6 +4999,7 @@ test('a scheduled run fails when its email was not sent, keeps the message it wr
     assert.match(lost.result.error ?? '', cause);
     assert.deepEqual(lost.replies, ['Synthetic brief.']);
     assert.equal(/Do not send it again\./.test(lost.errors[0]!), cause.source.includes('may have'));
+    assert.equal(/tried again/.test(lost.errors[0]!), cause.source.includes('refused'));
   }
   for (const run of [
     await report([{ to: ana }]),
@@ -6160,7 +6166,7 @@ test('NO_REPLY never reaches the owner and never turns a failed scheduled run in
     {
       integration: async (_action, _args, _signal, admit) => {
         await admit?.(false, false);
-        throw new ScheduledEmailError('Synthetic refused.', true, false);
+        throw new ScheduledEmailError('Synthetic refused.', true, 'correct');
       },
     },
   );

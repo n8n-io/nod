@@ -296,6 +296,11 @@ const fallbackTools = new Set([
   'source_check',
   'web_search',
 ]);
+const emailRemedies = {
+  correct: 'Correct the call before you send it again.',
+  later: 'Nod already waited and tried again, so do not send it again now.',
+  owner: 'The owner has to fix this first, so do not send it again in this run.',
+};
 const reportingTools = new Set(['ask_user', 'send_message', 'share_file']);
 const reportingTaskActions = new Set(['finish', 'list', 'stop', 'update']);
 const limitActions = new Set(['usage_get', 'limits_update']);
@@ -1160,7 +1165,7 @@ export function createAgentRuntime(dependencies: {
             actedOutside = false;
             scheduleCompleted = false;
             throw new Error(
-              `${failure}\n${error.unsent ? (error.outage ? 'Nod already waited and tried again, so do not send it again now.' : 'Correct the call before you send it again.') : 'Do not send it again.'} Unless this email is sent in this run, Nod marks the run failed and tells the owner why. Tell the owner what you prepared, and do not say the email was sent. If another tool then does what the schedule asks for, use send_message with intent "final" and scheduleCompleted true.`,
+              `${failure}\n${error.unsent ? emailRemedies[error.remedy] : 'Do not send it again.'} Unless this email is sent in this run, Nod marks the run failed and tells the owner why. Tell the owner what you prepared, and do not say the email was sent. If another tool then does what the schedule asks for, use send_message with intent "final" and scheduleCompleted true.`,
             );
           }
           if (

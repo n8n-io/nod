@@ -227,6 +227,7 @@ export const approvalCases = inParts(
     const readOnlySeenSchemas: Array<{ action: string; schema: Record<string, unknown> }> = [];
     let appOutage = false;
     let connectionWait: IntegrationBackoff | undefined;
+    let identityFailure: Error | undefined;
     let appRefusal: { status?: number; code?: string; reason?: string; draft?: string } | undefined;
     let scheduledReadRetryDelay = () => 150;
     let appSessions = 0;
@@ -774,6 +775,10 @@ export const approvalCases = inParts(
         integrations: {
           ...integrationFixture.provider,
           connectionBackoff: () => connectionWait,
+          get configurationId() {
+            return identityFailure && 'unavailable';
+          },
+          unavailable: async () => identityFailure,
           createSession: async (...args) => {
             appSessions++;
             const session = await integrationFixture.provider.createSession(...args);
@@ -2629,6 +2634,107 @@ export const approvalCases = inParts(
             dialogOpen = false;
           }
           assert.equal(browserActs.filter((act) => act.action === 'accept_dialog').length, 1);
+        },
+      );
+
+      await inPart(
+        'a lost app identity fails scheduled and background app work with its reason and asks nothing',
+        async () => {
+          const schedule = await reminder({ prompt: 'Synthetic identity parent' });
+          identityFailure = new Error('Synthetic missing app identity.');
+          let checks = 0;
+          sendReview = () => {
+            checks++;
+            return { run: false };
+          };
+          try {
+            for (const source of ['schedule', 'event'] as const) {
+              const parent =
+                source === 'event'
+                  ? await enqueueTurn('Synthetic identity parent', { source, background: true })
+                  : (
+                      await request('POST', `/api/schedules/${schedule.id}/run`, {
+                        requestId: randomUUID(),
+                        expectedRevision: 0,
+                      })
+                    ).json().turnId;
+              await waitFor(parent, 'succeeded');
+              for (const [action, args, error] of [
+                ['GMAIL_GET_DRAFT', { draft_id: 'synthetic-draft' }, /^[^.]*apps are unavailable/],
+                [
+                  'GMAIL_SEND_EMAIL',
+                  {
+                    recipient_email: `${randomUUID()}@example.test`,
+                    subject: 'Synthetic identity summary',
+                    body: 'Synthetic identity body.',
+                  },
+                  source === 'schedule'
+                    ? /^The email was not sent\. [^.]*apps are unavailable/
+                    : /^[^.]*apps are unavailable/,
+                ],
+              ] as const) {
+                const before = appSessions;
+                const prompt = `Synthetic lost identity ${randomUUID()}`;
+                plans.set(prompt, { tool: 'apps', action, args });
+                const turn = await enqueueTurn(prompt, {
+                  source: 'task',
+                  parentTurnId: parent,
+                  background: true,
+                });
+                await waitFor(turn, 'failed');
+                const saved = (await pool.query('SELECT error FROM turns WHERE id=$1', [turn]))
+                  .rows[0];
+                assert.match(saved.error, error);
+                assert.match(saved.error, /Synthetic missing app identity/);
+                assert.equal(appSessions, before);
+                assert.deepEqual(await approvalsFor(turn), []);
+              }
+            }
+            assert.equal(checks, 0);
+          } finally {
+            sendReview = undefined;
+            identityFailure = undefined;
+            await request('DELETE', `/api/schedules/${schedule.id}`);
+          }
+        },
+      );
+
+      await inPart(
+        'an approval confirmed while the app identity is missing expires with that reason and never runs later',
+        async () => {
+          const sends = () => executedApps.filter((action) => action === 'GMAIL_SEND_EMAIL').length;
+          const before = sends();
+          const turn = await propose(
+            'GMAIL_SEND_EMAIL',
+            {
+              recipient_email: 'collector@example.test',
+              subject: 'Synthetic identity approval',
+              body: 'Synthetic identity body.',
+            },
+            'apps',
+          );
+          const [card] = await approvalsFor(turn);
+          assert.equal(card.status, 'pending');
+          const confirm = () =>
+            request('POST', '/api/messages', {
+              text: 'Yes',
+              replyToMessageId: card.confirmation_message_id,
+              clientMessageId: randomUUID(),
+            });
+          identityFailure = new Error('Synthetic missing app identity.');
+          try {
+            assert.equal((await request('GET', '/api/apps')).statusCode, 200);
+            await waitFor((await confirm()).json().turnId, 'succeeded');
+          } finally {
+            identityFailure = undefined;
+          }
+          const [settled] = await approvalsFor(turn);
+          assert.equal(settled.status, 'expired');
+          assert.match(settled.result.error, /Synthetic missing app identity/);
+          const again = await confirm();
+          if (again.statusCode === 200) await waitFor(again.json().turnId, 'succeeded');
+          assert.equal((await approvalsFor(turn))[0].status, 'expired');
+          assert.equal(sends(), before);
         },
       );
 

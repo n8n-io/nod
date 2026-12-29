@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
-import { transformWithEsbuild } from 'vite';
+import { build } from 'esbuild';
 import { failedWindowsInstall, windowsInstallCommand } from '../main/windows-update.mjs';
 import {
   protectWindowsProfile,
@@ -183,18 +183,21 @@ try {
     'The desktop single-instance guard is missing.',
   );
   const singleInstanceGuard = mainSource.slice(guardStart, guardEnd);
-  const vaultPath = join(repository, 'src/server/vault-crypto.ts');
-  await writeFile(
-    join(main, 'vault-crypto.mjs'),
-    (await transformWithEsbuild(await readFile(vaultPath, 'utf8'), vaultPath)).code,
-  );
   const identityPath = join(repository, 'src/providers/composio/identity.ts');
-  const identitySource = await readFile(identityPath, 'utf8');
-  receipt.identityModuleHash = createHash('sha256').update(identitySource).digest('hex');
-  await writeFile(
-    join(main, 'identity.mjs'),
-    (await transformWithEsbuild(identitySource, identityPath)).code,
-  );
+  receipt.identityModuleHash = createHash('sha256')
+    .update(await readFile(identityPath))
+    .digest('hex');
+  await build({
+    entryPoints: {
+      identity: identityPath,
+      'vault-crypto': join(repository, 'src/server/vault-crypto.ts'),
+    },
+    outdir: main,
+    outExtension: { '.js': '.mjs' },
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+  });
   await writeFile(
     join(main, 'main.mjs'),
     `import assert from 'node:assert/strict';

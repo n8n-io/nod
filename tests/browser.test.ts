@@ -11622,11 +11622,12 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const url = 'https://example.test/sign-in';
       const hash = await setupLinkHash(url);
       const attempt = 'A'.repeat(43);
-      let connected = false, statusReads = 0, failure;
+      let connected = false, statusReads = 0, failure, unavailable;
       const requests = [], captured = [], restarts = [];
       const app = { slug: 'gmail', name: privateName, status: 'disconnected', triggersEnabled: false, direct: true };
       globalThis.fetch = async (path, options = {}) => {
         requests.push([path, options.method ?? 'GET']);
+        if (path === '/api/apps' && unavailable) return Response.json(['first', 'second'].map(connectionId => ({ ...app, direct: false, connectionId, unavailable })));
         if (path === '/api/apps') return Response.json(connected ? [{ ...app, status: 'connected', connectionId: 'private-connection' }] : []);
         if (path === '/api/apps/catalog') return Response.json([app]);
         if (path === '/api/apps/gmail/connect') {
@@ -11712,6 +11713,16 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await settle(() => document.querySelector('[data-connect-service="gmail"]'));
         await act(async () => document.querySelector('[data-connect-service="gmail"]').click());
         await settle(() => document.body.textContent.includes(failure));
+        await act(async () => root.render(null));
+        pageDataCache.clear();
+        unavailable = 'Synthetic missing identity.';
+        await act(async () => root.render(createElement(Apps, { key: 'missing-identity', onAsk() {} })));
+        const tab = name => [...document.querySelectorAll('[role="tab"]')].find(item => item.textContent.startsWith(name));
+        await settle(() => tab('All')?.getAttribute('aria-selected') === 'true');
+        assert.equal(document.body.textContent.split(unavailable).length, 2);
+        await act(async () => tab('Connected').click());
+        await settle(() => tab('Connected').getAttribute('aria-selected') === 'true');
+        assert.equal(document.body.textContent.split(unavailable).length, 2);
       } finally { await act(async () => root.unmount()); dom.window.close(); }
     `,
     });
