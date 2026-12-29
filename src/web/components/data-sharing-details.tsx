@@ -28,15 +28,15 @@ export function DataSharingDetails({
   id,
   usage,
   traces,
-  finalFocus,
+  opener,
 }: {
   id: string;
   usage?: boolean;
   traces?: boolean;
-  finalFocus: RefObject<HTMLButtonElement | null>;
+  opener: RefObject<HTMLButtonElement | null>;
 }) {
   return (
-    <DialogContent id={id} className="data-sharing" finalFocus={finalFocus}>
+    <DialogContent id={id} className="data-sharing" opener={opener}>
       <DialogTitle>How Nod uses your data</DialogTitle>
       <DialogDescription>
         These switches control usage data and conversation traces. Connected services receive the

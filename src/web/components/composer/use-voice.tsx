@@ -30,17 +30,19 @@ export function useVoice(
   const [starting, setStarting] = useState(false);
   const live = useRef<Recorder>(undefined);
   const attempt = useRef(0);
+  const launched = useRef(false);
   const loading = useRef<Promise<Recorder>>(undefined);
   const arrived = useRef<(recorder: Recorder) => void>(undefined);
   const change = useCallback((recorder: Recorder) => {
     live.current = recorder;
     setState(recorder);
+    if (launched.current) setStarting(false);
   }, []);
   const ready = useCallback(() => arrived.current?.(live.current!), []);
   function load() {
     return (loading.current ??= new Promise<Recorder>((resolve, reject) => {
       arrived.current = resolve;
-      import('./voice-recorder').then(setVoice, reject);
+      import('./voice-recorder').then(setVoice).catch(reject);
     }).catch((cause) => {
       loading.current = undefined;
       throw cause;
@@ -61,9 +63,8 @@ export function useVoice(
       try {
         const loaded = await load();
         if (current !== attempt.current) return;
-        const started = loaded.start();
-        setStarting(false);
-        await started;
+        launched.current = true;
+        await loaded.start();
       } catch (cause) {
         if (current !== attempt.current) return;
         setStarting(false);

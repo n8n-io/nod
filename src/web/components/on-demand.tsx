@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { errorMessage } from '../lib/api';
+import { errorMessage, partFailed } from '../lib/api';
 import { Button } from '../ui/button';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '../ui/dialog';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
+import { ReloadNod } from './reload-nod';
 
 type Load<Module> = () => Promise<Module>;
 
@@ -28,7 +29,7 @@ export function OnDemand<Module>({
   const [wanted, setWanted] = useState(open);
   if (open && !wanted) setWanted(true);
   const [slow, setSlow] = useState(false);
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState<{ cause: unknown }>();
   const dismissed = useRef(false);
   const ready = useRef(!!module);
   useEffect(() => {
@@ -41,7 +42,8 @@ export function OnDemand<Module>({
         if (active) setModule(loaded);
       },
       (cause) => {
-        if (active) setFailure(`This part of Nod could not load. ${errorMessage(cause)}`);
+        partFailed(load, cause);
+        if (active) setFailure({ cause });
       },
     );
     return () => {
@@ -56,15 +58,19 @@ export function OnDemand<Module>({
   }, [module]);
   if (module) return wanted && children(module);
   if (!open) return null;
-  const retry = (
-    <Button type="button" variant="secondary" onClick={() => setFailure('')}>
-      Try again
-    </Button>
+  const reason = failure && `This part of Nod could not load. ${errorMessage(failure.cause)}`;
+  const retry = failure && (
+    <>
+      <Button type="button" variant="secondary" onClick={() => setFailure(undefined)}>
+        Try again
+      </Button>
+      <ReloadNod cause={failure.cause} />
+    </>
   );
   if (!onDismiss)
     return failure ? (
       <Notice>
-        {failure} {retry}
+        {reason} {retry}
       </Notice>
     ) : (
       <Loading />
@@ -85,7 +91,7 @@ export function OnDemand<Module>({
         </DialogTitle>
         {failure ? (
           <>
-            <Notice>{failure}</Notice>
+            <Notice>{reason}</Notice>
             <DialogActions>{retry}</DialogActions>
           </>
         ) : (

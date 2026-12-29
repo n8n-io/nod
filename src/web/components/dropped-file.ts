@@ -10,13 +10,13 @@ export function reuseDroppedFile(data: string) {
   } catch {
     return;
   }
-  void import('./attachment-files').then(
-    ({ reuseFile }) => reuseFile(item, 'composer'),
-    (cause: unknown) =>
+  void import('./attachment-files')
+    .then(({ reuseFile }) => reuseFile(item, 'composer'))
+    .catch((cause: unknown) =>
       window.dispatchEvent(
         new CustomEvent('nod:file-notice', {
           detail: `Could not add ${item.name}. ${errorMessage(cause)}`,
         }),
       ),
-  );
+    );
 }

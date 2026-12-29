@@ -203,7 +203,7 @@ function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown
               if (!busy) setOpen(next);
             }}
           >
-            <DialogContent id={id} className="usage-limit-dialog" finalFocus={trigger}>
+            <DialogContent id={id} className="usage-limit-dialog" opener={trigger}>
               <UsageLimitForm
                 limit={limit}
                 busy={busy}

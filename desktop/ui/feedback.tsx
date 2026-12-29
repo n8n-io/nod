@@ -38,6 +38,7 @@ export function StartupFeedback({
   const pending = useRef(false);
   const active = useRef(true);
   const dialog = useRef<HTMLDialogElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const dismiss = useRef(() => {});
   const pressedOutside = useRef(false);
@@ -122,6 +123,11 @@ export function StartupFeedback({
       element.close();
     };
   }, []);
+  const focused = document.activeElement;
+  useLayoutEffect(() => {
+    if (focused?.isConnected === false && !dialog.current!.contains(document.activeElement))
+      content.current!.focus();
+  });
 
   return (
     <dialog
@@ -136,7 +142,7 @@ export function StartupFeedback({
         if (pressedOutside.current && event.target === event.currentTarget) close();
       }}
     >
-      <div className="startup-feedback dialog-content" aria-busy={busy}>
+      <div ref={content} className="startup-feedback dialog-content" tabIndex={-1} aria-busy={busy}>
         <h2 id="startup-feedback-title">Report a bug</h2>
         <p>You can review the report before sending it, even if chat isn’t responding.</p>
         {context && (

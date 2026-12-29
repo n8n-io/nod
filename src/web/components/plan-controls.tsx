@@ -286,7 +286,7 @@ export function ScheduleEditor({
                 bare
                 className="schedule-editor-dialog"
                 aria-busy={change.busy}
-                finalFocus={trigger}
+                opener={trigger}
               >
                 <DialogTitle>Edit schedule</DialogTitle>
                 <ScheduleEditorForm

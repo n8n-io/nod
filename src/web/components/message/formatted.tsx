@@ -16,10 +16,9 @@ let parser: Parser | undefined;
 let loading: Promise<Parser | { failure: unknown }> | undefined;
 
 function loadParser() {
-  return (loading ??= import('../../lib/markdown-parser').then(
-    (loaded) => (parser = loaded),
-    (failure: unknown) => ({ failure }),
-  ));
+  return (loading ??= import('../../lib/markdown-parser')
+    .then((loaded) => (parser = loaded))
+    .catch((failure: unknown) => ({ failure })));
 }
 
 function readQuickly(text: string): Reading | undefined {

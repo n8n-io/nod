@@ -88,22 +88,23 @@ export function Toaster<Data extends object>({
             {(items) => items.map(children)}
           </loaded.Toaster>
         ) : (
-          <div
-            className={className}
-            tabIndex={-1}
-            role="region"
-            aria-live="polite"
-            aria-atomic={false}
-            aria-relevant="additions text"
-            aria-label="Notifications"
-          >
+          <>
+            <div
+              className={className}
+              tabIndex={-1}
+              role="region"
+              aria-live="polite"
+              aria-atomic={false}
+              aria-relevant="additions text"
+              aria-label="Notifications"
+            />
             {failed &&
               waiting.map((item, index) => (
                 <PopupFailure key={index} onDismiss={toaster.close}>
                   {item.description}
                 </PopupFailure>
               ))}
-          </div>
+          </>
         )}
       </div>,
       document.body,

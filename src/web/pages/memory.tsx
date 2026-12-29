@@ -707,9 +707,6 @@ export function Memory({
   const reviewNote = queue[0];
   const notesScreen = !browsing ? (
     <>
-      <h2 id={headingId} tabIndex={-1} className="settings-page-title">
-        Memory
-      </h2>
       {settingError && <Notice>{settingError}</Notice>}
       {view && (
         <>
@@ -880,7 +877,7 @@ export function Memory({
   return (
     <BackLabel.Provider value={skillsSection ? 'Skills' : listTitle}>
       <div className="memory-panel" ref={panelRef} data-analytics-private>
-        {!view && !skillsSection && (
+        {!skillsSection && (!view || !browsing) && (
           <h2 id={headingId} tabIndex={-1} className="settings-page-title">
             Memory
           </h2>

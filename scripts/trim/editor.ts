@@ -27,6 +27,11 @@ const parts: Record<string, number> = {
   underline: 3,
 };
 
+export const editorParts = Object.keys(parts).map((name) => ({
+  name: `@tiptap/extension-${name}`,
+  version,
+}));
+
 export function trimEditor(): Plugin {
   return {
     name: 'nod-trim-editor',

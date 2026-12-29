@@ -78,17 +78,16 @@ export function ArtifactWorkspace({
   useEffect(() => {
     if (!opening) return;
     let active = true;
-    void import('./artifact-viewer').then(
-      (module) => {
+    void import('./artifact-viewer')
+      .then((module) => {
         if (!active) return;
         if (openedFrom.current === document.activeElement)
           (openedFrom.current as HTMLElement | null)?.blur();
         setViewer(module);
-      },
-      (cause) => {
+      })
+      .catch((cause) => {
         if (active) setFailure(`Nod could not load the file preview. ${errorMessage(cause)}`);
-      },
-    );
+      });
     return () => {
       active = false;
     };
@@ -130,15 +129,15 @@ export function ArtifactWorkspace({
           if (!file) return;
           const capture = analyticsForCurrentSession();
           const location = link.closest('.artifact-drawer') ? 'drawer' : 'message';
-          void import('../lib/attachment-kind').then(
-            ({ attachmentKind }) =>
+          void import('../lib/attachment-kind')
+            .then(({ attachmentKind }) =>
               capture('artifact_action', {
                 kind: attachmentKind(file.mimeType ?? '', file.name) ?? 'file',
                 location,
                 action: 'download_requested',
               }),
-            () => {},
-          );
+            )
+            .catch(() => {});
         }}
       >
         {children}

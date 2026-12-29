@@ -19,7 +19,7 @@ function words(parent: Root | Element): string {
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-export function quickPlainText(source: string) {
+function quickPlainText(source: string) {
   const tree = readMarkdown(source);
   return tree && oneLine(words(tree));
 }

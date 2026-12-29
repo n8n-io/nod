@@ -5,7 +5,6 @@ import { analyticsForCurrentSession } from '../../lib/analytics';
 import { api, ApiError, apiResponse, errorMessage, responseError } from '../../lib/api';
 import { recordingSource } from '../../lib/recording';
 import type { ChatContext, SendOptions, SendResult } from './context';
-import { confirmReplyTarget } from './history';
 
 function verificationFailure(
   status: SubmitMessageResponse['verificationStatus'],
@@ -17,6 +16,31 @@ function verificationFailure(
     return 'The result could not be confirmed. Check the payment before trying again.';
   return 'The security code could not be confirmed. Check the payment request and try again.';
 }
+export function confirmReplyTarget(context: ChatContext, id: string, epoch: number) {
+  const { threadId, replyTo, focusTarget, optimistic, targetValidation } = context;
+  if (context.threadRef.current !== threadId || context.hiddenHistory.current.epoch !== epoch)
+    return;
+  if (targetValidation.current.confirmedTargetIds.has(id)) return;
+  const confirmedTargetIds = new Set(targetValidation.current.confirmedTargetIds);
+  confirmedTargetIds.add(id);
+  const active = new Set([
+    replyTo?.id,
+    context.taskReply.current,
+    context.retry.current?.replyId,
+    focusTarget?.id,
+    ...optimistic
+      .filter((item) => item.threadId === threadId)
+      .map((item) => item.message.replyToMessageId),
+    ...context.activeReplySends.current.keys(),
+  ]);
+  for (const candidate of confirmedTargetIds) {
+    if (confirmedTargetIds.size <= 150) break;
+    if (!active.has(candidate)) confirmedTargetIds.delete(candidate);
+  }
+  targetValidation.current = { ...targetValidation.current, confirmedTargetIds };
+  context.setConfirmedReplyTargets({ threadId, epoch, ids: confirmedTargetIds });
+}
+
 export async function sendMessage(
   context: ChatContext,
   value: string,

@@ -29,7 +29,7 @@ import { Tooltip } from '../ui/tooltip';
 import type { ModelTarget } from './model-picker';
 import { ModelProviderLogo, connectionName, listsPrices, tokenPrice } from './model-provider';
 
-export function workPrice(usage: WorkUsage | undefined, model: ModelChoice | undefined) {
+function workPrice(usage: WorkUsage | undefined, model: ModelChoice | undefined) {
   const spent = usage ? usage.agentUsd + usage.otherUsd : 0;
   if (!usage || spent <= 0 || !model) return null;
   if (canReuseWorkCost(usage, model.id, model.pricing)) return money(spent);

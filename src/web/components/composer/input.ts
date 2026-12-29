@@ -1,15 +1,3 @@
-const touchKeyboardQuery = '(hover: none) and (pointer: coarse)';
-
-export function touchKeyboard() {
-  return typeof window !== 'undefined' && window.matchMedia?.(touchKeyboardQuery).matches === true;
-}
-
-export function subscribeTouchKeyboard(change: () => void) {
-  const query = typeof window === 'undefined' ? undefined : window.matchMedia?.(touchKeyboardQuery);
-  query?.addEventListener('change', change);
-  return () => query?.removeEventListener('change', change);
-}
-
 export function clipboardFiles(clipboard: DataTransfer): File[] {
   const files = Array.from(clipboard.files ?? []);
   if (files.length) return files;
@@ -31,7 +19,7 @@ export interface FormattingControls {
 
 const mac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 
-export function primaryKey(event: KeyboardEvent) {
+function primaryKey(event: KeyboardEvent) {
   return mac() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 

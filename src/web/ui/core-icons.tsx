@@ -45,7 +45,7 @@ export function nodIcon(path: string): IconComponent {
   });
 }
 
-export function nodFillIcon(path: string): IconComponent {
+function nodFillIcon(path: string): IconComponent {
   return svgIcon({ d: path, viewBox: '0 0 16 16', fill: 'currentColor' });
 }
 

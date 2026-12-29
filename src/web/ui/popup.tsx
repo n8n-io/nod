@@ -15,6 +15,7 @@ import {
   type TouchEvent,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { errorMessage, isMissingFile } from '../lib/api';
 import { onDemand } from './on-demand';
 import { isHandler, mergeProps, mergeRefs, renderControl, type Props } from './props';
 import './popup.css';
@@ -182,7 +183,8 @@ class Hold {
       (name === 'onClick' && !detail)
     )
       this.events = this.events.filter(([held]) => hoverEvents.includes(held));
-    this.events.push([
+    const click = this.events.findIndex(([held]) => name === 'onFocus' && held === 'onClick');
+    this.events.splice(click < 0 ? this.events.length : click, 0, [
       name,
       Object.create(event, { currentTarget: { value: event.currentTarget } }) as SyntheticEvent,
     ]);
@@ -310,10 +312,23 @@ function Opened({ shell, children, ...portal }: { shell: Shell; children?: unkno
   );
 }
 
-export function PopupFailure({ onDismiss, children }: { onDismiss(): void; children: ReactNode }) {
+export function PopupFailure({
+  cause,
+  onDismiss,
+  children,
+}: {
+  cause?: Error;
+  onDismiss(): void;
+  children: ReactNode;
+}) {
   return (
     <div className="popup-failure" role="alert">
       <span>{children}</span>
+      {isMissingFile(cause) && (
+        <button type="button" onClick={() => location.reload()}>
+          Reload Nod
+        </button>
+      )}
       <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onDismiss}>
         Dismiss
       </button>
@@ -446,8 +461,8 @@ export function popups<Kit extends object>(source: () => Promise<Kit>) {
       }, []);
       if (shell.failure)
         return createPortal(
-          <PopupFailure onDismiss={() => shell.dismiss()}>
-            Nod could not open this. {shell.failure.message}
+          <PopupFailure cause={shell.failure} onDismiss={() => shell.dismiss()}>
+            Nod could not open this. {errorMessage(shell.failure)}
           </PopupFailure>,
           document.body,
         );

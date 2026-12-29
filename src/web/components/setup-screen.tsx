@@ -40,7 +40,7 @@ export function SetupScreen({
 }) {
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
-    panel.current?.focus();
+    if (!panel.current?.closest('[inert]')) panel.current?.focus();
   }, []);
   return (
     <main className="setup-progress" ref={panel} tabIndex={-1} aria-label={title}>

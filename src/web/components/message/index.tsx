@@ -42,10 +42,9 @@ const ScheduleActions = lazyPart('the schedule button', () =>
   import('./schedule-actions').then((m) => m.ScheduleActions),
 );
 const TelegramLink = lazy(() =>
-  import('../telegram-chat-link').then(
-    (m) => ({ default: m.TelegramLink }),
-    () => ({ default: ({ children }: { href: string; children: ReactNode }) => children }),
-  ),
+  import('../telegram-chat-link')
+    .then((m) => ({ default: m.TelegramLink }))
+    .catch(() => ({ default: ({ children }: { href: string; children: ReactNode }) => children })),
 );
 
 function CopyBlock({ children, table = false }: { children: React.ReactNode; table?: boolean }) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../lib/api';
-import { onDemand } from '../lib/module-hook';
+import { onDemand } from '../ui/on-demand';
 import { PrivateEntryContext } from './private-entry-context';
 import './private-entry.css';
 
@@ -74,7 +74,7 @@ export function PrivateEntryWorkspace({
           trigger.current = element;
           const id = ++serial.current;
           opening.current = true;
-          void panelPart.use(
+          void panelPart.run(
             async (module) => {
               if (id !== serial.current) return;
               opening.current = false;

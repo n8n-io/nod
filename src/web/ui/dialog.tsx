@@ -1,13 +1,22 @@
 import type { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog';
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { clsx as cn } from 'clsx';
-import type { ComponentProps } from 'react';
+import { useRef, type ComponentProps, type RefObject } from 'react';
 import { Button } from './button';
 import { XIcon } from './core-icons';
 import { popups } from './popup';
 import './dialog.css';
 
 const kit = popups(() => import('./dialog-kit'));
+let touched = false;
+for (const type of ['pointerdown', 'keydown'])
+  globalThis.window?.addEventListener(
+    type,
+    (event) => {
+      touched = (event as PointerEvent).pointerType === 'touch';
+    },
+    true,
+  );
 const trigger = {
   tag: 'button',
   idle: () => ({
@@ -49,16 +58,27 @@ export function DialogContent({
   children,
   closeButton = true,
   bare = false,
+  opener,
   ...props
 }: Omit<DialogPrimitive.Popup.Props, 'className'> & {
   className?: string;
   closeButton?: boolean;
   bare?: boolean;
+  opener?: RefObject<HTMLElement | null>;
 }) {
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <parts.Portal className="dialog-portal">
       <parts.Backdrop className="dialog-overlay" forceRender />
-      <parts.Popup {...props} className={cn('dialog-content', bare && 'dialog-bare', className)}>
+      <parts.Popup
+        {...(opener && {
+          ref: popup,
+          finalFocus: opener,
+          initialFocus: () => (touched ? popup.current : true),
+        })}
+        {...props}
+        className={cn('dialog-content', bare && 'dialog-bare', className)}
+      >
         {children}
         {closeButton && (
           <parts.Close

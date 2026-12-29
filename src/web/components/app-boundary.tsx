@@ -1,4 +1,4 @@
-import { Component, Suspense, createRef, type ReactNode } from 'react';
+import { Component, createRef, type ReactNode } from 'react';
 import { hideOpening } from './composer/opening';
 import { useSession } from '../hooks/use-session';
 import { desktopRendererReady } from '../lib/desktop-bridge';
@@ -9,9 +9,9 @@ import { FeedbackDialog } from './feedback-dialog';
 
 class AppBoundary extends Component<
   { children: ReactNode; ownerId: string | null },
-  { failed: boolean; feedbackOpen: boolean }
+  { failed: boolean; feedbackOpen?: boolean }
 > {
-  state = { failed: false, feedbackOpen: false };
+  state: { failed: boolean; feedbackOpen?: boolean } = { failed: false };
   feedbackTrigger = createRef<HTMLButtonElement>();
   static getDerivedStateFromError() {
     return { failed: true };
@@ -38,14 +38,14 @@ class AppBoundary extends Component<
               >
                 Report bug
               </Button>
-              <Suspense fallback={null}>
+              {this.state.feedbackOpen !== undefined && (
                 <FeedbackDialog
                   ownerId={this.props.ownerId}
                   open={this.state.feedbackOpen}
                   onOpenChange={(feedbackOpen) => this.setState({ feedbackOpen })}
                   returnFocus={() => this.feedbackTrigger.current}
                 />
-              </Suspense>
+              )}
             </>
           )}
         </main>

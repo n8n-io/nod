@@ -39,17 +39,16 @@ export function EditorFormatting({
     const load = () => {
       if (controls.open || loading || controls.failed || !selected()) return;
       loading = true;
-      void import('./editor-formatting').then(
-        (module) => {
+      void import('./editor-formatting')
+        .then((module) => {
           if (mounted) setMenu(() => module.FormattingMenu);
-        },
-        (cause) => {
+        })
+        .catch((cause) => {
           if (!mounted) return;
           cancel();
           controls.failed = true;
           setFailure(errorMessage(cause));
-        },
-      );
+        });
     };
     const select = () => {
       cancel();

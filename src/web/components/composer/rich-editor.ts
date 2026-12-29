@@ -9,8 +9,9 @@ import { Fragment, Slice } from '@tiptap/pm/model';
 import { AllSelection, Plugin, TextSelection, type EditorState } from '@tiptap/pm/state';
 import { plainNodes } from '../../lib/plain-draft';
 import { safeMessageLink } from '../../lib/safe-link';
+import { touchKeyboard } from '../../lib/touch-keyboard';
 import type { ChatEditor } from './editor';
-import { clipboardFiles, touchKeyboard } from './input';
+import { clipboardFiles } from './input';
 import { composerMarkdown, parseComposerMarkdown } from './markdown';
 
 function plainTextPasteSlice(editor: Editor, value: string) {
@@ -290,6 +291,10 @@ export function openRichEditor(chat: ChatEditor, opened: (editor: Editor) => voi
   });
   try {
     const { view } = editor;
+    const { input } = view as unknown as {
+      input: { lastFocus: number; lastClick?: ChatEditor['click'] };
+    };
+    if (chat.click) input.lastClick = chat.click;
     const nodes = (text: string) => Fragment.fromJSON(editor.schema, plainNodes(text));
     let { state } = view;
     let caret = [0, 0];
@@ -319,7 +324,7 @@ export function openRichEditor(chat: ChatEditor, opened: (editor: Editor) => voi
     opened(editor);
     if (focused) {
       dom.dispatchEvent(new Event('focus'));
-      (view as unknown as { input: { lastFocus: number } }).input.lastFocus = 0;
+      input.lastFocus = 0;
       view.focus();
     }
     for (const { at, before, composition, from, to, text, key, run } of changes.slice(typed)) {

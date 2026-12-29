@@ -229,6 +229,25 @@ export function post<T>(path: string, body: unknown = {}) {
   return api<T>(path, { method: 'POST', body: JSON.stringify(body) });
 }
 
+const missingFile = /dynamically imported module|module script failed|Unable to preload CSS/;
+
+const failedParts = new WeakSet<object>();
+const failedAgain = new WeakSet<Error>();
+
+export const isMissingFile = (error: unknown): error is Error =>
+  error instanceof Error && missingFile.test(error.message);
+
+export function partFailed(part: object, cause: unknown) {
+  if (!isMissingFile(cause)) return;
+  if (failedParts.has(part)) failedAgain.add(cause);
+  failedParts.add(part);
+}
+
 export function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Something went wrong. Try again.';
+  if (!(error instanceof Error)) return 'Something went wrong. Try again.';
+  if (!missingFile.test(error.message)) return error.message;
+  const advice = failedAgain.has(error)
+    ? 'Trying again did not work. Reload Nod. The text of your message is kept.'
+    : 'If Nod was updated, reload the page.';
+  return `${error.message.replace(/\.$/, '')}. ${advice}`;
 }

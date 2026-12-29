@@ -68,7 +68,9 @@ const DesktopToasts = lazyPart('the desktop notices', () =>
   import('./components/desktop-toasts').then((m) => m.DesktopToasts),
 );
 const SurveyCard = lazy(() =>
-  import('./components/survey-card').then((m) => ({ default: m.SurveyCard })),
+  import('./components/survey-card')
+    .then((m) => ({ default: m.SurveyCard }))
+    .catch(() => ({ default: () => null })),
 );
 
 function replayingOnboarding(path: string) {
@@ -157,11 +159,11 @@ function AuthenticatedApp({
     dismissFeedbackDiscovery();
     feedbackTrigger.current =
       document.activeElement !== document.body ? (document.activeElement as HTMLElement) : null;
-    const capture = import('./lib/feedback-capture').then(
-      ({ createFeedbackCapture }) =>
+    const capture = import('./lib/feedback-capture')
+      .then(({ createFeedbackCapture }) =>
         (draftCapture.current ??= createFeedbackCapture(session.user!.id)).capture(),
-      () => null,
-    );
+      )
+      .catch(() => null);
     feedbackCapture.current = capture;
     const screenshot = await capture;
     if (feedbackCapture.current !== capture) return;
@@ -471,21 +473,19 @@ function AuthenticatedApp({
         </>
       )}
       {(feedbackMounted || feedbackOpen) && (
-        <Suspense fallback={null}>
-          <FeedbackDialog
-            key={session.user!.id}
-            ownerId={session.user!.id}
-            screenshot={feedbackScreenshot}
-            onDraftCleared={() => draftCapture.current?.reset()}
-            open={feedbackOpen}
-            onOpenChange={setFeedbackOpen}
-            returnFocus={() =>
-              feedbackTrigger.current?.isConnected
-                ? feedbackTrigger.current
-                : document.getElementById('feedback-launcher')
-            }
-          />
-        </Suspense>
+        <FeedbackDialog
+          key={session.user!.id}
+          ownerId={session.user!.id}
+          screenshot={feedbackScreenshot}
+          onDraftCleared={() => draftCapture.current?.reset()}
+          open={feedbackOpen}
+          onOpenChange={setFeedbackOpen}
+          returnFocus={() =>
+            feedbackTrigger.current?.isConnected
+              ? feedbackTrigger.current
+              : document.getElementById('feedback-launcher')
+          }
+        />
       )}
     </>
   );

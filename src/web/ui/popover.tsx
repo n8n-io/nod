@@ -3,7 +3,6 @@ import { popups } from './popup';
 
 const kit = popups(() => import('./popover-kit'));
 
-export const loadPopover = kit.load;
 export const Popover = {
   ...kit.define({
     tag: 'button',

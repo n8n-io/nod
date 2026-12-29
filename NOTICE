@@ -20,6 +20,7 @@ are distributed under the MIT License. See public/logos/LICENSE-PHOSPHOR.txt.
 
 Smaller library builds
 The web build leaves unused parts out of mammoth, lop, shiki, lottie-web,
-@e965/xlsx (SheetJS), pdfjs-dist (PDF.js), posthog-js and emoji-picker-react.
+@e965/xlsx (SheetJS), pdfjs-dist (PDF.js), posthog-js, emoji-picker-react and
+the TipTap extensions.
 The changes are in scripts/trim. The build saves the license of each library as
 assets/trimmed-library-licenses-*.txt.

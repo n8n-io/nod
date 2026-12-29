@@ -32,7 +32,7 @@ export function DataSharing({
       <OnDemand load={loadDetails} open={open} onDismiss={() => setOpen(false)}>
         {({ DataSharingDetails }) => (
           <Dialog open={open} onOpenChange={setOpen}>
-            <DataSharingDetails id={id} usage={usage} traces={traces} finalFocus={trigger} />
+            <DataSharingDetails id={id} usage={usage} traces={traces} opener={trigger} />
           </Dialog>
         )}
       </OnDemand>

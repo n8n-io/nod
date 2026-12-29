@@ -140,13 +140,13 @@ export async function pass({ refresh }: ChatContext, message: Message) {
 }
 
 export async function connectionNotice(outcome: string, slug: string | null) {
-  const name = await import('../../../shared/integrations').then(
-    ({ integrationServices }) =>
+  const name = await import('../../../shared/integrations')
+    .then(({ integrationServices }) =>
       slug && Object.hasOwn(integrationServices, slug)
         ? integrationServices[slug as keyof typeof integrationServices].name
         : 'App',
-    () => 'App',
-  );
+    )
+    .catch(() => 'App');
   return {
     text:
       outcome === 'connected'

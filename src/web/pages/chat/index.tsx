@@ -66,7 +66,7 @@ import {
 import { formatDayLabel, isSameDay, useDateFormat } from '../../lib/day-format';
 import { openTask } from '../../lib/open-task';
 import { recordingSource } from '../../lib/recording';
-import { onDemand } from '../../lib/module-hook';
+import { onDemand } from '../../ui/on-demand';
 import type {
   ChatContext,
   ComposerReply,
@@ -81,6 +81,8 @@ import type {
 } from './context';
 import type { ImagePreview } from '../../components/attachment-images';
 import { hasUnreadHistory, unreadChatMessageIds } from './chat-unread';
+import * as rowActions from './row-actions';
+import { sendMessage } from './send';
 import './chat-layout.css';
 import './chat.css';
 
@@ -110,8 +112,7 @@ const TaskChip = lazy(() =>
   import('../../components/task-stack').then((m) => ({ default: m.TaskChip })),
 );
 
-type Actions = typeof import('./actions');
-const actions = onDemand<Actions>(() => import('./actions'));
+const past = onDemand(() => import('./history'));
 
 function scrollBehavior(): ScrollBehavior {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
@@ -1195,10 +1196,7 @@ export function Chat({
     if (!outcome) return;
     const slug = url.searchParams.get('service');
     if (outcome !== 'continued')
-      void actions.use(
-        (module) => module.connectionNotice(outcome, slug).then(setConnectionNotice),
-        (cause) => setError(errorMessage(cause)),
-      );
+      void rowActions.connectionNotice(outcome, slug).then(setConnectionNotice);
     url.searchParams.delete('connection');
     url.searchParams.delete('service');
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
@@ -1235,7 +1233,7 @@ export function Chat({
         setCanReturn(shown);
         const version = ++focusRequest.current;
         const { messageId, taskId } = detail;
-        void actions.use(
+        void past.run(
           (module) =>
             module.findMessage(
               chatContext(),
@@ -1394,42 +1392,13 @@ export function Chat({
       taskReply.current = null;
       setReplyTo(null);
     }
-    const waiting = {
-      threadId,
-      message: {
-        id: crypto.randomUUID(),
-        role: 'user' as const,
-        text: value,
-        displayText: options.displayText,
-        attachments,
-        turnId: null,
-        createdAt: new Date().toISOString(),
-      },
-    };
-    if (!options.recording && !state.verificationRequests?.length)
-      setOptimistic((current) => [...current, waiting]);
-    const arrived = () => setOptimistic((current) => current.filter((item) => item !== waiting));
     pendingSends.current++;
     setSending(true);
-    return actions
-      .use(
-        (module) => {
-          arrived();
-          return module.sendMessage(context, value, attachments, { ...options, reply, source });
-        },
-        (cause) => {
-          arrived();
-          const error = `Your message was not sent. ${errorMessage(cause)}`;
-          setError(error);
-          setReplyTo((current) => current ?? reply);
-          return { sent: false, restoreText: true, restoreRecording: true, error };
-        },
-      )
-      .finally(() => {
-        if (threadRef.current !== threadId || --pendingSends.current) return;
-        sendQueue.current = Promise.resolve(true);
-        setSending(false);
-      });
+    return sendMessage(context, value, attachments, { ...options, reply, source }).finally(() => {
+      if (threadRef.current !== threadId || --pendingSends.current) return;
+      sendQueue.current = Promise.resolve(true);
+      setSending(false);
+    });
   }
   useEffect(() => {
     if (!requestedMessage || !state.configuration.llmReady || welcoming) return;
@@ -1493,7 +1462,7 @@ export function Chat({
     const request = { epoch: historyEpoch, controller };
     historyReload.current = request;
     setLoadingHistory(true);
-    void actions.use(
+    void past.run(
       (module) => module.reloadHistory(chatContext(), request, oldest, state.messages[0]),
       (cause) => {
         if (historyReload.current !== request) return;
@@ -1521,7 +1490,7 @@ export function Chat({
     if (!unchecked.length) return;
     const controller = new AbortController();
     const focusVersion = focusRequest.current;
-    void actions.use(
+    void past.run(
       (module) =>
         module.checkReplyTargets(chatContext(), unchecked, focusVersion, controller.signal),
       (cause) => {
@@ -1556,7 +1525,7 @@ export function Chat({
     const seedHasEarlier = filteredSnapshot.length
       ? unreadVisit.hasEarlier
       : state.hasEarlierMessages === true;
-    void actions.use(
+    void past.run(
       (module) =>
         module.findUnread(
           chatContext(),
@@ -1622,7 +1591,7 @@ export function Chat({
     historyCursor.current = cursor;
     setLoadingHistory(true);
     setHistoryError('');
-    void actions.use(
+    void past.run(
       (module) => module.loadEarlier(chatContext(), request),
       (cause) => {
         if (historyRequest.current !== request) return;
@@ -1760,13 +1729,6 @@ export function Chat({
     const frame = requestAnimationFrame(() => updateAwayRef.current());
     return () => cancelAnimationFrame(frame);
   }, [streams, visible]);
-  const act = <Result,>(run: (module: Actions, context: ChatContext) => Promise<Result>) =>
-    actions.use<Result>(
-      (module) => run(module, chatContext()),
-      (cause) => {
-        throw cause;
-      },
-    );
   const messageRowActionsRef = useRef<MessageRowActions>(null!);
   messageRowActionsRef.current = {
     async stopTask(taskId) {
@@ -1779,13 +1741,12 @@ export function Chat({
     retry(message) {
       void send('Continue', [], { reply: replyTarget(message), source: 'composer' });
     },
-    choose: (message, value) => act((module, context) => module.choose(context, message, value)),
-    answer: (message, value, answer) =>
-      act((module, context) => module.answer(context, message, value, answer)),
-    dismiss: (message) => act((module, context) => module.dismiss(context, message)),
+    choose: (message, value) => rowActions.choose(chatContext(), message, value),
+    answer: (message, value, answer) => rowActions.answer(chatContext(), message, value, answer),
+    dismiss: (message) => rowActions.dismiss(chatContext(), message),
     approve: (message, approved, label) =>
-      act((module, context) => module.approve(context, message, approved, label)),
-    pass: (message) => act((module, context) => module.pass(context, message)),
+      rowActions.approve(chatContext(), message, approved, label),
+    pass: (message) => rowActions.pass(chatContext(), message),
     reply(message, quote) {
       taskReply.current = null;
       const preview =
@@ -2380,7 +2341,6 @@ export function Chat({
           {spendingPaused && trust?.limit && <SpendingNotice limit={trust.limit.monthlyUsd} />}
           <div
             onInputCapture={() => {
-              actions.load();
               unreadPositioned.current = currentUnreadVisit.current;
               releaseRead();
             }}

@@ -1,13 +1,8 @@
 import type { Editor, JSONContent } from '@tiptap/core';
 import type { Message } from '../../../shared/contracts';
 import { plainContent, plainDisplay, plainNodes, plainText } from '../../lib/plain-draft';
-import {
-  clipboardFiles,
-  editingShortcut,
-  formattingKey,
-  touchKeyboard,
-  type FormattingControls,
-} from './input';
+import { touchKeyboard } from '../../lib/touch-keyboard';
+import { clipboardFiles, editingShortcut, formattingKey, type FormattingControls } from './input';
 
 export { clipboardFiles };
 
@@ -63,6 +58,7 @@ export class ChatEditor {
   module?: typeof import('./rich');
   tools?: typeof import('../formatting');
   failure?: unknown;
+  click?: { time: number; x: number; y: number; type: string; button: number };
   composing = false;
   destroyed = false;
   formatting = false;
@@ -125,6 +121,7 @@ export class ChatEditor {
     this.listen(dom, 'pointerdown', () => {
       this.held = true;
     });
+    this.listen(dom, 'mousedown', (event) => this.pressed(event as MouseEvent));
     for (const type of ['pointermove', 'pointerup', 'pointercancel'])
       this.listen(document, type, (event) => {
         this.held &&= Boolean((event as PointerEvent).buttons & 1);
@@ -383,6 +380,7 @@ export class ChatEditor {
 
   private type(text: string, more?: Partial<Change>) {
     this.write(Math.min(...this.selection), Math.max(...this.selection), text, more);
+    if (!this.isFocused) this.focusNow();
     this.reveal();
   }
 
@@ -486,7 +484,9 @@ export class ChatEditor {
     }
     if (selection) this.selection = selection;
     this.draw();
-    if (text !== before) this.emit('update');
+    if (text === before) return;
+    if (!this.composing) this.reveal();
+    this.emit('update');
   }
 
   private draw() {
@@ -508,16 +508,19 @@ export class ChatEditor {
               : (nodes[index] as Element).className !== 'ProseMirror-trailingBreak',
         ))
     ) {
-      paragraph = document.createElement('p');
-      paragraph.dir = 'auto';
-      for (const part of parts) {
-        const line = part && part !== '\n' ? part : document.createElement('br');
-        paragraph.append(line);
-        if (typeof line === 'string') continue;
+      if (dom.childNodes.length !== 1 || paragraph?.nodeName !== 'P') {
+        paragraph = document.createElement('p');
+        paragraph.dir = 'auto';
+        dom.replaceChildren(paragraph);
+      }
+      const lines = parts.map((part) => {
+        if (part && part !== '\n') return part;
+        const line = document.createElement('br');
         if (part) breaks.add(line);
         else line.className = 'ProseMirror-trailingBreak';
-      }
-      dom.replaceChildren(paragraph);
+        return line;
+      });
+      paragraph!.replaceChildren(...lines);
     }
     if (paragraph?.nodeName === 'P') {
       if (text) {
@@ -548,11 +551,22 @@ export class ChatEditor {
   }
 
   private place() {
-    if (!this.isFocused) return;
-    const { selection } = this.scan();
-    if (selection?.every((place, index) => place === this.selection[index])) return;
+    const { text, selection } = this.scan();
+    if (!this.isFocused || text !== this.text.replace(/\r/g, '\n')) return;
+    const current = document.getSelection()!;
+    const inside = [current.anchorNode, current.focusNode].every((node) => node !== this.dom);
+    if (inside && selection?.every((place, index) => place === this.selection[index])) return;
     const [anchor, head] = this.selection;
-    document.getSelection()?.setBaseAndExtent(...this.point(anchor), ...this.point(head));
+    current.setBaseAndExtent(...this.point(anchor), ...this.point(head));
+  }
+
+  private pressed(event: MouseEvent) {
+    const { button, clientX: x, clientY: y, detail } = event;
+    const type = ['', 'singleClick', 'doubleClick', 'tripleClick'][detail] ?? '';
+    this.click = { time: Date.now(), x, y, type, button };
+    if (button || detail !== 3) return;
+    event.preventDefault();
+    document.getSelection()?.setBaseAndExtent(...this.point(0), ...this.point(this.text.length));
   }
 
   private keydown(event: KeyboardEvent) {
@@ -581,6 +595,13 @@ export class ChatEditor {
       event.preventDefault();
       if (!event.shiftKey && !event.altKey) this.actions.submit();
       else if (!primary) this.type('\n', { key: event });
+    } else if (event.key === 'Backspace' || event.key === 'Delete') {
+      const [anchor, head] = this.selection;
+      const at = event.key === 'Delete' ? head : head - 1;
+      if (anchor !== head || this.text[at] !== '\n') return;
+      event.preventDefault();
+      this.write(at, at + 1, '');
+      this.reveal();
     } else if (editingShortcut(event)) {
       if (event.key.toLowerCase() === 'a') {
         if (!/\S/.test(this.text)) return;

@@ -47,14 +47,13 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
   useEffect(() => {
     if (!opened || ChatSearch) return;
     let active = true;
-    void import('./chat-search').then(
-      (module) => {
+    void import('./chat-search')
+      .then((module) => {
         if (active) setChatSearch(() => module.default);
-      },
-      (cause) => {
+      })
+      .catch((cause) => {
         if (active) setFailure(errorMessage(cause));
-      },
-    );
+      });
     return () => {
       active = false;
     };

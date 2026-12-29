@@ -26,11 +26,11 @@ import {
 import type { Artifact, Message } from '../../../shared/contracts';
 import { fileBytes } from '../../../shared/files';
 import { messageTextLimit, messageTooLongError } from '../../../shared/message-limits';
-import { api, errorMessage } from '../../lib/api';
+import { api, errorMessage, partFailed } from '../../lib/api';
 import { isEditingTarget, shortcutLabel } from '../../lib/navigation';
+import { subscribeTouchKeyboard, touchKeyboard } from '../../lib/touch-keyboard';
 import type { DraftAttachment, DraftFiles } from './attachments';
 import { ChatEditor } from './editor';
-import { subscribeTouchKeyboard, touchKeyboard } from './input';
 import { Button } from '../../ui/button';
 import { Notice } from '../../ui/notice';
 import type { ImagePreview } from '../attachment-images';
@@ -42,6 +42,7 @@ import { usePageData } from '../../hooks/use-page-data';
 import { MicrophonePicker } from './microphone-picker';
 import { useVoice } from './use-voice';
 import { MessageQuote } from '../message';
+import { ReloadNod } from '../reload-nod';
 import '../message/markdown.css';
 import './editor.css';
 import './composer-layout.css';
@@ -176,7 +177,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const files = useRef<DraftFiles>(undefined);
   const [AttachmentList, setAttachmentList] =
     useState<(typeof import('./attachments'))['AttachmentList']>();
-  const [filesError, setFilesError] = useState('');
+  const [filesFailure, setFilesFailure] = useState<{ cause: unknown }>();
   const lastText = useRef(text);
   const restoringText = useRef(false);
   const pendingPrepend = useRef<string[]>([]);
@@ -202,7 +203,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const host = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<ChatEditor | null>(null);
   const [rich, setRich] = useState<ChatEditor['rich']>();
-  const [editorError, setEditorError] = useState('');
+  const [editorFailure, setEditorFailure] = useState<{ cause: unknown }>();
   const starting = useRef<ReturnType<typeof takeOpening>>(undefined);
   const options = useRef({ placeholder, setText });
   options.current = { placeholder, setText };
@@ -228,11 +229,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       current.on('blur', flushDraft);
       current.on('rich', () =>
         flushSync(() => {
-          setEditorError('');
+          setEditorFailure(undefined);
           setRich(current.rich);
         }),
       );
-      const failed = () => setEditorError(errorMessage(current.failure));
+      const failed = () => {
+        partFailed(current, current.failure);
+        setEditorFailure({ cause: current.failure });
+      };
       current.on('error', failed);
       if (current.failure) failed();
       current.formatting = true;
@@ -258,7 +262,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     else if (waiting?.rich)
       void waiting.prepare().then(ready, (cause) => {
         ready();
-        setEditorError(errorMessage(cause));
+        setEditorFailure({ cause });
       });
     else begin();
     return () => {
@@ -499,10 +503,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           actions.current.restoreFocus(),
         );
         setAttachmentList(() => module.AttachmentList);
-        setFilesError('');
+        setFilesFailure(undefined);
       }
     } catch (cause) {
-      if (mounted.current) setFilesError(errorMessage(cause));
+      partFailed(files, cause);
+      if (mounted.current) setFilesFailure({ cause });
       return;
     }
     for (const run of fileWork.current.splice(0)) run(files.current);
@@ -621,7 +626,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     const sequence = ++sends.current;
     pendingSends.current++;
     setError('');
-    setEditorError('');
+    setEditorFailure(undefined);
     pendingDraft.current = null;
     if (draftKey) writeChatDraft(draftKey, null);
     editor.setContent('');
@@ -705,7 +710,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   }, [editor, active]);
   const pendingUploads = attachments.filter((item) => item.state !== 'ready').length;
   const hasRecording = recorder.phase !== 'idle';
-  const formattingError = editorError && `Could not load the editor. ${editorError}`;
   const lengthError = text.length > messageTextLimit ? messageTooLongError : '';
   const showStop = Boolean(onStop && !text.trim() && !attachments.length && !hasRecording);
   function releaseRecording() {
@@ -847,16 +851,25 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   }
   return (
     <div className="composer-wrap">
-      {(lengthError || error || formattingError || audioSetupError) && (
-        <Notice>{lengthError || error || formattingError || audioSetupError}</Notice>
+      {(lengthError || error || audioSetupError) && (
+        <Notice>{lengthError || error || audioSetupError}</Notice>
       )}
-      {filesError && (
+      {editorFailure && (
         <Notice>
-          Could not load attachments. {filesError}
+          Could not load the editor. {errorMessage(editorFailure.cause)}
+          <div className="notice-actions">
+            <ReloadNod cause={editorFailure.cause} />
+          </div>
+        </Notice>
+      )}
+      {filesFailure && (
+        <Notice>
+          Could not load attachments. {errorMessage(filesFailure.cause)}
           <div className="notice-actions">
             <Button type="button" variant="secondary" onClick={() => void withFiles()}>
               Try again
             </Button>
+            <ReloadNod cause={filesFailure.cause} />
           </div>
         </Notice>
       )}

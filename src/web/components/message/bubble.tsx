@@ -83,9 +83,9 @@ const WorkLabel = lazyPart(
   ),
 );
 const AttachmentList = lazy(() =>
-  import('../attachment-card').then(
-    (module) => ({ default: module.MessageAttachments }),
-    (cause) => ({
+  import('../attachment-card')
+    .then((module) => ({ default: module.MessageAttachments }))
+    .catch((cause) => ({
       default: ({ attachments }: Pick<Message, 'attachments'>) => (
         <div className="message-attachments">
           <Notice kind="error">Nod could not load the file controls. {errorMessage(cause)}</Notice>
@@ -96,8 +96,7 @@ const AttachmentList = lazy(() =>
           ))}
         </div>
       ),
-    }),
-  ),
+    })),
 );
 function MessageAttachments({ attachments }: Pick<Message, 'attachments'>) {
   return (

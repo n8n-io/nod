@@ -216,7 +216,7 @@ export function requestNativeOpening(consented: boolean, distinctId: string | nu
   return request;
 }
 
-export function suspendAnalytics() {
+function suspendAnalytics() {
   state.generation++;
   state.pending.length = 0;
   state.viewed.clear();

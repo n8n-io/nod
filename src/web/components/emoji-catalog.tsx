@@ -63,10 +63,9 @@ const categories = [
 let allWords: Words | undefined;
 
 function loadWords() {
-  return import('emoji-picker-react/dist/data/emojis-en?words').then(
-    (words) => (allWords = words.default.emojis),
-    () => ({}),
-  );
+  return import('emoji-picker-react/dist/data/emojis-en?words')
+    .then((words) => (allWords = words.default.emojis))
+    .catch(() => ({}));
 }
 
 function distance(from: DOMRect, to: DOMRect) {

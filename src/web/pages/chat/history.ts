@@ -5,6 +5,7 @@ import type { ChatReadCursor } from '../../lib/desktop-bridge';
 import { mergeMessages } from './chat-messages';
 import { unreadChatMessageIds } from './chat-unread';
 import type { ChatContext, HistoryReload, HistoryRequest, UnreadVisit } from './context';
+import { confirmReplyTarget } from './send';
 import { historyPages, loadUnreadChatBoundary } from './unread-history';
 
 function showMessages(
@@ -226,29 +227,4 @@ export async function findMessage(
     focusLoading.current = false;
     context.setError(errorMessage(cause));
   }
-}
-
-export function confirmReplyTarget(context: ChatContext, id: string, epoch: number) {
-  const { threadId, replyTo, focusTarget, optimistic, targetValidation } = context;
-  if (context.threadRef.current !== threadId || context.hiddenHistory.current.epoch !== epoch)
-    return;
-  if (targetValidation.current.confirmedTargetIds.has(id)) return;
-  const confirmedTargetIds = new Set(targetValidation.current.confirmedTargetIds);
-  confirmedTargetIds.add(id);
-  const active = new Set([
-    replyTo?.id,
-    context.taskReply.current,
-    context.retry.current?.replyId,
-    focusTarget?.id,
-    ...optimistic
-      .filter((item) => item.threadId === threadId)
-      .map((item) => item.message.replyToMessageId),
-    ...context.activeReplySends.current.keys(),
-  ]);
-  for (const candidate of confirmedTargetIds) {
-    if (confirmedTargetIds.size <= 150) break;
-    if (!active.has(candidate)) confirmedTargetIds.delete(candidate);
-  }
-  targetValidation.current = { ...targetValidation.current, confirmedTargetIds };
-  context.setConfirmedReplyTargets({ threadId, epoch, ids: confirmedTargetIds });
 }

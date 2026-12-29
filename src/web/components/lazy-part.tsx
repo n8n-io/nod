@@ -7,9 +7,10 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react';
-import { errorMessage } from '../lib/api';
+import { errorMessage, partFailed } from '../lib/api';
 import { Button } from '../ui/button';
 import { Notice } from '../ui/notice';
+import { ReloadNod } from './reload-nod';
 
 const Retry = createContext(() => {});
 
@@ -24,6 +25,7 @@ export function lazyPart<Props extends object>(
         (part) => ({ default: part as ComponentType<object> }),
         (cause: unknown) => {
           latest = create();
+          partFailed(load, cause);
           return {
             default: (props) => {
               const retry = useContext(Retry);
@@ -34,7 +36,8 @@ export function lazyPart<Props extends object>(
                     Could not load {name}. {errorMessage(cause)}{' '}
                     <Button type="button" variant="secondary" onClick={retry}>
                       Try again
-                    </Button>
+                    </Button>{' '}
+                    <ReloadNod cause={cause} />
                   </Notice>
                 </>
               );

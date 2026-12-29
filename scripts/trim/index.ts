@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build, minify, type Plugin, type Rolldown } from 'vite';
 import { called, cut, shake, type Cuts } from './code.ts';
+import { editorParts } from './editor.ts';
 import { emoji } from './emoji.ts';
 import { lottie } from './lottie.ts';
 import { lop, mammoth } from './mammoth.ts';
@@ -50,11 +51,19 @@ function find(id: string | undefined) {
   return trim ? { trim, path: path.replaceAll('\\', '/'), query } : null;
 }
 
-function license({ name, version }: Trim) {
-  const folder = join(modules, name);
-  const file = readdirSync(folder).find((item) => /^licen[cs]e/i.test(item));
-  if (!file) throw new Error(`${name} has no license file.`);
-  return `${name} ${version}, made smaller for Nod\n\n${readFileSync(join(folder, file), 'utf8').trim()}\n`;
+function licenses() {
+  const names = new Map<string, string[]>();
+  for (const { name, version } of [...trims, ...editorParts]) {
+    const folder = join(modules, name);
+    const file = readdirSync(folder).find((item) => /^licen[cs]e/i.test(item));
+    if (!file) throw new Error(`${name} has no license file.`);
+    const text = readFileSync(join(folder, file), 'utf8').trim();
+    names.set(text, [...(names.get(text) ?? []), `${name} ${version}`]);
+  }
+  return Array.from(
+    names,
+    ([text, list]) => `${list.join('\n')}\n\nMade smaller for Nod.\n\n${text}\n`,
+  ).join(`\n${'-'.repeat(80)}\n\n`);
 }
 
 async function bundle({ entry, roots, removed = new Set() }: Bundle, query: string) {
@@ -145,8 +154,11 @@ export function trimLibraries(): Plugin {
       }
     },
     generateBundle() {
-      const source = trims.map(license).join(`\n${'-'.repeat(80)}\n\n`);
-      this.emitFile({ type: 'asset', name: 'trimmed-library-licenses.txt', source });
+      this.emitFile({
+        type: 'asset',
+        name: 'trimmed-library-licenses.txt',
+        source: licenses(),
+      });
     },
     buildEnd(error) {
       if (error) return;
