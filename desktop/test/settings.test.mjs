@@ -411,32 +411,6 @@ test('runtime warmup holds the engine until local setup is chosen and never wait
   }
 });
 
-test('a computer that stalls or has no container engine can be reset while the engine still waits for Get started', async () => {
-  for (const code of ['NOD_COMPUTER_BOOT_STALLED', 'NOD_COMPUTER_DOCKER_UNAVAILABLE']) {
-    const statuses = [];
-    const replaced = [];
-    const lifecycle = createDesktopLifecycle({
-      openDatabase: async () => syntheticDatabase(),
-      prepareRuntime: async () => {
-        throw Object.assign(new Error('Synthetic computer failure'), { code });
-      },
-      replaceComputer: async () => replaced.push('replaced'),
-      validateStart: async () => {},
-      startEngine: async () => {},
-      stopEngine: async () => {},
-      onRuntimeStatus: (value) => statuses.push(value),
-      onRuntime: () => {},
-    });
-    await assert.rejects(lifecycle.warmup(), { code });
-    assert.equal(statuses.at(-1).needsComputerReset, true);
-    assert.equal(lifecycle.busy, true);
-    assert.equal(lifecycle.computerBusy, false);
-    await lifecycle.replaceComputer();
-    assert.deepEqual(replaced, ['replaced']);
-    await lifecycle.close();
-  }
-});
-
 const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise(setImmediate);
 };
@@ -668,6 +642,149 @@ test('closing Nod ends its automatic retries', async (t) => {
   lifecycle.computerLost('engine');
   await tick(3600);
   assert.equal(attempts.length, 1);
+});
+
+test('an owner’s reset ends the automatic attempt in progress before it replaces the computer', async (t) => {
+  const replaced = [];
+  const { attempts, lifecycle, tick } = retryingLifecycle(t, {
+    replaceComputer: async () => replaced.push(attempts.at(-1).options.signal.aborted),
+  });
+  const failure = Object.assign(new Error('Synthetic stalled computer'), {
+    code: 'NOD_COMPUTER_BOOT_STALLED',
+  });
+  const warming = assert.rejects(lifecycle.warmup(), failure);
+  await settle();
+  attempts[0].reject(failure);
+  await warming;
+  await tick(5);
+  assert.equal(attempts.length, 2);
+  assert.equal(lifecycle.computerBusy, false);
+  await lifecycle.replaceComputer();
+  assert.deepEqual(replaced, [true]);
+  void lifecycle.warmup({ retry: true }).catch(() => {});
+  await settle();
+  assert.equal(attempts.length, 3);
+});
+
+test('a computer can be reset while the engine still waits for Get started', async () => {
+  const replaced = [];
+  const lifecycle = createDesktopLifecycle({
+    openDatabase: async () => syntheticDatabase(),
+    prepareRuntime: async () => {
+      throw new Error('Synthetic computer failure');
+    },
+    replaceComputer: async () => replaced.push('replaced'),
+    validateStart: async () => {},
+    startEngine: async () => {},
+    stopEngine: async () => {},
+    onRuntimeStatus: () => {},
+    onRuntime: () => {},
+  });
+  await assert.rejects(lifecycle.warmup(), /Synthetic computer failure/);
+  assert.equal(lifecycle.busy, true);
+  assert.equal(lifecycle.computerBusy, false);
+  await lifecycle.replaceComputer();
+  assert.deepEqual(replaced, ['replaced']);
+  await lifecycle.close();
+});
+
+test('nothing starts the private computer while a reset replaces it', async (t) => {
+  const replacing = deferred();
+  const { attempts, statuses, lifecycle, computer, tick } = retryingLifecycle(t, {
+    replaceComputer: () => replacing.promise,
+  });
+  void lifecycle.warmup().catch(() => {});
+  await settle();
+  attempts[0].reject(new Error('Synthetic computer failure'));
+  await settle();
+  const reset = lifecycle.replaceComputer();
+  await settle();
+  lifecycle.needed();
+  lifecycle.wake();
+  await tick(3_600);
+  assert.equal(attempts.length, 1);
+  replacing.reject(new Error('Synthetic reset failure'));
+  await assert.rejects(reset, /Synthetic reset failure/);
+  await tick(120);
+  assert.equal(attempts.length, 2);
+  attempts[1].resolve(computer());
+  await settle();
+  assert.equal(statuses.at(-1).phase, 'ready');
+});
+
+test('Reset is offered only when the same fault of the computer survives every retry for ten minutes', async (t) => {
+  const failed = (details, facts) =>
+    Object.assign(new Error('Synthetic computer failure'), {
+      step: 'workspace',
+      details,
+      ...facts,
+    });
+  const layer = failed('Error response from daemon: layer does not exist');
+  const readOnly = failed('mkdir /var/lib/docker/tmp: read-only file system');
+  const offline = failed('', { code: 'ENOTFOUND', step: 'assets' });
+  for (const [name, error, offered, pendingMove = false] of [
+    ['a missing layer', layer, true],
+    ['a read-only disk', readOnly, true],
+    ['no boot', failed('', { code: 'NOD_COMPUTER_BOOT_STALLED', step: 'start' }), true],
+    ['no engine', failed('', { code: 'NOD_COMPUTER_DOCKER_UNAVAILABLE', step: 'start' }), true],
+    ['a full computer', failed('', { code: 'NOD_GUEST_STORAGE_FULL' }), true],
+    ['no network', offline, false],
+    ['a full drive', failed('', { code: 'ENOSPC' }), false],
+    ['a refused file', failed('', { code: 'EACCES' }), false],
+    ['a refused program', failed('', { syscall: 'spawn limactl', code: 'UNKNOWN' }), false],
+    ['WSL itself', failed('', { step: 'wsl' }), false],
+  ])
+    await t.test(name, async (t) => {
+      const { attempts, statuses, lifecycle, tick } = retryingLifecycle(t, {
+        openDatabase: async () => syntheticDatabase([], pendingMove),
+      });
+      const fail = async (error) => {
+        attempts.at(-1).reject(error);
+        await settle();
+        return statuses.at(-1).needsComputerReset;
+      };
+      void lifecycle.warmup().catch(() => {});
+      await settle();
+      for (const gap of [5, 15, 60, 300]) {
+        assert.equal(await fail(error), false);
+        await tick(gap);
+      }
+      assert.equal(await fail(error), false);
+      await tick(900);
+      assert.equal(await fail(error), offered);
+    });
+  await t.test('after another fault', async (t) => {
+    const { attempts, statuses, lifecycle, tick } = retryingLifecycle(t);
+    void lifecycle.warmup().catch(() => {});
+    await settle();
+    for (const [error, gap, offered] of [
+      [offline, 5, false],
+      [offline, 15, false],
+      [readOnly, 60, false],
+      [layer, 300, false],
+      [layer, 900, false],
+      [layer, 900, true],
+    ]) {
+      attempts.at(-1).reject(error);
+      await settle();
+      assert.equal(statuses.at(-1).needsComputerReset, offered);
+      await tick(gap);
+    }
+  });
+  await t.test('retries that Nod interrupts itself', async (t) => {
+    const { attempts, statuses, lifecycle, tick } = retryingLifecycle(t);
+    void lifecycle.warmup().catch(() => {});
+    await settle();
+    attempts.at(-1).reject(layer);
+    await settle();
+    for (const minutes of [5, 5, 5]) {
+      await tick(minutes * 60);
+      await lifecycle.interrupt();
+      await settle();
+    }
+    assert.ok(attempts.filter(({ options }) => options.signal.aborted).length > 1);
+    assert.equal(statuses.at(-1).needsComputerReset, false);
+  });
 });
 
 test('a pending data move holds the engine until the computer moves it, and a failed move is tried again by itself', async (t) => {
@@ -948,6 +1065,7 @@ async function runningDesktop(
     startupLine,
     failureReason,
     ownerAction,
+    resettable,
     computerNames,
     installWsl:
       installWsl ??
@@ -1364,7 +1482,10 @@ async function runningDesktop(
     .replace(/^const \{ environmentSecrets \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^const \{ createLiteralMasker \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^const \{\s+createStartupRecord,[^}]*\} = await import\([\s\S]*?\);\n/m, '')
-    .replace(/^const \{ failureReason, ownerAction \} = await import\([\s\S]*?\);\n/m, '')
+    .replace(
+      /^const \{ failureReason, ownerAction, resettable \} = await import\([\s\S]*?\);\n/m,
+      '',
+    )
     .replace(/^  const \{ computerNames \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^  const \{ installWsl \} = await import\([\s\S]*?\);\n/m, '')
     .replaceAll(
@@ -2171,76 +2292,95 @@ test('a first Windows setup without disk space offers another folder and retries
   }
 });
 
-test('a computer that never finishes booting is replaced only after confirmation and once saved data is outside it', async (t) => {
-  let attempts = 0;
-  let answer = 1;
-  const prompts = [];
-  const database = syntheticDatabase([], true);
-  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
-    initialState: 'fresh',
-    platform: 'darwin',
-    allowStart: true,
-    openDatabase: async () => database,
-    prompt: async (options) => {
-      prompts.push(options.message);
-      return { response: answer };
-    },
-    prepareRuntime: async () => {
-      attempts++;
-      throw Object.assign(new Error('Synthetic boot stalled'), {
-        code: 'NOD_COMPUTER_BOOT_STALLED',
+test('a computer that never finishes booting is replaced only after confirmation', async (t) => {
+  for (const platform of ['darwin', 'win32'])
+    await t.test(platform, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      let attempts = 0;
+      let answer = 1;
+      const prompts = [];
+      const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+        initialState: 'fresh',
+        platform,
+        allowStart: true,
+        prompt: async (options) => {
+          prompts.push(options.message);
+          return { response: answer };
+        },
+        prepareRuntime: async () => {
+          attempts++;
+          throw Object.assign(new Error('Synthetic boot stalled'), {
+            code: 'NOD_COMPUTER_BOOT_STALLED',
+            step: 'start',
+          });
+        },
       });
-    },
-  });
-  const statePath = join(f.profileRoot, 'desktop-runtime', 'state.json');
-  const saved = { version: 1, limaHome: '/synthetic', port: 54329, password: '3'.repeat(64) };
-  const failed = (count, offered) =>
-    waitFor(
-      () => {
-        assert.equal(attempts, count);
-        assert.equal(f.status().runtime.phase, 'error');
-        assert.equal(f.status().runtime.needsComputerReset, offered);
-      },
-      { attempts: 40, interval: 10 },
-    );
-  try {
-    await mkdir(dirname(statePath), { recursive: true });
-    await writeFile(statePath, JSON.stringify(saved));
-    await f.launch();
-    await f.prepare();
-    await failed(1, false);
-    const window = f.windows.find((window) => window.isVisible());
-    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
-    const reset = f.handlers.get('nod:runtime:reset-computer');
-    await assert.rejects(reset(event), /unavailable/);
-    assert.deepEqual(prompts, []);
-    database.pendingMove = false;
-    await f.prepare({ retry: true });
-    await failed(2, true);
-    await reset(event);
-    assert.deepEqual(prompts, ['Reset your private computer?']);
-    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), saved);
-    assert.equal(attempts, 2);
-    answer = 0;
-    const statusPhases = [];
-    const beforePhase = f.status().phase;
-    assert.equal(beforePhase, 'ready');
-    const childrenBefore = f.children.length;
-    const resetStatus = await reset(event);
-    assert.equal(resetStatus.runtime.phase, 'preparing');
-    assert.equal(resetStatus.runtime.needsComputerReset, false);
-    statusPhases.push(f.status().phase);
-    assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), {
-      ...saved,
-      initializing: true,
+      const statePath = join(f.profileRoot, 'desktop-runtime', 'state.json');
+      const saved = { version: 1, limaHome: '/synthetic', port: 54329, password: '3'.repeat(64) };
+      const failed = (count, offered) =>
+        waitFor(
+          () => {
+            assert.equal(attempts, count);
+            assert.equal(f.status().runtime.phase, 'error');
+            assert.equal(f.status().runtime.needsComputerReset, offered);
+          },
+          { attempts: 40, interval: 10 },
+        );
+      try {
+        await mkdir(dirname(statePath), { recursive: true });
+        await writeFile(statePath, JSON.stringify({ ...saved, guest: 'synthetic' }));
+        await f.launch();
+        await f.prepare();
+        const window = f.windows.find((window) => window.isVisible());
+        const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+        const reset = f.handlers.get('nod:runtime:reset-computer');
+        for (const count of [1, 2]) {
+          await failed(count, false);
+          await assert.rejects(reset(event), /unavailable/);
+          t.mock.timers.tick(300_000);
+          await f.prepare({ retry: true });
+        }
+        assert.deepEqual(prompts, []);
+        await failed(3, true);
+        await reset(event);
+        assert.deepEqual(prompts, ['Reset your private computer?']);
+        assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), {
+          ...saved,
+          guest: 'synthetic',
+        });
+        assert.equal(attempts, 3);
+        answer = 0;
+        const statusPhases = [];
+        const beforePhase = f.status().phase;
+        assert.equal(beforePhase, 'ready');
+        const childrenBefore = f.children.length;
+        const resetStatus = await reset(event);
+        assert.equal(resetStatus.runtime.phase, 'preparing');
+        assert.equal(resetStatus.runtime.needsComputerReset, false);
+        statusPhases.push(f.status().phase);
+        assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')), {
+          ...saved,
+          initializing: true,
+        });
+        await failed(4, false);
+        await waitFor(
+          async () => {
+            const log = await readFile(join(f.profileRoot, 'logs', 'startup.log'), 'utf8');
+            const events = log.split('\n').map((line) => startupLineFacts(line)?.event);
+            assert.deepEqual(
+              events.filter((event) => event?.startsWith('reset_')),
+              ['reset_offered', 'reset_chosen', 'reset_finished'],
+            );
+          },
+          { attempts: 40, interval: 10 },
+        );
+        assert.deepEqual(statusPhases, ['ready']);
+        assert.equal(f.status().phase, 'ready');
+        assert.equal(f.children.length, childrenBefore);
+      } finally {
+        await f.close();
+      }
     });
-    await failed(3, true);
-    assert.deepEqual(statusPhases, ['ready']);
-    assert.equal(f.status().phase, 'ready');
-    assert.equal(f.children.length, childrenBefore);
-  } finally {
-    await f.close();
-  }
 });
 
 test('Windows prerequisite recovery keeps the WSL cause and installer failures in the computer status and startup log', async (t) => {

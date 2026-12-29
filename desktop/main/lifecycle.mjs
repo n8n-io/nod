@@ -14,10 +14,6 @@ export function startupErrorDetails(error, seen = new Set()) {
     .join('\n');
 }
 
-const computerResetCodes = ['NOD_COMPUTER_BOOT_STALLED', 'NOD_COMPUTER_DOCKER_UNAVAILABLE'];
-
-export const computerNeedsReset = (error) => computerResetCodes.includes(error?.code);
-
 const startupNeeds = (error, action) => ({
   needsRuntimeArchive: action === 'runtime-pack',
   needsWsl: action === 'install-wsl',
@@ -29,6 +25,7 @@ const ownerGap = 120_000;
 const offlineCheck = 5_000;
 const requestGap = 30_000;
 const steadyTime = 300_000;
+const resetTime = 600_000;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.());
 
 export function createDesktopLifecycle({
@@ -46,6 +43,7 @@ export function createDesktopLifecycle({
   online = () => true,
   failureReason = () => 'unknown',
   ownerAction = () => undefined,
+  resettable = () => false,
 }) {
   let database;
   let opened;
@@ -65,6 +63,7 @@ export function createDesktopLifecycle({
   let automatic = false;
   let quiet = false;
   let withheld;
+  let fault;
   let failedAt = 0;
   let readyAt = 0;
   let servedAt = Infinity;
@@ -152,7 +151,9 @@ export function createDesktopLifecycle({
   function reportFailure(error) {
     const action = ownerAction(error);
     const reason = failureReason(error);
-    const text = `${error.code} ${error.message}`.replace(/\d+/g, '0');
+    const needsComputerReset =
+      opened?.pendingMove === false && fault?.times >= 3 && Date.now() - fault.since >= resetTime;
+    const text = `${error.code} ${error.message} ${needsComputerReset}`.replace(/\d+/g, '0');
     if (quiet && shown === 'error' && text === shownFailure) return action;
     shownFailure = text;
     report({
@@ -162,7 +163,7 @@ export function createDesktopLifecycle({
       failure: error,
       reason,
       ...startupNeeds(error, action),
-      needsComputerReset: computerNeedsReset(error) && opened?.pendingMove === false,
+      needsComputerReset,
     });
     return action;
   }
@@ -175,6 +176,12 @@ export function createDesktopLifecycle({
     onRuntime?.({ error, automatic });
     computerRetry.later();
     if (action) computerRetry.after(ownerGap);
+  }
+
+  function countFault(error) {
+    const reason = resettable(error) && failureReason(error);
+    if (reason !== fault?.reason) fault = reason && { reason, since: Date.now(), times: 0 };
+    if (fault) fault.times++;
   }
 
   function again() {
@@ -289,6 +296,7 @@ export function createDesktopLifecycle({
         runtime = prepared;
         checkOpen();
         computerRetry.tries = 0;
+        fault = undefined;
         readyAt = Date.now();
         reportReady();
         onRuntime?.({ environment: prepared.environment });
@@ -299,6 +307,7 @@ export function createDesktopLifecycle({
           cleanupRequired = true;
         const interrupted = controller.signal.aborted && previous;
         const outcome = interrupted || error;
+        if (!interrupted) countFault(error);
         runtimeFailure(outcome);
         throw outcome;
       })
@@ -522,12 +531,23 @@ export function createDesktopLifecycle({
     },
     async replaceComputer() {
       checkOpen();
-      if (warming || installing) throw new Error('Wait for Nod to finish its current setup step.');
+      if ((warming && !quiet) || installing)
+        throw new Error('Wait for Nod to finish its current setup step.');
       if (opened?.pendingMove !== false)
         throw new Error(
           'Nod can’t reset its private computer until your saved data has moved out of it.',
         );
-      await replaceComputer();
+      installing = interrupt()
+        .then(async () => {
+          if (runtime) throw new Error('Nod’s private computer is ready now.');
+          await replaceComputer();
+          fault = undefined;
+        })
+        .finally(() => {
+          installing = undefined;
+          if (!runtime) computerRetry.after(ownerGap);
+        });
+      await installing;
     },
   };
 }

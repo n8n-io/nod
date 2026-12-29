@@ -389,7 +389,7 @@ const {
   startupErrorFacts,
   startupLine,
 } = await import(pathToFileURL(join(engineRoot, 'src/shared/startup-feedback-facts.mjs')).href);
-const { failureReason, ownerAction } = await import(
+const { failureReason, ownerAction, resettable } = await import(
   pathToFileURL(join(engineRoot, 'src/shared/failures.mjs')).href
 );
 const failureFacts = (error) => ({ ...startupErrorFacts(error), reason: failureReason(error) });
@@ -506,6 +506,7 @@ const lifecycle = createDesktopLifecycle({
   online: () => net.isOnline(),
   failureReason,
   ownerAction,
+  resettable,
   openDatabase: async ({ signal, automatic }) => {
     await mkdir(profileRoot, { recursive: true, mode: 0o700 });
     const started = Date.now();
@@ -4301,7 +4302,7 @@ async function chooseComputerDirectory(parent = setupWindow) {
 let resettingComputer = false;
 
 async function resetComputer(parent = setupWindow) {
-  if (process.platform === 'win32' || quitting || !status.runtime.needsComputerReset)
+  if (quitting || !status.runtime.needsComputerReset)
     throw new Error('This setup action is unavailable.');
   if (lifecycle.computerBusy || resettingComputer)
     throw new Error('Wait for Nod to finish its current setup step.');
@@ -4319,7 +4320,17 @@ async function resetComputer(parent = setupWindow) {
     });
     if (response !== 0 || quitting) return status;
     if (!status.runtime.needsComputerReset) throw new Error('This setup action is unavailable.');
-    await lifecycle.replaceComputer();
+    await writeDiagnostic('Reset chosen.', { event: 'reset_chosen' }).catch(() => {});
+    try {
+      await lifecycle.replaceComputer();
+    } catch (error) {
+      await writeDiagnostic(`Reset failed.\n${startupErrorDetails(error)}`, {
+        event: 'reset_failed',
+        error,
+      }).catch(() => {});
+      throw error;
+    }
+    await writeDiagnostic('Reset finished.', { event: 'reset_finished' }).catch(() => {});
   } finally {
     resettingComputer = false;
   }
