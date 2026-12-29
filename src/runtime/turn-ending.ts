@@ -1,7 +1,7 @@
 import type { AgentSession, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
 import { ContextLimitError, ModelRequestError, OutputLimitError } from '../ports/agent.ts';
 import { appPages } from '../shared/app-links.ts';
-import { isQuietReply } from '../shared/quiet-reply.ts';
+import { endsWithNoReplyLine, isNoReplyMarker, isQuietReply } from '../shared/quiet-reply.ts';
 import {
   forgetSentMemory,
   type observerInstruction,
@@ -9,7 +9,7 @@ import {
   type scheduledInstruction,
   type SentMemoryStore,
 } from './prompt.ts';
-import { isQuietNudgeReply, stripToolMarkup, type turnReply } from './turn-reply.ts';
+import { isQuietNudgeReply, restates, stripToolMarkup, type turnReply } from './turn-reply.ts';
 import type { TurnState } from './turn-state.ts';
 import { dollars, type toolProgress } from './turn-tools.ts';
 
@@ -75,12 +75,15 @@ interface EndingTurn {
   sessionId: string;
   sentMemory: SentMemoryStore;
   speaks: boolean;
+  coordinator: boolean;
   instruct(instruction: string): string;
   observer: ReturnType<typeof observerInstruction> | undefined;
   scheduled: ReturnType<typeof scheduledInstruction> | undefined;
   settlePrompt(): Promise<void>;
   scheduleBlocked(): string | undefined;
   isPlaceholder: Reply['isPlaceholder'];
+  isSilent: Reply['isSilent'];
+  mixesMarker: Reply['mixesMarker'];
   deliverReply: Reply['deliverReply'];
   appOutages: Map<string, string>;
   failedEmails: Map<string, { unsent: boolean; reason: string }>;
@@ -95,12 +98,14 @@ export async function endTurn(turn: EndingTurn): Promise<RuntimeResult> {
     signal,
     session,
     speaks,
+    coordinator,
     instruct,
     observer,
     scheduled,
     settlePrompt,
     scheduleBlocked,
     isPlaceholder,
+    mixesMarker,
     deliverReply,
   } = turn;
   let silentSchedule = false;
@@ -116,15 +121,16 @@ export async function endTurn(turn: EndingTurn): Promise<RuntimeResult> {
     !state.scheduleObserved
   ) {
     const undelivered = stripToolMarkup(state.finalText);
-    const quietEnding = Boolean(undelivered) && isQuietReply(undelivered);
+    const quietEnding = undelivered ? isQuietReply(undelivered) : state.silenced;
     if (!quietEnding && (undelivered || (!state.taskRecorded && !scheduleBlocked()))) {
       state.finalText = '';
       state.answered = false;
       let nudgeSucceeded = false;
+      const quietSendsBefore = state.quietSends;
       try {
         await session!.prompt(
           instruct(
-            'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.',
+            `${state.silenced ? 'You ended this scheduled run with text after a send_message that said NO_REPLY, so nothing was sent to the owner.' : 'You ended this scheduled run without calling send_message, so nothing was sent to the owner.'}\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.`,
           ),
           [],
           undefined,
@@ -151,12 +157,62 @@ export async function endTurn(turn: EndingTurn): Promise<RuntimeResult> {
         !scheduleBlocked()
       ) {
         const retryText = nudgeSucceeded ? stripToolMarkup(state.finalText) : '';
-        const text = (retryText && !isPlaceholder(retryText) ? retryText : '') || undelivered;
-        const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
-        if (!declined && !(text && (await deliverReply(text)).delivered) && !state.lastReply)
-          silentSchedule = !state.taskRecorded;
+        const quietSend = state.quietSends > quietSendsBefore;
+        const text =
+          (retryText && !isPlaceholder(retryText) ? retryText : '') ||
+          (quietSend ? '' : undelivered);
+        const declined = nudgeSucceeded && (text ? isQuietNudgeReply(text) : state.silenced);
+        const sent =
+          !declined && text && !endsWithNoReplyLine(text) && (await deliverReply(text)).delivered;
+        if (!declined && !sent && !state.lastReply) silentSchedule = !state.taskRecorded;
       }
     }
+  }
+  let askedAgain = false;
+  if (
+    coordinator &&
+    !context.automatic &&
+    state.silenced &&
+    state.status === 'succeeded' &&
+    !state.stopped &&
+    !state.reported &&
+    !state.acknowledged &&
+    !state.lastReply &&
+    !state.lastPresentation
+  ) {
+    askedAgain = true;
+    state.speakNext = true;
+    await session!.prompt(
+      instruct(
+        'You answered NO_REPLY, which Nod never shows, so the owner has no answer. Answer the owner now: reply in words, or use ask_user when blocked on a necessary question. Do not repeat any action you already took in this turn.',
+      ),
+      [],
+      undefined,
+    );
+    await settlePrompt();
+  }
+  const unsentText =
+    state.heldText || state.finalText || (state.answered || state.reported ? '' : state.lastNote);
+  if (
+    speaks &&
+    state.status === 'succeeded' &&
+    !state.stopped &&
+    mixesMarker(unsentText) &&
+    !restates(unsentText, state.lastReply)
+  ) {
+    state.finalText = '';
+    state.finalDelivered = false;
+    state.heldMarker = true;
+    await session!.prompt(
+      instruct(
+        'Your text was not sent to the owner: it contains NO_REPLY, the signal for nothing to send. If nothing needs sending, reply with only NO_REPLY. If the owner needs that text, call send_message with it now: text that contains NO_REPLY reaches the owner only that way. Keep NO_REPLY only where it names something real, such as a sender: the next message is sent as written. Do not repeat any action you already took in this run.',
+      ),
+      [],
+      undefined,
+      scheduled?.stable,
+    );
+    await settlePrompt();
+    state.lastNote = '';
   }
   if (
     context.taskContext &&
@@ -168,7 +224,7 @@ export async function endTurn(turn: EndingTurn): Promise<RuntimeResult> {
     !state.taskRecorded &&
     !state.scheduleObserved &&
     !state.lastNote &&
-    !state.finalText
+    (!state.finalText || isNoReplyMarker(state.finalText))
   ) {
     try {
       await session!.prompt(
@@ -195,7 +251,8 @@ export async function endTurn(turn: EndingTurn): Promise<RuntimeResult> {
     state.lastNote
   )
     await deliverReply(state.lastNote);
-  return turnResult(turn, { silentSchedule, nudgeFailure, nudgeError });
+  const unanswered = askedAgain && !state.reported && !state.lastReply && !state.lastPresentation;
+  return turnResult(turn, { silentSchedule, nudgeFailure, nudgeError, unanswered });
 }
 
 function turnResult(
@@ -206,6 +263,7 @@ function turnResult(
     sentMemory,
     scheduleBlocked,
     isPlaceholder,
+    isSilent,
     appOutages,
     failedEmails,
     preparedMemory,
@@ -214,22 +272,30 @@ function turnResult(
     silentSchedule,
     nudgeFailure,
     nudgeError,
-  }: { silentSchedule: boolean; nudgeFailure: string | undefined; nudgeError: unknown },
+    unanswered,
+  }: {
+    silentSchedule: boolean;
+    nudgeFailure: string | undefined;
+    nudgeError: unknown;
+    unanswered: boolean;
+  },
 ): RuntimeResult {
   const result =
     context.taskContext &&
     state.finalText &&
     !state.finalDelivered &&
     state.finalText !== state.lastReply &&
-    !isPlaceholder(state.finalText)
+    !isPlaceholder(state.finalText) &&
+    !isSilent(state.finalText)
       ? state.finalText
       : undefined;
   const spokenReply = result || state.lastReply;
+  const undeliveredAnswer = isSilent(state.finalText) ? '' : state.finalText;
   const answer =
     context.taskContext && state.status === 'succeeded'
       ? state.finalDelivered
         ? state.lastReply
-        : state.finalText
+        : undeliveredAnswer
       : '';
   state.waitingForUser = state.status !== 'succeeded';
   state.completed = true;
@@ -254,6 +320,11 @@ function turnResult(
       status: 'failed',
       error: blocked,
       failure: state.scheduledReadFailure ? 'connection_service' : 'unknown',
+    };
+  if (state.status === 'succeeded' && unanswered)
+    return {
+      status: 'failed',
+      error: 'The model gave no answer to the owner, even after Nod asked it again.',
     };
   if (state.status === 'succeeded' && silentSchedule)
     return {

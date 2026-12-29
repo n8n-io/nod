@@ -49,6 +49,7 @@ interface SessionTurn {
   inline: Attachments['inline'];
   nativeAudio: Attachments['nativeAudio'];
   flushText: Reply['flushText'];
+  isSilent: Reply['isSilent'];
   queueStreamReply: Reply['queueStreamReply'];
   completeStream: Reply['completeStream'];
 }
@@ -123,6 +124,7 @@ function onEvent({
   sentMemory,
   countUsage,
   flushText,
+  isSilent,
   queueStreamReply,
   completeStream,
 }: SessionTurn): AgentSessionOptions['onEvent'] {
@@ -212,13 +214,15 @@ function onEvent({
       state.modelError = undefined;
       state.modelIncomplete = undefined;
       state.finalText = context.taskContext ? stripToolMarkup(event.text) : event.text.trim();
-      state.answered ||= Boolean(state.finalText);
+      state.answered ||= Boolean(state.finalText) && !isSilent(state.finalText);
+      if ((context.scheduledRun || context.automatic) && isSilent(state.finalText))
+        state.lastNote = '';
     }
     if (state.stopped || !speaks) return;
     if (event.type === 'text_delta') {
       state.streamId ??= randomUUID();
       state.bufferedText += event.text;
-      if (/[.!?\n]\s*$/.test(state.bufferedText)) flushText();
+      if (/[.!?\n]\s*$/.test(state.bufferedText)) flushText(true);
     }
     if (event.type === 'final') {
       state.pendingReplies = state.pendingReplies.then(() =>

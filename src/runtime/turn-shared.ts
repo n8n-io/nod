@@ -8,7 +8,8 @@ import {
   sendsEmail,
 } from '../ports/integrations.ts';
 import type { Presentation } from '../shared/presentation.ts';
-import type { turnReply } from './turn-reply.ts';
+import { endsWithNoReplyLine, isNoReplyMarker, isQuietReply } from '../shared/quiet-reply.ts';
+import { stripToolMarkup, type turnReply } from './turn-reply.ts';
 import type { TurnState } from './turn-state.ts';
 import { dollars } from './turn-tools.ts';
 import type { Turn } from './turn.ts';
@@ -153,6 +154,19 @@ export function sharedTurn({
       partial?: boolean,
     ) => {
       const chat = !context.taskContext && !handoff;
+      const shown = stripToolMarkup(text);
+      if (
+        context.scheduledRun &&
+        !presentation &&
+        !state.heldMarker &&
+        (isQuietReply(shown) || endsWithNoReplyLine(shown)) &&
+        !isNoReplyMarker(shown)
+      ) {
+        state.heldMarker = true;
+        state.silenced = true;
+        state.quietSends++;
+        return { delivered: false, presentation: 'none', quiet: true, held: true } as const;
+      }
       const delivery = await deliverReply(text, id, replyToMessageId, presentation, handoff);
       if (delivery.delivered && chat && !partial) {
         state.spoke = true;

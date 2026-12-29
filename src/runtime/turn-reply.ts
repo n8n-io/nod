@@ -1,12 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { RuntimeContext } from '../ports/agent.ts';
 import type { Presentation } from '../shared/presentation.ts';
-import { isQuietReply } from '../shared/quiet-reply.ts';
+import {
+  endsWithNoReplyLine,
+  isNoReplyMarker,
+  isQuietReply,
+  mixesNoReply,
+} from '../shared/quiet-reply.ts';
 import type { ReplyDelivery } from './turn.ts';
 import type { TurnState } from './turn-state.ts';
 
 export const isQuietNudgeReply = (value: string) => {
-  if (isQuietReply(value)) return true;
+  if (isQuietReply(value) || endsWithNoReplyLine(value)) return true;
   const trimmed = value.trim();
   return (
     trimmed.length <= 160 &&
@@ -25,7 +30,7 @@ export const stripToolMarkup = (text: string) =>
     .replace(/[\u200b\ufeff]+$/g, '')
     .trim();
 const words = (text: string) => new Set(text.match(/[\p{L}\p{N}]+/gu) ?? []);
-const restates = (text: string, earlier: string) => {
+export const restates = (text: string, earlier: string) => {
   if (text === earlier) return true;
   if (!earlier) return false;
   const lower = (set: Set<string>) => new Set([...set].map((word) => word.toLowerCase()));
@@ -49,6 +54,9 @@ export function turnReply({
   const persistedStreams = new Set<string>();
   const isPlaceholder = (value: string) =>
     Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
+  const mixesMarker = (value: string) =>
+    Boolean(context.scheduledRun) && mixesNoReply(stripToolMarkup(value));
+  const isSilent = (value: string) => isNoReplyMarker(value) || mixesMarker(value);
   const deliverReply = async (
     text: string,
     id?: string,
@@ -64,6 +72,11 @@ export function turnReply({
       !replyToMessageId || !state.lastReplyTo || replyToMessageId === state.lastReplyTo;
     if (trimmed && !visual && isPlaceholder(trimmed))
       return { delivered: false, presentation: outcome, withheld: true };
+    if (!visual && isNoReplyMarker(trimmed)) {
+      state.silenced = true;
+      state.quietSends++;
+      return { delivered: false, presentation: outcome, quiet: true };
+    }
     if (
       (!trimmed && !visual) ||
       (sameTarget &&
@@ -79,9 +92,12 @@ export function turnReply({
     state.lastReply = trimmed;
     return { delivered: true, presentation: outcome };
   };
-  const flushText = () => {
+  const flushText = (holdMarker = false) => {
     if (state.bufferedText && !state.stopped && speaks) {
+      const marker = isSilent(state.streamedText + state.bufferedText);
+      if (marker && holdMarker) return;
       if (
+        !marker &&
         (state.speakNext || state.owed.length) &&
         (state.taskStartRevision !== state.requestRevision || state.owed.length)
       )
@@ -97,7 +113,8 @@ export function turnReply({
     }
     state.pendingReplies = state.pendingReplies
       .then(async () => {
-        await deliverReply(text, id);
+        if (mixesMarker(text)) state.heldText = text;
+        else await deliverReply(text, id);
       })
       .finally(() => {
         if (!persistedStreams.delete(id)) context.delta('', id, true);
@@ -111,5 +128,13 @@ export function turnReply({
     state.streamedText = '';
     state.streamSubmitted = false;
   };
-  return { isPlaceholder, deliverReply, flushText, queueStreamReply, completeStream };
+  return {
+    isPlaceholder,
+    isSilent,
+    mixesMarker,
+    deliverReply,
+    flushText,
+    queueStreamReply,
+    completeStream,
+  };
 }

@@ -4656,6 +4656,7 @@ test('memory v2 action-ledger takes outcomes from status and Nod’s own notices
       'pending',
     ],
     ['browser_run', {}, { steps: ['open'], result: 'done' }, false, 'unknown'],
+    ['send_message', {}, { delivered: false, quiet: true }, false, 'skipped'],
     [
       'bash',
       {},

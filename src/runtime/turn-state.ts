@@ -56,6 +56,11 @@ export interface TurnState {
   unreadRefused: number;
   handoffBrowserId: string | undefined;
   compactedDuringTurn: boolean;
+  silenced: boolean;
+  quietSends: number;
+  heldMarker: boolean;
+  heldText: string;
+  acknowledged: boolean;
 }
 
 export function turnState(context: Pick<RuntimeContext, 'checkIn' | 'taskContext'>): TurnState {
@@ -114,5 +119,10 @@ export function turnState(context: Pick<RuntimeContext, 'checkIn' | 'taskContext
     unreadRefused: -1,
     handoffBrowserId: undefined,
     compactedDuringTurn: false,
+    silenced: false,
+    quietSends: 0,
+    heldMarker: false,
+    heldText: '',
+    acknowledged: false,
   };
 }

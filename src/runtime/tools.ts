@@ -43,6 +43,7 @@ import { actionLink, paymentExplanation, paymentInvitation } from './communicati
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { waitingNotices } from '../shared/waiting-notices.ts';
 import { withoutSchemaPatterns } from '../shared/json-schema.ts';
+import { sendResult } from './send-result.ts';
 import type { Turn } from './turn.ts';
 import type { FlightOption, FlightSearch } from '../ports/flights.ts';
 import { createPageDiffer } from './browser-diff.ts';
@@ -1760,20 +1761,7 @@ export function nodTools(
               false,
               p.intent === 'update',
             );
-      if (delivery.withheld)
-        return {
-          ...delivery,
-          message:
-            'Not sent: a scheduled message needs words, not only symbols. If the owner needs it, call send_message again with the message in words; otherwise finish with no additional text.',
-        };
-      const outcome = {
-        none: 'The text answer is already visible to the owner.',
-        original: 'The visual and accompanying text are already visible to the owner.',
-      }[delivery.presentation];
-      return {
-        ...delivery,
-        message: `${outcome} If this completes the request, finish with no additional text. Continue only for substantive new results, caveats or remaining work; do not announce or recap delivery.`,
-      };
+      return sendResult(delivery);
     }),
     ...(turn.delegate
       ? [bind(toolDefinitions.delegate, (p) => turn.delegate!(p.title, p.instruction))]

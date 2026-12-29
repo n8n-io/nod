@@ -263,9 +263,18 @@ function recordOutcome(
     taskAction === 'update'
   )
     state.taskRecorded = true;
-  if ((name === 'send_message' && !(output as ReplyDelivery).withheld) || name === 'create_audio')
-    state.reported = true;
-  if (name === 'send_message' && (output as ReplyDelivery).withheld) state.lastNote = '';
+  if (
+    name === 'share_file' ||
+    (name === 'react_to_message' &&
+      (params as { reaction?: unknown } | null)?.reaction &&
+      (output as { status?: unknown } | undefined)?.status !== 'skipped')
+  )
+    state.acknowledged = true;
+  const unsent =
+    name === 'send_message' &&
+    ((output as ReplyDelivery).withheld || (output as ReplyDelivery).quiet);
+  if ((name === 'send_message' && !unsent) || name === 'create_audio') state.reported = true;
+  if (unsent) state.lastNote = '';
   if (taskAction === 'start' || taskAction === 'reply') {
     if (taskAction === 'reply' || !context.scheduledRun) state.reported = true;
     state.taskStartRevision = revision;
