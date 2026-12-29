@@ -41,20 +41,37 @@ For every flow you can reach, open `verify.open`, perform `verify.steps` and com
 
 Also try what the steps don't say: go back, reload, resize the window, leave a field empty, repeat an action. Read the app's log and the page console for errors.
 
-## 5. Write the result
-
-Start with the version, the commit and the `pnpm verify --all` result. Then list every flow as one of:
-
-- explored in the app, with the steps you performed;
-- covered by its tests only, with the reason you could not reach it;
-- not covered, when its tests failed or were not proven.
-
-Write one finding per problem: the flow, numbered steps to reproduce from a fresh profile, what `verify.expect` says, what you saw, and the screenshot. If you found nothing, say so and name the flows you explored in the app, so nobody reads silence as a pass.
-
-## 6. Hand it over
-
-Give the result to the person preparing the release, who attaches it to the release pull request. Findings belong in "Nod Intake" in Linear. A person files them, or an agent that a maintainer gave Linear access for this. Don't file them yourself, and don't open fixes on the release branch.
-
-## 7. Stop what you started
+## 5. Stop what you started
 
 Stop `desktop:dev`, run `pnpm exec agent-browser close --all`, and check `docker ps` for a `nod-verify` container. Leave apps and containers you did not start alone.
+
+## 6. Write the Exploration section
+
+The release pull request's description ends with an empty "Exploration" section. The "Release exploration" check on that pull request fails until the section names the explored commit, the version, and either "No bugs found" or a Linear issue for each finding. Your result is that section. Write it in this shape, with the commit and version from step 1:
+
+```markdown
+## Exploration
+
+- Explored commit: <the full 40-character commit>
+- Version: <the version>
+- Flows walked: <each flow you explored in the app>
+- Flows not walked, and why: <each other flow: "tests only" with the reason you could not reach it, or "not covered" when its tests failed or were not proven>
+- Findings: No bugs found
+
+`pnpm verify --all`: <the result, flow by flow>
+```
+
+Write "No bugs found" only when you found nothing. Otherwise leave "Findings:" empty and add one finding per problem under the list:
+
+```markdown
+### Finding 1: <Linear issue> <flow>: <what you saw>
+
+1. <numbered steps to reproduce from a fresh profile>
+
+Expected: <what `verify.expect` says>
+Screenshot: <path of the screenshot>
+```
+
+Keep `<Linear issue>` as it is. Findings belong in "Nod Intake" in Linear, and a person files them until the team lets an agent do it. That person attaches the screenshot, then replaces `<Linear issue>` with the issue's id or URL. The check fails while a finding has none, so a finding can't be dropped without a trace. Don't file findings yourself, and don't open fixes on the release branch.
+
+Give the section to the person preparing the release, who replaces the empty one in the pull request description with it. Edit the description yourself only when that person asks you to.

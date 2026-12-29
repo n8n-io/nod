@@ -50,6 +50,8 @@ jobs:
           cat > "$RUNNER_TEMP/release-pr.md" <<'TEXT'
           The coding agent that prepares the release should try to create a video with the feature-video skill, including for releases that contain only fixes. If it meets the skill's quality standard, attach the MP4 here and record its URL with node .github/scripts/prepare-desktop-release.mjs --video URL. If the video fails quality checks or cannot be made or uploaded, leave video as null, explain the reason here without private content, and continue with text notes. A video failure does not block the release. Review the result, then mark this PR ready. Follow https://nod.n8n.io/docs/contribute/desktop-releases/#make-the-release-video.
 
+          Have the coding agent explore this version with the explore-release skill, then replace the empty Exploration section at the end of this description with its result, also when it found nothing. The Release exploration check fails until that section names the explored commit, this version, and either "No bugs found" or a Linear issue for each finding. Follow https://nod.n8n.io/docs/contribute/desktop-releases/#explore-the-release.
+
           Merge this PR after review and CI. CI on the merge commit builds Mac Intel, Mac ARM, Windows x64 and Linux x64 packages. It checks all four bundles and publishes one regular Nod GitHub release. Linux is a Flatpak preview. Its bundle downloads the runtime on first launch and ships with a checksum.
 
           If main changes before merge, run Release desktop again to update this PR.
@@ -58,6 +60,8 @@ jobs:
 
           TEXT
           cat "$RUNNER_TEMP/release-notes.md" >> "$RUNNER_TEMP/release-pr.md"
+          printf '\n\n' >> "$RUNNER_TEMP/release-pr.md"
+          node .github/scripts/release-exploration.mjs --template >> "$RUNNER_TEMP/release-pr.md"
       - name: Open or update the release PR
         id: pr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1

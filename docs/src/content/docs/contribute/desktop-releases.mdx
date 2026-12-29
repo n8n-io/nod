@@ -9,11 +9,11 @@ import { Steps } from '@astrojs/starlight/components';
 
 This page is for maintainers who publish the Nod desktop app, and for anyone helping users install it.
 
-Run **Release desktop**, review and merge the version pull request, and CI publishes one GitHub release with four platform bundles.
+Run **Release desktop**, explore and review the version pull request, merge it, and CI publishes one GitHub release with four platform bundles.
 
 ```mermaid
 flowchart TD
-  run([Run Release desktop]):::accent --> pr[Review and merge<br/>the version PR]
+  run([Run Release desktop]):::accent --> pr[Explore, review and merge<br/>the version PR]
   pr --> ci[CI passes on the<br/>merge commit]
   ci --> arm[Mac Apple silicon]
   ci --> intel[Mac Intel]
@@ -84,6 +84,7 @@ CI signs Mac builds with n8n's Apple Developer ID and has Apple notarize them, o
 | Variable | `NOD_SIGNING_MODE`           | `developer-id`                                                                          |
 
 - In the repository's Actions settings, allow GitHub Actions to create pull requests.
+- An admin adds **Release exploration** to the status checks required for `main`. Until then, the check shows its result on the release pull request but doesn't block the merge. See [Explore the release](#explore-the-release).
 - Public releases require `NOD_SIGNING_MODE=developer-id`; the default `self-signed` mode is for private development builds only.
 - The Terminal installer pins the certificate's SHA-256 in `deployment/n8n/install.sh`. After the first release signed with a new certificate, update it there.
 
@@ -150,13 +151,13 @@ Desktop binaries built from this code use public GitHub assets for installs and 
      --raw-field version=0.8.0 --field highlights=@/tmp/nod-release-highlights.md
    ```
 
-2. The workflow opens or resets the `release/desktop` pull request as a draft. It changes only the desktop version, the release manifest and the changelog. The manifest saves the public highlights and starts with `video: null`. The changelog lists the source changes by Conventional Commit type. A missing video does not block release checks.
+2. The workflow opens or resets the `release/desktop` pull request as a draft. It changes only the desktop version, the release manifest and the changelog. The manifest saves the public highlights and starts with `video: null`. The changelog lists the source changes by Conventional Commit type. A missing video does not block release checks. The description ends with an empty **Exploration** section.
 
 3. Have the coding agent [try to make the release video](#make-the-release-video). Attach it and commit its metadata only if it meets the skill's quality standard. Otherwise, leave `video: null`, explain why in the PR, and continue with text notes. Review the copy, facts, available video, and upgrade instructions. Then mark the PR ready for review.
 
-4. Have the coding agent [explore the release](#explore-the-release) on the head commit of `release/desktop`. Attach its result to the PR, also when it found nothing. Read the result and decide whether a finding blocks the merge. No CI check requires this step.
+4. Have the coding agent [explore the release](#explore-the-release) on the head commit of `release/desktop`. Replace the empty **Exploration** section of the PR description with its result, also when it found nothing. The **Release exploration** check fails until you do. Read the result and decide whether a finding blocks the merge.
 
-5. Merge after review and CI. If `main` changes before you merge, run **Release desktop** again with the highlights. Update them if the new source changes what users can do. The workflow clears the old video metadata. Changes to the version, source, or highlights require a new video or `video: null`.
+5. Merge after review and CI. If `main` changes before you merge, run **Release desktop** again with the highlights. Update them if the new source changes what users can do. The run empties the **Exploration** section, so explore the new head commit. The workflow clears the old video metadata. Changes to the version, source, or highlights require a new video or `video: null`.
 
 6. Wait for CI on the merge commit, then **Build desktop release**. The release workflow builds all four platform bundles and signs the Mac and Windows apps. It checks Mac updates, signature rejection and profile preservation on both Mac architectures. It also checks signing, runtime hashes, Windows workspace paths, installation, startup, updates and downloaded installer bytes. On Windows, every `.exe`, `.dll` and `.node` file in the installed app, `Uninstall.exe` and the installer itself must carry a valid, timestamped n8n GmbH signature. Files identical to ones Windows ships, such as `d3dcompiler_47.dll`, are signed too, but Windows reports its own catalog signature for them, so the check accepts that instead when Microsoft signed it. The workflow verifies uploaded hashes, publishes the release, then uses the app's own update code to check the Mac and Windows update platforms. Private builds also check delivery through the n8n service; public builds check direct GitHub downloads for every release asset. GitHub can take a few minutes to offer the new version on every platform, so the check waits up to five minutes. If delivery still fails, the release goes back to draft. When GitHub was only slow, re-run the failed job.
 
@@ -190,14 +191,46 @@ The optional `video` object saves its attachment `url` and a `releaseSha256` dig
 
 ### Explore the release
 
-Merging publishes the version as the latest, and an installed app can't go back a version. So a coding agent looks for bugs before the merge with `.claude/skills/explore-release/SKILL.md`. The exploration does not authorize a merge or publication. A person reads the result and decides.
+Merging publishes the version as the latest, and an installed app can't go back a version. So a coding agent looks for bugs before the merge with `.claude/skills/explore-release/SKILL.md`, and the **Release exploration** check fails on the release PR until its description records that. The exploration does not authorize a merge or publication. A person reads the result and decides.
 
 1. Check out the head commit of the draft `release/desktop` branch in a separate detached worktree.
 2. Run `pnpm verify --all`. It runs the tests of every flow in the [feature map](/contribute/feature-map/) and reports each flow on its own line.
 3. Start the same commit unpackaged with `pnpm run desktop:dev --agent --scripted-model`. Packaged builds block remote debugging, so an agent can't drive them. The scripted model is a local stand-in that answers with fixed text, so setup gets past **Connect an AI provider** without a live model.
 4. Walk each flow's interface steps from the feature map with made-up data. Take a screenshot after each step.
-5. Write the result: the version, the commit, each flow's outcome, and every finding with steps to reproduce and a screenshot. If nothing was found, the result says so and names the flows explored in the app.
-6. Attach the result to the release PR. A person, or an agent that a maintainer gave Linear access, files each finding in **Nod Intake** in Linear.
+5. Write the **Exploration** section: the explored commit, the version, the flows walked, the flows not walked and why, and every finding with steps to reproduce and the path of its screenshot. If nothing was found, it says `No bugs found`.
+6. A person files each finding in **Nod Intake** in Linear with its steps and screenshot, then puts the issue's id or URL at the start of that finding. A person does this until the team lets the agent file them.
+7. Replace the empty **Exploration** section in the release PR description with the result.
+
+```markdown title="Release PR description"
+## Exploration
+
+- Explored commit: <the full 40-character commit>
+- Version: 0.11.5
+- Flows walked: onboarding, chat-reply, chat-stop, usage, memory, bots, schedules
+- Flows not walked, and why: apps and channels stop at the real account; artifacts, vault and approvals have tests only
+- Findings:
+
+### Finding 1: NOD-412 schedules: "See schedule" opens an empty page
+
+1. Send "remind me to stretch".
+2. Select **See schedule** under the reply.
+
+Expected: the schedule opens. Screenshot: /tmp/explore/schedules-2.png
+```
+
+**Release exploration** runs on every pull request and passes at once when `desktop/release.json` didn't change. On the release PR, it fails until the **Exploration** section has all of these:
+
+- A line `Explored commit:` with the full commit.
+- A line `Version:` with the version in the PR's `desktop/release.json`. A record of an earlier version doesn't pass.
+- Either `No bugs found` after `Findings:`, or one line per finding that starts with `Finding:` or `Finding 1:` and then the Linear issue's id or URL. A finding without an issue fails the check.
+
+Text inside an HTML comment doesn't count, so the empty section never passes. The check runs again when you edit the description or push a commit. It takes its script from `main`, so a pull request can't weaken its own check. When it fails, its run lists the lines to add.
+
+The check reads a record. It can't tell whether anyone explored the app, whether the named commit is still the head of the PR, or whether the Linear issue holds the steps and the screenshot. The reviewer compares the commit with the head and opens the issues.
+
+:::note[For admins]
+The check blocks a merge only after an admin adds **Release exploration** to the status checks required for `main`. The release PR is opened by a workflow, so the check first runs when a person marks the PR ready or edits its description.
+:::
 
 Today the exploration reaches less of the app than these steps describe, and it never uses a live model. With the scripted model, the agent walks seven flows in the app: onboarding, sending a message, stopping work, usage, memory, nods and schedules. Apps and channels stop at the step that needs a real account or a second device. Artifacts, the Vault sign-in and approvals can't be walked, because the scripted model makes only one tool call, which creates a schedule, and the unpackaged app has no Runtime pack. Those three are covered by `pnpm verify --all` only, and the result must say so. Read such a result as proof from tests, not as an explored interface.
 
