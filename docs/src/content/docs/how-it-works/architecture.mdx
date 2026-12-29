@@ -100,7 +100,24 @@ For calendar plans, Pi uses availability tools when available and code for durat
 | `providers` | `providers`, `ports`, `shared`                                                                                                                                |
 | `server`    | `server`, `ports`, `shared`. `composition.ts` also imports `runtime` and `providers`. The startup feedback exception below is limited to one provider import. |
 
-The same check keeps vendor packages (Pi, Composio, chat adapters and agent-browser) inside `providers`. It also stops `runtime`, `ports`, `shared` and `web` from reading `process.env`. Configuration belongs in [`src/server/composition.ts`](https://github.com/n8n-io/nod/blob/main/src/server/composition.ts), with the feedback-only exception below.
+The check also scans the desktop app, the capability evals and the browser extension:
+
+| Folder            | Can import from                                              |
+| ----------------- | ------------------------------------------------------------ |
+| `desktop/main`    | `desktop/main`, `desktop/runtime`, `shared`                  |
+| `desktop/preload` | `desktop/preload`                                            |
+| `desktop/runtime` | `desktop/runtime`, `shared`                                  |
+| `desktop/ui`      | `desktop/ui`, `web`, `shared`                                |
+| `evals`           | `evals`, `shared`, `ports`, `providers`, `runtime`, `server` |
+| `extension`       | `extension`                                                  |
+
+Inside `web`, `web/ui` imports only `web/ui`, `web/lib` and `shared`, and `web/components` doesn't import from `web/pages`. When a component needs page code, a page or `workspace.tsx` passes it in, as `workspace.tsx` does with the work dialog.
+
+The check reads every way one file loads another: `import`, `export … from`, `import()`, inline `import('…')` types, `require()` and a function made with `createRequire`. Type-only imports must keep to the boundaries too, but they don't count towards a cycle. Files that import each other at runtime fail the check.
+
+Each exception is one exact pair: a file and the file or package it imports. The list sits at the top of the script. An exception that no import uses fails the check, so the list can only shrink. Each failure names the file, the line, the import and what to do instead.
+
+The same check keeps vendor packages (Pi, Composio, chat adapters and agent-browser) inside `providers`. Four eval files that drive Pi directly are listed exceptions. It also stops `runtime`, `ports`, `shared` and `web` from reading `process.env`. Configuration belongs in [`src/server/composition.ts`](https://github.com/n8n-io/nod/blob/main/src/server/composition.ts), with the feedback-only exception below.
 
 The desktop startup report helper (`desktop/main/feedback.mjs`) uses the same feedback factory as normal composition: `src/server/feedback-delivery.ts`. This factory imports only the n8n feedback provider and its port type. It reads only the `NOD_FEEDBACK_*` values from the environment it receives. It does not load `.env`, the server configuration module, the database, or the runtime. The import check permits this one provider import so a failed engine can still report its startup failure. No other provider selection moves out of `composition.ts`.
 
