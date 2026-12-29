@@ -33,4 +33,9 @@ export type TurnRun = {
   timeoutKind: 'inactivity' | 'ceiling' | undefined;
   replyCommitted: boolean;
   sourceMessageId: string | null;
+  taskStarted: boolean;
+  assignmentResult: string | undefined;
+  explicitAudio: boolean;
+  voice: boolean;
+  ownerMessage: boolean;
 };
