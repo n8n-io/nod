@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../../lib/api';
 import { Button } from '../../ui/button';
 import {
@@ -13,6 +13,7 @@ import { Input } from '../../ui/input';
 import { Notice } from '../../ui/notice';
 import Select from '../../ui/select';
 import '../../components/app-discovery-dialog.css';
+import { useAbortOnUnmount } from '../../hooks/use-abort-on-unmount';
 
 const authOptions = [
   { value: 'oauth', label: 'Sign in through your browser' },
@@ -34,7 +35,7 @@ export function ManualMcpDialog({
   const [auth, setAuth] = useState('oauth');
   const request = useRef<AbortController | null>(null);
   const continuing = useRef(false);
-  useEffect(() => () => request.current?.abort(), []);
+  useAbortOnUnmount(request);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

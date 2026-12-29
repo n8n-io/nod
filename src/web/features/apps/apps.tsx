@@ -24,6 +24,7 @@ import {
   connectionIssue,
   removeConnection,
 } from '../../lib/secondary-pages';
+import { useAbortOnUnmount } from '../../hooks/use-abort-on-unmount';
 import { usePageData } from '../../hooks/use-page-data';
 import { useWindowEvent } from '../../hooks/use-window-event';
 import {
@@ -226,7 +227,7 @@ export function Apps({
     url.searchParams.delete('service');
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
   }, []);
-  useEffect(() => () => actionRequest.current?.abort(), []);
+  useAbortOnUnmount(actionRequest);
   useEffect(() => {
     if (!signIn?.url || signIn.outcome) return;
     const url = signIn.url;
