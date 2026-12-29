@@ -227,6 +227,7 @@ async function run(spec: AttemptSpec): Promise<AttemptResult> {
       costUsd: trace.usage.costUsd,
       toolErrors: trace.tools.filter((call) => call.isError).length,
       firstReplySeconds: trace.firstReplySeconds,
+      firstReactionSeconds: trace.firstReactionSeconds,
       judgeCostUsd: judgeLlm.spent().costUsd,
       judgeTokens: judgeLlm.spent().tokens,
       metrics: {

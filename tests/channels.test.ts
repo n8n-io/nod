@@ -6019,7 +6019,7 @@ test(
       const aborted = new AbortController();
       aborted.abort();
       const beforeCancel = reacting.length;
-      await assert.rejects(channels.react(ownerMessage, '👍', aborted.signal));
+      assert.equal(await channels.react(ownerMessage, '👍', aborted.signal), 'cancelled');
       assert.equal(reacting.length, beforeCancel);
 
       await sendWhatsApp(
