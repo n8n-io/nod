@@ -1,6 +1,6 @@
 import { logFailure } from './failure-log.ts';
 import pg from 'pg';
-import { databaseUrl, ownerId } from './config.ts';
+import { databaseUrl, desktopMode, ownerId } from './config.ts';
 import { createTimeZoneFunction } from './preferences.ts';
 import { locksTable } from './locks.ts';
 import { transaction } from './transaction.ts';
@@ -67,6 +67,17 @@ export async function cancellationTransaction<T>(
 export async function initializeDatabase() {
   if (!databaseUrl)
     throw new Error('Run pnpm run dev to configure the local database, or set DATABASE_URL.');
+  if (!desktopMode)
+    await pool.query('SELECT 1').catch((error) => {
+      if (error.code !== '28P01') throw error;
+      throw Object.assign(
+        new Error(
+          `The database refused Nod's password (${error.message}). Set DATABASE_URL, or NOD_POSTGRES_PASSWORD for the bundled database, to the password the database uses.`,
+          { cause: error },
+        ),
+        { code: error.code },
+      );
+    });
   await pool.query(`
     ${locksTable};
     ${createTimeZoneFunction}

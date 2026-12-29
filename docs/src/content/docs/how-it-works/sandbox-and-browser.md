@@ -64,7 +64,11 @@ If the desktop container engine has only one CPU, Nod sets the limit to one CPU 
 
 For source installs, `pnpm start` uses the Docker daemon's CPU count when it is lower than these caps. It also respects lower `NOD_WORKSPACE_CPUS` and `NOD_BROWSER_CPUS` values from the shell or `.env`. Direct Compose commands keep the listed defaults; set those variables when using a smaller Docker VM.
 
-The self-hosted server reaches Docker through a restricted proxy for its workspace and browser containers. The proxy checks the complete start request, even when the Docker client sends it in parts. It then passes the command stream through a raw connection so the HTTP time limits do not stop a long command. Its Compose configuration allows separate memory limits through `NOD_WORKSPACE_MEMORY` and `NOD_BROWSER_MEMORY`.
+The self-hosted server reaches Docker through a restricted proxy for its workspace and browser containers. The proxy checks the complete start request, even when the Docker client sends it in parts. It then passes the command stream through a raw connection so the HTTP time limits do not stop a long command. When Docker refuses a request, the proxy passes on its status and a shortened reason without file paths.
+
+Before each command, the proxy looks at the container the command needs. It starts a stopped workspace or browser. It also restarts a workspace that is older than its firewall container, because that workspace has no network. The workspace starts only while the firewall container is healthy. The server cannot ask for any of this: the proxy offers it no way to start, stop or change a container. The proxy is part of the server image, so an update always replaces both.
+
+The Compose configuration allows separate memory limits through `NOD_WORKSPACE_MEMORY` and `NOD_BROWSER_MEMORY`.
 
 ## Command permission
 

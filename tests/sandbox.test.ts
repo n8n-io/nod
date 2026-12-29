@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { existsSync, type BigIntStats } from 'node:fs';
 import fs from 'node:fs/promises';
 import {
@@ -22,6 +22,7 @@ import {
 } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
+import type { IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
@@ -2017,7 +2018,7 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
     assert.equal((await call('/v1.41/containers/nod-workspace-fixture/exec', command)).status, 201);
     assert.equal(forwarded.length, 1);
     assert.deepEqual(forwarded[0], {
-      path: '/v1.41/containers/nod-workspace-fixture/exec',
+      path: '/containers/nod-workspace-fixture/exec',
       body: command,
     });
     const inspection = await call('/containers/nod-workspace-fixture/json');
@@ -2064,7 +2065,11 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
       WorkingDir: `/workspace/${botThread}`,
       Env: botEnv,
     };
-    assert.equal((await call('/containers/nod-workspace-fixture/exec', botCommand)).status, 201);
+    for (const User of ['60000:1003', '100000:1003'])
+      assert.equal(
+        (await call('/containers/nod-workspace-fixture/exec', { ...botCommand, User })).status,
+        201,
+      );
     assert.equal(
       (
         await call('/containers/nod-workspace-fixture/exec', {
@@ -2075,7 +2080,7 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
       201,
     );
     for (const change of [
-      { User: '99999:1003' },
+      { User: '59999:1003' },
       { User: '1000000001:1003' },
       { User: '0100000:1003' },
       { User: '100000:1002' },
@@ -2149,7 +2154,7 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
     rejected.stream.destroy();
     const attached = await attach({ Detach: false, Tty: false }, true);
     assert.match(attached.head, /^HTTP\/1\.1 101 /);
-    assert.equal(forwarded.at(-1)!.path, `/v1.44/exec/${executionId}/start`);
+    assert.equal(forwarded.at(-1)!.path, `/exec/${executionId}/start`);
     proxy.closeAllConnections();
     const echoed = await new Promise<string>((resolve, reject) => {
       attached.stream.once('data', (chunk) => resolve(chunk.toString()));
@@ -2164,6 +2169,249 @@ test('self-hosted runtime limits Docker access to unprivileged execution in its 
       new Promise<void>((resolve) => engine.close(() => resolve())),
     ]);
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+async function runtimeProxy(
+  answer: (request: IncomingMessage, body: string) => { status: number; value?: unknown },
+  options: Record<string, unknown> = {},
+) {
+  const { createServer } = await import('node:http');
+  const { createRuntimeProxy } = await import(
+    new URL('../deployment/self-host/docker-proxy.mjs', import.meta.url).href
+  );
+  const root = await mkdtemp(join(tmpdir(), 'nod-runtime-proxy-'));
+  const socketPath = join(root, 'docker.sock');
+  const streams: Array<{ destroy(): void }> = [];
+  const engine = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const { status, value } = answer(request, Buffer.concat(chunks).toString());
+    response.writeHead(status, { 'Content-Type': 'application/json' });
+    response.end(value === undefined ? undefined : JSON.stringify(value));
+  });
+  engine.on('upgrade', (request, stream) => {
+    answer(request, '');
+    streams.push(stream);
+    stream.on('error', () => {});
+    stream.write('HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n');
+  });
+  const proxy = createRuntimeProxy({
+    socketPath,
+    workspace: 'nod-workspace-fixture',
+    browser: 'nod-browser-fixture',
+    ...options,
+  });
+  await new Promise<void>((resolve) => engine.listen(socketPath, resolve));
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  const { port } = proxy.address();
+  return {
+    port,
+    call: (path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST') =>
+      fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        ...(body !== undefined && {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      }),
+    drop: () => streams.forEach((stream) => stream.destroy()),
+    stopEngine: () => new Promise<void>((resolve) => engine.close(() => resolve())),
+    async close() {
+      proxy.closeAllConnections();
+      await Promise.all([
+        new Promise<void>((resolve) => proxy.close(() => resolve())),
+        new Promise<void>((resolve) => engine.close(() => resolve())),
+      ]);
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+}
+
+test('the runtime proxy brings a stopped or disconnected workspace back only behind its network rules', async () => {
+  const network = 'b'.repeat(64);
+  const actions: string[] = [];
+  let clock = Date.now();
+  const container = (running: boolean, health?: string) => ({
+    running,
+    health,
+    startedAt: new Date(clock++).toISOString(),
+  });
+  const containers = {
+    [network]: container(true, 'healthy'),
+    'nod-workspace-fixture': container(true),
+  };
+  let checks = 0;
+  const { call, close } = await runtimeProxy((request) => {
+    const [, name, action] = request.url!.match(/\/containers\/([^/]+)\/(\w+)/)!;
+    const found = containers[name!]!;
+    if (action === 'json') {
+      if (found.health === 'starting' && ++checks > 2) found.health = 'healthy';
+      return {
+        status: 200,
+        value: {
+          HostConfig: { NetworkMode: name === network ? 'one' : `container:${network}` },
+          State: {
+            Running: found.running,
+            Restarting: false,
+            Paused: false,
+            StartedAt: found.startedAt,
+            ...(found.health ? { Health: { Status: found.health } } : {}),
+          },
+        },
+      };
+    }
+    actions.push(`${action} ${name === network ? 'network' : 'workspace'}`);
+    if (
+      name !== network &&
+      !(containers[network]!.running && containers[network]!.health === 'healthy')
+    )
+      return { status: 409, value: { message: 'cannot join network namespace' } };
+    containers[name!] = container(true, name === network ? 'starting' : undefined);
+    return { status: 204 };
+  });
+  const inspect = () => call('/v1.44/containers/nod-workspace-fixture/json');
+  try {
+    assert.equal((await inspect()).status, 200);
+    assert.deepEqual(actions, []);
+
+    containers['nod-workspace-fixture'] = container(false);
+    containers[network] = container(false, 'unhealthy');
+    const replies = await Promise.all([inspect(), inspect()]);
+    for (const reply of replies) assert.equal((await reply.json()).State.Running, true);
+    assert.deepEqual(actions.splice(0), ['start network', 'start workspace']);
+
+    checks = 0;
+    containers[network] = container(true, 'starting');
+    assert.equal((await inspect()).status, 200);
+    assert.deepEqual(actions.splice(0), ['restart workspace']);
+    assert.equal((await inspect()).status, 200);
+    assert.deepEqual(actions, []);
+
+    for (const action of ['start', 'restart', 'stop', 'kill'])
+      assert.equal((await call(`/containers/nod-workspace-fixture/${action}`, {})).status, 403);
+    assert.deepEqual(actions, []);
+  } finally {
+    await close();
+  }
+});
+
+test('the runtime proxy keeps the workspace stopped while its network rules never become ready', async () => {
+  const network = 'b'.repeat(64);
+  const actions: string[] = [];
+  const { call, close } = await runtimeProxy(
+    (request) => {
+      if (!request.url!.endsWith('/json')) {
+        actions.push(request.url!);
+        return { status: 204 };
+      }
+      const shared = request.url!.includes(network);
+      return {
+        status: 200,
+        value: {
+          HostConfig: { NetworkMode: shared ? 'one' : `container:${network}` },
+          State: {
+            Running: shared,
+            StartedAt: '2026-01-01T00:00:00Z',
+            ...(shared ? { Health: { Status: 'unhealthy' } } : {}),
+          },
+        },
+      };
+    },
+    { recoveryMs: 50 },
+  );
+  try {
+    const reply = await call('/containers/nod-workspace-fixture/json');
+    assert.equal(reply.status, 409);
+    assert.match(await reply.text(), /network rules/);
+    assert.deepEqual(actions, []);
+  } finally {
+    await close();
+  }
+});
+
+test('the runtime proxy works with older engines, long commands and large replies, and keeps the engine reason', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const paths: string[] = [];
+  let created = 0;
+  let refusal: { status: number; value: unknown } | undefined;
+  const { port, call, drop, stopEngine, close } = await runtimeProxy((request) => {
+    paths.push(request.url!);
+    if (refusal) return refusal;
+    if (request.url!.startsWith('/exec/'))
+      return { status: 200, value: { ID: request.url!.slice(6, 70), Running: false, ExitCode: 7 } };
+    if (request.url!.endsWith('/exec'))
+      return { status: 201, value: { Id: (++created).toString(16).padStart(64, '0') } };
+    return {
+      status: 200,
+      value: {
+        State: { Running: true, StartedAt: '2026-01-01T00:00:00Z' },
+        ExecIDs: Array.from({ length: 2000 }, () => 'c'.repeat(64)),
+      },
+    };
+  });
+  const command = {
+    User: 'node',
+    WorkingDir: '/var/tmp',
+    Cmd: ['true'],
+    AttachStdin: true,
+    AttachStdout: true,
+    AttachStderr: true,
+  };
+  const create = async (): Promise<string> =>
+    (await (await call('/v1.44/containers/nod-workspace-fixture/exec', command)).json()).Id;
+  const attach = async (id: string) => {
+    const { connect } = await import('node:net');
+    const stream = connect(port, '127.0.0.1');
+    const payload = JSON.stringify({ Detach: false, Tty: false });
+    stream.on('error', () => {});
+    stream.write(
+      `POST /v1.44/exec/${id}/start HTTP/1.1\r\nHost: docker\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Type: application/json\r\nContent-Length: ${payload.length}\r\n\r\n${payload}`,
+    );
+    const [head] = await once(stream, 'data');
+    assert.match(head.toString(), /^HTTP\/1\.1 101 /);
+    return stream;
+  };
+  try {
+    assert.equal((await call('/v1.44/containers/nod-workspace-fixture/json')).status, 200);
+    const long = await create();
+    const running = await attach(long);
+    const abandoned = await create();
+    assert.ok(paths.every((path) => !path.startsWith('/v1.')));
+
+    t.mock.timers.setTime(Date.now() + 5 * 3_600_000);
+    const status = await call(`/v1.44/exec/${long}/json`);
+    assert.equal(status.status, 200);
+    assert.equal((await status.json()).ExitCode, 7);
+    assert.equal((await call(`/v1.44/exec/${long}/json`)).status, 403);
+    assert.equal((await call(`/v1.44/exec/${abandoned}/json`)).status, 403);
+    running.destroy();
+
+    const lost = await create();
+    const dropped = await attach(lost);
+    drop();
+    await once(dropped, 'close');
+    t.mock.timers.setTime(Date.now() + 3_600_000);
+    assert.equal((await call(`/v1.44/exec/${lost}/json`)).status, 403);
+
+    refusal = {
+      status: 500,
+      value: { message: 'mkdir /var/lib/docker/overlay2/private: no space left on device' },
+    };
+    const full = await call('/v1.44/containers/nod-workspace-fixture/exec', command);
+    assert.equal(full.status, 500);
+    assert.equal(await full.text(), 'mkdir [path]: no space left on device');
+    refusal = { status: 409, value: { message: `Container ${'d'.repeat(64)} is restarting` } };
+    const restarting = await call('/v1.44/containers/nod-workspace-fixture/exec', command);
+    assert.equal(restarting.status, 409);
+    assert.match(await restarting.text(), /is restarting/);
+    await stopEngine();
+    const gone = await call('/v1.44/containers/nod-workspace-fixture/json');
+    assert.equal(gone.status, 502);
+    assert.match(await gone.text(), /^Runtime unavailable \((?:ENOENT|ECONNREFUSED)\)/);
+  } finally {
+    t.mock.timers.reset();
+    await close();
   }
 });
 

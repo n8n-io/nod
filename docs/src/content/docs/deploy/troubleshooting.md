@@ -285,6 +285,31 @@ Install a Nod build with the container profile repair, then quit and reopen Nod.
 
 If setup still fails, select **Show startup log** and [report a bug](#report-a-bug-with-a-diagnostic-report). This error alone does not show whether the database files are damaged.
 
+## Self-hosted server
+
+### Nod cannot use its workspace and browser
+
+The installer shows this when Nod itself runs but Docker refuses it. Commands and browser steps fail with the same reason. Check the containers and the connection to Docker:
+
+```sh title="Terminal"
+docker compose ps --all
+docker compose logs --tail 50 runtime
+```
+
+| Reason                                                         | What to do                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Runtime unavailable (EACCES)`, `(ENOENT)` or `(ECONNREFUSED)` | Nod can't reach Docker's socket. With rootless Docker, set `NOD_DOCKER_SOCKET` in `.env` to the path that `docker context inspect --format '{{.Endpoints.docker.Host}}'` prints, without `unix://`. Then [apply the configuration](/deploy/configuration/#apply-configuration-changes). If it worked before, Docker replaced its socket. Run `docker compose restart runtime`. |
+| `The workspace waits for its network rules`                    | The workspace firewall did not start. Read `docker compose logs workspace-network`.                                                                                                                                                                                                                                                                                            |
+| `No such container`                                            | A container is missing. Run `docker compose up -d --wait`.                                                                                                                                                                                                                                                                                                                     |
+
+### The database refused Nod's password
+
+`DATABASE_URL` holds a password the database doesn't use. Correct it in `.env`, then [apply the configuration](/deploy/configuration/#apply-configuration-changes). Without `DATABASE_URL`, the self-hosting stack sets the bundled database's password from `NOD_POSTGRES_PASSWORD` for you.
+
+### A container stays stopped
+
+Docker starts the stack again after Docker or the host restarts, also after a crash. A container that you or another program stopped with `docker stop` or `docker kill` stays stopped until then. Nod starts a stopped workspace, firewall or browser itself before the next command that needs it. For any other container, run `docker compose up -d --wait`. Your data is in volumes and isn't affected.
+
 ## Models and apps
 
 ### An app connection fails
