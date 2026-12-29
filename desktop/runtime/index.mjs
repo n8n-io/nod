@@ -926,7 +926,6 @@ export async function finishRuntime({
     const name = `nod-${role}-${identity}`;
     await ensureNetwork(runDocker, { name, subnet, bridge });
   }
-  await runGuest(protectNetworks);
   const volumes = {
     browser: `nod-browser-${identity}`,
     workspace: `nod-workspace-${identity}`,
@@ -935,6 +934,7 @@ export async function finishRuntime({
   for (const volume of Object.values(volumes)) await runDocker(['volume', 'create', volume]);
   const image = (name) => manifest.images.find((item) => item.name === name).id;
   if (moving) {
+    await runGuest(protectNetworks);
     await moveComputerDatabase({
       database,
       names,
@@ -1021,6 +1021,7 @@ exec "$docker" "$@"
   const cpus =
     Number(engineCpus ?? (await runDocker(['info', '--format', '{{.NCPU}}']))) === 1 ? '1' : '2';
   const startContainers = async () => {
+    await runGuest(protectNetworks);
     status('starting', 'Preparing your workspace…', 'workspace');
     await images.workspace;
     await replaceContainer(
@@ -1028,8 +1029,6 @@ exec "$docker" "$@"
       names.workspace,
       image('workspace'),
       [
-        '--restart',
-        'unless-stopped',
         '--network',
         `nod-workspace-${identity}`,
         '--init',
@@ -1056,8 +1055,6 @@ exec "$docker" "$@"
     status('starting', 'Preparing your browser…', 'browser');
     await images.browser;
     await replaceContainer(runDocker, names.browser, image('browser'), [
-      '--restart',
-      'unless-stopped',
       '--network',
       `nod-browser-${identity}`,
       '--init',

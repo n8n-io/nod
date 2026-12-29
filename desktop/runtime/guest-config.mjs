@@ -45,6 +45,29 @@ mv /etc/apparmor.d/nod-docker.tmp /etc/apparmor.d/nod-docker
 grep -Fxq 'docker-default (enforce)' /sys/kernel/security/apparmor/profiles
 `;
 
+export const protectNetworks = `#!/bin/bash
+set -euo pipefail
+{
+printf '%s\\n' '*filter' ':NOD-WORKLOADS - [0:0]' '-F NOD-WORKLOADS'
+for range in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/3; do
+  printf '%s\\n' "-A NOD-WORKLOADS -d $range -j REJECT"
+done
+printf '%s\\n' '-A NOD-WORKLOADS -j RETURN' 'COMMIT'
+} | iptables-restore --wait 10 --noflush
+for interface in nod-workspace nod-browser; do
+  iptables -w 10 -C DOCKER-USER -i "$interface" -j NOD-WORKLOADS 2>/dev/null || iptables -w 10 -I DOCKER-USER 1 -i "$interface" -j NOD-WORKLOADS
+  iptables -w 10 -C INPUT -i "$interface" -j DROP 2>/dev/null || iptables -w 10 -I INPUT 1 -i "$interface" -j DROP
+done
+iptables -w 10 -C DOCKER-USER -i nod-control -m conntrack --ctstate NEW -j REJECT 2>/dev/null || iptables -w 10 -I DOCKER-USER 1 -i nod-control -m conntrack --ctstate NEW -j REJECT
+`;
+
+const protectBoot = `#!/bin/bash
+command -v iptables >/dev/null || exit 0
+iptables -w 10 -N DOCKER-USER 2>/dev/null || true
+bash -s <<'NOD'
+${protectNetworks}NOD
+`;
+
 export function guestConfiguration({
   assets,
   imageDigest,
@@ -65,7 +88,7 @@ export function guestConfiguration({
     mountType: platform === 'linux' ? '9p' : 'virtiofs',
     mounts: [{ location: assets, mountPoint: '/opt/nod-assets', writable: false }],
     user: { name: 'nod', uid: 1000, home: '/home/nod', shell: '/bin/bash' },
-    ssh: { loadDotSSHPubKeys: false, forwardAgent: false, forwardX11: false },
+    ssh: { overVsock: false, loadDotSSHPubKeys: false, forwardAgent: false, forwardX11: false },
     containerd: { system: false, user: false },
     hostResolver: { enabled: true, ipv6: false },
     portForwards: [
@@ -74,6 +97,7 @@ export function guestConfiguration({
       { guestPortRange: [1, 65535], ignore: true },
     ],
     provision: [
+      { mode: 'boot', script: protectBoot },
       {
         mode: 'dependency',
         skipDefaultDependencyResolution: true,
@@ -140,22 +164,6 @@ if [ "$(cat /sys/block/zram0/disksize)" = 0 ]; then
 fi
 mkswap /dev/zram0 >/dev/null
 swapon --priority 100 /dev/zram0
-`;
-
-export const protectNetworks = `#!/bin/bash
-set -euo pipefail
-{
-printf '%s\\n' '*filter' ':NOD-WORKLOADS - [0:0]' '-F NOD-WORKLOADS'
-for range in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/3; do
-  printf '%s\\n' "-A NOD-WORKLOADS -d $range -j REJECT"
-done
-printf '%s\\n' '-A NOD-WORKLOADS -j RETURN' 'COMMIT'
-} | iptables-restore --wait 10 --noflush
-for interface in nod-workspace nod-browser; do
-  iptables -w 10 -C DOCKER-USER -i "$interface" -j NOD-WORKLOADS 2>/dev/null || iptables -w 10 -I DOCKER-USER 1 -i "$interface" -j NOD-WORKLOADS
-  iptables -w 10 -C INPUT -i "$interface" -j DROP 2>/dev/null || iptables -w 10 -I INPUT 1 -i "$interface" -j DROP
-done
-iptables -w 10 -C DOCKER-USER -i nod-control -m conntrack --ctstate NEW -j REJECT 2>/dev/null || iptables -w 10 -I DOCKER-USER 1 -i nod-control -m conntrack --ctstate NEW -j REJECT
 `;
 
 export const restartFailedEngine = `#!/bin/bash

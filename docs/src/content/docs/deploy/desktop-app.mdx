@@ -98,6 +98,7 @@ Your data lives in PostgreSQL, which runs on your computer next to the Nod serve
 - The VM holds separate workspace and browser containers. Docker runs only inside the VM.
 - The VM keeps automatic security updates for other packages. Automatic updates cannot replace its Linux kernel, GRUB, or shim, or restart the VM. Kernel security fixes need a tested, explicit upgrade. A new runtime pack does not upgrade an existing VM's kernel.
 - At each start, Nod loads its container protection before it starts any container. The profile keeps Docker's restrictions and permits signals and process tracing with the exact `docker-default//&unconfined` stacked peer. This repairs the [Ubuntu kernel regression](https://github.com/containerd/containerd/issues/14485) without disabling AppArmor or its namespace restrictions. Existing installations receive the repair and keep their data.
+- Docker never restarts these containers by itself. If the VM restarts, they stay stopped until Nod has applied its firewall rules again.
 
 </TabItem>
 <TabItem label="Windows" icon="seti:windows">
