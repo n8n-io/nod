@@ -1,7 +1,6 @@
 import type { FlightSearch } from '../ports/flights.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
 import type {
   Agent,
   AgentEvent,
@@ -36,18 +35,13 @@ import { connectedTools, mcpToolNames } from './tools.ts';
 import type { Turn } from './turn.ts';
 import type { ExecutionScope } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
-import { delimit } from './untrusted.ts';
 import {
   classifyToolFailure,
   toolProgress,
   maxChildSteps,
   childTimeoutMs,
   inlineChars,
-  dollars,
   webTarget,
-  textResult,
-  withFolders,
-  untilAborted,
 } from './turn-tools.ts';
 import { bindTools, runHelper } from './tool-binding.ts';
 import { appNames } from './app-names.ts';
@@ -55,6 +49,7 @@ import { turnAttachments } from './turn-attachments.ts';
 import { turnAdmission, turnGates } from './turn-gates.ts';
 import { endTurn, turnSettle } from './turn-ending.ts';
 import { turnUsage } from './turn-usage.ts';
+import { prepareTurn } from './turn-prepare.ts';
 import { turnGuard } from './turn-guard.ts';
 import { turnReply } from './turn-reply.ts';
 import { openSession } from './turn-session.ts';
@@ -220,61 +215,18 @@ export function createAgentRuntime(dependencies: {
     });
     try {
       signal.throwIfAborted();
-      const screenSources = () =>
-        context.proactivity?.screen?.(
-          {
-            notificationRule: context.notificationRule ?? null,
-            rules: context.rules ?? null,
-            memory: context.memory ?? '',
-            timeZone: context.timeZone ?? null,
-          },
-          signal,
-          () => !overBudget(),
-        );
-      const screening = await untilAborted(
-        Promise.resolve(
-          dependencies.withExecution
-            ? dependencies.withExecution({ ...execution, onEvent: countUsage }, screenSources)
-            : screenSources(),
-        ),
+      const prepared = await prepareTurn({
+        state,
+        context,
+        dependencies,
+        execution,
         signal,
-      );
-      const sourceReads = Array.isArray(screening)
-        ? delimit('read_source', textResult(screening))
-            .content.map((part) => (part.type === 'text' ? part.text : ''))
-            .join('\n')
-        : undefined;
-      if (screening === true) {
-        await context.emit('source_screened', '', { execution });
-        state.completed = state.screened = true;
-        return { status: state.status };
-      }
-      if (dependencies.prepareMemory && !overBudget() && !context.spendingLimitReached) {
-        context.memoryBrief = await untilAborted(
-          dependencies.prepareMemory(
-            context,
-            { ...execution, onEvent: countUsage },
-            () => !state.stopped && !overBudget(),
-          ),
-          signal,
-        );
-        signal.throwIfAborted();
-        if (overBudget())
-          throw new Error(
-            `This work has used ${checkInUsed()}, past the ${dollars(context.checkIn!.budgetUsd)} check-in. Reply to keep going.`,
-          );
-      }
-      await mkdir(context.workspacePath, { recursive: true, mode: 0o700 });
-      const rootWorkspace = dependencies.workspace.open(context);
-      let workspace = rootWorkspace;
-      if (context.taskContext) {
-        const path = `${rootWorkspace.path}/tasks/${context.taskContext.id}`;
-        workspace = withFolders(rootWorkspace, path, [
-          `${path}/drafts`,
-          `${path}/outputs`,
-          `${rootWorkspace.path}/shared`,
-        ]);
-      }
+        overBudget,
+        countUsage,
+        checkInUsed,
+      });
+      if ('status' in prepared) return prepared;
+      const { sourceReads, workspace } = prepared;
       const browser: Computer = {
         ...computer,
         act: (id, action, actionSignal) =>
