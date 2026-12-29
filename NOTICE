@@ -17,3 +17,9 @@ Phosphor Icons
 Source: https://github.com/phosphor-icons/core
 Icon paths in src/web/ui/phosphor-icons.ts and some icons in docs/src/assets/icons
 are distributed under the MIT License. See public/logos/LICENSE-PHOSPHOR.txt.
+
+Smaller library builds
+The web build leaves unused parts out of mammoth, lop, shiki, lottie-web,
+@e965/xlsx (SheetJS), pdfjs-dist (PDF.js), posthog-js and emoji-picker-react.
+The changes are in scripts/trim. The build saves the license of each library as
+assets/trimmed-library-licenses-*.txt.

@@ -258,8 +258,11 @@ export async function applyWorkbookEdits(
   addedRows: ReadonlyMap<number, number> = new Map(),
   addedCols: ReadonlyMap<number, number> = new Map(),
 ): Promise<Uint8Array> {
-  const { read, utils, write } = await import('@e965/xlsx');
-  const workbook = read(buffer, {
+  const [{ readWorkbook, utils }, { write }] = await Promise.all([
+    import('./sheet-read'),
+    import('./sheet-write'),
+  ]);
+  const workbook = await readWorkbook(buffer, {
     type: 'array',
     cellStyles: true,
     cellFormula: true,

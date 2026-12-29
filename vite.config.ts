@@ -9,6 +9,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import './scripts/css-imports.mjs';
 import { trimEditor } from './scripts/trim/editor.ts';
+import { trimLibraries } from './scripts/trim/index.ts';
 
 const chatEditor = /[\\/]web[\\/]components[\\/]composer[\\/]editor\.ts$/;
 const brotli = promisify(brotliCompress);
@@ -171,7 +172,7 @@ function startupAssets(): Plugin {
 export default defineConfig(({ mode }) => {
   const desktop = mode === 'desktop';
   return {
-    plugins: [react(), trimEditor(), chunkGraph(), !desktop && startupAssets()],
+    plugins: [react(), trimLibraries(), trimEditor(), chunkGraph(), !desktop && startupAssets()],
     worker: { format: 'es' },
     server: { host: '127.0.0.1', port: 4310, strictPort: true },
     build: {

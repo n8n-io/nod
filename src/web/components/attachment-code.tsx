@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import type { HighlighterCore, LanguageRegistration, ThemedToken } from 'shiki/core';
+import type { LanguageRegistration } from 'shiki/core';
+import type { CodeToken } from '../lib/highlight';
 
-type Grammar = () => Promise<{ default: LanguageRegistration[] }>;
+type Grammar = () => Promise<{
+  default: LanguageRegistration[];
+  embedded?(code: string): Promise<LanguageRegistration[]>;
+}>;
 
 const grammars: Record<string, Grammar> = {
   javascript: () => import('shiki/langs/javascript.mjs'),
@@ -76,31 +80,13 @@ export function codeLanguage(value: string) {
   return language in grammars ? language : null;
 }
 
-let highlighter: Promise<HighlighterCore> | undefined;
-
 async function tokenize(code: string, language: string) {
-  highlighter ??= (async () => {
-    const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark] =
-      await Promise.all([
-        import('shiki/core'),
-        import('shiki/engine/javascript'),
-        import('shiki/themes/github-light-default.mjs'),
-        import('shiki/themes/github-dark-default.mjs'),
-      ]);
-    return createHighlighterCore({
-      themes: [light.default, dark.default],
-      langs: [],
-      engine: createJavaScriptRegexEngine({ forgiving: true }),
-    });
-  })();
-  const core = await highlighter;
-  if (!core.getLoadedLanguages().includes(language))
-    await core.loadLanguage((await grammars[language]()).default);
-  return core.codeToTokens(code, {
-    lang: language,
-    themes: { light: 'github-light-default', dark: 'github-dark-default' },
-    defaultColor: false,
-  }).tokens;
+  const [{ highlight }, grammar] = await Promise.all([
+    import('../lib/highlight'),
+    grammars[language](),
+  ]);
+  const languages = [...grammar.default, ...((await grammar.embedded?.(code)) ?? [])];
+  return highlight(code, languages, grammar.default.at(-1)!);
 }
 
 export function formatJson(text: string) {
@@ -150,7 +136,7 @@ export function CodeView({
   numbers?: boolean;
 }) {
   const lines = useMemo(() => text.replace(/\r?\n$/, '').split(/\r?\n/), [text]);
-  const [tokens, setTokens] = useState<ThemedToken[][] | null>(null);
+  const [tokens, setTokens] = useState<CodeToken[][] | null>(null);
   const highlight = Boolean(language) && text.length <= 300_000 && lines.length <= 8_000;
   useEffect(() => {
     setTokens(null);
@@ -183,7 +169,7 @@ export function CodeView({
           <span className="artifact-code-line" key={index}>
             {tokens?.[index]
               ? tokens[index].map((token, position) => (
-                  <span key={position} style={token.htmlStyle as CSSProperties}>
+                  <span key={position} style={token.style}>
                     {token.content}
                   </span>
                 ))

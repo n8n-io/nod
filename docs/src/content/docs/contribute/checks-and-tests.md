@@ -116,6 +116,18 @@ pyftsubset public/fonts/GeistMono-Variable.woff2 \
   --unicodes='U+0-7F,U+A0,U+B7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026,U+20AC,U+2190-2193,U+21E7,U+2212,U+25CF,U+F8FF,U+FB00-FB04'
 ```
 
+### Update a library that the build makes smaller
+
+The web build leaves unused parts out of the PDF, Word, spreadsheet, sticker, code highlighting, emoji and PostHog libraries. `scripts/trim` has one file for each library. Each file lists the parts to keep or remove and the exact version it matches. The development server and the tests use the full libraries, so check these features in a built app.
+
+The build stops if the installed version is different or if a listed part is not in the library. To update a library:
+
+1. Open sample files of every supported format with the build from `main`, and save what it shows. For spreadsheets and Markdown, also save the exported files.
+2. Install the new version. Correct the file in `scripts/trim` until the build passes, then set the new version.
+3. Open the same files with the new build. The pictures, text and exported files must match.
+
+If Nod starts to use another method or option of a library, add it to the file for that library first. The build can remove a method that nothing used before. For PostHog, also follow [Change analytics](/contribute/analytics/#surveys).
+
 ### Check the source install
 
 Use a clean copy of each revision and the same package store. After you fill the store, time `pnpm install --prod --offline --frozen-lockfile` with an empty `node_modules` directory. Compare the total size of regular files in that directory. This measures production dependencies for a source install. Measure the desktop installer separately. On macOS, check that both names for an identical speech library resolve to the same file in the packaged app. On macOS and Linux, check that identical esbuild executables share one file and that both commands work.

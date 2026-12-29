@@ -1,0 +1,390 @@
+.emoji-catalog {
+  --emoji-tone-border: #555555;
+  --emoji-tone-gap: var(--surface-overlay);
+  --emoji-more: transparent;
+  --emoji-popup: var(--surface-overlay);
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  border-radius: var(--menu-radius);
+  background: var(--surface-overlay);
+  font-family: var(--font-sans);
+  overflow: hidden;
+}
+
+:root[data-theme='dark'] .emoji-catalog {
+  --emoji-tone-border: #151617;
+  --emoji-tone-gap: transparent;
+  --emoji-more: #444444;
+  --emoji-popup: #000000;
+}
+
+.emoji-catalog button {
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+}
+
+.emoji-search {
+  display: flex;
+  padding: 10px 12px;
+}
+
+.emoji-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.emoji-field input {
+  width: 100%;
+  height: 36px;
+  padding: 0 30px;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  background: var(--fill);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  font-weight: 400;
+  outline: none;
+  transition: all 0.2s ease-in-out;
+}
+
+.emoji-field input:focus {
+  border-color: var(--ring);
+}
+
+.emoji-field input::placeholder {
+  color: var(--color-text-placeholder);
+}
+
+.emoji-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.emoji-search-icon,
+.emoji-clear::before {
+  width: 20px;
+  height: 20px;
+  background: #868686;
+}
+
+.emoji-search-icon {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 12px;
+  transform: translateY(-50%);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M12,8.81c0,2.08-1.68,3.76-3.76,3.76c-2.08,0-3.76-1.68-3.76-3.76c0-2.08,1.68-3.76,3.76-3.76C10.32,5.05,12,6.73,12,8.81zM11.23,12.72c-.83,.64-1.87,1.01-2.99,1.01c-2.72,0-4.92-2.2-4.92-4.92c0-2.72,2.2-4.92,4.92-4.92c2.72,0,4.92,2.2,4.92,4.92c0,1.13-.38,2.16-1.01,2.99l3.94,3.93c.25,.25,.25,.66,0,.92c-.25,.25-.66,.25-.92,0L11.23,12.72z'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='dark'] .emoji-search-icon {
+  background: #c0c0bf;
+}
+
+.emoji-catalog .emoji-clear {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  inset-inline-end: 12px;
+  padding: 0;
+  border-radius: 50%;
+  transform: translateY(-50%);
+}
+
+.emoji-clear::before {
+  content: '';
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.98,13.59c.1,.1,.24,.15,.37,.15s.27-.05,.37-.15l2.42-2.42l2.43,2.43c.1,.1,.24,.15,.37,.15c.14,0,.27-.05,.37-.15c.21-.21,.21-.54,0-.75l-2.43-2.43L13.32,8c.21-.21,.21-.54,0-.75c-.21-.21-.54-.21-.75,0l-2.42,2.42L7.74,7.27c-.21-.21-.54-.21-.75,0c-.21,.21-.21,.54,0,.75l2.41,2.41l-2.42,2.42C6.77,13.05,6.77,13.39,6.98,13.59zM10.15,18.43c4.41,0,8-3.59,8-8c0-4.41-3.59-8-8-8c-4.41,0-8,3.59-8,8C2.15,14.84,5.74,18.43,10.15,18.43zM10.15,3.49c3.83,0,6.94,3.11,6.94,6.94c0,3.83-3.11,6.94-6.94,6.94c-3.83,0-6.94-3.11-6.94-6.94C3.21,6.6,6.33,3.49,10.15,3.49z'/%3E%3C/svg%3E");
+}
+
+.emoji-catalog .emoji-clear:is(:hover, :focus) {
+  background: var(--fill-hover);
+}
+
+.emoji-clear:hover::before {
+  background: #3371b7;
+}
+
+:root[data-theme='dark'] .emoji-clear:hover::before {
+  background: #6aa9dd;
+}
+
+.emoji-tones {
+  display: flex;
+  width: 28px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 10px 0;
+  transition: all 0.3s ease-in-out;
+}
+
+.emoji-tones[data-open] {
+  width: 168px;
+}
+
+.emoji-tones > div {
+  position: relative;
+  width: 15px;
+  height: 15px;
+}
+
+.emoji-tones button {
+  position: absolute;
+  inset-inline-end: 0;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid var(--emoji-tone-border);
+  border-radius: 4px;
+  background: #ffd225;
+  box-shadow: inset 0 0 0 1px var(--emoji-tone-gap);
+  opacity: 0;
+  transition:
+    transform 0.3s ease-in-out,
+    opacity 0.35s ease-in-out;
+}
+
+.emoji-tones button:nth-child(2) {
+  background: #ffdfbd;
+}
+
+.emoji-tones button:nth-child(3) {
+  background: #e9c197;
+}
+
+.emoji-tones button:nth-child(4) {
+  background: #c88e62;
+}
+
+.emoji-tones button:nth-child(5) {
+  background: #a86637;
+}
+
+.emoji-tones button:nth-child(6) {
+  background: #60463a;
+}
+
+.emoji-tones button[aria-pressed='true'] {
+  z-index: 1;
+}
+
+.emoji-tones[data-open] button,
+.emoji-tones button[aria-pressed='true'] {
+  opacity: 1;
+}
+
+.emoji-tones[data-open] button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.emoji-tones button:hover {
+  box-shadow:
+    0 0 0 3px var(--fill-hover),
+    inset 0 0 0 1px var(--emoji-tone-gap);
+}
+
+.emoji-tones button:focus {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.emoji-tabs {
+  display: flex;
+  justify-content: space-around;
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.emoji-tabs[data-searching] {
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.emoji-tabs button {
+  display: flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--control-radius);
+  color: var(--color-text-tertiary);
+}
+
+.emoji-tabs button:hover {
+  background: var(--fill-hover);
+  color: var(--accent);
+}
+
+.emoji-tabs button[aria-selected='true'] {
+  background: var(--fill-selected);
+}
+
+.emoji-tabs:not([data-searching='true']) button[aria-selected='true'] {
+  color: var(--accent);
+}
+
+.emoji-tabs button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.emoji-body {
+  position: relative;
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.emoji-body h2 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  height: 28px;
+  align-items: center;
+  margin: 0;
+  padding: 0 12px;
+  background: var(--surface-overlay);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+}
+
+.emoji-body [role='rowgroup'] > div {
+  position: relative;
+}
+
+.emoji-cell {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  overflow: hidden;
+  transition: background-color 0.2s;
+}
+
+[role='gridcell'].emoji-cell {
+  position: absolute;
+}
+
+.emoji-catalog .emoji-cell:hover {
+  background: var(--fill-hover);
+}
+
+.emoji-catalog .emoji-cell:focus {
+  background: var(--accent-soft);
+}
+
+.emoji-cell > span {
+  padding: 5px;
+  font-family:
+    'Segoe UI Emoji', 'Segoe UI Symbol', 'Segoe UI', 'Apple Color Emoji', 'Twemoji Mozilla',
+    'Noto Color Emoji', 'EmojiOne Color', 'Android Emoji';
+  font-size: 26px;
+  line-height: 100%;
+  text-align: center;
+  letter-spacing: 0;
+}
+
+.emoji-cell[data-forms]::after {
+  position: absolute;
+  right: 0;
+  bottom: 1px;
+  z-index: 1;
+  width: 0;
+  height: 0;
+  border: 4px solid transparent;
+  border-top: 0;
+  border-bottom-color: var(--emoji-more);
+  content: '';
+  transform: rotate(135deg);
+}
+
+.emoji-cell[data-forms]:hover::after {
+  border-bottom-color: var(--color-text);
+}
+
+.emoji-forms {
+  position: absolute;
+  right: 15px;
+  left: 15px;
+  z-index: 5;
+  display: flex;
+  height: 45px;
+  align-items: center;
+  justify-content: space-around;
+  padding: 5px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: var(--emoji-popup);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 20%);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.9);
+  transition:
+    transform 0.1s ease-out,
+    opacity 0.2s ease-out;
+  visibility: hidden;
+}
+
+.emoji-forms[data-open] {
+  opacity: 1;
+  pointer-events: all;
+  transform: scale(1);
+  visibility: visible;
+}
+
+.emoji-forms[data-up] {
+  transform-origin: center 0%;
+}
+
+.emoji-pointer {
+  position: absolute;
+  top: 100%;
+  width: 25px;
+  height: 15px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 15'%3E%3Cpath fill='%23FFFFFF' stroke='%23E8E7E7' d='M1.86-.43l9.83,11.53c.59,.69,1.56,.69,2.14,0l9.83-11.53'/%3E%3C/svg%3E");
+  transform: translateX(-18px);
+}
+
+:root[data-theme='dark'] .emoji-pointer {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 15'%3E%3Cpath fill='%23010202' stroke='%23151617' d='M1.86-.43l9.83,11.53c.59,.69,1.56,.69,2.14,0l9.83-11.53'/%3E%3C/svg%3E");
+}
+
+.emoji-forms[data-up] .emoji-pointer {
+  top: 0;
+  transform: rotate(180deg) translateY(100%) translateX(18px);
+}
+
+.emoji-empty {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emoji-catalog * {
+    transition-duration: 0s;
+  }
+}

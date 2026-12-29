@@ -586,9 +586,9 @@ function SheetView({
   );
 }
 
-async function readWorkbook(buffer: ArrayBuffer): Promise<Sheet[]> {
-  const { read, utils } = await import('@e965/xlsx');
-  const workbook = read(buffer, {
+async function readSheets(buffer: ArrayBuffer): Promise<Sheet[]> {
+  const { readWorkbook, utils } = await import('../lib/sheet-read');
+  const workbook = await readWorkbook(buffer, {
     type: 'array',
     cellText: true,
     cellFormula: true,
@@ -863,7 +863,7 @@ export default function AttachmentData({
           kind === 'spreadsheet'
             ? {
                 kind: 'sheets' as const,
-                sheets: await readWorkbook(data),
+                sheets: await readSheets(data),
                 editable: !(await hasUnsupportedXlsxParts(data)),
               }
             : kind === 'archive'

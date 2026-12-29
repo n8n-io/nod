@@ -1,3 +1,6 @@
+import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import type { AttachmentKind } from '../../shared/attachment-kind';
 import { textPreviewBytes } from './attachment-kind';
 import { printDocument } from './print';
@@ -60,6 +63,17 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+function staticHtml(node: ReactNode) {
+  const page = document.implementation.createHTMLDocument('').body;
+  let failure: unknown;
+  const root = createRoot(page, { onUncaughtError: (error) => (failure = error) });
+  flushSync(() => root.render(node));
+  const html = page.innerHTML;
+  root.unmount();
+  if (failure) throw failure;
+  return html;
+}
+
 export async function exportFile(
   url: string,
   name: string,
@@ -81,15 +95,13 @@ export async function exportFile(
   if (format === 'pdf') {
     const text = new TextDecoder().decode(data);
     if (kind === 'html') return printDocument(text);
-    const [{ renderToStaticMarkup }, { default: Markdown }, { default: remarkGfm }] =
-      await Promise.all([
-        import('react-dom/server'),
-        import('react-markdown'),
-        import('remark-gfm'),
-      ]);
+    const [{ default: Markdown }, { default: remarkGfm }] = await Promise.all([
+      import('react-markdown'),
+      import('remark-gfm'),
+    ]);
     return printDocument(
       printStyle +
-        renderToStaticMarkup(
+        staticHtml(
           <Markdown
             remarkPlugins={[remarkGfm]}
             skipHtml
@@ -100,10 +112,13 @@ export async function exportFile(
         ),
     );
   }
-  const { read, utils, write } = await import('@e965/xlsx');
   if (format === 'xlsx') {
+    const [{ readWorkbook }, { write }] = await Promise.all([
+      import('./sheet-read'),
+      import('./sheet-write'),
+    ]);
     const text = new TextDecoder().decode(data);
-    const workbook = read(text, {
+    const workbook = await readWorkbook(text, {
       type: 'string',
       raw: true,
       FS: csvDelimiter(text, name, mimeType),
@@ -124,7 +139,8 @@ export async function exportFile(
   }
   if ((await expandedSize(data)) > expandedBytes)
     throw new Error('This spreadsheet is too large to convert.');
-  const workbook = read(data, { type: 'array' });
+  const { readWorkbook, utils } = await import('./sheet-read');
+  const workbook = await readWorkbook(data, { type: 'array' });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   if (!sheet) throw new Error('This spreadsheet has no sheets to convert.');
   save(new Blob(['﻿', utils.sheet_to_csv(sheet)], { type: 'text/csv' }), `${stem}.csv`);
