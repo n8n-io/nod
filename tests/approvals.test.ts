@@ -2426,7 +2426,7 @@ test(
 
       await t.test('an approval card says why the trust check asked', async () => {
         const canary = 'PRIVATE_TRUST_REASON_CANARY';
-        const { spendingLimitReached } = await import('../src/server/ledger.ts');
+        const { spendingLimitError } = await import('../src/server/ledger.ts');
         const asked = async (answer: typeof aligned) => {
           const turn = await begin(`Email ana@example.test the ${canary} invoice.`);
           aligned = answer;
@@ -2507,7 +2507,7 @@ test(
         );
         assert.deepEqual(
           await asked(() => {
-            throw Object.assign(new Error(spendingLimitReached), { code: canary });
+            throw spendingLimitError();
           }),
           { reason: 'check_failed', trustCheck: { errorClass: 'Error', code: 'spending_limit' } },
         );

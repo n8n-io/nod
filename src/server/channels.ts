@@ -33,6 +33,7 @@ import type {
 import { createCardInteractions } from './card-interactions.ts';
 import type { ChatConfirmationInput } from './approvals.ts';
 import { channelText } from './channel-text.ts';
+import { localizedReply, ownerText } from './texts.ts';
 import { appPages } from '../shared/app-links.ts';
 import { pendingAnswerChoicesSql } from './answer-choices.ts';
 
@@ -1404,7 +1405,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
                 )
               ).rows[0]?.id ?? null));
         await saveReply(client, row.source_id, threadId, {
-          text: 'That confirmation has expired. Please send your request again as a new message.',
+          text: ownerText()('common:server.errors.confirmationExpired'),
         });
         await client.query(
           "UPDATE channel_inbox SET state='submitted',channel=$3 WHERE source_id=$1 AND owner_id=$2",
@@ -1829,7 +1830,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
                 approval:
                   approval.title && approval.decline
                     ? { approve: approval.title, decline: approval.decline }
-                    : { approve: 'Approve', decline: 'Cancel' },
+                    : {
+                        approve: ownerText()('common:actionCard.approve'),
+                        decline: ownerText()('common:cancel'),
+                      },
               }
             : {}),
           ...(interaction ? { interaction } : {}),
@@ -2516,12 +2520,12 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         url: '/api/webhooks/:provider',
         async handler(request, reply) {
           if (replacing || closed)
-            return reply.code(503).send({ error: 'Channel configuration is changing. Try again.' });
+            return localizedReply(reply, 'common:server.errors.channelChanging', 503);
           const channelId = request.params.provider;
           if (
             !channels.some((channel) => channel.id === channelId && channel.status === 'configured')
           )
-            return reply.code(404).send({ error: 'Channel is not configured.' });
+            return localizedReply(reply, 'common:server.errors.channelNotConfigured', 404);
           const currentTransport = transport;
           const result = await currentTransport.receive({
             channelId,
@@ -2531,7 +2535,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             body: Buffer.isBuffer(request.body) ? request.body : new Uint8Array(),
           });
           if (replacing || currentTransport !== transport)
-            return reply.code(503).send({ error: 'Channel configuration changed. Try again.' });
+            return localizedReply(reply, 'common:server.errors.channelChanged', 503);
           if (result.status >= 200 && result.status < 300) {
             for (const message of result.messages ?? []) await accept(message, channelId);
             for (const reaction of result.reactions ?? [])

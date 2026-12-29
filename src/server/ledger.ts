@@ -36,8 +36,17 @@ import { analyticsModel, snapshotAnalytics, type CaptureAnalytics } from './anal
 import { analyticsMemoryOperation } from './analytics-events.ts';
 import { captureSettingChanges, type SettingActor } from './analytics-settings.ts';
 
-export const spendingLimitReached = 'This month’s spending limit is reached.';
+export const spendingLimitReachedCode = 'spending_limit';
 export const limitReachedText = () => ownerText()('server.ledger.spendingLimitReached');
+export function spendingLimitError() {
+  return Object.assign(new Error(limitReachedText()), {
+    code: spendingLimitReachedCode,
+    messageKey: 'common:server.ledger.spendingLimitReached',
+  });
+}
+export function isSpendingLimitError(error: unknown) {
+  return Object(error).code === spendingLimitReachedCode;
+}
 export const spendingLimitText = (monthlyUsd: number) =>
   ownerText()('server.ledger.spendingLimit', {
     limit: Number.isInteger(monthlyUsd) ? monthlyUsd : monthlyUsd.toFixed(2),
@@ -132,10 +141,11 @@ function describe(row: Record<string, any>): Pick<TrustEntry, 'title' | 'source'
       title: row.screened ? 'Checked source changes' : 'Assessed source changes',
     };
   if (id.startsWith('activity-check:'))
-    return { source: 'check', title: 'Checked a connected app' };
-  if (id.startsWith('reaction:')) return { source: 'chat', title: 'Your reaction' };
+    return { source: 'check', title: ownerText()('common:server.errors.checkedConnectedApp') };
+  if (id.startsWith('reaction:'))
+    return { source: 'chat', title: ownerText()('common:server.errors.yourReaction') };
   if (task?.started) return { source: 'started', title: task.title };
-  return { source: 'event', title: 'Woke for an email or app event' };
+  return { source: 'event', title: ownerText()('common:server.errors.wokeForEvent') };
 }
 
 function reasonOf(basis: TrustBasis | null, said: boolean, whole: boolean | null) {
@@ -163,7 +173,7 @@ function presentStep(row: Record<string, any>): TrustStep {
     return {
       at,
       kind: 'tool',
-      title: 'Workspace command',
+      title: ownerText()('common:server.errors.workspaceCommand'),
       command,
       ...(command?.state === 'failed' || (command?.exitCode != null && command.exitCode !== 0)
         ? { failed: true as const }
@@ -181,8 +191,8 @@ function presentStep(row: Record<string, any>): TrustStep {
     const plan =
       row.cost === null && Number(usage.estimateUsd) > 0
         ? usage.provider === 'anthropic'
-          ? 'Claude plan'
-          : 'ChatGPT plan'
+          ? ownerText()('common:usage.claudePlan')
+          : ownerText()('common:usage.chatgptPlan')
         : '';
     return {
       at,
@@ -216,7 +226,7 @@ function presentStep(row: Record<string, any>): TrustStep {
     return {
       at,
       kind: 'reply',
-      title: 'Replied',
+      title: ownerText()('common:server.errors.replied'),
       detail: String(row.summary)
         .split('\n')[0]!
         .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
@@ -607,7 +617,7 @@ export function createLedger({
     return {
       ...base,
       open: async (session) => {
-        if (await limitReached()) throw new Error(spendingLimitReached);
+        if (await limitReached()) throw spendingLimitError();
         let attempt = 1;
         const opened = await base.open({
           ...session,
@@ -651,7 +661,7 @@ export function createLedger({
             const limited = await limitReached();
             if (version !== interruption)
               throw new DOMException('The model request was stopped.', 'AbortError');
-            if (limited) throw new Error(spendingLimitReached);
+            if (limited) throw spendingLimitError();
             attempt = 1;
             try {
               await activeExecution.run(session, () => opened.prompt(...args));
@@ -671,7 +681,7 @@ export function createLedger({
         return base.configured;
       },
       curate: async (request, signal, report) => {
-        if (await limitReached()) throw new Error(spendingLimitReached);
+        if (await limitReached()) throw spendingLimitError();
         request = {
           ...request,
           automatic:
@@ -718,7 +728,7 @@ export function createLedger({
       report?: (usage: ProviderUsageEvent) => void,
     ) {
       signal?.throwIfAborted();
-      if (await limitReached()) throw new Error(spendingLimitReached);
+      if (await limitReached()) throw spendingLimitError();
       try {
         return await work((usage) => {
           record(usage);
@@ -807,7 +817,7 @@ export function createLedger({
           throw new Error(
             'Proactive work cannot reserve the cost of speech generation. Ask for the audio in chat.',
           );
-        if (await limitReached()) throw new Error(spendingLimitReached);
+        if (await limitReached()) throw spendingLimitError();
         try {
           return await base.synthesize(
             text,

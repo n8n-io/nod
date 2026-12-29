@@ -24,10 +24,14 @@ const appName = (code: string) => {
 };
 
 export function actionTitle(action: string) {
-  if (action === 'NOD_read_source') return { app: '', label: 'Read source observations' };
-  if (action === 'CONNECTED_HTTP') return { app: '', label: 'Call a connected API' };
-  if (action === 'CONNECTED_MCP_CALL') return { app: '', label: 'Run a tool on a connected app' };
-  if (action === 'CONNECTED_CLI') return { app: '', label: 'Run a connected command line tool' };
+  if (action === 'NOD_read_source')
+    return { app: '', label: ownerText()('common:server.approvals.labelReadSource') };
+  if (action === 'CONNECTED_HTTP')
+    return { app: '', label: ownerText()('common:server.approvals.labelHttp') };
+  if (action === 'CONNECTED_MCP_CALL')
+    return { app: '', label: ownerText()('common:server.approvals.labelMcpTool') };
+  if (action === 'CONNECTED_CLI')
+    return { app: '', label: ownerText()('common:server.approvals.labelCli') };
   if (action.startsWith('LOCAL_FILES_'))
     return {
       app: ownerText()('common:server.approvals.appLocalFiles'),
@@ -41,31 +45,39 @@ export function actionTitle(action: string) {
 }
 
 const nodActions: Array<[string, string]> = [
-  ['NOD_browser', 'Continue in Nod’s browser'],
-  ['NOD_vault_allow', 'Use a saved sign-in'],
-  ['NOD_limits_update', 'Change spending limits'],
-  ['NOD_skill_add', 'Add a skill'],
-  ['NOD_bug_report_send', 'Send a bug report to the Nod team'],
-  ['NOD_model_select', 'Change the model'],
-  ['NOD_bot_create', 'Create a bot'],
-  ['NOD_bot_update', 'Change a bot'],
-  ['NOD_bot_delete', 'Delete a bot'],
-  ['NOD_notification_preferences_update', 'Change Nod settings'],
-  ['NOD_schedule_pause', 'Pause a schedule'],
-  ['NOD_schedule_cancel', 'Pause a schedule'],
-  ['NOD_schedule_create', 'Create a schedule'],
-  ['NOD_schedule_', 'Change a schedule'],
-  ['NOD_memory_', 'Change memory'],
-  ['NOD_', 'Change a Nod setting'],
+  ['NOD_browser', 'common:server.approvals.browser'],
+  ['NOD_vault_allow', 'common:server.approvals.vaultSignIn'],
+  ['NOD_limits_update', 'common:server.approvals.limits'],
+  ['NOD_skill_add', 'common:server.approvals.skill'],
+  ['NOD_bug_report_send', 'common:server.approvals.bugReport'],
+  ['NOD_model_select', 'common:server.approvals.model'],
+  ['NOD_bot_create', 'common:server.approvals.botCreate'],
+  ['NOD_bot_update', 'common:server.approvals.botChange'],
+  ['NOD_bot_delete', 'common:server.approvals.botDelete'],
+  ['NOD_notification_preferences_update', 'common:server.approvals.settings'],
+  ['NOD_schedule_pause', 'common:server.approvals.schedulePause'],
+  ['NOD_schedule_cancel', 'common:server.approvals.schedulePause'],
+  ['NOD_schedule_create', 'common:server.approvals.scheduleCreate'],
+  ['NOD_schedule_', 'common:server.approvals.scheduleChange'],
+  ['NOD_memory_', 'common:server.approvals.memory'],
+  ['NOD_', 'common:server.approvals.setting'],
 ];
 
 export function approvalTitle(action: string) {
   if (action === 'GMAIL_DELETE_MESSAGE')
-    return { title: 'Delete an email permanently', app: 'Gmail', slug: 'gmail' };
+    return {
+      title: ownerText()('common:server.approvals.deleteEmail'),
+      app: 'Gmail',
+      slug: 'gmail',
+    };
   if (action === 'GMAIL_DELETE_DRAFT')
-    return { title: 'Delete an unsent draft permanently', app: 'Gmail', slug: 'gmail' };
+    return {
+      title: ownerText()('common:server.approvals.deleteDraft'),
+      app: 'Gmail',
+      slug: 'gmail',
+    };
   const nod = nodActions.find(([prefix]) => action.startsWith(prefix));
-  if (nod) return { title: nod[1], app: '', slug: '' };
+  if (nod) return { title: ownerText()(nod[1]), app: '', slug: '' };
   const mcp = action.startsWith('mcp__');
   const { app, label } = mcp
     ? {
@@ -78,7 +90,9 @@ export function approvalTitle(action: string) {
           .trim(),
       }
     : actionTitle(action);
-  const title = label ? `${label[0]!.toUpperCase()}${label.slice(1)}` : 'Run an action';
+  const title = label
+    ? `${label[0]!.toUpperCase()}${label.slice(1)}`
+    : ownerText()('common:server.approvals.runAction');
   if (mcp || action.startsWith('CONNECTED_')) return { title, app: '', slug: '' };
   return { title, app, slug: action.split('_')[0]!.toLowerCase() };
 }
@@ -528,9 +542,11 @@ export function objectIds(value: unknown, key = 'id') {
 }
 
 export function recordedTitle(action: string) {
-  if (action === 'NOD_browser') return 'Nod’s browser';
-  if (action === 'NOD_workspace_command') return 'Run a workspace command';
-  if (action === 'NOD_notification_preferences_update') return 'Change settings';
+  if (action === 'NOD_browser') return ownerText()('common:server.errors.nodBrowser');
+  if (action === 'NOD_workspace_command')
+    return ownerText()('common:server.errors.runWorkspaceCommand');
+  if (action === 'NOD_notification_preferences_update')
+    return ownerText()('common:server.errors.changeSettings');
   if (action.startsWith('NOD_') && action !== 'NOD_read_source') return approvalTitle(action).title;
   const { app, label } = actionTitle(action);
   return app ? `${app}: ${label}` : label;

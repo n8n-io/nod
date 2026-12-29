@@ -211,7 +211,7 @@ import {
   createTextRedactor,
   environmentSecrets,
 } from './redaction.ts';
-import { createLedger, limitsInput, spendingLimitReached } from './ledger.ts';
+import { createLedger, isSpendingLimitError, limitsInput } from './ledger.ts';
 import { createActivityLog } from './activity-log.ts';
 import { actionTarget, objectIds } from './action-presentation.ts';
 import { usageFileName, usagePdf } from './usage-report.ts';
@@ -2769,7 +2769,7 @@ async function initializeApplication(
                         error instanceof ContextLimitError ||
                         error instanceof OutputLimitError ||
                         (error instanceof Error &&
-                          (error.name === 'AbortError' || error.message === spendingLimitReached));
+                          (error.name === 'AbortError' || isSpendingLimitError(error)));
                       if (!transient)
                         for (const name of used) void learnedSkills.recordOutcome(name, false);
                     }

@@ -98,7 +98,7 @@ import { inlineAppResult, noMailCheck, type MailCheck } from './integration-resu
 import { saveIntegrationFiles } from './integration-files.ts';
 import { IntegrationError } from './integration-connection.ts';
 import { assertStartedByOwner } from './owner-started.ts';
-import { spendingLimitReached, spendingLimitText } from './ledger.ts';
+import { isSpendingLimitError, limitReachedText, spendingLimitText } from './ledger.ts';
 import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames, type ModelSelection, type WorkKind } from '../shared/models.ts';
 import { lockKey } from './locks.ts';
@@ -2184,7 +2184,7 @@ async function failTurn(
 }
 
 function failAtLimit(turnId: string, monthlyUsd?: number) {
-  const reason = monthlyUsd === undefined ? spendingLimitReached : spendingLimitText(monthlyUsd);
+  const reason = monthlyUsd === undefined ? limitReachedText() : spendingLimitText(monthlyUsd);
   return failTurn(turnId, undefined, reason, {
     next: ownerText()('common:server.thread.limitNext'),
     cause: { reason, link: 'usage' },
@@ -3717,7 +3717,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       result.failure === 'no_message' &&
       result.cause !== undefined &&
       (result.cause instanceof ModelRequestError ||
-        (result.cause instanceof Error && result.cause.message === spendingLimitReached) ||
+        isSpendingLimitError(result.cause) ||
         Boolean(offlineFailure(result.cause, selectedModel?.provider)))
     )
       throw result.cause;
@@ -3966,7 +3966,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       outcome = 'cancelled';
       return;
     }
-    if (error instanceof Error && error.message === spendingLimitReached) {
+    if (isSpendingLimitError(error)) {
       limited = true;
       const limit = await dependencies.spendingLimit?.().catch(() => null);
       await failAtLimit(turnId, limit?.monthlyUsd);

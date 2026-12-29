@@ -31,6 +31,7 @@ import {
   type createDiscoveredConnections,
 } from './discovered-connections.ts';
 import { bundledApps } from './app-catalog.ts';
+import { localizedReply } from './texts.ts';
 import { afterRollback, transaction } from './transaction.ts';
 import type { WorkAdmission } from './work-admission.ts';
 import type { SiteIcon } from '../ports/link-preview.ts';
@@ -2867,7 +2868,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         '/api/apps/catalog/:slug/icon',
         async (request, reply) => {
           const value = directApps.get(request.params.slug)?.icon;
-          if (!value) return reply.code(404).send({ error: 'The app icon is unavailable.' });
+          if (!value) return localizedReply(reply, 'common:server.errors.appIconUnavailable', 404);
           return reply
             .header('Content-Type', value.mimeType)
             .header('X-Content-Type-Options', 'nosniff')
@@ -2879,7 +2880,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       );
       scope.get<{ Params: { id: string } }>('/api/apps/:id/icon', async (request, reply) => {
         const value = await icon(request.params.id);
-        if (!value) return reply.code(404).send({ error: 'The app icon is unavailable.' });
+        if (!value) return localizedReply(reply, 'common:server.errors.appIconUnavailable', 404);
         return reply
           .header('Content-Type', value.mimeType)
           .header('X-Content-Type-Options', 'nosniff')
@@ -3134,12 +3135,12 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       );
       scope.post(`/api/webhooks/${providerId}`, async (request, reply) => {
         if (!provider.webhooksConfigured)
-          return reply.code(503).send({ error: 'Connection webhooks are not configured.' });
+          return localizedReply(reply, 'common:server.errors.webhooksNotConfigured', 503);
         let event;
         try {
           event = await provider.verifyWebhook(request.body, request.headers);
         } catch {
-          return reply.code(401).send({ error: 'Invalid webhook signature or payload.' });
+          return localizedReply(reply, 'common:server.errors.webhookSignatureInvalid', 401);
         }
         const slug = slugSchema.safeParse(event.service);
         if (!slug.success || event.ownerId !== configuredOwner)
@@ -3160,7 +3161,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           return reply.code(202).send({ ok: true });
         }
         if (!event.id || event.id.length > 200)
-          return reply.code(400).send({ error: 'The webhook event has no valid identity.' });
+          return localizedReply(reply, 'common:server.errors.webhookIdentityInvalid', 400);
         const messageId = slug.data === 'gmail' && messageIdentity(event.data, 'message');
         const summary = `Source connectionId: ${row.id}.\n${
           (await options.paused?.())
