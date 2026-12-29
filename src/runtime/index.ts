@@ -54,6 +54,7 @@ import { appNames } from './app-names.ts';
 import { turnAttachments } from './turn-attachments.ts';
 import { turnAdmission, turnGates } from './turn-gates.ts';
 import { endTurn, turnSettle } from './turn-ending.ts';
+import { turnUsage } from './turn-usage.ts';
 import { turnGuard } from './turn-guard.ts';
 import { turnReply } from './turn-reply.ts';
 import { openSession } from './turn-session.ts';
@@ -131,32 +132,7 @@ export function createAgentRuntime(dependencies: {
       state.scheduledReadFailure ??
       (state.appReadSucceeded ? undefined : (state.appReadFailure ?? state.appSearchFailure));
     const progress = toolProgress();
-    const overBudget = () =>
-      context.checkIn !== undefined && state.checkInSpent >= context.checkIn.budgetUsd;
-    const isProgressEvent = (event: AgentEvent) =>
-      event.type === 'provider_usage'
-        ? event.usage.operation === 'compaction'
-        : event.type !== 'model_usage' && event.type !== 'error';
-    const countUsage = (event: AgentEvent) => {
-      if (isProgressEvent(event)) context.progress?.();
-      const usage =
-        event.type === 'model_usage'
-          ? event
-          : event.type === 'provider_usage'
-            ? event.usage
-            : undefined;
-      if (usage) {
-        state.checkInSpent += usage.costUsd ?? usage.estimateUsd ?? 0;
-        if (usage.costUsd == null) state.checkInPlan += usage.estimateUsd ?? 0;
-      }
-    };
-    const checkInUsed = () => {
-      const plan = Math.min(state.checkInPlan, state.checkInSpent);
-      if (plan < 0.005) return dollars(state.checkInSpent);
-      return state.checkInSpent - plan < 0.005
-        ? `${dollars(state.checkInSpent)} of ChatGPT plan usage at API prices`
-        : `${dollars(state.checkInSpent)} (${dollars(plan)} of it ChatGPT plan usage at API prices)`;
-    };
+    const { overBudget, countUsage, checkInUsed } = turnUsage({ state, context });
     const activeToolCalls = new Set<Promise<unknown>>();
     const observe = (event: RuntimeObservation) => {
       if (signal.aborted && !(event.type === 'tool_end' && event.status === 'cancelled')) return;
