@@ -456,7 +456,9 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
               disabled={working}
               onClick={() => void run(() => desktop.resetComputer())}
             >
-              Reset private computer…
+              {runtime.dataInComputer
+                ? 'Start fresh and keep the old data…'
+                : 'Reset private computer…'}
             </button>
           )}
           {runtime?.needsRuntimeArchive && (

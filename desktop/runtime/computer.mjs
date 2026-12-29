@@ -53,6 +53,11 @@ export const savedDataMissing = (folder) =>
 export const keptComputers = async (folder) =>
   ((await readdir(folder).catch(absent)) ?? []).filter((name) => name.startsWith('nod.damaged-'));
 
+export const startedFresh = ({ keptPaths = [] }, dataRoot) =>
+  keptPaths.length
+    ? `Nod started fresh with a new private computer. Your earlier conversations, memory, saved logins and workspace files stay on the old disk in ${keptPaths.join(' and ')}. Any files from those conversations stay in ${join(dataRoot, 'artifacts')}.`
+    : undefined;
+
 export async function settleComputer({ saved, save, onNote }) {
   const { notice } = saved;
   delete saved.notice;

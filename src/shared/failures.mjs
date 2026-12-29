@@ -111,10 +111,17 @@ export const computerBroken = (error) =>
     !error.bootStage &&
     ['corrupt', 'read-only'].includes(failureReason({ details: error.details })));
 
-export const resettable = (error) =>
-  (error.code === 'NOD_DATABASE_MOVE_FAILED' ||
-    ['start', 'storage', 'workspace', 'browser'].includes(error.step)) &&
-  inComputer(error, undefined, ...(computerBroken(error) ? [] : ['timeout', 'permission']));
+const outside = /^(?:NOD_WSL_FAILED|NOD_PROGRAM_\w+|ERROR_SHARING_VIOLATION)$/;
+
+export const resettable = (error, keepsData = false) =>
+  keepsData
+    ? error.step !== 'wsl' &&
+      inComputer(error) &&
+      !chain(error)
+        .flatMap(codes)
+        .some((code) => outside.test(code))
+    : ['start', 'storage', 'workspace', 'browser'].includes(error.step) &&
+      inComputer(error, undefined, ...(computerBroken(error) ? [] : ['timeout', 'permission']));
 
 export async function withRepairs(run, repairs, onEvent) {
   const remaining = [...repairs];

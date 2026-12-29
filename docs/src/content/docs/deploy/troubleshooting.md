@@ -118,7 +118,7 @@ If macOS itself runs in a virtual machine, it offers no virtualization to Nod (`
 
 If the same error returns, the computer's disk may be damaged, for example after the computer stopped while it was still running. Select **Show startup log**, then [report a bug](#report-a-bug-with-a-diagnostic-report) and paste the lines around the error into your description. The diagnostic report itself doesn't include log text.
 
-To set up a new private computer, select **Reset private computer…** and confirm. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod's browser, including the sites you signed in to. Your conversations, memory, settings and connected apps stay. Nod offers the reset on a Mac, Windows and Linux as the last step: only when the computer keeps failing for the same reason for 10 minutes, in at least three tries, in spite of its repairs. It never offers it for a problem outside the computer, such as a full drive, a missing network, too little memory or a problem with WSL itself. It also waits until your saved data has moved out of the private computer. If you want to keep the workspace files, [report a bug](#report-a-bug-with-a-diagnostic-report) with the startup log before you reset.
+To set up a new private computer, select **Reset private computer…** and confirm. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod's browser, including the sites you signed in to. Your conversations, memory, settings and connected apps stay. Nod offers the reset on a Mac, Windows and Linux as the last step: only when the computer keeps failing with the same error for 10 minutes, in at least three tries, in spite of its repairs. The count starts again after your computer sleeps. It never offers it for a problem outside the computer, such as a full drive, a missing network, too little memory or a problem with WSL itself. If your conversations are still in the private computer, Nod offers [Start fresh and keep the old data…](#start-fresh-and-keep-the-old-data) instead. If you want to keep the workspace files, [report a bug](#report-a-bug-with-a-diagnostic-report) with the startup log before you reset.
 
 ### Linux cannot save or unlock keys
 
@@ -202,9 +202,9 @@ Nod repairs its database and its private computer by itself and keeps your data.
 
 - **The private computer was replaced.** Nod renames a damaged disk instead of deleting it. On Windows, it's `ext4.vhdx.damaged-<time>` in the same folder. On a Mac or Linux, see [where the old computer stays](#nods-private-computer-did-not-finish-booting). A notice names the folder. **Remove all data…** deletes the old disk.
 - **The files in the private computer are gone.** You start with an empty workspace and sign in to websites again. Your conversations and settings are in your database, so they stay.
-- **Your saved data is still in an earlier computer that is gone or can't be opened** (`NOD_DATABASE_MOVE_FAILED`). Nod names the folder and doesn't start with an empty database in its place. Put the folder back, and Nod continues by itself. If you can't, you can [start fresh and keep the old data](#start-fresh-and-keep-the-old-data).
-- **The computer is on a drive that isn't connected** (`NOD_COMPUTER_FOLDER_UNAVAILABLE`). Connect the drive and Nod continues. To set up a new computer on another drive instead, select **Choose folder**. The old computer stays on its drive.
-- **A folder of the database that holds data is missing**, such as `base`, `global`, `pg_wal` or `pg_xact`. PostgreSQL can't open such a database. Nod renames the whole folder to `data.damaged-` and the time, starts a new database, and shows you where the old one is. Nod never deletes it by itself. If you have a backup of the missing folder, turn Nod off, put it back and rename the old folder to `data`. If the whole folder is gone, Nod starts with a new, empty database.
+- **Your saved data is still in an earlier computer that is gone or can't be opened** (`NOD_DATABASE_MOVE_FAILED`). Nod names the folder and doesn't start with an empty database in its place. Put the folder back, and Nod continues by itself. If you can't, you can [start fresh and keep the old data](#start-fresh-and-keep-the-old-data). The same applies if the folder is on a drive that isn't connected.
+- **The computer is on a drive that isn't connected** (`NOD_COMPUTER_FOLDER_UNAVAILABLE`). Connect the drive and Nod continues. To set up a new computer on another drive instead, select **Choose folder**. The old computer stays on its drive. If your conversations are still in the old computer, choosing a folder doesn't help: connect the drive, or [start fresh and keep the old data](#start-fresh-and-keep-the-old-data).
+- **A folder of the database that holds data is missing**, such as `base`, `global`, `pg_wal` or `pg_xact`. PostgreSQL can't open such a database. Nod renames the whole folder to `data.damaged-` and the time, starts a new database, and shows you where the old one is. Nod never deletes it by itself. Any files from those conversations stay in the `artifacts` folder of your profile. If you have a backup of the missing folder, turn Nod off, put it back and rename the old folder to `data`. If the whole folder is gone, Nod starts with a new, empty database.
 
 If setup needs more disk space, free space or, on Windows, select a folder on another drive. The top folder of a drive works too. If Windows can't use the folder you chose, the message says why and you can select another one.
 
@@ -218,8 +218,21 @@ Choose **Turn Off Nod** in the tray and open Nod again. If the error continues, 
 
 To start over, select **Remove all data…** in the **Nod** menu. Nod deletes your profile and private computer, then restarts and opens setup. See [Remove Nod](/get-started/install-desktop/#remove-nod) for what it keeps.
 
-On Windows, removal stops if WSL cannot list or remove the private computer. Nod keeps the profile so you can restore WSL and retry.
 On Windows, removal stops if WSL cannot list or remove the private computer. Nod keeps the profile so you can restore WSL and retry. If WSL isn't installed, Nod deletes the private computer's files and the profile.
+
+#### Start fresh and keep the old data
+
+Nod versions before 0.10.1 kept your conversations in the private computer. If that computer can't be opened, Nod can't move them out, and the chat stays closed. Nod keeps trying. When it keeps failing under the same rule as [Reset private computer…](#nods-private-computer-did-not-finish-booting), the error screen offers **Start fresh and keep the old data…**. This includes a drive that is gone, a refused file and a disk that can't be read. It isn't offered for a problem you can fix, such as a full drive, missing WSL or another program that has the disk open. Nod never does this by itself.
+
+After you confirm:
+
+- The chat opens empty, with a new database, and Nod sets up a new private computer. You connect your model and apps again. The new computer needs free space beside the old disk.
+- The old disk stays in the folder that the confirmation names. Nod renames it and doesn't change its content. On a Mac or Linux, it's in a folder whose name starts with `nod.damaged-`. On Windows, it's `ext4.vhdx.damaged-<time>` in the same folder. The startup log names the folder, with your home folder shortened to `<home>`, and so does a notice once the new computer is ready. Only **Remove all data…** deletes it.
+- A disk on a drive that isn't connected keeps its name and place. Nod doesn't open it again when the drive is back. **Remove all data…** deletes it only while the drive is connected.
+- Any files you attached and files Nod made in those conversations stay in the `artifacts` folder of your profile. The confirmation and the notice name it. Only **Remove all data…** deletes them.
+- The old conversations, memory, saved logins and workspace files don't come back into this Nod by themselves.
+
+If Nod starts to move your conversations before you confirm, the choice goes away and an open confirmation closes. If the move fails, the choice comes back.
 
 ### Windows setup says Nod needs more free disk space
 

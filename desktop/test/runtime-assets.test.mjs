@@ -26,6 +26,7 @@ import {
   rename,
   rm,
   stat,
+  statfs,
   symlink,
   utimes,
   writeFile,
@@ -34,7 +35,7 @@ import { createServer } from 'node:net';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { Readable } from 'node:stream';
 import { homedir, tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join, posix, relative, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, parse, posix, relative, resolve } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
@@ -4171,6 +4172,10 @@ test('a computer that is gone with unmoved saved data is waited for, not replace
   }
   await rm(dirname(instance), { recursive: true });
   await rename(`${away}-folder`, dirname(instance));
+  const onMoving = () => {
+    throw new Error('Synthetic move');
+  };
+  await assert.rejects(fixture.open({ database, onMoving }), /Synthetic move/);
   fixture.machine.finish = async () => {
     database.pendingMove = false;
   };
@@ -4180,6 +4185,91 @@ test('a computer that is gone with unmoved saved data is waited for, not replace
   await rm(join(instance, 'disk'));
   assert.ok((await fixture.open({ database })).notice);
 });
+
+function freshStart(stop) {
+  const database = {
+    pendingMove: false,
+    keepComputer: true,
+    computerKept: async () => {
+      if (stop.at === 'database') throw stop.error;
+      database.keepComputer = undefined;
+    },
+  };
+  return database;
+}
+
+test(
+  'an owner’s fresh start keeps the old computer under a new name, however often it is cut off',
+  windowsOnly,
+  async (t) => {
+    const { computerPlaces, removeProfile, replaceComputer } = await import('../runtime/index.mjs');
+    const { HOME } = process.env;
+    t.after(() => (process.env.HOME = HOME));
+    for (const platform of ['darwin', 'linux'])
+      for (const [at, reset] of [
+        ['start'],
+        ['rename'],
+        ['record'],
+        ['database'],
+        ['database', true],
+      ])
+        await t.test(`${platform}, cut off at the ${at}, reset ${reset}`, async (t) => {
+          const fixture = await computerFixture(t, { platform });
+          const { instance, disk, folder } = await fixture.establish();
+          const dataRoot = fixture.profile(fixture.home);
+          process.env.HOME = fixture.home;
+          assert.deepEqual(await computerPlaces({ dataRoot }), [folder]);
+          const stop = { at, error: new Error('Synthetic stop') };
+          const database = freshStart(stop);
+          fixture.machine.session = {
+            setAside: async (path) => {
+              if (stop.at === 'start') throw stop.error;
+              await setAside(path);
+              if (stop.at === 'rename') throw stop.error;
+            },
+            writeState: async (path, value) => {
+              if (stop.at === 'record' && !existsSync(instance)) throw stop.error;
+              await writeState(path, value);
+            },
+          };
+          const notes = [];
+          const onNote = (note) => notes.push(note);
+          await assert.rejects(fixture.open({ database, onNote }), stop.error);
+          if (at === 'database') assert.ok(notes[0].includes((await fixture.state()).keptPaths[0]));
+          if (reset) await replaceComputer({ dataRoot });
+          stop.at = undefined;
+          const { notice } = await fixture.open({ database });
+          const [kept] = (await fixture.state()).keptPaths;
+          assert.ok(notice.includes(kept));
+          assert.equal(dirname(kept), folder);
+          assert.equal(database.keepComputer, undefined);
+          const names = (await readdir(folder)).sort();
+          assert.deepEqual(names, ['nod', basename(kept)]);
+          assert.equal(await readFile(join(kept, 'disk'), 'utf8'), disk);
+          assert.notEqual(await readFile(join(instance, 'disk'), 'utf8'), disk);
+          for (let start = 0; start < 2; start++) {
+            assert.equal((await fixture.open({ database })).notice?.includes(kept) ?? false, false);
+            await replaceComputer({ dataRoot });
+          }
+          await fixture.open({ database });
+          assert.deepEqual((await readdir(folder)).sort(), names);
+          assert.equal(await readFile(join(kept, 'disk'), 'utf8'), disk);
+          await removeProfile({ dataRoot });
+          assert.equal(existsSync(folder), false);
+        });
+    await t.test('the old computer is gone', async (t) => {
+      const fixture = await computerFixture(t);
+      const { folder } = await fixture.establish();
+      await rm(folder, { recursive: true });
+      process.env.HOME = fixture.home;
+      assert.deepEqual(await computerPlaces({ dataRoot: fixture.profile(fixture.home) }), []);
+      const database = freshStart({});
+      assert.equal(await fixture.open({ database }), 'ready');
+      assert.equal(database.keepComputer, undefined);
+      assert.deepEqual(await readdir(folder), ['nod']);
+    });
+  },
+);
 
 test('a first start uses a verified copy of the guest image and an unfinished one starts over', async (t) => {
   for (const platform of ['darwin', 'linux'])
@@ -6089,7 +6179,16 @@ test(
         });
       assert.deepEqual(await readdir(f.elsewhere), []);
       await rename(away, gone);
-      await f.prepare({ database });
+      let moving = 0;
+      await f.prepare({
+        database,
+        onMoving: () => moving++,
+        finishRuntime: async (value) => {
+          value.onMoving();
+          return value;
+        },
+      });
+      assert.equal(moving, 1);
       assert.equal(await f.attached(), gone);
       assert.equal((await f.disk(gone)).docker, 'owner data aaaaaa');
     });
@@ -6159,6 +6258,16 @@ test(
       await assert.rejects(f.prepare({ inspectDisk }), {
         code: 'NOD_COMPUTER_FOLDER_UNAVAILABLE',
       });
+      for (const computerDirectory of [undefined, dirname(f.configPath)])
+        await assert.rejects(
+          f.prepare({ inspectDisk, computerDirectory, database: { pendingMove: true } }),
+          (error) => {
+            assert.equal(error.code, 'NOD_DATABASE_MOVE_FAILED');
+            assert.equal(ownerAction(error), undefined);
+            assert.equal(resettable(error, true), true);
+            return true;
+          },
+        );
       assert.equal((await f.saved()).computerPath, computer);
       await rename(away, f.elsewhere);
       await f.prepare();
@@ -6262,6 +6371,140 @@ test(
       assert.deepEqual(await readdir(f.elsewhere), []);
     });
     assert.equal((await f.wsl()).calls.includes('--shutdown'), false);
+  },
+);
+
+test(
+  'an owner’s fresh start on Windows keeps every old disk in its folder and never opens it again',
+  windowsOnly,
+  async (t) => {
+    const { replaceComputer } = await import('../runtime/index.mjs');
+    for (const [name, { registered = true, recorded = true, disk, older, at, reset }] of [
+      ['a damaged disk', { disk: 'ERROR_FILE_CORRUPT' }],
+      ['a disk that opens', {}],
+      ['a lost registration', { registered: false, disk: 'E_FAIL' }],
+      ['a lost record', { recorded: false, older: true }],
+      ['a lost record and registration', { recorded: false, registered: false }],
+      ['a reset before it finished', { reset: true, at: 'database' }],
+      ['cut off before the disk is released', { at: 'unregister' }],
+      ['cut off before the disk is renamed', { at: 'record' }],
+      ['cut off before the database knows', { at: 'database', older: true }],
+    ])
+      await t.test(name, async (t) => {
+        const f = await windowsComputerFixture(t);
+        const places = [];
+        if (older)
+          places.push(
+            await f.computer('bbbbbb', { registered: false, parent: dirname(f.configPath) }),
+          );
+        const old = await f.computer('aaaaaa', {
+          registered,
+          disk,
+          ...(!recorded && !registered && { parent: dirname(f.configPath) }),
+        });
+        places.unshift(old);
+        const contents = (folder) => readFile(join(folder, 'ext4.vhdx'), 'utf8');
+        const bytes = await Promise.all(places.map(contents));
+        if (recorded)
+          await writeFile(f.configPath, JSON.stringify({ ...f.state, computerPath: old }));
+        const options = { dataRoot: f.profile };
+        assert.deepEqual((await f.windowsComputerPlaces(options)).sort(), places.toSorted());
+        const stop = { at, error: Object.assign(new Error('Synthetic stop')) };
+        const database = freshStart(stop);
+        if (at) {
+          if (at === 'unregister')
+            await f.wsl({ failing: { '--unregister': ['Service/E_UNEXPECTED'] } });
+          if (at === 'record') await chmod(dirname(f.configPath), 0o500);
+          const notes = [];
+          const onNote = (note) => notes.push(note);
+          for (let start = 0; start < 2; start++)
+            await assert.rejects(f.prepare({ database, onNote }));
+          assert.equal(notes[0]?.includes(old) ?? false, at === 'database');
+          assert.equal(database.keepComputer, true);
+          await chmod(dirname(f.configPath), 0o700);
+          await f.wsl({ failing: {} });
+          stop.at = undefined;
+        }
+        if (reset) await replaceComputer(options);
+        const { notice } = await f.prepare({ database });
+        assert.equal(database.keepComputer, undefined);
+        const kept = async () => {
+          for (const [index, folder] of places.entries()) {
+            const [name, ...others] = await readdir(folder);
+            assert.deepEqual(others, []);
+            assert.match(name, /^ext4\.vhdx\.damaged-/);
+            assert.equal(await readFile(join(folder, name), 'utf8'), bytes[index]);
+          }
+        };
+        await kept();
+        const saved = await f.saved();
+        assert.ok(notice.includes(old));
+        assert.deepEqual(saved.keptPaths.toSorted(), places.toSorted());
+        assert.equal(places.includes(saved.computerPath), false);
+        assert.equal(await f.attached(), saved.computerPath);
+        assert.equal((await f.disk(saved.computerPath)).docker, 'new computer');
+        assert.equal((await f.prepare({ database })).notice, undefined);
+        await writeFile(join(saved.computerPath, 'ext4.vhdx'), 'ERROR_FILE_CORRUPT');
+        await f.prepare({ database });
+        await replaceComputer(options);
+        await f.prepare({ database });
+        await kept();
+        await f.removeWindowsComputer(f.profile);
+        for (const folder of places) assert.equal(existsSync(folder), false);
+      });
+    await t.test('looking for the old disk changes nothing', async (t) => {
+      const f = await windowsComputerFixture(t);
+      const old = await f.computer('aaaaaa');
+      await writeFile(f.configPath, JSON.stringify({ ...f.state, computerPath: old }));
+      const disk = join(old, 'ext4.vhdx');
+      await rename(disk, `${disk}.kept`);
+      assert.deepEqual(await f.windowsComputerPlaces({ dataRoot: f.profile }), [old]);
+      assert.deepEqual(await readdir(old), ['ext4.vhdx.kept']);
+    });
+    for (const registered of [true, false])
+      await t.test(`a drive that is not connected, registered ${registered}`, async (t) => {
+        const f = await windowsComputerFixture(t);
+        const old = await f.computer('aaaaaa', { registered });
+        const disk = join(old, 'ext4.vhdx');
+        const bytes = await readFile(disk, 'utf8');
+        await writeFile(f.configPath, JSON.stringify({ ...f.state, computerPath: old }));
+        const away = `${f.elsewhere} away`;
+        await rename(f.elsewhere, away);
+        const inspectDisk = async (path) => {
+          if (path === parse(path).root)
+            throw Object.assign(new Error('Synthetic missing drive'), { code: 'ENOENT' });
+          return statfs(path);
+        };
+        const database = freshStart({});
+        const { notice } = await f.prepare({ database, inspectDisk });
+        assert.ok(notice.includes(old));
+        assert.equal(database.keepComputer, undefined);
+        const { computerPath } = await f.saved();
+        assert.equal(await f.attached(), computerPath);
+        await rename(away, f.elsewhere);
+        await rm(computerPath, { recursive: true });
+        await f.wsl({ computers: {} });
+        for (const reset of [false, true]) {
+          if (reset) await replaceComputer({ dataRoot: f.profile });
+          await f.prepare({ database });
+          assert.equal((await f.disk((await f.saved()).computerPath)).docker, 'new computer');
+          assert.deepEqual(await readdir(old), ['ext4.vhdx']);
+          assert.equal(await readFile(disk, 'utf8'), bytes);
+        }
+        await f.removeWindowsComputer(f.profile);
+        assert.equal(existsSync(old), false);
+      });
+    await t.test('the old disk is gone', async (t) => {
+      const f = await windowsComputerFixture(t);
+      const old = await f.computer('aaaaaa');
+      await writeFile(f.configPath, JSON.stringify({ ...f.state, computerPath: old }));
+      await rm(old, { recursive: true });
+      assert.deepEqual(await f.windowsComputerPlaces({ dataRoot: f.profile }), []);
+      const database = freshStart({});
+      assert.equal((await f.prepare({ database })).notice, undefined);
+      assert.equal(database.keepComputer, undefined);
+      assert.equal((await f.disk((await f.saved()).computerPath)).docker, 'new computer');
+    });
   },
 );
 
@@ -7037,6 +7280,7 @@ test('the computer starts without PostgreSQL unless a data move is pending, and 
             windows?.run('image', name);
           }),
         database,
+        onMoving: () => calls.push('moving'),
         onMoved: async () => {
           onMoved++;
         },
@@ -7049,6 +7293,10 @@ test('the computer starts without PostgreSQL unless a data move is pending, and 
         signal.abort(new Error('Synthetic setup cancelled'));
       }
       const { runtime, error } = await result;
+      const began = calls.indexOf('moving');
+      const dumped = calls.findIndex((command) => command.includes('pg_dump'));
+      assert.equal(began >= 0, outcome.startsWith('move-'));
+      assert.ok(dumped < 0 || began < dumped);
       assert.equal(onMoved, 0);
       assert.equal(moved, 0);
       assert.equal(

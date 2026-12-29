@@ -356,10 +356,16 @@ async function openHostDatabase({ dataRoot, resourcesPath, signal, onEvent }) {
   const markMove = async () => {
     if (state.ready) await writeFile(moveMark(dataRoot), '').catch(() => {});
   };
-  const save = async (change) => {
-    state = { version: stateVersion, password, ...state, ...change };
-    await writeState(statePath, state);
-    await markMove();
+  let saving = Promise.resolve();
+  const save = (change) => {
+    const saved = saving.then(async () => {
+      const next = { version: stateVersion, password, ...state, ...change };
+      await writeState(statePath, next);
+      state = next;
+      await markMove();
+    });
+    saving = saved.catch(() => {});
+    return saved;
   };
   const { path: nativeRoot, link: rootLink } = await nativePath(root);
   const data = join(nativeRoot, 'data');
@@ -616,6 +622,11 @@ async function openHostDatabase({ dataRoot, resourcesPath, signal, onEvent }) {
     get pendingMove() {
       return !state.ready;
     },
+    get keepComputer() {
+      return state.keepComputer === true;
+    },
+    startFresh: () => save({ ready: true, keepComputer: true }),
+    computerKept: () => save({ keepComputer: undefined }),
     ensureSpace: (bytes) => checkSpace(root, bytes * 2, 'to move your saved data'),
     moved: () => save({ ready: true }),
     async close() {

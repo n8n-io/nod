@@ -143,6 +143,7 @@ export function createDesktopLifecycle({
       reason: undefined,
       ...startupNeeds(),
       needsComputerReset: false,
+      dataInComputer: opened?.pendingMove === true,
       automatic,
       ...value,
     });
@@ -151,8 +152,7 @@ export function createDesktopLifecycle({
   function reportFailure(error) {
     const action = ownerAction(error);
     const reason = failureReason(error);
-    const needsComputerReset =
-      opened?.pendingMove === false && fault?.times >= 3 && Date.now() - fault.since >= resetTime;
+    const needsComputerReset = fault?.times >= 3 && Date.now() - fault.since >= resetTime;
     const text = `${error.code} ${error.message} ${needsComputerReset}`.replace(/\d+/g, '0');
     if (quiet && shown === 'error' && text === shownFailure) return action;
     shownFailure = text;
@@ -179,7 +179,8 @@ export function createDesktopLifecycle({
   }
 
   function countFault(error) {
-    const reason = resettable(error) && failureReason(error);
+    const reason =
+      resettable(error, opened?.pendingMove === true) && `${error.code} ${failureReason(error)}`;
     if (reason !== fault?.reason) fault = reason && { reason, since: Date.now(), times: 0 };
     if (fault) fault.times++;
   }
@@ -237,6 +238,7 @@ export function createDesktopLifecycle({
   }
 
   function moved() {
+    fault = undefined;
     for (const resolve of movedWaiters.splice(0)) resolve();
   }
 
@@ -283,6 +285,7 @@ export function createDesktopLifecycle({
           signal: controller.signal,
           automatic,
           database: value,
+          onMoving: speak,
           onMoved: moved,
           onLost: computerLost,
           onStatus: (status) =>
@@ -464,6 +467,7 @@ export function createDesktopLifecycle({
   }
 
   function wake() {
+    fault = undefined;
     if (engineRetry.waiting) {
       engineRetry.tries = 0;
       engineRetry.now();
@@ -529,18 +533,20 @@ export function createDesktopLifecycle({
     get computerBusy() {
       return Boolean(installing || (!quiet && warming));
     },
-    async replaceComputer() {
+    async replaceComputer({ keep = false } = {}) {
       checkOpen();
       if ((warming && !quiet) || installing)
         throw new Error('Wait for Nod to finish its current setup step.');
-      if (opened?.pendingMove !== false)
-        throw new Error(
-          'Nod can’t reset its private computer until your saved data has moved out of it.',
-        );
       installing = interrupt()
         .then(async () => {
           if (runtime) throw new Error('Nod’s private computer is ready now.');
-          await replaceComputer();
+          if (opened?.pendingMove !== keep)
+            throw new Error(
+              keep
+                ? 'Nod didn’t start fresh, because it has just moved your saved data.'
+                : 'Nod can’t reset its private computer until your saved data has moved out of it.',
+            );
+          await (keep ? opened.startFresh() : replaceComputer());
           fault = undefined;
         })
         .finally(() => {

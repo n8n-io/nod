@@ -43,6 +43,7 @@ import {
   makeRootWritable,
   savedDataMissing,
   settleComputer,
+  startedFresh,
   stopComputer,
 } from './computer.mjs';
 import {
@@ -52,7 +53,7 @@ import {
   repairable,
   withRepairs,
 } from '../../src/shared/failures.mjs';
-import { movePath, readState, removePath, writeState } from './files.mjs';
+import { movePath, readState, removePath, setAside, writeState } from './files.mjs';
 import { startupErrorFacts } from '../../src/shared/startup-feedback-facts.mjs';
 import { execute } from './commands.mjs';
 import { containerFacts } from './computer-facts.mjs';
@@ -283,6 +284,18 @@ async function prepare(options, onComputerStart, progress = {}) {
     await findKept();
   };
   await undoRescue();
+  if (options.database?.keepComputer) {
+    await stopComputer(instance, { force: true });
+    if (await computerDisk(instance)) await setAside(instance);
+    await findKept();
+    saved.notice = startedFresh(saved, dataRoot);
+    saved.initializing = true;
+    delete saved.used;
+    delete saved.unproven;
+    await saveState();
+    if (saved.notice) options.onNote?.(saved.notice);
+    await options.database.computerKept();
+  }
   const repairSpace = async (bytes) => {
     spaceNeeded.set(limaHome, bytes);
     await requireSpace(limaHome, bytes, 'to repair its private computer', options.inspectDisk);
@@ -576,6 +589,7 @@ async function prepare(options, onComputerStart, progress = {}) {
     status,
     prepareImage,
     database: options.database,
+    onMoving: options.onMoving,
     onMoved: options.onMoved,
     onEvent: options.onEvent,
     onNote: options.onNote,
@@ -922,6 +936,7 @@ export async function finishRuntime({
   status,
   prepareImage,
   database,
+  onMoving,
   onMoved,
   onEvent,
   onNote,
@@ -1066,6 +1081,7 @@ exec "$docker" "$@"
     }
     if (database?.pendingMove) {
       status('starting', 'Opening your saved data…', 'storage');
+      onMoving?.();
       await moveComputerDatabase({
         database,
         names,
@@ -1275,6 +1291,17 @@ function timedProgress() {
     },
     steps,
   };
+}
+
+export async function computerPlaces({ dataRoot, computerDirectory }) {
+  if (process.platform === 'win32') {
+    const { windowsComputerPlaces } = await import('./windows.mjs');
+    return windowsComputerPlaces({ dataRoot, computerDirectory });
+  }
+  const { limaHome } = await readComputer(resolve(dataRoot));
+  const found =
+    (await computerDisk(join(limaHome, 'nod'))) || (await keptComputers(limaHome)).length;
+  return found ? [limaHome] : [];
 }
 
 export async function replaceComputer({ dataRoot }) {

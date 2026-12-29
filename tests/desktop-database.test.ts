@@ -31,6 +31,9 @@ type HostDatabase = {
   sealed(): Promise<boolean>;
   told(): Promise<void>;
   moved(): Promise<void>;
+  keepComputer?: boolean;
+  startFresh(): Promise<void>;
+  computerKept(): Promise<void>;
   close(): Promise<void>;
 };
 const { moveDatabase, openDatabase } = (await import(
@@ -623,6 +626,41 @@ test(
       await database.close();
       await rm(join(root, 'database'), { recursive: true });
     }
+    assert.equal((await open()).pendingMove, false);
+  },
+);
+
+test(
+  'a fresh start that the owner chose is remembered until the old computer is set aside',
+  { skip: !existsSync(binaries) },
+  async (t) => {
+    const { root, open } = await hostDatabase(t, 'fresh-start');
+    await mkdir(join(root, 'desktop-runtime'));
+    await writeFile(join(root, 'desktop-runtime', 'state.json'), '{}');
+    const waiting = await open();
+    assert.equal(waiting.pendingMove, true);
+    assert.equal(waiting.keepComputer, false);
+    const state = join(root, 'database', 'state.json');
+    await rename(state, `${state}.away`);
+    await mkdir(state);
+    await assert.rejects(waiting.startFresh());
+    assert.equal(waiting.pendingMove, true);
+    assert.equal(waiting.keepComputer, false);
+    await rm(state, { recursive: true });
+    await rename(`${state}.away`, state);
+    await waiting.startFresh();
+    assert.equal(waiting.pendingMove, false);
+    await waiting.close();
+    const started = await open();
+    assert.equal(started.pendingMove, false);
+    assert.equal(started.keepComputer, true);
+    await started.computerKept();
+    await started.close();
+    const kept = await open();
+    assert.equal(kept.pendingMove, false);
+    assert.equal(kept.keepComputer, false);
+    await kept.close();
+    await rm(join(root, 'database'), { recursive: true });
     assert.equal((await open()).pendingMove, false);
   },
 );

@@ -378,6 +378,10 @@ function syntheticDatabase(events = [], pendingMove = false) {
     moved: async () => {
       database.pendingMove = false;
     },
+    startFresh: async () => {
+      events.push('started fresh');
+      database.pendingMove = false;
+    },
     owner: async () => undefined,
     sealed: async () => false,
     close: async () => events.push('database closed'),
@@ -688,6 +692,75 @@ test('a computer can be reset while the engine still waits for Get started', asy
   await lifecycle.close();
 });
 
+test('an owner who starts fresh gets the chat without the old data, and a move that finishes first wins', async (t) => {
+  const unopened = Object.assign(new Error('Synthetic unopened computer'), {
+    code: 'NOD_DATABASE_MOVE_FAILED',
+    step: 'check',
+  });
+  for (const moves of [false, true])
+    await t.test(moves ? 'moved meanwhile' : 'still unopened', async (t) => {
+      const events = [];
+      const database = syntheticDatabase(events, true);
+      const { attempts, state, lifecycle, tick } = retryingLifecycle(t, {
+        openDatabase: async () => database,
+        replaceComputer: async () => events.push('computer replaced'),
+      });
+      const first = assert.rejects(lifecycle.start(), unopened);
+      await settle();
+      attempts[0].reject(unopened);
+      await first;
+      await tick(5);
+      assert.equal(attempts.length, 2);
+      if (moves)
+        attempts[1].options.signal.addEventListener('abort', () => {
+          database.pendingMove = false;
+        });
+      const chosen = lifecycle.replaceComputer({ keep: true });
+      if (moves) await assert.rejects(chosen, /moved/);
+      else await chosen;
+      assert.deepEqual(events, moves ? [] : ['started fresh']);
+      assert.equal(state.engines, 0);
+      await lifecycle.start({ retry: true });
+      assert.equal(state.engines, 1);
+      await settle();
+      assert.equal(attempts.length, 3);
+    });
+});
+
+test('a move of the old data that has begun takes the reset away and is never interrupted', async (t) => {
+  const events = [];
+  const { attempts, statuses, state, lifecycle, computer, tick } = retryingLifecycle(t, {
+    openDatabase: async () => syntheticDatabase(events, true),
+  });
+  const unopened = Object.assign(new Error('Synthetic unopened computer'), {
+    code: 'NOD_DATABASE_MOVE_FAILED',
+    step: 'start',
+  });
+  void lifecycle.start().catch(() => {});
+  await settle();
+  for (const gap of [5, 15, 60, 300, 900, 900]) {
+    attempts.at(-1).reject(unopened);
+    await settle();
+    await tick(gap);
+  }
+  assert.equal(statuses.at(-1).needsComputerReset, true);
+  const { options, resolve } = attempts.at(-1);
+  options.onStatus({ message: 'Synthetic boot', stage: 'computer' });
+  assert.equal(lifecycle.computerBusy, false);
+  assert.equal(statuses.at(-1).needsComputerReset, true);
+  options.onMoving();
+  assert.equal(lifecycle.computerBusy, true);
+  assert.ok(!statuses.at(-1).needsComputerReset);
+  await assert.rejects(lifecycle.replaceComputer({ keep: true }), /current setup step/);
+  assert.equal(options.signal.aborted, false);
+  await options.database.moved();
+  await options.onMoved();
+  resolve(computer());
+  await settle();
+  assert.deepEqual(events, []);
+  assert.equal(state.engines, 1);
+});
+
 test('nothing starts the private computer while a reset replaces it', async (t) => {
   const replacing = deferred();
   const { attempts, statuses, lifecycle, computer, tick } = retryingLifecycle(t, {
@@ -722,12 +795,39 @@ test('Reset is offered only when the same fault of the computer survives every r
   const layer = failed('Error response from daemon: layer does not exist');
   const readOnly = failed('mkdir /var/lib/docker/tmp: read-only file system');
   const offline = failed('', { code: 'ENOTFOUND', step: 'assets' });
+  const unopened = failed('', { code: 'NOD_DATABASE_MOVE_FAILED', step: 'check' });
+  const refused = failed('', { code: 'EACCES', step: 'check' });
+  const slow = failed('', { code: 'ETIMEDOUT', step: 'postgres' });
   for (const [name, error, offered, pendingMove = false] of [
     ['a missing layer', layer, true],
     ['a read-only disk', readOnly, true],
     ['no boot', failed('', { code: 'NOD_COMPUTER_BOOT_STALLED', step: 'start' }), true],
     ['no engine', failed('', { code: 'NOD_COMPUTER_DOCKER_UNAVAILABLE', step: 'start' }), true],
     ['a full computer', failed('', { code: 'NOD_GUEST_STORAGE_FULL' }), true],
+    ['unmoved data', layer, true, true],
+    ['unmoved data that cannot be opened', unopened, true, true],
+    ['unmoved data in a refused file', refused, true, true],
+    ['unmoved data that never copies in time', slow, true, true],
+    [
+      'unmoved data on a disk that cannot be read',
+      failed('', { code: 'EIO', step: 'check' }),
+      true,
+      true,
+    ],
+    ['unmoved data on a full drive', failed('', { code: 'ENOSPC' }), false, true],
+    [
+      'unmoved data that another program has open',
+      failed('', { code: 'ERROR_SHARING_VIOLATION', step: 'start' }),
+      false,
+      true,
+    ],
+    [
+      'unmoved data behind a refused program',
+      failed('', { code: 'NOD_PROGRAM_BLOCKED', step: 'start' }),
+      false,
+      true,
+    ],
+    ['unmoved data behind WSL itself', failed('', { step: 'wsl' }), false, true],
     ['no network', offline, false],
     ['a full drive', failed('', { code: 'ENOSPC' }), false],
     ['a refused file', failed('', { code: 'EACCES' }), false],
@@ -752,6 +852,7 @@ test('Reset is offered only when the same fault of the computer survives every r
       assert.equal(await fail(error), false);
       await tick(900);
       assert.equal(await fail(error), offered);
+      assert.equal(statuses.at(-1).dataInComputer, pendingMove);
     });
   await t.test('after another fault', async (t) => {
     const { attempts, statuses, lifecycle, tick } = retryingLifecycle(t);
@@ -768,6 +869,50 @@ test('Reset is offered only when the same fault of the computer survives every r
       attempts.at(-1).reject(error);
       await settle();
       assert.equal(statuses.at(-1).needsComputerReset, offered);
+      await tick(gap);
+    }
+  });
+  for (const [name, between] of [
+    ['a finished move of the data', (lifecycle, { onMoved }) => onMoved()],
+    ['sleep', (lifecycle) => lifecycle.wake()],
+  ])
+    await t.test(`after ${name}`, async (t) => {
+      const { attempts, statuses, lifecycle, tick } = retryingLifecycle(t);
+      const fail = async () => {
+        attempts.at(-1).reject(layer);
+        await settle();
+        return statuses.at(-1).needsComputerReset;
+      };
+      void lifecycle.warmup().catch(() => {});
+      await settle();
+      for (const gap of [5, 15, 60, 300]) {
+        assert.equal(await fail(), false);
+        await tick(gap);
+      }
+      await tick(900);
+      await between(lifecycle, attempts.at(-1).options);
+      await settle();
+      assert.equal(await fail(), false);
+      await tick(900);
+      assert.equal(await fail(), false);
+      await tick(900);
+      assert.equal(await fail(), true);
+    });
+  await t.test('different errors for the same reason', async (t) => {
+    const { attempts, statuses, lifecycle, tick } = retryingLifecycle(t);
+    void lifecycle.warmup().catch(() => {});
+    await settle();
+    for (const [code, gap] of [
+      [125, 5],
+      ['NOD_COMPUTER_DOCKER_UNAVAILABLE', 15],
+      [125, 60],
+      ['NOD_COMPUTER_DOCKER_UNAVAILABLE', 300],
+      [125, 900],
+      ['NOD_COMPUTER_DOCKER_UNAVAILABLE', 900],
+    ]) {
+      attempts.at(-1).reject(failed('', { code, step: 'start' }));
+      await settle();
+      assert.equal(statuses.at(-1).needsComputerReset, false);
       await tick(gap);
     }
   });
@@ -1067,6 +1212,7 @@ async function runningDesktop(
     ownerAction,
     resettable,
     computerNames,
+    computerPlaces: async () => ['/synthetic/old computer'],
     installWsl:
       installWsl ??
       (() => {
@@ -1194,6 +1340,7 @@ async function runningDesktop(
     randomUUID,
     randomBytes,
     createServer,
+    AbortController,
     AbortSignal,
     Date: Object.assign(class extends Date {}, { now }),
     performance: { now: elapsed },
@@ -1487,6 +1634,7 @@ async function runningDesktop(
       '',
     )
     .replace(/^  const \{ computerNames \} = await import\([\s\S]*?\);\n/m, '')
+    .replace(/^ +const \{ computerPlaces \} = await import\([\s\S]*?\);\n/m, '')
     .replace(/^  const \{ installWsl \} = await import\([\s\S]*?\);\n/m, '')
     .replaceAll(
       'import.meta.url',
@@ -2288,6 +2436,135 @@ test('a first Windows setup without disk space offers another folder and retries
     assert.equal(attempts, 3);
     assert.equal(f.children.length, 1);
   } finally {
+    await f.close();
+  }
+});
+
+test('a profile whose saved data stays in a computer that cannot be opened starts fresh only after confirmation', async (t) => {
+  for (const platform of ['darwin', 'win32'])
+    await t.test(platform, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      const events = [];
+      const prompts = [];
+      const answers = [1, 0];
+      let refuseEngine = false;
+      const database = Object.assign(syntheticDatabase(events, true), {
+        owner: async () => {
+          if (refuseEngine) throw new Error('Synthetic refused engine');
+        },
+      });
+      let attempts = 0;
+      const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+        initialState: 'fresh',
+        platform,
+        allowStart: true,
+        openDatabase: async () => database,
+        prompt: async (options) => {
+          prompts.push(options);
+          return { response: answers.shift() };
+        },
+        prepareRuntime: async () => {
+          attempts++;
+          throw Object.assign(new Error('Synthetic unopened computer'), {
+            code: 'NOD_DATABASE_MOVE_FAILED',
+            step: 'start',
+          });
+        },
+      });
+      const statePath = join(f.profileRoot, 'desktop-runtime', 'state.json');
+      try {
+        await mkdir(dirname(statePath), { recursive: true });
+        await writeFile(statePath, '{"version":1}');
+        await f.launch();
+        await f.prepare();
+        const window = f.windows.find((window) => window.isVisible());
+        const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+        const reset = f.handlers.get('nod:runtime:reset-computer');
+        for (let tries = 1; tries < 3; tries++) {
+          assert.equal(f.status().phase, 'error');
+          assert.equal(f.status().runtime.needsComputerReset, false);
+          await assert.rejects(reset(event), /unavailable/);
+          t.mock.timers.tick(300_000);
+          await f.prepare({ retry: true });
+        }
+        assert.equal(f.status().runtime.needsComputerReset, true);
+        assert.equal(f.status().runtime.dataInComputer, true);
+        await reset(event);
+        assert.equal(attempts, 3);
+        assert.deepEqual(events, []);
+        assert.equal(f.children.length, 0);
+        assert.equal(f.status().phase, 'error');
+        refuseEngine = true;
+        await reset(event);
+        assert.match(f.status().message, /Synthetic refused engine/);
+        assert.deepEqual(events, ['started fresh']);
+        assert.equal(f.status().phase, 'error');
+        assert.equal(f.status().runtime.needsComputerReset, false);
+        refuseEngine = false;
+        await f.prepare({ retry: true });
+        assert.equal(prompts.length, 2);
+        for (const { detail, cancelId, defaultId } of prompts) {
+          assert.ok(detail.includes('/synthetic/old computer'));
+          assert.equal(cancelId, 1);
+          assert.equal(defaultId, 1);
+        }
+        assert.equal(await readFile(statePath, 'utf8'), '{"version":1}');
+        assert.equal(f.status().phase, 'ready');
+        assert.equal(f.children.length, 1);
+        await waitFor(() => assert.equal(attempts, 4), { attempts: 40, interval: 10 });
+      } finally {
+        await f.close();
+      }
+    });
+});
+
+test('the confirmation to start fresh closes when Nod begins to move the old data', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const events = [];
+  const attempts = [];
+  const move = deferred();
+  move.promise.catch(() => {});
+  let confirmed;
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    initialState: 'fresh',
+    allowStart: true,
+    openDatabase: async () => syntheticDatabase(events, true),
+    prompt: async ({ signal }) => {
+      t.mock.timers.tick(5_000);
+      for (let turn = 0; turn < 200 && attempts.length < 4; turn++) await settle();
+      assert.equal(attempts.length, 4);
+      assert.equal(signal.aborted, false);
+      attempts[3].onMoving();
+      confirmed = signal.aborted;
+      return { response: 0 };
+    },
+    prepareRuntime: async (options) => {
+      if (attempts.push(options) === 4) return move.promise;
+      throw Object.assign(new Error('Synthetic unopened computer'), {
+        code: 'NOD_DATABASE_MOVE_FAILED',
+        step: 'start',
+      });
+    },
+  });
+  try {
+    await f.launch();
+    await f.prepare();
+    const window = f.windows.find((window) => window.isVisible());
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+    t.mock.timers.tick(300_000);
+    await f.prepare({ retry: true });
+    const now = Date.now() + 300_000;
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+    await f.prepare({ retry: true });
+    assert.equal(f.status().runtime.needsComputerReset, true);
+    await f.handlers.get('nod:runtime:reset-computer')(event);
+    assert.equal(confirmed, true);
+    assert.equal(f.status().runtime.needsComputerReset, false);
+    assert.equal(attempts[3].signal.aborted, false);
+    assert.deepEqual(events, []);
+  } finally {
+    move.reject(new Error('Synthetic end'));
     await f.close();
   }
 });

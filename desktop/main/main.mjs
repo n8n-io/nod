@@ -308,6 +308,7 @@ let preparing;
 let onboardingCompleted = false;
 let guidedStartup = false;
 let quitting = false;
+let resetOffer;
 let reopening = false;
 let openRequested = false;
 let closingNotice;
@@ -548,7 +549,7 @@ const lifecycle = createDesktopLifecycle({
       throw error;
     }
   },
-  prepareRuntime: async ({ signal, automatic, onStatus, database, onMoved, onLost }) => {
+  prepareRuntime: async ({ signal, automatic, onStatus, database, onMoving, onMoved, onLost }) => {
     await mkdir(profileRoot, { recursive: true, mode: 0o700 });
     if (!automatic)
       await writeDiagnostic('Preparing local runtime.', { event: 'runtime_prepare' }).catch(
@@ -592,6 +593,7 @@ const lifecycle = createDesktopLifecycle({
           ).catch(() => {});
         },
         database,
+        onMoving,
         onMoved: async () => {
           phase = 'engine';
           await writeDiagnostic(
@@ -1017,6 +1019,7 @@ function bounded(value, limit = 2000) {
 function update(value) {
   if (value.runtime?.needsComputerReset && !status.runtime.needsComputerReset)
     void writeDiagnostic('Reset offered.', { event: 'reset_offered' }).catch(() => {});
+  if (value.runtime && !value.runtime.needsComputerReset) resetOffer?.abort();
   status = {
     ...status,
     ...value,
@@ -3919,7 +3922,7 @@ async function showReplacedDatabase({ replaced, told }) {
   const { response } = await dialog.showMessageBox({
     type: 'warning',
     message: 'Nod started with a new database.',
-    detail: `Your earlier database is missing files that it needs to open. Nod kept it, with your earlier conversations, in this folder:\n\n${replaced}`,
+    detail: `Your earlier database is missing files that it needs to open. Nod kept it, with your earlier conversations, in this folder:\n\n${replaced}\n\nAny files from those conversations stay in ${join(profileRoot, 'artifacts')}.`,
     buttons: ['Show folder', 'OK'],
     defaultId: 1,
     cancelId: 1,
@@ -4299,30 +4302,57 @@ async function chooseComputerDirectory(parent = setupWindow) {
   return prepare({ retry: true });
 }
 
-let resettingComputer = false;
+async function freshStart() {
+  const { computerPlaces } = await import(
+    pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'index.mjs')).href
+  );
+  const places = await computerPlaces({
+    dataRoot: profileRoot,
+    computerDirectory: await settings.computerDirectory(),
+  });
+  return {
+    message: 'Start fresh and keep the old data?',
+    detail: [
+      'Chat opens empty, and Nod sets up a new private computer. You connect your model and apps again.',
+      places.length
+        ? `Your earlier conversations, memory, saved logins and workspace files stay on the old disk. Nod doesn’t change it:\n${places.join('\n')}`
+        : 'Nod can’t find the old disk now. Keep the drive or the backup that has it.',
+      `Any files from those conversations stay in this folder:\n${join(profileRoot, 'artifacts')}`,
+      'Those conversations don’t come back into this Nod by themselves.',
+    ].join('\n\n'),
+    buttons: ['Start fresh', 'Cancel'],
+  };
+}
 
 async function resetComputer(parent = setupWindow) {
   if (quitting || !status.runtime.needsComputerReset)
     throw new Error('This setup action is unavailable.');
-  if (lifecycle.computerBusy || resettingComputer)
+  if (lifecycle.computerBusy || resetOffer)
     throw new Error('Wait for Nod to finish its current setup step.');
-  resettingComputer = true;
+  const { signal } = (resetOffer = new AbortController());
+  const keep = status.runtime.dataInComputer;
   try {
     const { response } = await dialog.showMessageBox(parent, {
       type: 'warning',
-      message: 'Reset your private computer?',
-      detail:
-        'Nod deletes its private computer and sets up a new one. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod’s browser, including the sites you signed in to. You cannot undo this.\n\nYour conversations, memory, settings and connected apps stay.',
-      buttons: ['Reset private computer', 'Cancel'],
+      ...(keep
+        ? await freshStart()
+        : {
+            message: 'Reset your private computer?',
+            detail:
+              'Nod deletes its private computer and sets up a new one. This permanently deletes your workspace files, the tools Nod installed there and the browser profiles in Nod’s browser, including the sites you signed in to. You cannot undo this.\n\nYour conversations, memory, settings and connected apps stay.',
+            buttons: ['Reset private computer', 'Cancel'],
+          }),
       defaultId: 1,
       cancelId: 1,
       noLink: true,
+      signal,
     });
-    if (response !== 0 || quitting) return status;
-    if (!status.runtime.needsComputerReset) throw new Error('This setup action is unavailable.');
-    await writeDiagnostic('Reset chosen.', { event: 'reset_chosen' }).catch(() => {});
+    if (response !== 0 || quitting || signal.aborted) return status;
+    await writeDiagnostic('Reset chosen.', { event: 'reset_chosen', dataInComputer: keep }).catch(
+      () => {},
+    );
     try {
-      await lifecycle.replaceComputer();
+      await lifecycle.replaceComputer({ keep });
     } catch (error) {
       await writeDiagnostic(`Reset failed.\n${startupErrorDetails(error)}`, {
         event: 'reset_failed',
@@ -4332,23 +4362,24 @@ async function resetComputer(parent = setupWindow) {
     }
     await writeDiagnostic('Reset finished.', { event: 'reset_finished' }).catch(() => {});
   } finally {
-    resettingComputer = false;
+    resetOffer = undefined;
   }
+  if (keep) await preparing;
+  update({
+    runtime: {
+      ...status.runtime,
+      phase: 'preparing',
+      stage: 'computer',
+      message: 'Setting up Nod on this computer…',
+      progress: undefined,
+      secondsLeft: undefined,
+      needsRuntimeArchive: false,
+      needsWsl: false,
+      needsStorage: false,
+      needsComputerReset: false,
+    },
+  });
   if (engineReady || preparing) {
-    update({
-      runtime: {
-        ...status.runtime,
-        phase: 'preparing',
-        stage: 'computer',
-        message: 'Setting up Nod on this computer…',
-        progress: undefined,
-        secondsLeft: undefined,
-        needsRuntimeArchive: false,
-        needsWsl: false,
-        needsStorage: false,
-        needsComputerReset: false,
-      },
-    });
     void lifecycle.warmup({ retry: true }).catch(() => {});
     return status;
   }

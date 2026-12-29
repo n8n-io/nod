@@ -20,7 +20,7 @@ import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { assetHash, gigabytes, resumableDownload } from './assets.mjs';
 import { execute } from './commands.mjs';
-import { savedDataMissing } from './computer.mjs';
+import { savedDataMissing, startedFresh } from './computer.mjs';
 import { failureReason, ownerAction, repairable, withRepairs } from '../../src/shared/failures.mjs';
 import { movePath, readState, removePath, setAside, writeState } from './files.mjs';
 import { rebuildStore } from './guest-config.mjs';
@@ -136,7 +136,7 @@ async function computerDisk(folder) {
   );
 }
 
-async function computerDisks({ controlRoot, distribution, known, parents }) {
+async function diskFolders({ controlRoot, distribution, known, parents }) {
   const generated = await Promise.all(
     [...new Set([controlRoot, ...parents, ...known.map(dirname)].filter(Boolean))].map(
       async (parent) =>
@@ -145,8 +145,7 @@ async function computerDisks({ controlRoot, distribution, known, parents }) {
           .filter((path) => generatedComputerPath(path, distribution)),
     ),
   );
-  const folders = new Set([...known, ...generated.flat(), join(controlRoot, 'wsl')]);
-  return (await Promise.all([...folders].map(computerDisk))).filter(Boolean);
+  return [...new Set([...known, ...generated.flat(), join(controlRoot, 'wsl')])];
 }
 
 const wslAdvice = {
@@ -461,6 +460,7 @@ async function prepareWindows(options, onComputerStart, progress) {
       () => true,
     );
 
+  const fresh = options.database?.keepComputer === true;
   let current;
   const findDisks = async () => {
     progress.step = 'start';
@@ -468,37 +468,64 @@ async function prepareWindows(options, onComputerStart, progress) {
     const known = [...new Set([saved.computerPath, current])].filter(Boolean);
     for (const folder of known) {
       if (!(await missingDrive(folder))) continue;
-      if (!chosen || options.database?.pendingMove || (await missingDrive(chosen)))
+      const { root } = parse(folder);
+      if (options.database?.pendingMove)
         throw Object.assign(
           new Error(
-            `Nod’s private computer is on drive ${parse(folder).root}, which isn’t connected. Connect it and Nod continues by itself. To set up a new private computer on another drive, select Choose folder.`,
+            `Your conversations are still in Nod’s private computer on drive ${root}, which isn’t connected. Connect it. Nod continues by itself.`,
+          ),
+          { code: 'NOD_DATABASE_MOVE_FAILED' },
+        );
+      if (!fresh && (!chosen || (await missingDrive(chosen))))
+        throw Object.assign(
+          new Error(
+            `Nod’s private computer is on drive ${root}, which isn’t connected. Connect it and Nod continues by itself. To set up a new private computer on another drive, select Choose folder.`,
           ),
           { code: 'NOD_COMPUTER_FOLDER_UNAVAILABLE' },
         );
       await keep(folder);
     }
     const parents = [chosen, ...(saved.keptPaths ?? []).map(dirname)];
-    const disks = await computerDisks({ controlRoot, distribution, known, parents });
+    const folders = await diskFolders({ controlRoot, distribution, known, parents });
+    const disks = (await Promise.all(folders.map(computerDisk))).filter(Boolean);
     return { known, disks };
   };
   const release = async () => {
     if (!listed) return;
     const disk = join(current, 'ext4.vhdx');
-    await link(disk, `${disk}.kept`).catch((error) => {
-      if (!['ENOENT', 'EEXIST'].includes(error.code)) return movePath(disk, `${disk}.kept`);
-    });
+    if (!(await missingDrive(current)))
+      await link(disk, `${disk}.kept`).catch((error) => {
+        if (!['ENOENT', 'EEXIST'].includes(error.code)) return movePath(disk, `${disk}.kept`);
+      });
     await host(['--unregister', distribution]);
     listed = false;
     await movePath(`${disk}.kept`, disk).catch(absent);
+  };
+
+  const keepComputer = async () => {
+    const { disks } = await findDisks();
+    const folders = disks.map(({ folder }) => folder);
+    if (folders.length) saved.keptPaths = [...new Set([...(saved.keptPaths ?? []), ...folders])];
+    saved.notice = startedFresh(saved, dataRoot);
+    await save();
+    if (ready.includes(distribution)) await host(['--terminate', distribution]);
+    await release();
+    for (const { disk } of disks) await setAside(disk);
+    delete saved.computerPath;
+    delete saved.refused;
+    await save();
+    if (saved.notice) options.onNote?.(saved.notice);
+    await options.database.computerKept();
   };
 
   const recoverComputer = async () => {
     const { known, disks: found } = await findDisks();
     const rank = ({ folder }) =>
       known.includes(folder) ? known.length - known.indexOf(folder) : 0;
-    const onlyKnown = options.database?.pendingMove && known.length > 0;
+    const usable = (folder) =>
+      options.database?.pendingMove ? !known.length : !saved.keptPaths?.includes(folder);
     const disks = found
-      .filter(({ folder }) => !onlyKnown || known.includes(folder))
+      .filter(({ folder }) => known.includes(folder) || usable(folder))
       .sort((a, b) => rank(b) - rank(a) || b.modified - a.modified);
     if (options.database?.pendingMove && !disks.length && !saved.keptPaths)
       throw savedDataMissing(known[0] ?? join(controlRoot, 'wsl'));
@@ -701,7 +728,8 @@ async function prepareWindows(options, onComputerStart, progress) {
     await removeFolder(saved.computerPath);
     delete saved.computerPath;
   };
-  const unused = unfinished || (saved.unproven && !ready.includes(distribution));
+  if (fresh) await keepComputer();
+  const unused = fresh || unfinished || (saved.unproven && !ready.includes(distribution));
   if (unused) await discardComputer();
   onComputerStart();
   if (unused || !(ready.includes(distribution) || (await recoverComputer())))
@@ -855,6 +883,7 @@ async function prepareWindows(options, onComputerStart, progress) {
       });
     },
     database: options.database,
+    onMoving: options.onMoving,
     onMoved: options.onMoved,
     onEvent: options.onEvent,
     onNote: options.onNote,
@@ -917,6 +946,30 @@ export async function stopWindowsRuntime(options) {
       { code: 'NOD_RUNTIME_STOP_FAILED' },
     );
   }
+}
+
+export async function windowsComputerPlaces({ dataRoot, computerDirectory }) {
+  const root = resolve(dataRoot);
+  const controlRoot = join(root, 'desktop-runtime');
+  const distribution = distributionName(root);
+  const { saved } = await readComputerState(join(controlRoot, 'state.json'), distribution);
+  const registered = await registeredFolder(
+    distribution,
+    windowsEnvironment(),
+    AbortSignal.timeout(30_000),
+  ).catch(() => undefined);
+  const { keptPaths = [] } = saved;
+  const folders = await diskFolders({
+    controlRoot,
+    distribution,
+    known: [...new Set([saved.computerPath, registered])].filter(Boolean),
+    parents: [computerDirectory, ...keptPaths.map(dirname)],
+  });
+  const names = await Promise.all(folders.map((folder) => readdir(folder).catch(() => [])));
+  const found = folders.filter((_, index) =>
+    names[index].some((name) => /^ext4\.vhdx(?:\.kept)?$/.test(name)),
+  );
+  return [...new Set([...found, ...keptPaths])];
 }
 
 export async function removeWindowsComputer(dataRoot) {
