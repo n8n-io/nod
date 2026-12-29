@@ -27,23 +27,25 @@ Use CSS classes for the web interface. Nod imports the Tailwind Preflight reset.
 
 Keep a feature's components, style sheets, hooks and helpers together. Start with the folder that owns the change under `src/web`. The folders below are listed from top to bottom, and an import points down only.
 
-- The app is `pages/` and the files at the top of `src/web`, such as `app.tsx` and `workspace.tsx`. It holds the routes and the shell, and only the app joins two features. Follow `pages/chat/` for a page with several parts. Chat keeps search, unread state and the loading screen beside its `index.tsx`.
-- `features/<name>/` holds one feature: its components, dialogs and style sheets. `features/bots/` holds the list of nods, their settings and their work. `features/scheduled/` holds the Scheduled page, and the schedule rows and task cards that a nod's work also shows are in `components/`. `features/onboarding/` holds the first setup and its steps. A feature imports from its own folder and the folders below it. Import the file you need, and don't add an `index` file to a feature. `features/settings/` holds the settings screen and the Memory, Usage and Vault pages it opens.
-- `components/` holds what two or more features or pages use. For example, `components/message/` owns message bubbles, actions and formatted text.
+- The app is `app/` and the files at the top of `src/web`, such as `app.tsx` and `workspace.tsx`. It holds the routes and the shell, and only the app joins two features. `app/` holds what only the shell uses, such as the sidebar.
+- `features/<name>/` holds one feature: its pages, components, dialogs and style sheets. `features/bots/` holds the list of nods, their settings and their work. `features/scheduled/` holds the Scheduled page, and the schedule rows and task cards that a nod's work also shows are in `components/`. `features/onboarding/` holds the first setup and its steps. A feature imports from its own folder and the folders below it. Import the file you need, and don't add an `index` file to a feature. `features/settings/` holds the settings screen and the Memory, Usage and Vault pages it opens.
+- `components/` holds what two or more features use. For example, `components/message/` owns message bubbles, actions and formatted text.
+- `hooks/` holds hooks that two or more features share. A file here imports only from `hooks/` and `lib/`.
 - `ui/` holds controls that work across features, such as buttons, dialogs and pickers. A file here can import local code only from `ui/`, `lib/` and `src/shared/`.
-- `lib/` holds shared infrastructure such as API requests and navigation. Keep hooks shared across features in `hooks/`.
+- `lib/` holds shared infrastructure such as API requests and navigation. It imports no other web folder.
 
-The lint check enforces three rules for feature folders. Each failure names the fix.
+The lint check enforces these rules. Each failure names the file, the import and the fix.
 
-| Rule                                                                                                  | What to do instead                                                                       |
-| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| A feature never imports another feature                                                               | Move what both need down into `components/`, or have the page that uses both pass it in  |
-| `components/`, `hooks/`, `lib/` and `ui/` never import a feature, and a feature never imports the app | Move the file into the feature, or move the shared piece down into `components/`         |
-| A file stays in `components/` only while it has two or more users                                     | Move a file with one user into the feature that uses it, or beside the page that uses it |
+| Rule                                                                                                                             | What to do instead                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| A feature never imports another feature                                                                                          | Move what both need down into `components/`, or have the shell file that uses both pass it in  |
+| An import never points up: `components/`, `hooks/`, `lib/` and `ui/` never import a feature, and a feature never imports the app | Move the file into the feature, or move the shared piece down into `components/`               |
+| A file stays in `components/` only while it has two or more users                                                                | Move a file with one user into the feature that uses it, or into `app/` when the shell uses it |
+| No file goes in `src/web/pages`                                                                                                  | Put a page in its feature folder, or in `app/` when the shell owns it                          |
 
-A user is a feature folder, a file or folder directly under `pages/`, a file at the top of `src/web`, or the desktop setup window in `desktop/ui`. A `components/` file that is imported by another shared file has that file's users. The style guide doesn't count as a user. The rule covers code files, and a style sheet moves with its component.
+A user is a feature folder, a file at the top of `src/web`, or the desktop setup window in `desktop/ui`. A `components/` file that is imported by another shared file or by a file in `app/` has that file's users. The style guide doesn't count as a user. The rule covers code files, and a style sheet moves with its component.
 
-Code older than these rules is listed by name in [`scripts/check-architecture.mjs`](https://github.com/n8n-io/nod/blob/main/scripts/check-architecture.mjs). The check fails when a listed entry no longer applies, so the lists only shrink. Don't add to them.
+The lists of older code in [`scripts/check-architecture.mjs`](https://github.com/n8n-io/nod/blob/main/scripts/check-architecture.mjs) are empty. Don't add to them.
 
 Call `useEffect` and `useLayoutEffect` only in `hooks/` and `ui/`. The lint check rejects a new effect anywhere else under `src/web`, also in a hook kept beside its feature, so put a hook that needs an effect in `hooks/`. See [Keep counts from rising](/contribute/checks-and-tests/#keep-counts-from-rising).
 
@@ -53,7 +55,7 @@ Import a component's style sheet in the component. This lets a dialog or browser
 
 `main.tsx` loads the startup foundations. Keep the reset, shared shell and common utilities in `styles.css` and use the tokens in `theme.css`. Independent sheets can load in either order. Give each property on a selector one owner.
 
-When a loading screen shares a layout, import just that layout in both places. For example, `pages/chat/chat-skeleton.tsx` imports the chat, composer and message layout sheets. It can render before the editor and message actions load. The early web input in `opening.ts` has its own small `opening.css`. Run `pnpm run build` after moving an entry point or editor helper to check the preload and startup size limits.
+When a loading screen shares a layout, import just that layout in both places. For example, `features/chat/chat-skeleton.tsx` imports the chat, composer and message layout sheets. It can render before the editor and message actions load. The early web input in `opening.ts` has its own small `opening.css`. Run `pnpm run build` after moving an entry point or editor helper to check the preload and startup size limits.
 
 Tests and the build's sign-in page load components in Node, which can't read a style sheet. `scripts/css-imports.mjs` makes each style sheet import an empty module there. Start any Node process that imports a web component with `--import ./scripts/css-imports.mjs`.
 
