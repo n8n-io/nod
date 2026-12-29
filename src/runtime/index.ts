@@ -1,5 +1,4 @@
 import type { FlightSearch } from '../ports/flights.ts';
-import type { Presentation } from '../shared/presentation.ts';
 import { appPages } from '../shared/app-links.ts';
 import { isQuietReply } from '../shared/quiet-reply.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
@@ -13,9 +12,7 @@ import type {
   AgentSession,
   AgentSessionOptions,
   AgentTool,
-  BrowserStep,
   Documentation,
-  ModelFailure,
   RuntimeContext,
   RuntimeObservation,
   RuntimeResult,
@@ -28,12 +25,6 @@ import {
   OutputLimitError,
 } from '../ports/agent.ts';
 import type { Computer, Workspace } from '../ports/computer.ts';
-import {
-  integrationResultSucceeded,
-  ScheduledAppReadError,
-  ScheduledEmailError,
-  sendsEmail,
-} from '../ports/integrations.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
 import {
   compactHistory,
@@ -43,18 +34,16 @@ import {
   compactOwnerContext,
   firstInstruction,
   helperPrompt,
-  languageInstruction,
   observerInstruction,
   observerGuide,
   scheduledInstruction,
   ownerContext,
-  steeredInstruction,
   systemPrompt,
   type SentMemoryStore,
 } from './prompt.ts';
 import { currentUserTime } from './time-context.ts';
 import { connectedTools, mcpToolNames } from './tools.ts';
-import type { ReplyDelivery, Turn } from './turn.ts';
+import type { Turn } from './turn.ts';
 import type { ExecutionScope } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
 import { delimit } from './untrusted.ts';
@@ -64,7 +53,6 @@ import {
   maxChildSteps,
   childTimeoutMs,
   inlineChars,
-  imageBudget,
   confirmationNotice,
   dollars,
   webTarget,
@@ -76,6 +64,9 @@ import { bindTools, runHelper } from './tool-binding.ts';
 import { appNames } from './app-names.ts';
 import { turnAttachments } from './turn-attachments.ts';
 import { turnGuard } from './turn-guard.ts';
+import { isQuietNudgeReply, stripToolMarkup, turnReply } from './turn-reply.ts';
+import { openSession } from './turn-session.ts';
+import { sharedTurn } from './turn-shared.ts';
 import { turnState } from './turn-state.ts';
 
 export { classifyToolFailure, webTarget };
@@ -140,39 +131,17 @@ export function createAgentRuntime(dependencies: {
     const done = new Promise<void>((resolve) => {
       finished = resolve;
     });
-    const state = turnState();
-    let browsed = false;
+    const state = turnState(context);
     let session: AgentSession | undefined;
-    let status: RuntimeResult['status'] = 'succeeded';
-    let waitingForUser = false;
-    let waitingFor: RuntimeResult['waitingFor'];
-    let waitingMessage: string | undefined;
-    let answerChoices: RuntimeResult['answerChoices'];
     const sites = new Map<string, string>();
-    let stopped = false;
-    let modelError: string | undefined;
-    let contextExhausted = false;
-    let modelFailure: ModelFailure | undefined;
-    let modelIncomplete: 'output' | 'context' | undefined;
-    let appReadSucceeded = false;
-    let appActed = false;
     const appOutages = new Map<string, string>();
     const failedEmails = new Map<string, { unsent: boolean; reason: string }>();
     const scheduleBlocked = () =>
       state.scheduledReadFailure ??
-      (appReadSucceeded ? undefined : (state.appReadFailure ?? state.appSearchFailure));
+      (state.appReadSucceeded ? undefined : (state.appReadFailure ?? state.appSearchFailure));
     const progress = toolProgress();
-    let completed = false;
-    let lastReply = '';
-    let lastReplyTo: string | null | undefined;
-    let lastPresentation = '';
-    let fallbackNoted: string | undefined;
-    let checkInSpent = context.checkIn?.spentUsd ?? 0;
-    let checkInPlan = context.checkIn?.planUsd ?? 0;
-    let checkInStrikes = 0;
-    let checkInStopped = false;
     const overBudget = () =>
-      context.checkIn !== undefined && checkInSpent >= context.checkIn.budgetUsd;
+      context.checkIn !== undefined && state.checkInSpent >= context.checkIn.budgetUsd;
     const isProgressEvent = (event: AgentEvent) =>
       event.type === 'provider_usage'
         ? event.usage.operation === 'compaction'
@@ -186,30 +155,17 @@ export function createAgentRuntime(dependencies: {
             ? event.usage
             : undefined;
       if (usage) {
-        checkInSpent += usage.costUsd ?? usage.estimateUsd ?? 0;
-        if (usage.costUsd == null) checkInPlan += usage.estimateUsd ?? 0;
+        state.checkInSpent += usage.costUsd ?? usage.estimateUsd ?? 0;
+        if (usage.costUsd == null) state.checkInPlan += usage.estimateUsd ?? 0;
       }
     };
     const checkInUsed = () => {
-      const plan = Math.min(checkInPlan, checkInSpent);
-      if (plan < 0.005) return dollars(checkInSpent);
-      return checkInSpent - plan < 0.005
-        ? `${dollars(checkInSpent)} of ChatGPT plan usage at API prices`
-        : `${dollars(checkInSpent)} (${dollars(plan)} of it ChatGPT plan usage at API prices)`;
+      const plan = Math.min(state.checkInPlan, state.checkInSpent);
+      if (plan < 0.005) return dollars(state.checkInSpent);
+      return state.checkInSpent - plan < 0.005
+        ? `${dollars(state.checkInSpent)} of ChatGPT plan usage at API prices`
+        : `${dollars(state.checkInSpent)} (${dollars(plan)} of it ChatGPT plan usage at API prices)`;
     };
-    let pendingReplies = Promise.resolve();
-    const persistedStreams = new Set<string>();
-    let streamId: string | undefined;
-    let bufferedText = '';
-    let streamedText = '';
-    let streamSubmitted = false;
-    let speakNext = !context.taskContext;
-    let owedRefused = false;
-    let spoke = false;
-    let waitingReplyTo: string | undefined;
-    let waitingPresentation: Presentation | undefined;
-    let answered = false;
-    let requestRevision = 0;
     const activeToolCalls = new Set<Promise<unknown>>();
     const observe = (event: RuntimeObservation) => {
       if (signal.aborted && !(event.type === 'tool_end' && event.status === 'cancelled')) return;
@@ -225,7 +181,7 @@ export function createAgentRuntime(dependencies: {
           .catch(() => {});
     };
     const abort = () => {
-      stopped = true;
+      state.stopped = true;
       lifecycle.abort();
       abortSession();
     };
@@ -233,104 +189,47 @@ export function createAgentRuntime(dependencies: {
     signal.addEventListener('abort', abort, { once: true });
 
     const coordinator = !context.taskContext && !context.background && !context.proactivity;
-    let finalText = '';
-    let scheduleObserved = false;
-    let screened = false;
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
-    const isPlaceholder = (value: string) =>
-      Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
-    const isQuietNudgeReply = (value: string) => {
-      if (isQuietReply(value)) return true;
-      const trimmed = value.trim();
-      return (
-        trimmed.length <= 160 &&
-        !/[\r\n]/.test(trimmed) &&
-        /^(?:there\s+(?:is|are)\s+)?(?:nothing(?:\s+(?:new|urgent|notable|important))?\s+to\s+(?:send|report|share|deliver|flag|alert|message|notify)|no\s+(?:new\s+)?(?:updates?|alerts?|changes?|messages?|items?|results?)(?:\s+to\s+(?:send|report|share|deliver))?|stay(?:ing)?\s+(?:quiet|silent)|no\s+(?:message|reply|alert|action)\s+(?:is\s+)?(?:needed|required|necessary)|nothing\s+(?:has\s+)?changed)(?:\s+(?:right\s+now|at\s+this\s+time|this\s+time|today|for\s+now|yet))?[.!]?$/i.test(
-          trimmed,
-        )
-      );
-    };
-    const stripToolMarkup = (text: string) =>
-      text
-        .replace(
-          /(`+|~{3,})[\s\S]*?(?:\1|$)|<((?:antml:)?(?:invoke|function_calls))\b[^<>\r\n]*>[\s\S]*?<\/\2>|(?:<(?:antml:)?(?:function_calls|(?:invoke|parameter) name="[^"<>\r\n]+")>\s*)+$/g,
-          (match, code) => (code ? match : ''),
-        )
-        .replace(/[\u200b\ufeff]+$/g, '')
-        .trim();
-    const words = (text: string) => new Set(text.match(/[\p{L}\p{N}]+/gu) ?? []);
-    const restates = (text: string, earlier: string) => {
-      if (text === earlier) return true;
-      if (!earlier) return false;
-      const lower = (set: Set<string>) => new Set([...set].map((word) => word.toLowerCase()));
-      const [a, b] = [lower(words(text)), lower(words(earlier))];
-      if (a.size < 6 || !b.size) return false;
-      for (const word of a) if (!b.has(word)) return false;
-      return true;
-    };
-    const deliverReply = async (
-      text: string,
-      id?: string,
-      replyToMessageId?: string | null,
-      presentation?: Presentation,
-      handoff?: boolean,
-    ): Promise<ReplyDelivery> => {
-      signal.throwIfAborted();
-      const trimmed = stripToolMarkup(text);
-      const visual = presentation ? JSON.stringify(presentation) : '';
-      const outcome: ReplyDelivery['presentation'] = presentation ? 'original' : 'none';
-      const sameTarget = !replyToMessageId || !lastReplyTo || replyToMessageId === lastReplyTo;
-      if (trimmed && !visual && isPlaceholder(trimmed))
-        return { delivered: false, presentation: outcome, withheld: true };
-      if (
-        (!trimmed && !visual) ||
-        (sameTarget && restates(trimmed, lastReply) && (!visual || visual === lastPresentation))
-      )
-        return { delivered: false, presentation: outcome };
-      if (handoff) await context.reply(trimmed, id, replyToMessageId, presentation, true);
-      else await context.reply(trimmed, id, replyToMessageId, presentation);
-      lastPresentation = visual;
-      lastReplyTo = replyToMessageId;
-      if (id) persistedStreams.add(id);
-      lastReply = trimmed;
-      return { delivered: true, presentation: outcome };
-    };
+    const { isPlaceholder, deliverReply, flushText, queueStreamReply, completeStream } = turnReply({
+      state,
+      context,
+      signal,
+      speaks,
+    });
     const answerFirst = (question = false) => {
-      if (!state.owed.length || owedRefused || !speaks) return;
-      owedRefused = true;
+      if (!state.owed.length || state.owedRefused || !speaks) return;
+      state.owedRefused = true;
       throw new Error(
         `Not run, and no question was asked: the owner's latest messages have no answer yet. ${question ? 'Answer anything else they asked first with send_message (or one short lead line before the question), keep the question short, and call this again. If the question is all they need, call it again unchanged' : 'Answer them in text now, then call this again'}.`,
       );
     };
-    let unreadRefused = -1;
     const unread = async () =>
       speaks && Boolean(context.hasQueuedMessages) && (await context.hasQueuedMessages!());
     const readFirst = async () => {
-      if (unreadRefused === requestRevision || !(await unread())) return;
-      unreadRefused = requestRevision;
+      if (state.unreadRefused === state.requestRevision || !(await unread())) return;
+      state.unreadRefused = state.requestRevision;
       throw new Error(
         'Not run, and no question was asked: the owner sent new messages you have not read yet. They follow this result; read them, then ask only if you still need to.',
       );
     };
-    let handoffBrowserId: string | undefined;
     const pause: Turn['pause'] = async (reason, message, choices, options) => {
       if (reason === 'question') {
         if (!splitQuestion(message ?? '').lead) answerFirst(true);
         await readFirst();
       }
-      if (browsed) {
+      if (state.browsed) {
         const hold = computer.hold(browserId, true);
         if (reason === 'browser') await hold;
         else await hold.catch(() => {});
       }
-      status = reason === 'credentials' ? 'waiting_credentials' : 'waiting_user';
-      waitingFor = reason === 'browser' ? 'question' : reason;
-      waitingMessage = message;
-      waitingReplyTo = reason === 'question' ? options?.replyToMessageId : undefined;
-      waitingPresentation = reason === 'question' ? options?.presentation : undefined;
-      answerChoices = reason === 'question' ? choices : undefined;
-      if (reason === 'browser') handoffBrowserId = browserId;
-      stopped = true;
+      state.status = reason === 'credentials' ? 'waiting_credentials' : 'waiting_user';
+      state.waitingFor = reason === 'browser' ? 'question' : reason;
+      state.waitingMessage = message;
+      state.waitingReplyTo = reason === 'question' ? options?.replyToMessageId : undefined;
+      state.waitingPresentation = reason === 'question' ? options?.presentation : undefined;
+      state.answerChoices = reason === 'question' ? choices : undefined;
+      if (reason === 'browser') state.handoffBrowserId = browserId;
+      state.stopped = true;
       abortSession();
     };
     const confirm = async (result: unknown) => {
@@ -339,39 +238,6 @@ export function createAgentRuntime(dependencies: {
       if (gate) gate.asked = true;
       await pause('approval');
       return confirmationNotice;
-    };
-
-    const flushText = () => {
-      if (bufferedText && !stopped && speaks) {
-        if (
-          (speakNext || state.owed.length) &&
-          (state.taskStartRevision !== requestRevision || state.owed.length)
-        )
-          context.delta(bufferedText, (streamId ??= randomUUID()));
-        streamedText += bufferedText;
-      }
-      bufferedText = '';
-    };
-    const queueStreamReply = (text: string, id: string) => {
-      streamSubmitted = true;
-      if (!context.taskContext) {
-        spoke = true;
-      }
-      pendingReplies = pendingReplies
-        .then(async () => {
-          await deliverReply(text, id);
-        })
-        .finally(() => {
-          if (!persistedStreams.delete(id)) context.delta('', id, true);
-        });
-      void pendingReplies.catch(() => {});
-    };
-    const completeStream = () => {
-      flushText();
-      if (streamId && speaks && !streamSubmitted) context.delta('', streamId, true);
-      streamId = undefined;
-      streamedText = '';
-      streamSubmitted = false;
     };
 
     const spill = async (text: string) => {
@@ -387,7 +253,8 @@ export function createAgentRuntime(dependencies: {
     };
     const assertActive = () => {
       signal.throwIfAborted();
-      if (stopped || status !== 'succeeded') throw new Error('This execution segment has stopped.');
+      if (state.stopped || state.status !== 'succeeded')
+        throw new Error('This execution segment has stopped.');
       if (state.finalDelivered) throw new Error('The final answer is already delivered.');
     };
     const catalog = mcpToolNames(context.mcpServers ?? []);
@@ -405,11 +272,11 @@ export function createAgentRuntime(dependencies: {
       failedEmails,
       activeToolCalls,
       nestedCalls,
-      requestRevision: () => requestRevision,
-      stopped: () => stopped,
-      status: () => status,
-      pendingReplies: () => pendingReplies,
-      checkInPlan: () => checkInPlan,
+      requestRevision: () => state.requestRevision,
+      stopped: () => state.stopped,
+      status: () => state.status,
+      pendingReplies: () => state.pendingReplies,
+      checkInPlan: () => state.checkInPlan,
       assertActive,
       overBudget,
       scheduleBlocked,
@@ -446,15 +313,15 @@ export function createAgentRuntime(dependencies: {
         : undefined;
       if (screening === true) {
         await context.emit('source_screened', '', { execution });
-        completed = screened = true;
-        return { status };
+        state.completed = state.screened = true;
+        return { status: state.status };
       }
       if (dependencies.prepareMemory && !overBudget() && !context.spendingLimitReached) {
         context.memoryBrief = await untilAborted(
           dependencies.prepareMemory(
             context,
             { ...execution, onEvent: countUsage },
-            () => !stopped && !overBudget(),
+            () => !state.stopped && !overBudget(),
           ),
           signal,
         );
@@ -565,134 +432,24 @@ export function createAgentRuntime(dependencies: {
         ...instructions(true),
         ownerContext: compactOwnerContext(context, catalog),
       };
-      const ownerGate = () =>
-        admissions.getStore()?.admit ??
-        (async (asks: boolean) => {
-          if (!asks) return;
-          answerFirst();
-          await readFirst();
-        });
-      const shared = {
-        context: {
-          ...context,
-          requestCredential: (input: Parameters<RuntimeContext['requestCredential']>[0]) =>
-            context.requestCredential(input, ownerGate()),
-          ...(context.requestPayment
-            ? {
-                requestPayment: (input: unknown) => context.requestPayment!(input, ownerGate()),
-              }
-            : {}),
-          integration: async (
-            action: string,
-            args: Record<string, unknown>,
-            callSignal?: AbortSignal,
-            admit?: (asks: boolean, read?: boolean) => Promise<void>,
-          ) => {
-            const gate = admissions.getStore()?.admit;
-            let ranAsRead = false;
-            let reportedReadResult: boolean | undefined;
-            const source = JSON.stringify([action, args.connectionId, args.tool]);
-            const email = JSON.stringify(args);
-            const result = await context
-              .integration(
-                action,
-                args,
-                callSignal,
-                async (asks: boolean, read?: boolean) => {
-                  if (read && !asks && action !== 'SEARCH_TOOLS') ranAsRead = true;
-                  await admit?.(asks, read);
-                  await gate?.(asks, read);
-                },
-                nestedCalls.getStore(),
-                (succeeded: boolean) => {
-                  reportedReadResult = succeeded;
-                },
-              )
-              .catch((error: unknown) => {
-                if (error instanceof ScheduledAppReadError && error.outage)
-                  appOutages.set(source, (dependencies.redactError ?? String)(error.message));
-                if (error instanceof ScheduledEmailError)
-                  failedEmails.set(email, {
-                    unsent: error.unsent,
-                    reason: (dependencies.redactError ?? String)(error.message),
-                  });
-                throw error;
-              });
-            if (reportedReadResult ?? integrationResultSucceeded(action, result)) {
-              appOutages.delete(source);
-              if (sendsEmail(action)) failedEmails.delete(email);
-              if (action === 'SEARCH_TOOLS') state.appSearchFailure = undefined;
-              else {
-                state.fallbackSucceeded = true;
-                if (ranAsRead) appReadSucceeded = true;
-                else {
-                  appActed = true;
-                  if (sendsEmail(action) || !/^(?:GMAIL|OUTLOOK)_/.test(action))
-                    state.actedOutside = true;
-                }
-              }
-            }
-            return result;
-          },
-          manage: async (action: string, args: Record<string, unknown>) => {
-            const result = await context.manage(action, args, admissions.getStore()?.admit);
-            signal.throwIfAborted();
-            if (action === 'schedule_record_observation') scheduleObserved = true;
-            if (action === 'memory_forget' || action === 'memory_control')
-              context.memoryBrief = undefined;
-            return result;
-          },
-          ...(context.browserStep
-            ? {
-                browserStep: async (request: BrowserStep) => {
-                  const step = await context.browserStep!(request, ownerGate());
-                  if (typeof step !== 'object' || !('record' in step)) return step;
-                  return {
-                    record: async () => {
-                      await step.record();
-                      state.actedOutside = true;
-                    },
-                  };
-                },
-              }
-            : {}),
-        },
-        computer: browser,
-        reply: async (
-          text: string,
-          id?: string,
-          replyToMessageId?: string,
-          presentation?: Presentation,
-          handoff?: boolean,
-          partial?: boolean,
-        ) => {
-          const chat = !context.taskContext && !handoff;
-          const delivery = await deliverReply(text, id, replyToMessageId, presentation, handoff);
-          if (delivery.delivered && chat && !partial) {
-            spoke = true;
-          }
-          if (delivery.delivered && !handoff)
-            state.owed = replyToMessageId
-              ? state.owed.filter((owedId) => owedId !== replyToMessageId)
-              : partial
-                ? state.owed
-                : [];
-          return delivery;
-        },
+      const shared = sharedTurn({
+        state,
+        context,
+        dependencies,
+        signal,
+        admissions,
+        nestedCalls,
+        appOutages,
+        failedEmails,
+        sites,
+        browser,
+        answerFirst,
+        readFirst,
+        deliverReply,
         pause,
-        checkInCost: () =>
-          overBudget()
-            ? {
-                spent: dollars(checkInSpent),
-                plan: dollars(Math.min(checkInPlan, checkInSpent)),
-              }
-            : undefined,
         confirm,
-        visited: (browserId: string, url: string) => {
-          const host = URL.parse(url)?.host;
-          if (host) sites.set(browserId, host);
-        },
-      };
+        overBudget,
+      });
       const connections = context.proactivity ? [] : connectedTools(shared, catalog);
       const helper = {
         systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000),
@@ -714,7 +471,7 @@ export function createAgentRuntime(dependencies: {
             helper,
             bind,
             shared,
-            stopped: () => stopped,
+            stopped: () => state.stopped,
             overBudget,
             countUsage,
             children,
@@ -732,8 +489,8 @@ export function createAgentRuntime(dependencies: {
           delegate,
         },
         async () => {
-          if (!browsed) await computer.hold(browserId, false).catch(() => {});
-          browsed = true;
+          if (!state.browsed) await computer.hold(browserId, false).catch(() => {});
+          state.browsed = true;
         },
       );
       const instruct = (instruction: string) =>
@@ -750,191 +507,32 @@ export function createAgentRuntime(dependencies: {
         countUsage,
       });
       await context.emit('agent_start', 'Main agent', { execution });
-      let compactedDuringTurn = false;
-      const opening = agent.open({
-        ...execution,
-        ...(context.model ? { model: context.model } : {}),
-        ...(!context.modelChosen && (context.taskContext || coordinator || context.proactivity)
-          ? { lighterEffort: true }
-          : {}),
-        automatic: Boolean(context.automatic),
-        contextRestart: context.contextRestart,
-        ...(context.proactivity ? { restricted: true } : {}),
-        newRequest: !context.resumed,
-        ...(context.scheduleCache ? { scheduleCache: context.scheduleCache } : {}),
-        ...(sessionId === threadId && !context.proactivity && dependencies.keepWarm
-          ? { keepWarm: () => dependencies.keepWarm!(threadId) }
-          : {}),
-        ...system,
-        ownerContext: owner,
+      const opening = openSession({
+        state,
+        agent,
+        context,
+        dependencies,
+        execution,
+        sessionId,
+        threadId,
+        coordinator,
+        speaks,
+        progress,
+        sentMemory,
+        system,
+        owner,
         compactInstructions,
         tools,
         workspace,
-        ...(context.readAudio ? { readAudio: context.readAudio } : {}),
-        timeZone: context.timeZone,
-        runTool: sandboxTool(execution, workspace.path),
-        shouldStop: (results) => {
-          if (stopped || state.finalDelivered) return true;
-          if (progress.stopped(results)) return true;
-          if (state.checkInBlocked) checkInStrikes++;
-          state.checkInBlocked = false;
-          return (checkInStopped = checkInStrikes >= 2);
-        },
-        nextMessages:
-          takeMessages &&
-          (async (step?: { ending: boolean }) => {
-            const budget = { left: imageBudget };
-            const messages = [];
-            const incoming = await takeMessages();
-            if (incoming.length) {
-              requestRevision++;
-              state.finalDelivered = false;
-              context.memoryBrief = undefined;
-              checkInSpent = checkInPlan = checkInStrikes = 0;
-              state.owed = [...state.owed, ...incoming.map((message) => message.id)];
-              owedRefused = false;
-            }
-            for (const [index, message] of incoming.entries()) {
-              const batch = { index, total: incoming.length };
-              const { images, omitted, analysis } = await inline(
-                message.attachments,
-                message.text,
-                budget,
-              );
-              const fallback = instruct(steeredInstruction(message, omitted, analysis, batch));
-              const audio = nativeAudio(message.attachments, fallback);
-              messages.push({
-                text: audio
-                  ? instruct(
-                      steeredInstruction(
-                        { ...message, text: message.audioCaption ?? message.text },
-                        omitted,
-                        analysis,
-                        batch,
-                      ),
-                    )
-                  : fallback,
-                images,
-                ...(audio ? { audio } : {}),
-              });
-            }
-            if (messages.length) {
-              pendingReplies = pendingReplies.then(() =>
-                context.emit('steered', '', { execution }).catch(() => {}),
-              );
-              void pendingReplies.catch(() => {});
-            }
-            const language =
-              step?.ending && !incoming.length ? undefined : await context.currentLanguage?.();
-            if (language?.owner && language.owner.at !== context.conversationLanguage?.owner?.at) {
-              context.conversationLanguage = language;
-              if (!incoming.length)
-                messages.push({ text: instruct(languageInstruction(language)), images: [] });
-            }
-            return messages;
-          }),
-        onEvent: (event) => {
-          countUsage(event);
-          if (event.type === 'provider_usage' && event.usage.operation === 'compaction') {
-            compactedDuringTurn = true;
-            forgetSentMemory(sessionId, sentMemory);
-          }
-          if (
-            state.finalDelivered &&
-            ['message_start', 'text_delta', 'thinking', 'message_end', 'final'].includes(event.type)
-          )
-            return;
-          if (event.type === 'thinking' && !stopped) {
-            const thought = (dependencies.redactError ?? String)(event.title).replace(/\s+/g, ' ');
-            pendingReplies = pendingReplies.then(() =>
-              context.emit('thought', thought, { execution }).catch(() => {}),
-            );
-            void pendingReplies.catch(() => {});
-          }
-          if (event.type === 'retry' && !stopped) {
-            const retry = `${event.model} failed, trying again (${event.attempt} of ${event.attempts})`;
-            pendingReplies = pendingReplies.then(() =>
-              context.emit('retry', retry, { execution }).catch(() => {}),
-            );
-            void pendingReplies.catch(() => {});
-          }
-          if (event.type === 'fallback' && event.to !== fallbackNoted) {
-            fallbackNoted = event.to;
-            const note = `${event.from} failed, so this used ${event.to}.`;
-            pendingReplies = pendingReplies.then(() =>
-              context.emit('retry', note, { execution }).catch(() => {}),
-            );
-            void pendingReplies.catch(() => {});
-          }
-          if (event.type === 'message_start') {
-            completeStream();
-            streamId = randomUUID();
-            modelError = undefined;
-            contextExhausted = false;
-          }
-          if (event.type === 'message_end') {
-            if (event.status === 'succeeded') {
-              modelError = undefined;
-              modelIncomplete = undefined;
-            }
-            if (event.status === 'incomplete')
-              modelIncomplete = event.contextExhausted ? 'context' : 'output';
-            flushText();
-            const handsOff =
-              !context.taskContext &&
-              !state.owed.length &&
-              (event.beforeTool === 'task' || (event.beforeTool === 'skills' && !spoke));
-            const text = streamSubmitted || stopped || handsOff ? '' : streamedText.trim();
-            if (
-              text &&
-              !modelError &&
-              (event.status === undefined || event.status === 'succeeded')
-            ) {
-              if (speakNext || state.owed.length) {
-                queueStreamReply(text, streamId ?? randomUUID());
-                state.lastNote = '';
-                state.owed = [];
-              } else {
-                state.lastNote = text;
-                const step = (dependencies.redactError ?? String)(text.split('\n')[0]!).replace(
-                  /\s+/g,
-                  ' ',
-                );
-                pendingReplies = pendingReplies.then(() =>
-                  context.emit('step', step, { execution }).catch(() => {}),
-                );
-                void pendingReplies.catch(() => {});
-              }
-            }
-            speakNext = false;
-            completeStream();
-          }
-          if (event.type === 'error') {
-            modelError = event.message;
-            contextExhausted = event.contextExhausted === true;
-            modelFailure = event.failure;
-          }
-          if (event.type === 'final') {
-            modelError = undefined;
-            modelIncomplete = undefined;
-            finalText = context.taskContext ? stripToolMarkup(event.text) : event.text.trim();
-            answered ||= Boolean(finalText);
-          }
-          if (stopped || !speaks) return;
-          if (event.type === 'text_delta') {
-            streamId ??= randomUUID();
-            bufferedText += event.text;
-            if (/[.!?\n]\s*$/.test(bufferedText)) flushText();
-          }
-          if (event.type === 'final') {
-            pendingReplies = pendingReplies.then(() =>
-              context.emit('final', '', { execution }).catch(() => {}),
-            );
-            if (state.taskStartRevision === requestRevision && !state.owed.length)
-              streamSubmitted = true;
-            else queueStreamReply(event.text, streamId ?? randomUUID());
-          }
-        },
+        sandboxTool,
+        takeMessages,
+        countUsage,
+        instruct,
+        inline,
+        nativeAudio,
+        flushText,
+        queueStreamReply,
+        completeStream,
       });
       session = await opening;
       signal.throwIfAborted();
@@ -1004,31 +602,34 @@ export function createAgentRuntime(dependencies: {
       const paused = () =>
         `Paused at the ${dollars(context.checkIn!.budgetUsd)} check-in. Reply to keep going.`;
       const settlePrompt = async () => {
-        await pendingReplies;
+        await state.pendingReplies;
         signal.throwIfAborted();
         const toolFailure = progress.failure(dependencies.redactError ?? String);
         if (toolFailure) throw toolFailure;
-        if (modelError)
+        if (state.modelError)
           throw Object.assign(
-            new (contextExhausted ? ContextLimitError : ModelRequestError)(
-              `The model request failed: ${(dependencies.redactError ?? String)(modelError)}`,
+            new (state.contextExhausted ? ContextLimitError : ModelRequestError)(
+              `The model request failed: ${(dependencies.redactError ?? String)(state.modelError)}`,
             ),
-            { failure: modelFailure },
+            { failure: state.modelFailure },
           );
-        if (modelIncomplete === 'context' && status === 'succeeded')
+        if (state.modelIncomplete === 'context' && state.status === 'succeeded')
           throw new ContextLimitError(
             `The model response was cut off because its context is full. Choose a model with a larger context in ${appPages['/settings/models']}.`,
           );
-        if (modelIncomplete && status === 'succeeded')
+        if (state.modelIncomplete && state.status === 'succeeded')
           throw new OutputLimitError(
             `The model response was cut off at its output limit. Say continue to pick up where it stopped, or choose a model with a larger output limit in ${appPages['/settings/models']}.`,
           );
-        if (stopped && status === 'succeeded') throw new Error('The turn was stopped.');
-        if (status === 'succeeded' && (context.proactivity ? overBudget() : checkInStopped)) {
-          status = 'waiting_user';
-          waitingFor = 'question';
-          waitingMessage = paused();
-          waitingReplyTo = undefined;
+        if (state.stopped && state.status === 'succeeded') throw new Error('The turn was stopped.');
+        if (
+          state.status === 'succeeded' &&
+          (context.proactivity ? overBudget() : state.checkInStopped)
+        ) {
+          state.status = 'waiting_user';
+          state.waitingFor = 'question';
+          state.waitingMessage = paused();
+          state.waitingReplyTo = undefined;
         }
       };
       await session!.prompt(
@@ -1047,16 +648,16 @@ export function createAgentRuntime(dependencies: {
         context.scheduledRun &&
         !context.proactivity &&
         !speaks &&
-        status === 'succeeded' &&
-        !stopped &&
+        state.status === 'succeeded' &&
+        !state.stopped &&
         !state.reported &&
-        !scheduleObserved
+        !state.scheduleObserved
       ) {
-        const undelivered = stripToolMarkup(finalText);
+        const undelivered = stripToolMarkup(state.finalText);
         const quietEnding = Boolean(undelivered) && isQuietReply(undelivered);
         if (!quietEnding && (undelivered || (!state.taskRecorded && !scheduleBlocked()))) {
-          finalText = '';
-          answered = false;
+          state.finalText = '';
+          state.answered = false;
           let nudgeSucceeded = false;
           try {
             await session!.prompt(
@@ -1070,27 +671,27 @@ export function createAgentRuntime(dependencies: {
             await settlePrompt();
             nudgeSucceeded = true;
           } catch (error) {
-            if (stopped || signal.aborted) throw error;
+            if (state.stopped || signal.aborted) throw error;
             nudgeError = error;
             nudgeFailure = (dependencies.redactError ?? String)(
               error instanceof Error ? error.message : String(error),
             ).slice(0, 1000);
-            modelError = undefined;
-            modelFailure = undefined;
-            modelIncomplete = undefined;
-            contextExhausted = false;
+            state.modelError = undefined;
+            state.modelFailure = undefined;
+            state.modelIncomplete = undefined;
+            state.contextExhausted = false;
           }
           if (
-            status === 'succeeded' &&
-            !stopped &&
+            state.status === 'succeeded' &&
+            !state.stopped &&
             !state.reported &&
-            !scheduleObserved &&
+            !state.scheduleObserved &&
             !scheduleBlocked()
           ) {
-            const retryText = nudgeSucceeded ? stripToolMarkup(finalText) : '';
+            const retryText = nudgeSucceeded ? stripToolMarkup(state.finalText) : '';
             const text = (retryText && !isPlaceholder(retryText) ? retryText : '') || undelivered;
             const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
-            if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
+            if (!declined && !(text && (await deliverReply(text)).delivered) && !state.lastReply)
               silentSchedule = !state.taskRecorded;
           }
         }
@@ -1099,13 +700,13 @@ export function createAgentRuntime(dependencies: {
         context.taskContext &&
         !context.automatic &&
         !context.scheduledRun &&
-        status === 'succeeded' &&
-        !stopped &&
+        state.status === 'succeeded' &&
+        !state.stopped &&
         !state.reported &&
         !state.taskRecorded &&
-        !scheduleObserved &&
+        !state.scheduleObserved &&
         !state.lastNote &&
-        !finalText
+        !state.finalText
       ) {
         try {
           await session!.prompt(
@@ -1117,46 +718,46 @@ export function createAgentRuntime(dependencies: {
           );
           await settlePrompt();
         } catch (error) {
-          if (stopped || signal.aborted) throw error;
-          modelError = undefined;
-          modelIncomplete = undefined;
-          contextExhausted = false;
+          if (state.stopped || signal.aborted) throw error;
+          state.modelError = undefined;
+          state.modelIncomplete = undefined;
+          state.contextExhausted = false;
         }
       }
       if (
         speaks &&
         !context.proactivity &&
-        status === 'succeeded' &&
-        !answered &&
+        state.status === 'succeeded' &&
+        !state.answered &&
         !state.reported &&
         state.lastNote
       )
         await deliverReply(state.lastNote);
       const result =
         context.taskContext &&
-        finalText &&
+        state.finalText &&
         !state.finalDelivered &&
-        finalText !== lastReply &&
-        !isPlaceholder(finalText)
-          ? finalText
+        state.finalText !== state.lastReply &&
+        !isPlaceholder(state.finalText)
+          ? state.finalText
           : undefined;
-      const spokenReply = result || lastReply;
+      const spokenReply = result || state.lastReply;
       const answer =
-        context.taskContext && status === 'succeeded'
+        context.taskContext && state.status === 'succeeded'
           ? state.finalDelivered
-            ? lastReply
-            : finalText
+            ? state.lastReply
+            : state.finalText
           : '';
-      waitingForUser = status !== 'succeeded';
-      completed = true;
+      state.waitingForUser = state.status !== 'succeeded';
+      state.completed = true;
       const unread =
         context.scheduledRun &&
         !context.proactivity &&
         !spokenReply &&
-        !lastPresentation &&
+        !state.lastPresentation &&
         !state.reported &&
         !state.taskRecorded &&
-        !appActed
+        !state.appActed
           ? appOutages.values().next().value
           : undefined;
       const emailReasons = [...failedEmails.values()]
@@ -1165,13 +766,13 @@ export function createAgentRuntime(dependencies: {
       const blocked = [...new Set([...emailReasons, scheduleBlocked() ?? unread])]
         .filter(Boolean)
         .join('\n');
-      if (status === 'succeeded' && blocked && !state.scheduleCompleted)
+      if (state.status === 'succeeded' && blocked && !state.scheduleCompleted)
         return {
           status: 'failed',
           error: blocked,
           failure: state.scheduledReadFailure ? 'connection_service' : 'unknown',
         };
-      if (status === 'succeeded' && silentSchedule)
+      if (state.status === 'succeeded' && silentSchedule)
         return {
           status: 'failed',
           error: nudgeFailure
@@ -1180,11 +781,11 @@ export function createAgentRuntime(dependencies: {
           failure: 'no_message',
           ...(nudgeError !== undefined ? { cause: nudgeError } : {}),
         };
-      if (compactedDuringTurn) forgetSentMemory(sessionId, sentMemory);
+      if (state.compactedDuringTurn) forgetSentMemory(sessionId, sentMemory);
       else preparedMemory?.commit();
       return {
-        status,
-        ...(status === 'succeeded' && blocked
+        status: state.status,
+        ...(state.status === 'succeeded' && blocked
           ? {
               error: `Nod says it finished another way after this failed: ${blocked.slice(0, 2000)}`,
             }
@@ -1192,15 +793,17 @@ export function createAgentRuntime(dependencies: {
         ...(result ? { result } : {}),
         ...(spokenReply ? { spokenReply } : {}),
         ...(answer ? { completed: answer } : {}),
-        ...(waitingFor ? { waitingFor } : {}),
-        ...(waitingMessage ? { message: waitingMessage } : {}),
-        ...(waitingMessage && waitingReplyTo ? { replyToMessageId: waitingReplyTo } : {}),
-        ...(waitingPresentation ? { presentation: waitingPresentation } : {}),
-        ...(answerChoices ? { answerChoices } : {}),
-        ...(handoffBrowserId ? { handoffBrowserId } : {}),
+        ...(state.waitingFor ? { waitingFor: state.waitingFor } : {}),
+        ...(state.waitingMessage ? { message: state.waitingMessage } : {}),
+        ...(state.waitingMessage && state.waitingReplyTo
+          ? { replyToMessageId: state.waitingReplyTo }
+          : {}),
+        ...(state.waitingPresentation ? { presentation: state.waitingPresentation } : {}),
+        ...(state.answerChoices ? { answerChoices: state.answerChoices } : {}),
+        ...(state.handoffBrowserId ? { handoffBrowserId: state.handoffBrowserId } : {}),
       };
     } finally {
-      stopped = true;
+      state.stopped = true;
       completeStream();
       signal.removeEventListener('abort', abort);
       try {
@@ -1212,10 +815,14 @@ export function createAgentRuntime(dependencies: {
       } finally {
         await Promise.allSettled([...activeToolCalls]);
         activeTurns.delete(context.turnId);
-        if (!screened)
+        if (!state.screened)
           await context
             .emit(
-              waitingForUser ? 'agent_waiting' : !completed ? 'agent_failed' : 'agent_complete',
+              state.waitingForUser
+                ? 'agent_waiting'
+                : !state.completed
+                  ? 'agent_failed'
+                  : 'agent_complete',
               'Main agent',
               { execution },
             )
@@ -1224,8 +831,8 @@ export function createAgentRuntime(dependencies: {
           sessionId !== threadId &&
           sessionId !== context.bot?.id &&
           !context.taskContext &&
-          !waitingForUser &&
-          (browsed || context.resumed)
+          !state.waitingForUser &&
+          (state.browsed || context.resumed)
         )
           await computer.clear(browserId).catch(() => {});
         finished();
