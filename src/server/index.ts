@@ -68,7 +68,7 @@ if (process.env.NODE_ENV !== 'production') {
     server: {
       middlewareMode: true,
       ws: { server: app.server },
-      watch: { ignored: ['**/.local/**', '**/.env*'] },
+      watch: { ignored: ['**/.local/**', '**/.env*', '**/dist/**'] },
       fs: {
         deny: [
           '.env',

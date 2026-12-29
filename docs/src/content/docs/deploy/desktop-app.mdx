@@ -333,6 +333,12 @@ The packaged engine includes only the packages in `dependencies` and what they d
 | Replay onboarding                                                | `pnpm --dir desktop start --onboarding`                                                  |
 | Use a fresh, throwaway profile                                   | `NOD_DESKTOP_USER_DATA=/tmp/nod-onboarding-review pnpm --dir desktop start --onboarding` |
 
+`pnpm run desktop:dev` serves the app's interface from source. An edit under `src/web` shows in the open window in about a second, with no build or restart, and what you typed or selected on the page stays. Three things don't hot reload:
+
+- **The setup window**, which you see before the engine starts, is a built bundle. An edit under `desktop/ui`, `src/web` or `src/shared` rebuilds it, and it reloads if it's open.
+- **Server code** under `src` (`apps`, `ports`, `providers`, `runtime`, `server` and `shared`) restarts the whole app. The window opens again on the same page, with the same profile and debugging port, and loses anything you hadn't saved.
+- **Desktop code** under `desktop/main`, `desktop/preload` and `desktop/runtime` restarts the whole app in the same way.
+
 The first unpackaged start downloads the PostgreSQL build for your computer into `postgres/` at the repository root, checks its SHA-256 and reuses it afterwards. Packaged builds include it. On Windows, an unpackaged start needs the Microsoft Visual C++ Redistributable installed on your computer.
 
 `NOD_DESKTOP_USER_DATA` works in development and in the deliberately marked [isolated test build](/contribute/desktop-releases/#test-a-local-mac-build). Normal packaged apps always use their own profile.
