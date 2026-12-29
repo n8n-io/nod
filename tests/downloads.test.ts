@@ -1247,6 +1247,43 @@ test('Composio file links that are private, insecure, rebinding or oversized are
     );
 });
 
+test('spreadsheet edits keep elapsed hours and minutes numeric across a workbook round trip', async () => {
+  const { read, utils, write } = await import('@e965/xlsx');
+  const sheet = utils.aoa_to_sheet([[1.5, 750 / 86_400, 1.25, 1, 0.5], [1.25]]);
+  sheet.A1.z = sheet.A2.z = '[h]:mm';
+  sheet.B1.z = '[mm]:ss';
+  sheet.C1.z = '[hh]:mm:ss';
+  sheet.D1.z = '[s].000';
+  sheet.E1.z = 'hh:mm';
+  const book = utils.book_new(sheet, 'Hours');
+  const original = write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+  const edited = await applyWorkbookEdits(
+    original,
+    new Map([
+      [cellKey(0, 0, 0), '36:30'],
+      [cellKey(0, 0, 1), '12:30'],
+      [cellKey(0, 0, 2), '100:02:03'],
+      [cellKey(0, 0, 3), '90000.125'],
+      [cellKey(0, 0, 4), '36:30'],
+    ]),
+  );
+  const { A1, A2, B1, C1, D1, E1 } = read(edited, { type: 'array', cellNF: true }).Sheets.Hours;
+  assert.equal(A1.t, 'n');
+  assert.equal(A1.z, '[h]:mm');
+  assert.equal(A1.v, 36.5 / 24);
+  assert.equal(formatExcelDate(A1.v + A2.v, A1.z), '66:30');
+  assert.equal(B1.z, '[mm]:ss');
+  assert.equal(B1.v, 750 / 86_400);
+  assert.equal(formatExcelDate(B1.v, B1.z), '12:30');
+  assert.equal(formatExcelDate(C1.v, C1.z), '100:02:03');
+  assert.equal(D1.z, '[s].000');
+  assert.equal(formatExcelDate(D1.v, D1.z), '90000.125');
+  assert.equal(E1.t, 's');
+  assert.equal(formatExcelDate(1.5, '[h]:mm', true), '36:00');
+  assert.equal(formatExcelDate(1.5, '[mm]:ss'), '2160:00');
+  assert.equal(formatExcelDate(0.5, 'hh:mm "[m]"'), '12:00');
+});
+
 test('spreadsheet edits preserve full CSV and XLSX workbooks, quoting, types and markdown MIME', async () => {
   assert.equal(fileMimeType('notes.markdown'), 'text/markdown');
   const csvSource =
