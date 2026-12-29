@@ -1,19 +1,10 @@
-import {
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import { Popover } from '@base-ui/react/popover';
 import {
   BrainIcon,
   CheckIcon,
   CaretDownIcon,
-  CaretRightIcon,
   WarningCircleIcon,
   DotsThreeIcon,
   ArrowSquareOutIcon,
@@ -43,22 +34,10 @@ import {
   modelProviders,
   modelSource,
   usesServerAddress,
-  canReuseWorkCost,
   sumWorkUsage,
-  repriceUsd,
 } from '../../shared/models';
 import { analyticsForCurrentSession } from '../lib/analytics';
-import { money } from '../lib/money';
-import {
-  backupTarget,
-  kept,
-  laneTarget,
-  modelOf,
-  sameModelSelection,
-  workUsagePath,
-} from './model-targets';
-import { routeModel } from '../../shared/models';
-import { useSchedules, useTasks } from '../hooks/use-scheduled-work';
+import { backupTarget, kept, laneTarget, modelOf, workUsagePath } from './model-targets';
 import {
   keyConnection,
   keySettingsReady,
@@ -72,8 +51,6 @@ import {
 } from '../hooks/use-models';
 import { usePageData } from '../hooks/use-page-data';
 import { SettingRow } from '../ui/setting-row';
-import { openWork } from '../lib/open-work';
-import { ChatBots } from '../lib/bots';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { Tooltip } from '../ui/tooltip';
 import { useSettingsDraft } from './settings-drafts';
@@ -85,21 +62,15 @@ import { Input } from '../ui/input';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import { SearchField } from '../ui/search-field';
-import Select from '../ui/select';
 import { ModelProviderLogo } from './model-provider-logo';
 import { ModelKeyHelp } from './model-key-help';
 import { CloudKeyFields } from './model-cloud-key-fields';
+import { listsPrices, tokenPrice, workPrice } from './model-prices';
+import { connectionName } from './model-connection-name';
+import { type ModelPanel } from './model-panel';
+import { ModelPricingForm } from './model-pricing-form';
+import { ModelOverrides } from './model-overrides';
 import './models.css';
-
-const listsPrices = (provider: ModelProvider) =>
-  provider === 'openrouter' || provider === 'hostinger' || provider === 'bifrost';
-
-const modelPrice = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 0,
-  maximumSignificantDigits: 4,
-});
 
 function serverSetting(provider: ModelProvider) {
   if (provider === 'compatible') return 'OPENAI_COMPATIBLE_BASE_URL';
@@ -144,155 +115,6 @@ function providerDescription(provider: ModelProvider) {
     default:
       return `Models with a ${modelProviderNames[provider]} API key`;
   }
-}
-
-function connectionName(connection: ModelConnection, short = false) {
-  if (!connection.keyEnding) return connection.label;
-  const key = `Key …${connection.keyEnding}`;
-  return short && connection.label === modelSource(connection)
-    ? key
-    : `${connection.label} · ${key}`;
-}
-
-type ModelPanel =
-  | { type: 'providers' }
-  | {
-      type: 'pricing';
-      provider: 'compatible';
-      connection: ModelConnection;
-      model: ModelChoice;
-      dirty: boolean;
-    }
-  | { type: 'connect'; provider: ModelProvider; connectionId?: string };
-
-const priceFields = [
-  ['input', 'Input'],
-  ['output', 'Output'],
-  ['cacheRead', 'Cache read'],
-  ['cacheWrite', 'Cache write'],
-] as const;
-
-function ModelPricingForm({
-  panel,
-  setPanel,
-  models,
-}: {
-  panel: Extract<ModelPanel, { type: 'pricing' }>;
-  setPanel(panel: ModelPanel | null): void;
-  models: ReturnType<typeof useModels>;
-}) {
-  const { connection, model } = panel;
-  const saved = model.ownerPricing;
-  const rates = typeof saved === 'object' ? saved : undefined;
-  const [mode, setMode] = useState<'automatic' | 'free' | 'custom'>(
-    rates ? 'custom' : saved === 'free' ? 'free' : 'automatic',
-  );
-  function back() {
-    models.setError('');
-    setPanel(null);
-  }
-  return (
-    <form
-      className="model-key-form"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        const fields = new FormData(event.currentTarget);
-        const input = Number(fields.get('input'));
-        const pricing =
-          mode === 'custom'
-            ? {
-                input,
-                output: Number(fields.get('output')),
-                cacheRead: Number(fields.get('cacheRead') || input),
-                cacheWrite: Number(fields.get('cacheWrite') || input),
-              }
-            : mode === 'free'
-              ? 'free'
-              : null;
-        if (
-          await models.change(`/api/models/connections/${connection.id}/pricing`, 'PUT', {
-            modelId: model.id,
-            pricing,
-          })
-        )
-          back();
-      }}
-    >
-      <Field label="Model" hint={connectionName(connection)}>
-        <Select
-          filter="models"
-          options={connection.models.map(({ id, name }) => ({ value: id, label: name }))}
-          value={model.id}
-          disabled={models.busy || panel.dirty}
-          onValueChange={(id) => {
-            const next = connection.models.find((item) => item.id === id);
-            if (next) setPanel({ ...panel, model: next });
-          }}
-        />
-      </Field>
-      <Field label="Pricing">
-        <Select
-          options={[
-            { value: 'automatic', label: 'Automatic' },
-            { value: 'free', label: 'Free / included' },
-            { value: 'custom', label: 'Custom' },
-          ]}
-          value={mode}
-          disabled={models.busy}
-          onValueChange={(value) => {
-            setMode(value);
-            setPanel({ ...panel, dirty: true });
-          }}
-        />
-      </Field>
-      {mode === 'automatic' ? (
-        <p className="model-key-note">
-          {saved
-            ? 'Remove your override and use the price Nod finds, if available.'
-            : tokenPrice(model.pricing)}
-        </p>
-      ) : mode === 'free' ? (
-        <Notice kind="info">
-          Only choose this if requests cost you nothing extra. Nod records $0, so requests won’t
-          count toward your monthly or proactive work limit. Proactive work still stops while it is
-          paused or after its limit is reached.
-        </Notice>
-      ) : (
-        <>
-          <p className="model-key-note">
-            USD per million tokens. Blank cache rates use the input rate.
-          </p>
-          <div className="model-price-fields">
-            {priceFields.map(([name, label]) => {
-              const required = name === 'input' || name === 'output';
-              return (
-                <Field key={name} label={label}>
-                  <Input
-                    type="number"
-                    name={name}
-                    min="0"
-                    step="any"
-                    required={required}
-                    defaultValue={rates?.[name]}
-                    disabled={models.busy}
-                    onChange={() => setPanel({ ...panel, dirty: true })}
-                  />
-                </Field>
-              );
-            })}
-          </div>
-        </>
-      )}
-      <DialogActions>
-        <Button type="button" variant="secondary" disabled={models.busy} onClick={back}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={models.busy || !panel.dirty}>
-          Save pricing
-        </Button>
-      </DialogActions>
-    </form>
-  );
 }
 
 const backupLabels = ['Backup', 'Second backup', 'Third backup'];
@@ -371,80 +193,6 @@ function ModelChoices() {
           }
         />
       </SettingRow>
-    </section>
-  );
-}
-
-function ModelOverrides() {
-  const models = useModels();
-  const schedules = useSchedules();
-  const tasks = useTasks();
-  const bots = useContext(ChatBots);
-  const data = models.data;
-  if (!data) return null;
-  const botModel = (id?: string | null) =>
-    kept(data, id ? bots.find((bot) => bot.id === id)?.model : undefined) ?? undefined;
-  const rows = [
-    ...(schedules.data ?? [])
-      .filter(
-        (schedule) =>
-          kept(data, schedule.model) &&
-          !sameModelSelection(
-            schedule.model,
-            routeModel(data, 'schedule', { task: botModel(schedule.botId) })?.selection,
-          ),
-      )
-      .map((schedule) => ({
-        id: schedule.id,
-        title: schedule.title,
-        kind: 'schedule' as const,
-        botId: schedule.botId,
-        model: schedule.model,
-      })),
-    ...(tasks.data ?? [])
-      .filter(
-        (task) =>
-          Boolean(task.work && kept(data, task.model)) &&
-          !task.closedAt &&
-          !sameModelSelection(
-            task.model,
-            routeModel(data, task.work!, {
-              task: task.scheduleModel ? undefined : botModel(task.botId),
-              schedule: task.scheduleModel,
-            })?.selection,
-          ),
-      )
-      .map((task) => ({
-        id: task.id,
-        title: task.title,
-        kind: 'task' as const,
-        botId: task.botId,
-        model: task.model,
-      })),
-  ];
-  if (!rows.length) return null;
-  return (
-    <section className="model-overrides" aria-labelledby="model-overrides-heading">
-      <div className="model-section-heading">
-        <h3 id="model-overrides-heading">Schedule and task overrides</h3>
-      </div>
-      {rows.map((row) => (
-        <SettingRow
-          key={row.id}
-          label={row.title}
-          description={row.kind === 'task' ? 'Task' : 'Schedule'}
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            aria-label={`Open ${row.title}: ${modelOf(data, row.model)?.name ?? 'Model unavailable'}`}
-            onClick={() => openWork(row.kind, row.id, row.botId)}
-          >
-            {modelOf(data, row.model)?.name ?? 'Model unavailable'}
-            <CaretRightIcon size="sm" aria-hidden="true" />
-          </Button>
-        </SettingRow>
-      ))}
     </section>
   );
 }
@@ -1037,24 +785,6 @@ export interface ModelTarget {
   defaults: Array<{ value: 'light' | null; label: string; model: ModelSelection | null }>;
   usage?: WorkUsage;
   save(value: ModelRoute | null): Promise<true | string>;
-}
-
-function tokenPrice(pricing: ModelChoice['pricing']) {
-  return pricing === 'variable'
-    ? 'Price varies'
-    : !pricing
-      ? 'Price unavailable'
-      : pricing.input === 0 && pricing.output === 0 && !pricing.cacheRead && !pricing.cacheWrite
-        ? 'Free tokens'
-        : `${modelPrice.format(pricing.input)} in · ${modelPrice.format(pricing.output)} out / 1M`;
-}
-
-export function workPrice(usage: WorkUsage | undefined, model: ModelChoice | undefined) {
-  const spent = usage ? usage.agentUsd + usage.otherUsd : 0;
-  if (!usage || spent <= 0 || !model) return null;
-  if (canReuseWorkCost(usage, model.id, model.pricing)) return money(spent);
-  const value = repriceUsd(usage, model.pricing, model.audio);
-  return value === null ? 'No price' : `≈ ${money(value)}`;
 }
 
 type ModelInfo = {
