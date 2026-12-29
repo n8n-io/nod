@@ -104,6 +104,8 @@ The same check keeps vendor packages (Pi, Composio, chat adapters and agent-brow
 
 The desktop startup report helper (`desktop/main/feedback.mjs`) uses the same feedback factory as normal composition: `src/server/feedback-delivery.ts`. This factory imports only the n8n feedback provider and its port type. It reads only the `NOD_FEEDBACK_*` values from the environment it receives. It does not load `.env`, the server configuration module, the database, or the runtime. The import check permits this one provider import so a failed engine can still report its startup failure. No other provider selection moves out of `composition.ts`.
 
+The desktop app and the server also share one list of failure reasons, `src/shared/failures.mjs`. It reads only the error it receives, so the same Docker or WSL error gets the same reason everywhere.
+
 Desktop main uses `src/shared/environment-secrets.mjs` and `src/shared/literal-masks.mjs` for local error text. These pure modules take values as input. They do not read configuration files or choose a provider. Exported startup reports use `src/shared/startup-feedback-facts.mjs` instead: a strict projection of fixed states, event choices, error classes and codes, counts and ages. `feedbackTechnicalContext` in `src/server/feedback-context.ts` normalizes app versions and release values. The startup report omits all startup prose. It reads only data properties and does not call getters or serializers. The helper projects the facts again before review. Normal feedback keeps its own redaction flow.
 
 ## In this section

@@ -431,35 +431,44 @@ async function reusableFiles(root, release, signal) {
   return reused;
 }
 
-async function freeSpace(directory, inspectDisk) {
-  const { bavail, bsize } = await inspectDisk(directory, { bigint: true });
-  return bavail > 0n ? bavail * bsize : 0n;
+export const gigabytes = (bytes) => (bytes / 1024 ** 3).toFixed(1);
+
+export async function freeSpace(folder, inspect = statfs) {
+  const { bavail, bsize } = await inspect(folder);
+  return Math.max(0, Number(bavail) * Number(bsize));
 }
 
-function installSpace(release, reused = new Set()) {
-  return BigInt(
-    release.files.reduce((total, file) => total + (reused.has(file.path) ? 0 : file.bytes), 0) +
-      512 * 1024 ** 2,
-  );
-}
-
-async function requireDiskSpace(release, directory, inspectDisk, reused) {
-  const available = await freeSpace(directory, inspectDisk);
-  const required = installSpace(release, reused);
-  if (available < required)
+export async function requireSpace(
+  folder,
+  bytes,
+  purpose,
+  inspect,
+  { code = 'RUNTIME_DISK_SPACE', drive = 'computer' } = {},
+) {
+  const free = await freeSpace(folder, inspect).catch(() => Infinity);
+  if (free < bytes)
     throw Object.assign(
       new Error(
-        `Nod needs ${(Math.ceil((Number(required) / 1024 ** 3) * 10) / 10).toFixed(1)} GiB of free space to install its runtime. Free at least ${(Math.ceil((Number(required - available) / 1024 ** 3) * 100) / 100).toFixed(2)} GiB on this computer, then retry. Your saved conversations and settings are kept.`,
+        `Nod needs ${gigabytes(bytes)} GB of free space on this computer ${purpose}, and ${gigabytes(free)} GB is free. Free at least ${gigabytes(bytes - free + 1024 ** 3 / 10)} GB. Nod continues by itself.`,
       ),
-      { code: 'RUNTIME_DISK_SPACE' },
+      { code, drive, freeBytes: free, neededBytes: bytes },
     );
 }
+
+const installSpace = (release, reused) =>
+  release.files.reduce((total, { path, bytes }) => total + (reused.has(path) ? 0 : bytes), 0) +
+  512 * 1024 ** 2;
+
+const requireInstallSpace = (release, directory, inspectDisk, reused) =>
+  requireSpace(directory, installSpace(release, reused), 'to install its runtime', inspectDisk, {
+    drive: 'profile',
+  });
 
 function installationError(error) {
   if (!['ENOSPC', 'EDQUOT'].includes(error.code)) return error;
   return Object.assign(
     new Error(
-      'Nod ran out of disk space while installing its runtime. Free space on this computer, then retry. Your saved conversations and settings are kept.',
+      'This computer ran out of disk space while Nod installed its runtime. Free some space. Nod continues by itself.',
     ),
     { code: 'RUNTIME_DISK_SPACE' },
   );
@@ -482,7 +491,7 @@ function install(release, populate, options) {
 async function installFiles(
   release,
   populate,
-  { onStatus = () => {}, signal, cacheRoot, inspectDisk = statfs } = {},
+  { onStatus = () => {}, signal, cacheRoot, inspectDisk } = {},
 ) {
   const existing = await verifiedCache(release, signal, cacheRoot);
   if (existing) return existing;
@@ -492,7 +501,7 @@ async function installFiles(
     signal?.throwIfAborted();
     await mkdir(dirname(root), { recursive: true, mode: 0o700 });
     const published = await reusableFiles(root, release, signal);
-    await requireDiskSpace(release, dirname(root), inspectDisk, published);
+    await requireInstallSpace(release, dirname(root), inspectDisk, published);
     await mkdir(temporary, { mode: 0o700 });
     const missing = {
       ...release,
@@ -557,7 +566,7 @@ function unpackRuntime(
     finish = async () => {},
     signal,
     cacheRoot,
-    inspectDisk = statfs,
+    inspectDisk,
     skipVerify = false,
   },
 ) {
@@ -577,7 +586,7 @@ function unpackRuntime(
       await mkdir(dirname(root), { recursive: true, mode: 0o700 });
       const published = await inspectReusableFiles(root, release, signal);
       for (const path of published) files.get(path).resolve();
-      await requireDiskSpace(release, dirname(root), inspectDisk, published);
+      await requireInstallSpace(release, dirname(root), inspectDisk, published);
       await mkdir(temporary, { mode: 0o700 });
       const input = await source(published);
       await prepareRuntimeRoot(root, release, published);
@@ -875,7 +884,7 @@ function downloadRuntime(release, options) {
     onStatus = () => {},
     signal,
     cacheRoot,
-    inspectDisk = statfs,
+    inspectDisk,
     stallTimeout = 5 * 60_000,
   } = options;
   const root = runtimeCacheRoot(release, cacheRoot);
@@ -909,7 +918,7 @@ function downloadRuntime(release, options) {
       const saved = (await lstat(partial).catch(() => undefined))?.size ?? 0;
       const save =
         (await freeSpace(dirname(root), inspectDisk)) >=
-        installSpace(release, reused) + BigInt(Math.max(0, total - saved));
+        installSpace(release, reused) + Math.max(0, total - saved);
       download = await resumableDownload(url, partial, {
         bytes: total,
         fetch: options.fetch,

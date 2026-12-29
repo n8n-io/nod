@@ -91,6 +91,7 @@ export function selectChecks(paths, event = 'workflow_dispatch') {
           'src/server/vault-crypto.ts',
           'src/server/local-files.ts',
           'src/server/integration-browser.ts',
+          'src/shared/failures.mjs',
         ].includes(path)
       )
         enable('windows');

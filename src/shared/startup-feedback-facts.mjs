@@ -97,6 +97,12 @@ const steps = new Set([
   'check',
   'create',
 ]);
+const commandWords = new Set(
+  `limactl docker wsl initdb pg_ctl postgres powershell shell bash sudo exec run create start
+  stop restart kill rm list ls load save inspect image network volume container info events logs ps prune
+  status import import-in-place export mount unregister terminate install update delete factory-reset disk
+  windows-guest tar cat pg_isready pg_dump psql iptables systemctl`.split(/\s+/),
+);
 const reasons = {
   status_regular: 'The saved report status is not one regular file.',
   status_changed: 'The saved report status changed. Check it again.',
@@ -146,6 +152,19 @@ const integer = (value, min, max) =>
   Number.isSafeInteger(value) && value >= min && value <= max ? value : undefined;
 
 export const startupWslCode = (value) => shaped(wslShape, value);
+
+export const startupCommand = (...words) =>
+  words
+    .map((word) =>
+      String(word)
+        .split(/[\\/]/)
+        .at(-1)
+        .toLowerCase()
+        .replace(/^--?|\.(?:exe|py)$/g, ''),
+    )
+    .filter((word) => commandWords.has(word))
+    .slice(0, 6)
+    .join(' ') || undefined;
 
 export function startupErrorFacts(value) {
   const result = { detailsOmitted: true };

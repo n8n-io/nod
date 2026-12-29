@@ -18,7 +18,8 @@ import { homedir, uptime } from 'node:os';
 import { join, resolve, win32 } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { availablePort, execute } from './assets.mjs';
+import { availablePort } from './assets.mjs';
+import { execute } from './commands.mjs';
 
 const stateVersion = 1;
 const windowsDllNotFound = 0xc0000135;

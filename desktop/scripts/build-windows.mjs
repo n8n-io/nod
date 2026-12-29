@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
 import { assetHash } from '../runtime/assets.mjs';
 import { windowsDatabaseLibraries, windowsSystemLibraries } from '../runtime/database.mjs';
-import { copyBundleSource, copyEngineDependencies } from './engine-dependencies.mjs';
+import { copyAppSource, copyEngineDependencies } from './engine-dependencies.mjs';
 import { buildDesktopUI } from './build-ui.mjs';
 import { copyPostgres, copyWindowsRuntime } from './postgres-binaries.mjs';
 import { copyAgentDesktop, desktopBuildOptions, hardenElectron, run } from './release-tools.mjs';
@@ -77,8 +77,7 @@ await writeFile(
     .join(''),
 );
 console.log('Windows engine files prepared.');
-for (const path of ['main', 'preload'])
-  await copyBundleSource(join(root, 'desktop', path), join(source, path));
+await copyAppSource(root, source);
 await buildDesktopUI(join(source, 'ui'));
 const runtime = join(engine, 'windows-runtime');
 await mkdir(join(runtime, 'bin'), { recursive: true });

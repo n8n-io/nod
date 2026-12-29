@@ -16,7 +16,9 @@ export async function copyEngineSource({ root, target, platform = 'darwin' }) {
     'desktop/main/system-certificates.mjs',
     'desktop/runtime/index.mjs',
     'desktop/runtime/assets.mjs',
+    'desktop/runtime/commands.mjs',
     'desktop/runtime/database.mjs',
+    'desktop/runtime/files.mjs',
     'desktop/runtime/guest-config.mjs',
     ...(platform === 'win32'
       ? ['desktop/runtime/windows.mjs', 'desktop/runtime/protect-profile.ps1']

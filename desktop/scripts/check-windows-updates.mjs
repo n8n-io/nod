@@ -24,6 +24,7 @@ import {
   windowsEnvironment,
   windowsPublisher,
 } from '../runtime/windows.mjs';
+import { copyAppSource } from './engine-dependencies.mjs';
 import { run } from './release-tools.mjs';
 
 assert.equal(process.platform, 'win32', 'Use a disposable Windows runner.');
@@ -139,7 +140,8 @@ try {
   const owner = randomUUID();
   await writeFile(join(profile, 'profile.json'), JSON.stringify({ ownerId: owner }));
   const source = join(root, 'source');
-  await mkdir(source);
+  const main = join(source, 'main');
+  await copyAppSource(repository, source);
   const mainSource = await readFile(join(repository, 'desktop/main/main.mjs'), 'utf8');
   const guardStart = mainSource.indexOf('if (!app.requestSingleInstanceLock())');
   const guardEnd = mainSource.indexOf('else if (await openedDuringUpdateRestart())', guardStart);
@@ -148,25 +150,20 @@ try {
     'The desktop single-instance guard is missing.',
   );
   const singleInstanceGuard = mainSource.slice(guardStart, guardEnd);
-  await copyFile(join(repository, 'desktop/main/settings.mjs'), join(source, 'settings.mjs'));
-  await copyFile(
-    join(repository, 'desktop/main/windows-update.mjs'),
-    join(source, 'windows-update.mjs'),
-  );
   const vaultPath = join(repository, 'src/server/vault-crypto.ts');
   await writeFile(
-    join(source, 'vault-crypto.mjs'),
+    join(main, 'vault-crypto.mjs'),
     (await transformWithEsbuild(await readFile(vaultPath, 'utf8'), vaultPath)).code,
   );
   const identityPath = join(repository, 'src/providers/composio/identity.ts');
   const identitySource = await readFile(identityPath, 'utf8');
   receipt.identityModuleHash = createHash('sha256').update(identitySource).digest('hex');
   await writeFile(
-    join(source, 'identity.mjs'),
+    join(main, 'identity.mjs'),
     (await transformWithEsbuild(identitySource, identityPath)).code,
   );
   await writeFile(
-    join(source, 'main.mjs'),
+    join(main, 'main.mjs'),
     `import assert from 'node:assert/strict';
 import { app, safeStorage } from 'electron';
 import { createHash, sign } from 'node:crypto';
@@ -270,7 +267,7 @@ app.whenReady().then(async () => {
         name: 'nod-update-fixture',
         productName: 'nod',
         version,
-        main: 'main.mjs',
+        main: 'main/main.mjs',
         type: 'module',
       }),
     );

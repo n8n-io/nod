@@ -118,6 +118,7 @@ export type StartupStep =
   | 'check'
   | 'create';
 export function startupWslCode(value: unknown): string | undefined;
+export function startupCommand(...words: unknown[]): string | undefined;
 export type StartupErrorFacts = {
   detailsOmitted: true;
   class?: string;

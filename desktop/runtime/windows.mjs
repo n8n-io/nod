@@ -19,7 +19,8 @@ import { basename, isAbsolute, join, resolve } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
-import { assetHash, execute, resumableDownload } from './assets.mjs';
+import { assetHash, resumableDownload } from './assets.mjs';
+import { execute } from './commands.mjs';
 import { startupWslCode } from '../../src/shared/startup-feedback-facts.mjs';
 
 const holders = new Map();

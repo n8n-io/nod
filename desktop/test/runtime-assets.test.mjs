@@ -57,11 +57,122 @@ import {
   releaseVideo,
   releaseVideoDigest,
 } from '../../.github/scripts/prepare-desktop-release.mjs';
+import { failureReason, ownerAction, withRepairs } from '../../src/shared/failures.mjs';
+import { movePath, readState, removePath, setAside, writeState } from '../runtime/files.mjs';
 import { bindRecovery, recoveryContext } from '../../.github/scripts/desktop-release-recovery.mjs';
 import { run, verifyDiskImage, verifyRuntimeRelease } from '../scripts/release-tools.mjs';
 import { draftServerRelease } from '../../.github/scripts/server-release.mjs';
 import { imageIdentities } from '../../deployment/self-host/image-identities.mjs';
 import { packageLinuxBundle } from '../scripts/linux-release.mjs';
+
+test('startup failures keep one reason and one owner action from real tool output', () => {
+  const failed = (details, facts) =>
+    Object.assign(new Error('Nod runtime command failed (1).'), { exitCode: 1, details, ...facts });
+  for (const [error, reason, action] of [
+    [Object.assign(new Error('write'), { code: 'ENOSPC' }), 'no-space', 'free-space'],
+    [failed('write /var/lib/docker/tmp/layer: no space left on device'), 'no-space', undefined],
+    [failed('mkdir /var/lib/docker/tmp: read-only file system'), 'read-only', undefined],
+    [failed('', { code: 'NOD_GUEST_STORAGE_FULL' }), 'no-space', undefined],
+    [failed('', { code: 'RUNTIME_DISK_SPACE' }), 'no-space', 'free-space'],
+    [failed('Error processing tar file: invalid diffID for layer 3'), 'corrupt', undefined],
+    [failed('open /etc/passwd: input/output error'), 'corrupt', undefined],
+    [
+      failed('Error response from daemon: unable to find user node: no matching entries in passwd'),
+      'no-image',
+      undefined,
+    ],
+    [
+      failed('Error response from daemon: No such container: nod-workspace-1'),
+      'not-found',
+      undefined,
+    ],
+    [
+      failed('Container deadbeef is restarting, wait until the container is running'),
+      'restarting',
+      undefined,
+    ],
+    [
+      failed('OCI runtime exec failed: cannot setuid to unmapped uid 100000 in user namespace'),
+      'user-unmapped',
+      undefined,
+    ],
+    [
+      failed('OCI runtime exec failed: unable to setup user: chown /dev/stdin: invalid argument'),
+      'user-unmapped',
+      undefined,
+    ],
+    [
+      failed(
+        'Cannot connect to the Docker daemon at unix:///x.sock. Is the docker daemon running?',
+      ),
+      'refused',
+      undefined,
+    ],
+    [failed('FATAL: could not map memory: Cannot allocate memory'), 'out-of-memory', undefined],
+    [Object.assign(new Error('starting'), { code: '57P03' }), 'restarting', undefined],
+    [new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }), 'network', undefined],
+    [
+      failed('E\0r\0r\0o\0r', { code: 'NOD_WSL_FAILED', wslCode: 'HCS_E_HYPERV_NOT_INSTALLED' }),
+      'unknown',
+      'virtualization',
+    ],
+    [failed('', { code: 'NOD_WSL_REQUIRED' }), 'unknown', 'install-wsl'],
+    [failed('', { code: 'NOD_WSL_FAILED', wslCode: 'E_FAIL' }), 'unknown', 'install-wsl'],
+    [failed('', { code: 'NOD_WSL_FAILED', wslCode: 'ERROR_TIMEOUT' }), 'timeout', undefined],
+    [failed('', { wslCode: 'ERROR_SHARING_VIOLATION' }), 'permission', undefined],
+    [
+      failed('', { code: 'NOD_COMPUTER_STORAGE_FULL', wslCode: 'ERROR_DISK_FULL' }),
+      'no-space',
+      'choose-folder',
+    ],
+    [
+      Object.assign(new Error('kvm', { cause: { code: 'EACCES' } }), {
+        code: 'NOD_KVM_UNAVAILABLE',
+      }),
+      'permission',
+      'allow-kvm',
+    ],
+    [failed('Synthetic output nobody has seen'), 'unknown', undefined],
+  ]) {
+    const wrapped = new Error('Synthetic wrapper', { cause: error });
+    error.cause ??= wrapped;
+    for (const value of [error, wrapped, new AggregateError([error])])
+      assert.deepEqual([failureReason(value), ownerAction(value)], [reason, action], error.details);
+  }
+  assert.equal(failureReason(undefined), 'unknown');
+});
+
+test('state files survive damage and a file another program holds for a moment', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'nod-state-files-'));
+  t.after(async () => {
+    await chmod(root, 0o700);
+    await rm(root, { recursive: true, force: true });
+  });
+  const path = join(root, 'state.json');
+  assert.equal(await readState(path), undefined);
+  await writeState(path, { version: 1 });
+  assert.deepEqual(await readState(path, (value) => value.version === 1), { version: 1 });
+  assert.equal(await readState(path, (value) => value.version === 2), null);
+  for (const damaged of ['', '{', 'null', '\0'.repeat(32)]) {
+    await writeFile(path, damaged);
+    assert.equal(await readState(path), null);
+  }
+  const kept = await setAside(path);
+  assert.equal(await readFile(kept, 'utf8'), '\0'.repeat(32));
+  assert.equal(await setAside(path), undefined);
+  if (process.platform === 'win32') return;
+  await writeFile(path, 'synthetic');
+  await chmod(root, 0o500);
+  await assert.rejects(movePath(path, join(root, 'moved')), { code: 'EACCES' });
+  const { platform } = process;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  setTimeout(() => void chmod(root, 0o700), 50);
+  await movePath(path, join(root, 'moved')).finally(() =>
+    Object.defineProperty(process, 'platform', { value: platform }),
+  );
+  await removePath(join(root, 'moved'));
+  assert.deepEqual(await readdir(root), [relative(root, kept)]);
+});
 
 test('Linux keeps the runtime cache in the XDG data directory', () => {
   const home = join(homedir(), '.local/share/nod/runtime');
@@ -2295,7 +2406,9 @@ test('engine source includes startup reporting and documentation without site de
     'desktop/main/system-certificates.mjs',
     'desktop/runtime/index.mjs',
     'desktop/runtime/assets.mjs',
+    'desktop/runtime/commands.mjs',
     'desktop/runtime/database.mjs',
+    'desktop/runtime/files.mjs',
     'desktop/runtime/guest-config.mjs',
   ]) {
     await mkdir(dirname(join(source, path)), { recursive: true });
@@ -2317,6 +2430,7 @@ test('engine source includes startup reporting and documentation without site de
     'extension/chrome/manifest.json',
     'desktop/main/feedback.mjs',
     'desktop/runtime/database.mjs',
+    'desktop/runtime/files.mjs',
     'src/shared/environment-secrets.mjs',
     'src/shared/literal-masks.mjs',
     'src/shared/startup-feedback-facts.mjs',
@@ -2690,9 +2804,13 @@ test('runtime installation refuses insufficient storage without removing saved c
   await assert.rejects(
     installRuntimeArchive({
       ...options,
-      inspectDisk: async () => ({ bavail: 0n, bsize: 4096n }),
+      inspectDisk: async () => ({ bavail: 1n, bsize: 4096n }),
     }),
-    { code: 'RUNTIME_DISK_SPACE' },
+    (error) => {
+      assert.deepEqual([error.code, error.freeBytes], ['RUNTIME_DISK_SPACE', 4096]);
+      assert.ok(error.neededBytes > 512 * 1024 ** 2);
+      return true;
+    },
   );
   assert.deepEqual((await readdir(options.cacheRoot)).sort(), ['previous-runtime']);
   assert.equal(await findRuntimeAssets(options), undefined);
@@ -4000,7 +4118,7 @@ test('the guest engine restart touches the service only when it has failed', asy
       { mode: 0o755 },
     );
     const run = () =>
-      execute('/bin/bash', ['-s'], {
+      execute('/usr/bin/env', ['bash', '-s'], {
         input: restartFailedEngine,
         env: { PATH: `${root}:/usr/bin:/bin` },
       });
@@ -5732,6 +5850,54 @@ process.exit(code);
     }
   },
 );
+
+test('computer repairs run in order, once each, and keep the first cause', async () => {
+  const steps = [];
+  const events = [];
+  const report = ({ event, repair, worked, error }) =>
+    events.push([event, repair, worked, error.code]);
+  const repair = (name, code, run = async () => {}) => ({
+    name,
+    when: (error) => error.code === code,
+    run: async (error) => {
+      steps.push(`${name}:${error.code}`);
+      await run();
+    },
+  });
+  const fails = (codes) => async () => {
+    const code = codes.shift();
+    if (code) throw Object.assign(new Error(`Synthetic ${code}`), { code });
+    return 'ready';
+  };
+  assert.equal(
+    await withRepairs(fails(['A', 'B']), [repair('one', 'A'), repair('two', 'B')], report),
+    'ready',
+  );
+  assert.deepEqual(steps, ['one:A', 'two:B']);
+  assert.deepEqual(events.splice(0), [
+    ['repair', 'one', false, 'A'],
+    ['repair', 'two', true, 'B'],
+  ]);
+  steps.length = 0;
+  await assert.rejects(
+    withRepairs(
+      fails(['A', 'A']),
+      [repair('one', 'A', fails(['B'])), repair('two', 'B'), repair('three', 'C')],
+      report,
+    ),
+    { code: 'A' },
+  );
+  assert.deepEqual(steps, ['one:A', 'two:B']);
+  assert.deepEqual(events, [
+    ['repair', 'one', false, 'A'],
+    ['repair', 'two', false, 'B'],
+  ]);
+  await assert.rejects(withRepairs(fails(['A']), [repair('one', 'A', fails(['B']))]), (error) => {
+    assert.equal(error.code, 'B');
+    assert.equal(error.cause.code, 'A');
+    return true;
+  });
+});
 
 async function windowsImageFixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'nod-windows-image-order-'));
