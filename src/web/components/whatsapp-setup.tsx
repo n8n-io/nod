@@ -310,8 +310,7 @@ export function WhatsAppSetup({
           <label className="channel-policy whatsapp-consent">
             <Checkbox checked={policy} required disabled={busy} onCheckedChange={setPolicy} />
             <span>
-              WhatsApp doesn’t officially support this kind of link, so there’s a small risk your
-              account gets restricted. I accept this and the{' '}
+              {t('common:whatsapp.consentLead')}{' '}
               <a
                 href="https://www.whatsapp.com/legal/terms-of-service"
                 target="_blank"
@@ -389,7 +388,7 @@ export function WhatsAppSetup({
             </Viewfinder>
             {step === 'linked' ? (
               <p className="whatsapp-pill" role="status">
-                Linked as {accountName}
+                {t('common:whatsapp.linkedAs', { name: accountName })}
               </p>
             ) : problem ? (
               <p className="whatsapp-pill" role="status">
@@ -428,7 +427,7 @@ export function WhatsAppSetup({
               </span>
               {onPhone && !pairing && (
                 <span>
-                  Not your own number?{' '}
+                  {t('common:whatsapp.notYourNumber')}{' '}
                   <button
                     type="button"
                     className="text-link"
@@ -477,7 +476,8 @@ export function WhatsAppSetup({
               ) : (
                 <p>
                   {t('common:whatsapp.allSetLead')}{' '}
-                  <strong>{t('common:whatsapp.messageYourself')}</strong>.
+                  <strong>{t('common:whatsapp.messageYourself')}</strong>
+                  {t('common:whatsapp.allSetTail')}
                 </p>
               )
             ) : (
@@ -547,7 +547,7 @@ export function WhatsAppSetup({
                 {t('common:whatsapp.alsoSayHiLead')}{' '}
                 <strong>{t('common:whatsapp.messageYourself')}</strong>
                 <br />
-                on your phone or{' '}
+                {t('common:whatsapp.alsoSayHiMid')}{' '}
                 <a href={chatUrl} target="_blank" rel="noreferrer">
                   {t('common:whatsapp.alsoSayHiLink')}
                 </a>
@@ -572,7 +572,9 @@ export function WhatsAppSetup({
               </div>
             ) : (
               <>
-                {setup?.pairedUser && <p>Also from {setup.pairedUser}.</p>}
+                {setup?.pairedUser && (
+                  <p>{t('common:whatsapp.alsoFrom', { user: setup.pairedUser })}</p>
+                )}
                 {onPhone && (
                   <Button
                     type="button"

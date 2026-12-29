@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopija nije dostupna ovdje. Odaberite ID da biste ga kopirali.",
     "local": "Uklanjanje lokalnih podataka briše ovaj ID, stoga ga prvo kopirajte.",
     "remote": "Uključite i svoj ID analitike za stolna računala (iz Nod → Kopiraj ID analitike za stolna računala na traci izbornika) za uklanjanje događaja aplikacije za stolna računala.",
-    "id": "ID analitike"
+    "id": "ID analitike",
+    "copyId": "Kopiraj ID",
+    "copyUnavailableWithId": "Kopiranje nije dostupno ovdje. Vaš ID je {id}.",
+    "copyFailedWithId": "Nije moguće kopirati vaš ID: {reason} Vaš ID je {id}.",
+    "afterDays": "Nakon {count, plural, one {# dan} other {# dana}}",
+    "deleteOlderTitle": "Izbrisati starije rezultate alata?",
+    "deleteOlderBody": "Nod će započeti trajno brisanje spremljenih rezultata alata starijih od {count, plural, one {# dan} other {# dana}}, uključujući one koji već postoje. Zadržat će sve rezultate koji su još potrebni razgovoru. To se ne može poništiti.",
+    "deleteOutputs": "Izbriši rezultate"
   },
   "localFiles": {
     "access": "Pristup lokalnim datotekama",
@@ -185,7 +192,9 @@
     "waitToFinish": "Pričekajte da trenutna promjena završi.",
     "reviewTitle": "Želite li spremiti promjene?",
     "removeAllHint": "Briše podatke na ovom računalu i iznova pokreće postavljanje.",
-    "shareUsage": "Dijeli podatke o potrošnji"
+    "shareUsage": "Dijeli podatke o potrošnji",
+    "serverVersion": "Verzija poslužitelja",
+    "version": "Verzija"
   },
   "models": {
     "readsImages": "Prepoznaje slike",
@@ -522,7 +531,8 @@
     "repliesWindow": "Odgovori su dostupni 24 sata nakon vaše poruke. Kašnjenje proaktivnih poruka nije podržano.",
     "chatFromTelegram": "Razgovor iz Telegrama",
     "cloudFirstDescription": "Povežite se u nekoliko malih koraka. Nod provjerava vaše vjerodajnice prije spremanja.",
-    "start": "Pokreni"
+    "start": "Pokreni",
+    "policyConsent": "Provjerio sam da je moja upotreba dopuštena prema <0>trenutačnim WhatsApp uvjetima</0>."
   },
   "artifacts": {
     "typeSlides": "Prezentacije",

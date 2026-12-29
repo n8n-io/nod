@@ -313,12 +313,12 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
     return {
       id: provider,
       action: voices.some((voice) => voiceProvider(voice) === provider)
-        ? 'Manage'
+        ? t('settings:voice.providerManage')
         : connections.some((item) => item.status === 'reconnect')
-          ? 'Reconnect'
+          ? t('settings:voice.providerReconnect')
           : connections.length
-            ? 'Review'
-            : 'Connect',
+            ? t('settings:voice.providerReview')
+            : t('settings:voice.providerConnect'),
     };
   });
   const access = recorder.microphoneAccess && permission !== 'denied';
@@ -345,7 +345,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
                 { value: '', label: t('settings:voice.systemDefault') },
                 ...recorder.microphones.map((device, index) => ({
                   value: device.deviceId,
-                  label: device.label || `Microphone ${index + 1}`,
+                  label: device.label || t('settings:voice.deviceName', { number: index + 1 }),
                 })),
               ]}
               filter="microphones"
@@ -366,7 +366,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
               ) : (
                 <>
                   {t('settings:voice.allowAccess')}
-                  <span className="sr-only"> to the microphone</span>
+                  <span className="sr-only">{t('settings:voice.allowAccessSr')}</span>
                 </>
               )}
             </Button>
@@ -433,7 +433,9 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
             <p className="field-hint" role="status">
               {(data.local?.progress ?? 0) >= 100
                 ? t('settings:voice.preparingVoices')
-                : `Downloading free voices · ${Math.round(data.local?.progress ?? 0)}%`}
+                : t('settings:voice.downloadingVoices', {
+                    progress: Math.round(data.local?.progress ?? 0),
+                  })}
               {preparing && (
                 <Button
                   type="button"

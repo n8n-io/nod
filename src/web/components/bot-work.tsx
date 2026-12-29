@@ -218,7 +218,7 @@ export function PanelWork({
             ))}
             {more > 0 && (
               <button type="button" className="work-more" onClick={() => onOpen({ kind: 'tasks' })}>
-                {more} more open
+                {t('settings:tasks.moreOpen', { count: more })}
                 <CaretRightIcon size="sm" aria-hidden="true" />
               </button>
             )}
@@ -231,13 +231,13 @@ export function PanelWork({
                 ? t('settings:tasks.nothingRunning')
                 : t('settings:tasks.emptyPanelTitle')
             }
-            text={`Bigger jobs like research or a booking run here while you chat. ${name} asks when it needs you.`}
+            text={t('settings:tasks.emptyPanelText', { name })}
           />
         )}
         {work.doneToday.length > 0 && (
           <button type="button" className="work-done" onClick={() => onOpen({ kind: 'tasks' })}>
             <CheckIcon size="sm" aria-hidden="true" />
-            {work.doneToday.length} done today
+            {t('settings:tasks.doneToday', { count: work.doneToday.length })}
           </button>
         )}
       </section>
@@ -255,7 +255,7 @@ export function PanelWork({
         {schedules.error && !schedules.data ? (
           <Notice kind="error">{schedules.error}</Notice>
         ) : schedules.loading && !schedules.data ? (
-          <Loading label="Loading scheduled tasks…" />
+          <Loading label={t('settings:tasks.schedulesLoading')} />
         ) : allPlans.length > 0 ? (
           <div className="work-card">
             {allPlans.slice(0, shown).map((item) => (
@@ -272,7 +272,7 @@ export function PanelWork({
                 className="work-more"
                 onClick={() => onOpen({ kind: 'schedules' })}
               >
-                Show all {allPlans.length}
+                {t('common:showAll', { count: allPlans.length })}
                 <CaretRightIcon size="sm" aria-hidden="true" />
               </button>
             )}
@@ -281,7 +281,7 @@ export function PanelWork({
           <EmptyCard
             icon={<CalendarDotsIcon />}
             title={t('settings:tasks.emptyTitle')}
-            text={`${name} can do something for you every day or week.`}
+            text={t('settings:schedules.emptyPanelText', { name })}
             onClick={() => onAsk(t('settings:schedules.newPlanPrompt'))}
           />
         )}

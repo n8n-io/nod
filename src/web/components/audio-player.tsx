@@ -199,7 +199,12 @@ export function AudioControls({
           <Slider.Thumb
             className="audio-player-position"
             aria-label={t('common:audioPlayer.seekAudio')}
-            getAriaValueText={() => `${audioTime(current)} of ${audioTime(duration)}`}
+            getAriaValueText={() =>
+              t('common:voiceRecorder.timeOf', {
+                current: audioTime(current),
+                total: audioTime(duration),
+              })
+            }
             onKeyDown={(event) => {
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
@@ -211,7 +216,10 @@ export function AudioControls({
       <div className="audio-player-info">
         <span
           className="audio-player-time"
-          aria-label={`${audioTime(current)} of ${audioTime(duration)}`}
+          aria-label={t('common:voiceRecorder.timeOf', {
+            current: audioTime(current),
+            total: audioTime(duration),
+          })}
         >
           <span className="audio-player-current">{audioTime(current)}</span>
           <span className="audio-player-separator"> / </span>
@@ -222,7 +230,7 @@ export function AudioControls({
             type="button"
             className="audio-player-rate"
             disabled={failed}
-            aria-label={`Playback speed ${rate}×. Change speed`}
+            aria-label={t('common:audioPlayer.speedAria', { rate })}
             onClick={() => {
               const speeds = [1, 1.25, 1.5, 2, 0.75];
               if (audio.current)
@@ -239,7 +247,7 @@ export function AudioControls({
           title={t('common:audioPlayer.downloadAudio')}
           href={item.url}
           download={item.name}
-          aria-label={`Download ${item.name}`}
+          aria-label={t('common:audioPlayer.downloadName', { name: item.name })}
         >
           <DownloadSimpleIcon aria-hidden="true" />
         </ButtonLink>

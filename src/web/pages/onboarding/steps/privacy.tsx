@@ -23,8 +23,7 @@ export function Privacy({ arrived, onNext, onBack, nextLabel, traces, usageShare
             {traces
               ? t('common:onboarding.privacy.shareLeadAlso')
               : t('common:onboarding.privacy.shareLead')}{' '}
-            basic usage data, including your About you choices and the screens you open, but never
-            your messages or screen recordings. You can turn it off in Settings.
+            {t('common:onboarding.privacy.usageBody')}
           </Bubble>,
         ]
       : []),
@@ -82,7 +81,7 @@ export function Privacy({ arrived, onNext, onBack, nextLabel, traces, usageShare
           </>
         ) : (
           <Button variant="brand" onClick={onNext}>
-            {nextLabel ?? 'Continue'}
+            {nextLabel ?? t('common:onboarding.continue')}
           </Button>
         )}
         {error && (

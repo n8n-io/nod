@@ -21,7 +21,7 @@ export function PreparedWork({ id }: { id: string }) {
       </Button>
       {error ? (
         <>
-          <Notice>Could not load this prepared work. {error}</Notice>
+          <Notice>{t('common:prepared.loadFailed', { error })}</Notice>
           <Button variant="secondary" onClick={() => void refresh()}>
             {t('common:tryAgain')}
           </Button>
@@ -33,7 +33,7 @@ export function PreparedWork({ id }: { id: string }) {
           <header className="page-heading prepared-work-heading">
             <h1 className="page-title">{data.title}</h1>
             <p className="prepared-work-time">
-              Last updated{' '}
+              {t('common:prepared.lastUpdated')}{' '}
               <time dateTime={data.updatedAt}>{formatDateTime(data.updatedAt, format)}</time>
             </p>
           </header>

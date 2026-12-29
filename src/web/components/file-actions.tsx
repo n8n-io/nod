@@ -131,8 +131,12 @@ export function FileActions({
       : kind === 'markdown'
         ? t('common:fileActions.markdownFile')
         : kind === 'spreadsheet'
-          ? `${/\.ods$/i.test(item.name) || artifact.mimeType.includes('opendocument') ? 'OpenDocument' : 'Excel'} file`
-          : `${tabSeparated(item.name, artifact.mimeType) ? 'TSV' : 'CSV'} file`;
+          ? /\.ods$/i.test(item.name) || artifact.mimeType.includes('opendocument')
+            ? t('common:fileActions.openDocumentFile')
+            : t('common:fileActions.excelFile')
+          : tabSeparated(item.name, artifact.mimeType)
+            ? 'TSV file'
+            : t('common:fileActions.csvFile');
   if (!ownedArtifactUrl(artifact.url)) return null;
   function attach(botId?: string, capture = analyticsForCurrentSession()) {
     if (attachTargets) {
@@ -215,7 +219,7 @@ export function FileActions({
       <span className="file-actions" ref={actions}>
         {attachTargets && attachTargets.bots.length > 0 ? (
           <ActionMenu
-            label={`Use ${item.name} in message`}
+            label={t('common:fileActions.useInMessage', { name: item.name })}
             trigger={
               <Button variant="ghost" square title={t('common:fileActions.addToMessage')}>
                 <PlusIcon />
@@ -233,7 +237,7 @@ export function FileActions({
           <Button
             variant="ghost"
             square
-            aria-label={`Use ${item.name} in message`}
+            aria-label={t('common:fileActions.useInMessage', { name: item.name })}
             title={t('common:fileActions.addToMessage')}
             onClick={() => attach()}
           >
@@ -245,7 +249,7 @@ export function FileActions({
             variant="ghost"
             square
             disabled={busy}
-            aria-label={`Copy image ${item.name}`}
+            aria-label={t('common:fileActions.copyImageAria', { name: item.name })}
             title={t('common:fileActions.copyImage')}
             onClick={() => void run('copy')}
           >
@@ -254,7 +258,7 @@ export function FileActions({
         )}
         {converted ? (
           <ActionMenu
-            label={`Download ${item.name}`}
+            label={t('common:fileActions.downloadName', { name: item.name })}
             trigger={
               <Button
                 variant="ghost"
@@ -291,7 +295,7 @@ export function FileActions({
             variant="ghost"
             square
             disabled={busy}
-            aria-label={`Save ${item.name}`}
+            aria-label={t('common:fileActions.saveAria', { name: item.name })}
             title={t('common:fileActions.saveToDownloads')}
             onClick={(event) =>
               void run('save', event.detail === 0 ? event.currentTarget : undefined)
@@ -306,7 +310,7 @@ export function FileActions({
             title={t('common:fileActions.downloadFile')}
             href={artifact.url}
             download={item.name}
-            aria-label={`Download ${item.name}`}
+            aria-label={t('common:fileActions.downloadName', { name: item.name })}
           >
             <DownloadSimpleIcon />
           </ButtonLink>
@@ -316,7 +320,7 @@ export function FileActions({
             variant="ghost"
             square
             disabled={busy}
-            aria-label={`File actions for ${item.name}`}
+            aria-label={t('common:fileActions.moreAria', { name: item.name })}
             title={t('common:fileActions.more')}
             onClick={() => void menu()}
           >

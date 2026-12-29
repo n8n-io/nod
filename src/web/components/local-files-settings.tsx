@@ -69,7 +69,7 @@ export function LocalFilesSettings() {
           title={t('settings:localFiles.keptOut')}
           hint={t('settings:localFiles.keptOutHint')}
           items={data.paths}
-          removeLabel={(folder) => `Let Nod into ${folder} again`}
+          removeLabel={(folder) => t('settings:localFiles.letIn', { folder })}
           disabled={busy}
           onRemove={(folder) => void letIn(folder)}
         />

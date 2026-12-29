@@ -25,13 +25,13 @@ export function ModelFailureFix({
         {...(failure.billingUrl ? { target: '_blank', rel: 'noreferrer' } : {})}
         onClick={onFollow}
       >
-        Add credits
+        {t('common:failure.addCredits')}
         {failure.billingUrl && <ArrowSquareOutIcon size="sm" aria-hidden="true" />}
       </ButtonLink>
     );
   const label =
     failure.kind === 'sign_in'
-      ? 'Reconnect'
+      ? t('common:failure.reconnect')
       : failure.kind === 'zero_quota'
         ? t('common:failure.chooseModel')
         : undefined;

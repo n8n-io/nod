@@ -445,7 +445,7 @@ export default function ArtifactDrawer({
       }
       setCopied(true);
     } catch (cause) {
-      setCopyError(`Could not copy. ${errorMessage(cause)} Select the text or download the file.`);
+      setCopyError(t('common:artifactDrawer.copyFailed', { reason: errorMessage(cause) }));
     }
   }
   return (
@@ -489,7 +489,13 @@ export default function ArtifactDrawer({
       )}
       <div className="artifact-drawer-panel">
         <header className="artifact-drawer-header">
-          <Tooltip content={current.presentation ? undefined : `Drag ${current.name}`}>
+          <Tooltip
+            content={
+              current.presentation
+                ? undefined
+                : t('common:artifactDrawer.drag', { name: current.name })
+            }
+          >
             <span
               className="artifact-drawer-glyph"
               draggable={!current.presentation}
@@ -564,8 +570,12 @@ export default function ArtifactDrawer({
               <Button
                 variant="ghost"
                 square
-                aria-label={copied ? 'Copied' : t('common:artifactDrawer.copyContents')}
-                title={copied ? 'Copied' : t('common:artifactDrawer.copyContents')}
+                aria-label={
+                  copied ? t('common:message.copied') : t('common:artifactDrawer.copyContents')
+                }
+                title={
+                  copied ? t('common:message.copied') : t('common:artifactDrawer.copyContents')
+                }
                 onClick={() => void copy()}
               >
                 {copied ? <CheckIcon /> : <CopyIcon />}

@@ -191,7 +191,7 @@ export function AppAccountManager({
           <div className="dialog-heading app-manage-heading">
             {group && <ServiceLogo {...group.service} size="lg" />}
             <DialogTitle ref={title} tabIndex={-1}>
-              {group?.service.name} accounts
+              {group && t('settings:apps.accountsNamed', { name: group.service.name })}
             </DialogTitle>
           </div>
           {error && (
@@ -223,7 +223,7 @@ export function AppAccountManager({
                       data-attention={Boolean(issue) || undefined}
                     >
                       {issue && <WarningCircleIcon size="xs" aria-hidden="true" />}
-                      {issue ?? 'Connected'}
+                      {issue ?? t('settings:apps.connected')}
                     </span>
                   </div>
                   <div className="app-account-actions">
@@ -232,8 +232,11 @@ export function AppAccountManager({
                         variant="ghost"
                         square
                         className="account-reconnect"
-                        aria-label={`Reconnect ${label} to ${account.name}`}
-                        title={`Reconnect ${label}`}
+                        aria-label={t('settings:apps.reconnectAria', {
+                          label,
+                          name: account.name,
+                        })}
+                        title={t('settings:apps.reconnectTitle', { label })}
                         disabled={busy || editingName}
                         onClick={() => onConnect(account, false)}
                       >
@@ -245,8 +248,11 @@ export function AppAccountManager({
                       square
                       className="account-disconnect"
                       data-disconnect-account={account.connectionId}
-                      aria-label={`Disconnect ${label} from ${account.name}`}
-                      title={`Disconnect ${label}`}
+                      aria-label={t('settings:apps.disconnectAria', {
+                        label,
+                        name: account.name,
+                      })}
+                      title={t('settings:apps.disconnectNamed', { label })}
                       disabled={busy || editingName}
                       onClick={(event) => {
                         accountTrigger.current = event.currentTarget;
@@ -294,7 +300,7 @@ export function AppAccountManager({
                   type="submit"
                   disabled={busy || savingName || !name || name === group?.service.name}
                 >
-                  {savingName ? 'Saving…' : 'Save'}
+                  {savingName ? t('common:saving') : t('common:save')}
                 </Button>
               </DialogActions>
             </form>
@@ -322,7 +328,7 @@ export function AppAccountManager({
                   ) : (
                     <PlusIcon aria-hidden="true" />
                   )}
-                  Add account
+                  {t('settings:apps.addAccount')}
                 </Button>
               )}
             </DialogActions>
@@ -348,8 +354,10 @@ export function AppAccountManager({
           finalFocus={false}
         >
           <DialogTitle>
-            Disconnect from{' '}
-            {selected?.canRename ? selected.name : selected?.name.replace(/\s+MCP$/i, '')}?
+            {selected &&
+              t('settings:apps.disconnectFrom', {
+                name: selected.canRename ? selected.name : selected.name.replace(/\s+MCP$/i, ''),
+              })}
           </DialogTitle>
           <DialogDescription data-analytics-private>
             {selected && accountLabel(selected)}
@@ -374,7 +382,7 @@ export function AppAccountManager({
               disabled={disconnecting}
               onClick={() => void disconnect()}
             >
-              {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+              {disconnecting ? t('settings:apps.disconnecting') : t('settings:apps.disconnect')}
             </Button>
           </DialogActions>
         </DialogContent>

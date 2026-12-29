@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopírovanie tu nie je k dispozícii. Vyberte ID, ktoré chcete skopírovať.",
     "local": "Odstránením miestnych údajov sa toto ID vymaže, preto ho najskôr skopírujte.",
     "remote": "Zahrňte aj svoje ID Desktop Analytics (z Nod → Kopírovať ID Desktop Analytics na paneli s ponukami), aby ste odstránili udalosti desktopovej aplikácie.",
-    "id": "ID služby Analytics"
+    "id": "ID služby Analytics",
+    "copyId": "Kopírovať ID",
+    "copyUnavailableWithId": "Kopírovanie tu nie je k dispozícii. Vaše ID je {id}",
+    "copyFailedWithId": "Nepodarilo sa skopírovať vaše ID: {reason} Vaše ID je {id}",
+    "afterDays": "Po {count, plural, one {# dni} other {# dňoch}}",
+    "deleteOlderTitle": "Odstrániť staršie výstupy nástrojov?",
+    "deleteOlderBody": "Nod začne natrvalo odstraňovať uložené výstupy nástrojov staršie ako {count, plural, one {# deň} other {# dní}}, vrátane existujúcich. Ponechá tie, ktoré chat stále potrebuje. To sa nedá vrátiť späť.",
+    "deleteOutputs": "Odstrániť výstupy"
   },
   "localFiles": {
     "access": "Prístup k lokálnym súborom",
@@ -185,7 +192,9 @@
     "waitToFinish": "Počkajte, kým aktuálna zmena nedokončí.",
     "reviewTitle": "Uložiť vaše zmeny?",
     "removeAllHint": "Zmaže údaje v tomto počítači a reštartuje nastavenie.",
-    "shareUsage": "Zdieľať údaje o využívaní"
+    "shareUsage": "Zdieľať údaje o využívaní",
+    "serverVersion": "Verzia servera",
+    "version": "Verzia"
   },
   "models": {
     "readsImages": "Číta obrázky",
@@ -522,7 +531,8 @@
     "repliesWindow": "Odpovede sú k dispozícii 24 hodín po vašej správe. Oneskorené proaktívne správy nie sú podporované.",
     "chatFromTelegram": "Chat z Telegramu",
     "cloudFirstDescription": "Pripojte sa v niekoľkých krátkych krokoch. Nod pred uložením skontroluje vaše poverenia.",
-    "start": "Štart"
+    "start": "Štart",
+    "policyConsent": "Skontroloval som, že moje používanie je povolené podľa <0>aktuálnych podmienok WhatsApp</0>."
   },
   "artifacts": {
     "typeSlides": "Prezentácie",

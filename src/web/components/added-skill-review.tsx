@@ -77,8 +77,8 @@ export function SkillBody({
     <details className="memory-skill-file" open={open}>
       <summary>
         <span className="memory-skill-file-name">
-          <span translate="no">{label}</span> · {text.length.toLocaleString()}
-          {'\u00a0'}characters
+          <span translate="no">{label}</span> ·{' '}
+          {t('settings:memory.characterCount', { count: text.length.toLocaleString() })}
         </span>
         <span className="memory-skill-file-toggle">
           <span className="memory-skill-file-view">{t('settings:memory.view')}</span>
@@ -117,10 +117,12 @@ export function AddedSkillReview({
           <p className="memory-meta">
             {replaces.source === preview.source
               ? t('settings:memory.replacesAdded')
-              : `This replaces the skill you added from ${replaces.source}. What changed:`}
+              : t('settings:memory.replacesAddedFrom', { source: replaces.source })}
           </p>
           {replaces.description !== preview.description && (
-            <p className="memory-meta">When to use it was: {replaces.description}</p>
+            <p className="memory-meta">
+              {t('settings:memory.whenToUseWas', { description: replaces.description })}
+            </p>
           )}
           {replaces.body !== preview.body &&
             (diff === null ? (

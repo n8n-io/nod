@@ -111,7 +111,14 @@
     "copyUnavailable": "La copia non è disponibile qui. Seleziona l'ID per copiarlo.",
     "local": "La rimozione dei dati locali cancella questo ID, quindi copialo prima.",
     "remote": "Includi anche il tuo ID Desktop Analytics (da Nod → Copia ID Desktop Analytics nella barra dei menu) per rimuovere gli eventi dell'app desktop.",
-    "id": "ID di analisi"
+    "id": "ID di analisi",
+    "copyId": "Copia ID",
+    "copyUnavailableWithId": "La copia non è disponibile qui. Il tuo ID è {id}.",
+    "copyFailedWithId": "Impossibile copiare il tuo ID: {reason} Il tuo ID è {id}.",
+    "afterDays": "Dopo {count, plural, one {# giorno} other {# giorni}}",
+    "deleteOlderTitle": "Eliminare gli output dello strumento più vecchi?",
+    "deleteOlderBody": "Nod inizierà a eliminare definitivamente gli output dello strumento salvati più vecchi di {count, plural, one {# giorno} other {# giorni}}, compresi quelli esistenti. Conserverà qualsiasi output di cui una chat ha ancora bisogno. Questa operazione non può essere annullata.",
+    "deleteOutputs": "Elimina gli output"
   },
   "localFiles": {
     "access": "Accesso ai file locali",
@@ -185,7 +192,9 @@
     "waitToFinish": "Attendi il completamento della modifica in corso.",
     "reviewTitle": "Salvare le modifiche?",
     "removeAllHint": "Cancella i dati su questo computer e riavvia la configurazione.",
-    "shareUsage": "Condividi i dati di utilizzo"
+    "shareUsage": "Condividi i dati di utilizzo",
+    "serverVersion": "Versione del server",
+    "version": "Versione"
   },
   "models": {
     "readsImages": "Legge immagini",
@@ -522,7 +531,8 @@
     "repliesWindow": "Le risposte sono disponibili per 24 ore dopo il tuo messaggio. I messaggi proattivi ritardati non sono supportati.",
     "chatFromTelegram": "Chat da Telegram",
     "cloudFirstDescription": "Connetti in pochi piccoli passaggi. Nod controlla le tue credenziali prima di salvarle.",
-    "start": "Inizio"
+    "start": "Inizio",
+    "policyConsent": "Ho verificato che il mio uso è consentito dai <0>termini WhatsApp attuali</0>."
   },
   "artifacts": {
     "typeSlides": "Presentazioni",

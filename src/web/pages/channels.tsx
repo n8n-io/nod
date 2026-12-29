@@ -38,8 +38,7 @@ import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import './channels.css';
 import '../components/app-account-manager.css';
-import { useTranslation } from 'react-i18next';
-import i18n from '../lib/i18n';
+import { IcuTrans, useTranslation } from 'react-i18next';
 
 const providers = [
   {
@@ -58,11 +57,11 @@ const channelStatus = {
   'connection-failed': 'settings:channels.statusConnectionFailed',
   connecting: 'settings:channels.statusConnecting',
 };
-const whatsappSteps = [
-  'Before you begin',
-  'Choose the numbers',
-  'Verify your business app',
-  'Set up message delivery',
+const whatsappStepKeys = [
+  'settings:channels.cloudStepBeforeBegin',
+  'settings:channels.cloudStepNumbers',
+  'settings:channels.cloudStepVerify',
+  'settings:channels.cloudStepDelivery',
 ];
 
 function ExternalLinkText({ href, children }: { href: string; children: React.ReactNode }) {
@@ -144,11 +143,17 @@ function ChannelSetupStep({
         <label className="channel-policy">
           <Checkbox checked={policy} required onCheckedChange={onPolicy} />
           <span>
-            I have checked that my use is allowed under the{' '}
-            <ExternalLinkText href="https://www.whatsapp.com/legal/business-solution-terms">
-              {t('settings:channels.policyTerms')}
-            </ExternalLinkText>
-            .
+            <IcuTrans
+              i18nKey="settings:channels.policyConsent"
+              t={t}
+              defaultTranslation={`${t('settings:channels.policyLead')} <0>${t('settings:channels.policyTerms')}</0>.`}
+              content={[
+                {
+                  type: ExternalLinkText,
+                  props: { href: 'https://www.whatsapp.com/legal/business-solution-terms' },
+                },
+              ]}
+            />
           </span>
         </label>
       </>
@@ -275,7 +280,7 @@ function ChannelCard({
   const reconnect = setup?.enabled ? (
     <Button
       variant="secondary"
-      aria-label={`Reconnect ${provider.name}`}
+      aria-label={t('settings:channels.reconnectAria', { name: provider.name })}
       disabled={busy}
       onClick={onReconnect}
     >
@@ -295,7 +300,7 @@ function ChannelCard({
           error ||
             (connected && !needsDelivery && !needsPairing && lastMessageAt !== undefined
               ? lastMessageAt
-                ? `Last message from you: ${formatDateTime(lastMessageAt)}.`
+                ? t('settings:channels.lastMessage', { date: formatDateTime(lastMessageAt) })
                 : t('settings:channels.noMessage')
               : ''),
         ]
@@ -329,7 +334,9 @@ function ChannelCard({
                   <ArrowRightIcon />
                 </DialogTrigger>
                 <DialogContent>
-                  <DialogTitle>Finish {provider.name} setup</DialogTitle>
+                  <DialogTitle>
+                    {t('settings:channels.finishSetupTitle', { name: provider.name })}
+                  </DialogTitle>
                   <DialogDescription>
                     {setup?.webhookStatus === 'registration_pending'
                       ? t('settings:channels.restartNotice')
@@ -351,8 +358,8 @@ function ChannelCard({
               variant="ghost"
               square
               data-manage-channel={provider.id}
-              title={`Manage ${provider.name}`}
-              aria-label={`Manage ${provider.name}`}
+              title={t('settings:channels.manageAria', { name: provider.name })}
+              aria-label={t('settings:channels.manageAria', { name: provider.name })}
               disabled={busy}
               onClick={onConnect}
             >
@@ -362,7 +369,7 @@ function ChannelCard({
         ) : (
           <Button
             variant="secondary"
-            aria-label={`Connect ${provider.name}`}
+            aria-label={t('settings:channels.connectAria', { name: provider.name })}
             data-connect-channel={provider.id}
             disabled={busy}
             onClick={onConnect}
@@ -487,7 +494,7 @@ export function Channels() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!editing || busy || !settings?.ready) return;
-    if (editing === 'whatsapp' && whatsappCloud && step < whatsappSteps.length - 1) {
+    if (editing === 'whatsapp' && whatsappCloud && step < whatsappStepKeys.length - 1) {
       setStep((value) => value + 1);
       return;
     }
@@ -575,7 +582,7 @@ export function Channels() {
         {(error || loadError) && !editing && <Notice>{error || loadError}</Notice>}
         {loadError && !editing && (
           <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>
-            {loading ? 'Retrying…' : t('settings:channels.retryLoading')}
+            {loading ? t('settings:channels.retrying') : t('settings:channels.retryLoading')}
           </Button>
         )}
         {data?.error && !data.channels.some((channel) => channel.error === data.error) && (
@@ -615,7 +622,9 @@ export function Channels() {
             finalFocus={false}
           >
             <DialogTitle>
-              Disconnect {removing === 'whatsapp' ? 'WhatsApp' : 'Telegram'}?
+              {t('settings:channels.disconnectTitle', {
+                name: removing === 'whatsapp' ? 'WhatsApp' : 'Telegram',
+              })}
             </DialogTitle>
             <DialogDescription>{t('settings:channels.disconnectBody')}</DialogDescription>
             {removeError && <Notice>{removeError}</Notice>}
@@ -629,7 +638,7 @@ export function Channels() {
                 {t('settings:channels.keepConnected')}
               </Button>
               <Button variant="destructive" disabled={busy} onClick={() => void disconnect()}>
-                {busy ? 'Disconnecting…' : 'Disconnect'}
+                {busy ? t('settings:channels.disconnecting') : t('settings:channels.disconnect')}
               </Button>
             </DialogActions>
           </DialogContent>
@@ -694,8 +703,12 @@ export function Channels() {
                       square
                       className="account-disconnect"
                       data-channel-disconnect
-                      aria-label={`Disconnect ${selected?.provider.name}`}
-                      title={`Disconnect ${selected?.provider.name}`}
+                      aria-label={t('settings:channels.disconnectNamed', {
+                        name: selected?.provider.name ?? '',
+                      })}
+                      title={t('settings:channels.disconnectNamed', {
+                        name: selected?.provider.name ?? '',
+                      })}
                       disabled={busy}
                       onClick={() => confirmDisconnect(editing!)}
                     >
@@ -723,8 +736,8 @@ export function Channels() {
                   (telegramStatus.waiting && pairingUrl ? (
                     <TelegramLink url={pairingUrl} title={t('settings:channels.qrLinkAnother')}>
                       {t('settings:channels.linkAnotherLead')}{' '}
-                      <strong>{t('settings:channels.start')}</strong>. It replaces the current
-                      account. The code works for 15 minutes.
+                      <strong>{t('settings:channels.start')}</strong>.{' '}
+                      {t('settings:channels.linkAnotherTail')}
                     </TelegramLink>
                   ) : (
                     <Button
@@ -789,7 +802,9 @@ export function Channels() {
                       disabled={loading || busy || resuming}
                       onClick={() => void load()}
                     >
-                      {loading ? 'Retrying…' : t('settings:channels.retryLoading')}
+                      {loading
+                        ? t('settings:channels.retrying')
+                        : t('settings:channels.retryLoading')}
                     </Button>
                   )}
                 </DialogActions>
@@ -832,10 +847,13 @@ export function Channels() {
                   <img src="/logos/whatsapp.svg" alt="" width={24} height={24} />
                   <span>WhatsApp</span>
                   <small>
-                    Step {step + 1} of {whatsappSteps.length}
+                    {t('settings:channels.stepOf', {
+                      current: step + 1,
+                      total: whatsappStepKeys.length,
+                    })}
                   </small>
                 </div>
-                <DialogTitle>{whatsappSteps[step]}</DialogTitle>
+                <DialogTitle>{t(whatsappStepKeys[step])}</DialogTitle>
                 <DialogDescription>
                   {step === 0
                     ? t('settings:channels.cloudFirstDescription')
@@ -862,15 +880,15 @@ export function Channels() {
                       onClick={() => (step ? setStep((value) => value - 1) : close())}
                     >
                       {step ? <ArrowLeftIcon /> : null}
-                      {step ? 'Back' : 'Cancel'}
+                      {step ? t('settings:channels.back') : t('settings:channels.cancel')}
                     </Button>
                     <Button type="submit" disabled={busy}>
                       {busy
-                        ? 'Verifying…'
-                        : step === whatsappSteps.length - 1
+                        ? t('settings:channels.verifying')
+                        : step === whatsappStepKeys.length - 1
                           ? t('settings:channels.verifyAndSave')
-                          : 'Continue'}
-                      {!busy && step < whatsappSteps.length - 1 && <ArrowRightIcon />}
+                          : t('settings:channels.continue')}
+                      {!busy && step < whatsappStepKeys.length - 1 && <ArrowRightIcon />}
                     </Button>
                   </DialogActions>
                 </form>

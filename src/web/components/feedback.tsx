@@ -956,15 +956,16 @@ function FeedbackDraftDialog({
                     disabled={discarding || (!!busy && busy !== 'checking')}
                     onClick={() => void clearDraft(false)}
                   >
-                    {discarding ? 'Discarding…' : t('common:feedback.discardDraft')}
+                    {discarding
+                      ? t('common:feedback.discarding')
+                      : t('common:feedback.discardDraft')}
                   </Button>
                 </div>
               </div>
             )}
             {context?.enabled && context.recipient && (
               <p className="feedback-send-notice">
-                Sends your feedback and selected files as written to {context.recipient}. Check them
-                for private details.
+                {t('common:feedback.sendNotice', { recipient: context.recipient })}
               </p>
             )}
             {(contextError || (context && !context.enabled)) && (

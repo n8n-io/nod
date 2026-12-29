@@ -111,7 +111,14 @@
     "copyUnavailable": "A másolat itt nem érhető el. Válassza ki az azonosítót a másolásához.",
     "local": "A helyi adatok eltávolítása törli ezt az azonosítót, ezért először másolja ki.",
     "remote": "Adja meg Desktop Analytics azonosítóját is (a menüsor Nod → Asztali elemzési azonosítójának másolása pontjában), hogy távolítsa el az asztali alkalmazás eseményeit.",
-    "id": "Analytics-azonosító"
+    "id": "Analytics-azonosító",
+    "copyId": "Azonosító másolása",
+    "copyUnavailableWithId": "A másolás itt nem érhető el. Az azonosítód: {id}",
+    "copyFailedWithId": "Az azonosító másolása nem sikerült: {reason} Az azonosítód: {id}",
+    "afterDays": "Után {count, plural, one {# nap} other {# nap}}",
+    "deleteOlderTitle": "Törli a régebbi szerszámkimeneteket?",
+    "deleteOlderBody": "A Nod véglegesen törölni kezdi a {count, plural, one {# nap} other {# nap}}nál régebbi mentett szerszámkimeneteket, beleértve a meglévőket is. Megtartja azokat a kimeneteket, amelyekre egy csevegésnek még szüksége van. Ez a művelet nem vonható vissza.",
+    "deleteOutputs": "Kimenetek törlése"
   },
   "localFiles": {
     "access": "Hozzáférés a helyi fájlokhoz",
@@ -185,7 +192,9 @@
     "waitToFinish": "Várja meg, amíg az aktuális módosítás befejeződik.",
     "reviewTitle": "Menti a módosításokat?",
     "removeAllHint": "Törli az adatokat ezen a számítógépen, és újrakezdi a beállítást.",
-    "shareUsage": "Használati adatok megosztása"
+    "shareUsage": "Használati adatok megosztása",
+    "serverVersion": "Szerver verziója",
+    "version": "Verzió"
   },
   "models": {
     "readsImages": "Képek olvasása",
@@ -522,7 +531,8 @@
     "repliesWindow": "A válaszok az Ön üzenete után 24 óráig érhetők el. A késleltetett proaktív üzeneteket nem támogatjuk.",
     "chatFromTelegram": "Csevegés Telegramról",
     "cloudFirstDescription": "Néhány apró lépésben csatlakoztathatja. A Nod a mentés előtt ellenőrzi a hitelesítő adatait.",
-    "start": "Indul"
+    "start": "Indul",
+    "policyConsent": "Ellenőriztem, hogy a használatom megengedett a <0>jelenlegi WhatsApp-feltételek</0>."
   },
   "artifacts": {
     "typeSlides": "Prezentációk",

@@ -111,7 +111,14 @@
     "copyUnavailable": "Eine Kopie ist hier nicht verfügbar. Wählen Sie die ID aus, um sie zu kopieren.",
     "local": "Durch das Entfernen lokaler Daten wird diese ID gelöscht. Kopieren Sie sie daher zuerst.",
     "remote": "Geben Sie auch Ihre Desktop Analytics-ID an (von Nod → Desktop Analytics-ID kopieren in der Menüleiste), um Desktop-App-Ereignisse zu entfernen.",
-    "id": "Analytics-ID"
+    "id": "Analytics-ID",
+    "copyId": "ID kopieren",
+    "copyUnavailableWithId": "Kopieren ist hier nicht verfügbar. Ihre ID ist {id}",
+    "copyFailedWithId": "Ihr ID konnte nicht kopiert werden: {reason} Ihre ID ist {id}",
+    "afterDays": "Nach {count, plural, one {# Tag} other {# Tagen}}",
+    "deleteOlderTitle": "Ältere Werkzeugausgaben löschen?",
+    "deleteOlderBody": "Nod beginnt mit dem dauerhaften Löschen gespeicherter Werkzeugausgaben, die älter sind als {count, plural, one {# Tag} other {# Tagen}}, einschließlich vorhandener. Es behält alle, die ein Chat noch benötigt. Dies kann nicht rückgängig gemacht werden.",
+    "deleteOutputs": "Werkzeugausgaben löschen"
   },
   "localFiles": {
     "access": "Zugriff auf lokale Dateien",
@@ -185,7 +192,9 @@
     "waitToFinish": "Warte, bis die aktuelle Änderung abgeschlossen ist.",
     "reviewTitle": "Änderungen speichern?",
     "removeAllHint": "Lösche die Daten auf diesem Computer und starte die Einrichtung erneut.",
-    "shareUsage": "Nutzungsdaten teilen"
+    "shareUsage": "Nutzungsdaten teilen",
+    "serverVersion": "Serverversion",
+    "version": "Version"
   },
   "models": {
     "readsImages": "Liest Bilder",
@@ -522,7 +531,8 @@
     "repliesWindow": "Antworten sind 24 Stunden nach Ihrer Nachricht verfügbar. Verzögerte proaktive Nachrichten werden nicht unterstützt.",
     "chatFromTelegram": "Chatten Sie per Telegram",
     "cloudFirstDescription": "Verbinden Sie sich in wenigen kleinen Schritten. Nod prüft Ihre Anmeldeinformationen vor dem Speichern.",
-    "start": "Start"
+    "start": "Start",
+    "policyConsent": "Ich habe geprüft, dass meine Nutzung gemäß <0>den aktuellen WhatsApp-Bedingungen</0> erlaubt ist."
   },
   "artifacts": {
     "typeSlides": "Präsentationen",

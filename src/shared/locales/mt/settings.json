@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopja mhix disponibbli hawn. Agħżel l-ID biex tikkopjaha.",
     "local": "It-tneħħija tad-dejta lokali tħassar din l-ID, għalhekk l-ewwel tikkopjaha.",
     "remote": "Inkludi wkoll l-ID Desktop Analytics tiegħek (minn Nod → Ikkopja l-ID Desktop Analytics fil-menu bar) biex tneħħi l-avvenimenti tal-app tad-desktop.",
-    "id": "ID Analytics"
+    "id": "ID Analytics",
+    "copyId": "Ikkopja ID",
+    "copyUnavailableWithId": "Kopja mhix disponibbli hawn. L-ID huwa {id}",
+    "copyFailedWithId": "Ma setgħetx tikkopja l-ID: {reason} L-ID huwa {id}",
+    "afterDays": "Wara {count, plural, one {# jum} other {# jiem}}",
+    "deleteOlderTitle": "Ħassar l-outputs tal-għodda aktar antiki?",
+    "deleteOlderBody": "Nod se jibda ħassar b'mod permanenti l-outputs tal-għodda salvati li huma aktar antiki minn {count, plural, one {# jum} other {# jiem}}, inklużi dawk eżistenti. Se żomm dawk li ċ-ċajt għadhom jeħtieġu. Dan ma jistax jiġi mneddi.",
+    "deleteOutputs": "Ħassar outputs"
   },
   "localFiles": {
     "access": "Aċċess għall-fajls lokali",
@@ -185,7 +192,9 @@
     "waitToFinish": "Stenna sakemm il-bidla attwali tispiċċa.",
     "reviewTitle": "Tissejvja l-bidliet tiegħek?",
     "removeAllHint": "Iħassar id-dejta fuq dan il-kompjuter u jibda s-setup mill-ġdid.",
-    "shareUsage": "Aqsam id-dejta tal-użu"
+    "shareUsage": "Aqsam id-dejta tal-użu",
+    "serverVersion": "Verżjoni tas-server",
+    "version": "Verżjoni"
   },
   "models": {
     "readsImages": "Jaqra l-immaġnijiet",
@@ -522,7 +531,8 @@
     "repliesWindow": "It-tweġibiet disponibbli għal 24 siegħa wara l-messaġġ. Il-messaġġi proattivi dewmien ma appoġġjati.",
     "chatFromTelegram": "Ċattojja minn Telegram",
     "cloudFirstDescription": "Għaqqad f’xi passi żgħar. Nod jiċċekkja l-credentials qabel ma jissejvja.",
-    "start": "Ibda"
+    "start": "Ibda",
+    "policyConsent": "Iċċekkjajt li l-użu huwa permess taħt <0>it-termini attwali ta’ WhatsApp</0>."
   },
   "artifacts": {
     "typeSlides": "Prezentazzjonijiet",

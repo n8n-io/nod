@@ -172,7 +172,7 @@ export function PdfPage({
         width={0}
         height={0}
         role="img"
-        aria-label={`PDF page ${number}`}
+        aria-label={t('common:attachmentPdf.pageAria', { number })}
         hidden={!visible || loading}
         style={{ width: displayWidth, height: displayHeight }}
       />

@@ -812,7 +812,7 @@ export function SlidesView({ buffer, onError }: { buffer: ArrayBuffer; onError()
           <div
             className="slide-canvas"
             role="img"
-            aria-label={`Slide ${index + 1}`}
+            aria-label={i18n.t('common:attachmentSlides.slide', { number: index + 1 })}
             style={{
               aspectRatio: `${deck.width} / ${deck.height}`,
               background: slide.image

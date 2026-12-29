@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopio ei ole saatavilla täältä. Valitse tunnus kopioidaksesi sen.",
     "local": "Paikallisten tietojen poistaminen poistaa tämän tunnuksen, joten kopioi se ensin.",
     "remote": "Sisällytä myös Desktop Analytics -tunnuksesi (valikkopalkista Nod → Kopioi Desktop Analytics ID) poistaaksesi työpöytäsovellustapahtumat.",
-    "id": "Analytics-tunnus"
+    "id": "Analytics-tunnus",
+    "copyId": "Kopioi tunnus",
+    "copyUnavailableWithId": "Kopio ei ole saatavilla täältä. Tunnus on {id}",
+    "copyFailedWithId": "Tunnusta ei voitu kopioida: {reason} Tunnus on {id}",
+    "afterDays": "{count, plural, one {# päivän} other {# päivän}} jälkeen",
+    "deleteOlderTitle": "Poistetaanko vanhemmat työkalutulokset?",
+    "deleteOlderBody": "Nod alkaa pysyvästi poistaa tallennettuja työkalutuloksia, joita on säilytetty yli {count, plural, one {# päivä} other {# päivää}}, mukaan lukien nykyiset. Nod säilyttää ne, joita keskustelu vielä tarvitsee. Tätä ei voi peruuttaa.",
+    "deleteOutputs": "Poista tulokset"
   },
   "localFiles": {
     "access": "Pääsy paikallisiin tiedostoihin",
@@ -185,7 +192,9 @@
     "waitToFinish": "Odota, että nykyinen muutos valmistuu.",
     "reviewTitle": "Tallennetaanko muutoksesi?",
     "removeAllHint": "Tyhjentää tiedot tältä tietokoneelta ja aloittaa asetuksen alusta.",
-    "shareUsage": "Jaa käyttötiedot"
+    "shareUsage": "Jaa käyttötiedot",
+    "serverVersion": "Palvelimen versio",
+    "version": "Versio"
   },
   "models": {
     "readsImages": "Lukee kuvia",
@@ -522,7 +531,8 @@
     "repliesWindow": "Vastaukset ovat käytettävissä 24 tuntia viestisi jälkeen. Viivästettyjä ennakoivia viestejä ei tueta.",
     "chatFromTelegram": "Keskustele Telegramista",
     "cloudFirstDescription": "Yhdistä muutamassa pienessä vaiheessa. Nod tarkistaa tunnistetietosi ennen tallentamista.",
-    "start": "Aloita"
+    "start": "Aloita",
+    "policyConsent": "Olen tarkistanut, että käyttöäni sallitaan <0>nykyisillä WhatsApp-ehdoilla</0>."
   },
   "artifacts": {
     "typeSlides": "Esitykset",

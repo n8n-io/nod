@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopiowanie nie jest dostępne tutaj. Wybierz identyfikator, aby go skopiować.",
     "local": "Usunięcie danych lokalnych powoduje usunięcie tego identyfikatora, więc najpierw go skopiuj.",
     "remote": "Dołącz także swój identyfikator Desktop Analytics (z Nod → Skopiuj identyfikator Desktop Analytics na pasku menu), aby usunąć zdarzenia aplikacji komputerowej.",
-    "id": "Identyfikator analityczny"
+    "id": "Identyfikator analityczny",
+    "copyId": "Kopiuj identyfikator",
+    "copyUnavailableWithId": "Kopiowanie nie jest dostępne tutaj. Twój identyfikator to {id}",
+    "copyFailedWithId": "Nie udało się skopiować Twojego identyfikatora: {reason} Twój identyfikator to {id}",
+    "afterDays": "Po {count, plural, one {# dniu} other {# dniach}}",
+    "deleteOlderTitle": "Usunąć starsze wyniki narzędzi?",
+    "deleteOlderBody": "Nod zacznie trwale usuwać zapisane wyniki narzędzi starsze niż {count, plural, one {# dzień} other {# dni}}, w tym już istniejące. Nod zachowa te, których rozmowa nadal potrzebuje. Tej operacji nie można cofnąć.",
+    "deleteOutputs": "Usuń wyniki"
   },
   "localFiles": {
     "access": "Dostęp do plików lokalnych",
@@ -185,7 +192,9 @@
     "waitToFinish": "Poczekaj na zakończenie bieżącej zmiany.",
     "reviewTitle": "Zapisać zmiany?",
     "removeAllHint": "Wymaż dane na tym komputerze i rozpocznij konfigurację od nowa.",
-    "shareUsage": "Udostępniaj dane o użyciu"
+    "shareUsage": "Udostępniaj dane o użyciu",
+    "serverVersion": "Wersja serwera",
+    "version": "Wersja"
   },
   "models": {
     "readsImages": "Odczytuje obrazy",
@@ -522,7 +531,8 @@
     "repliesWindow": "Odpowiedzi są dostępne przez 24 godziny po Twojej wiadomości. Opóźnione proaktywne wiadomości nie są obsługiwane.",
     "chatFromTelegram": "Czat z Telegramu",
     "cloudFirstDescription": "Połącz się w kilku prostych krokach. Nod sprawdzi Twoje poświadczenia przed zapisaniem.",
-    "start": "Start"
+    "start": "Start",
+    "policyConsent": "Potwierdzam, że moje korzystanie jest dozwolone na podstawie <0>obecnych warunków WhatsApp</0>."
   },
   "artifacts": {
     "typeSlides": "Prezentacje",

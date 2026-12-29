@@ -128,7 +128,7 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
           <Button
             variant="ghost"
             square
-            aria-label={`Delete schedule ${title}`}
+            aria-label={t('settings:schedules.deleteAria', { title })}
             title={t('settings:schedules.delete')}
             onClick={() => !uncertain && setError('')}
           />

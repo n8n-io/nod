@@ -100,7 +100,9 @@ const Choices = lazy(() =>
     (m) => ({ default: m.AnswerChoices }),
     (cause: unknown) => ({
       default: () => (
-        <Notice kind="error">Could not load the choices. {errorMessage(cause)}</Notice>
+        <Notice kind="error">
+          {i18n.t('common:message.choicesLoadFailed', { error: errorMessage(cause) })}
+        </Notice>
       ),
     }),
   ),
@@ -120,7 +122,9 @@ const AttachmentList = lazy(() =>
     (cause) => ({
       default: ({ attachments }: Pick<Message, 'attachments'>) => (
         <div className="message-attachments">
-          <Notice kind="error">Nod could not load the file controls. {errorMessage(cause)}</Notice>
+          <Notice kind="error">
+            {i18n.t('common:message.fileControlsLoadFailed', { error: errorMessage(cause) })}
+          </Notice>
           {messageFiles(attachments).map((item) => (
             <a key={item.id} href={item.url} download={item.name}>
               {item.name}
@@ -153,19 +157,26 @@ function CopyBlock({ children, table = false }: { children: React.ReactNode; tab
   const { t } = useTranslation('common');
 
   const content = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
-    if (!status) return;
-    const timer = setTimeout(() => setStatus(''), 3000);
+    if (status === 'idle') return;
+    const timer = setTimeout(() => setStatus('idle'), 3000);
     return () => clearTimeout(timer);
   }, [status]);
+  const copied = status === 'copied';
+  const statusText =
+    status === 'copied'
+      ? t('common:message.copied')
+      : status === 'failed'
+        ? t('common:message.copyTextFailed')
+        : '';
   return (
     <div className="message-copy-block" ref={content}>
       {children}
       <Tooltip
         content={
-          status === 'Copied'
-            ? 'Copied'
+          copied
+            ? t('common:message.copied')
             : table
               ? t('common:message.copyTable')
               : t('common:message.copyCode')
@@ -177,25 +188,25 @@ function CopyBlock({ children, table = false }: { children: React.ReactNode; tab
           onClick={() => {
             const element = content.current?.querySelector<HTMLElement>(table ? 'table' : 'pre');
             void copyContent(element?.textContent ?? '', table ? element : undefined)
-              .then(() => setStatus(i18n.t('common:message.copied')))
-              .catch(() => setStatus(i18n.t('common:message.copyTextFailed')));
+              .then(() => setStatus('copied'))
+              .catch(() => setStatus('failed'));
           }}
           aria-label={
-            status === 'Copied'
-              ? 'Copied'
+            copied
+              ? t('common:message.copied')
               : table
                 ? t('common:message.copyTable')
                 : t('common:message.copyCode')
           }
         >
-          {status === 'Copied' ? (
+          {copied ? (
             <CheckIcon size="sm" aria-hidden="true" />
           ) : (
             <CopyIcon size="sm" aria-hidden="true" />
           )}
-          {status && (
-            <span className={status === 'Copied' ? 'sr-only' : undefined} role="status">
-              {status}
+          {status !== 'idle' && (
+            <span className={copied ? 'sr-only' : undefined} role="status">
+              {statusText}
             </span>
           )}
         </button>
@@ -265,7 +276,9 @@ const quoteAllowedElements = [
   'br',
   'img',
 ];
-const QuoteImage = ({ alt }: { alt?: string }) => <span>{alt || 'Image'}</span>;
+const QuoteImage = ({ alt }: { alt?: string }) => (
+  <span>{alt || i18n.t('common:message.image')}</span>
+);
 const quoteComponents = {
   p: QuoteBlock,
   div: QuoteBlock,
@@ -303,8 +316,12 @@ export const MessageQuote = memo(function MessageQuote({
       >
         {!composing && <ArrowBendUpLeftIcon className="message-reply-icon" size="sm" />}
         <strong>
-          {composing ? 'Replying to ' : ''}
-          {message.role === 'assistant' ? (message.from ?? 'Nod') : composing ? 'yourself' : 'You'}
+          {composing ? t('common:message.replyingTo') : ''}
+          {message.role === 'assistant'
+            ? (message.from ?? 'Nod')
+            : composing
+              ? t('common:message.yourself')
+              : t('common:you')}
         </strong>
         <span
           className="message-excerpt"
@@ -320,7 +337,7 @@ export const MessageQuote = memo(function MessageQuote({
                   unwrapDisallowed
                   components={quoteComponents}
                 >
-                  {message.text || 'Attachment'}
+                  {message.text || t('common:message.attachment')}
                 </Markdown>
               ))}
         </span>
@@ -539,7 +556,7 @@ function FormattedMessage({
                 typeof src === 'string' && /^\/api\/artifacts\/[a-f0-9-]+$/.test(src) ? (
                   <img src={src} alt={alt ?? ''} loading="lazy" />
                 ) : (
-                  <span>{alt || 'Image'}</span>
+                  <span>{alt || i18n.t('common:message.image')}</span>
                 ),
               input: ({ checked }) => (
                 <input
@@ -603,7 +620,7 @@ function WorkLabel({ work }: { work: MessageWork }) {
     </>
   );
   return work.onOpen ? (
-    <Tooltip content="Go to task">
+    <Tooltip content={i18n.t('common:message.goToTask')}>
       <button
         type="button"
         className="message-work"
@@ -882,9 +899,9 @@ export const MessageBubble = memo(function MessageBubble({
                   if (!chosen.length) setPicked([]);
                 } else if (result === 'unavailable') {
                   setGone(true);
-                  setError('This choice is no longer available.');
+                  setError(t('common:message.choiceUnavailable'));
                 } else if (result === false) {
-                  setError('Your choice could not be sent. Try again.');
+                  setError(t('common:message.choiceSendFailed'));
                 }
               },
               (cause) => {
@@ -911,7 +928,7 @@ export const MessageBubble = memo(function MessageBubble({
                   setWritten('');
                   setPicked([]);
                 } else {
-                  setError('Could not dismiss this prompt. Try again.');
+                  setError(t('common:message.choiceDismissFailed'));
                 }
               },
               (cause) => {
@@ -1127,7 +1144,7 @@ export const MessageBubble = memo(function MessageBubble({
       clearTimeout(copyTimeout.current);
       copyTimeout.current = setTimeout(() => setCopied(false), 2000);
     } catch {
-      setError('The message could not be copied.');
+      setError(t('common:message.copyMessageFailed'));
     }
   }
   function reply(method: 'button' | 'context_menu') {
@@ -1176,9 +1193,9 @@ export const MessageBubble = memo(function MessageBubble({
       className={`message message-${message.role}${grouped ? ' message-grouped' : ''}${arriving ? ' message-arriving' : ''}${panel ? ' message-panel-open' : ''}`}
       aria-label={
         streaming
-          ? `${speakerName} is responding`
+          ? t('common:message.responding', { name: speakerName })
           : message.role === 'user'
-            ? 'You'
+            ? t('common:you')
             : (message.speakerName ?? speakerName)
       }
       data-message-id={streaming ? undefined : message.id}
@@ -1511,11 +1528,19 @@ export const MessageBubble = memo(function MessageBubble({
                     </Popover.Root>
                   )}
                   {canCopy && (
-                    <TooltipTrigger content={copied ? 'Copied' : 'Copy message'}>
+                    <TooltipTrigger
+                      content={
+                        copied ? t('common:message.copied') : t('common:message.copyMessage')
+                      }
+                    >
                       <button
                         type="button"
                         className="message-trigger message-copy-trigger"
-                        aria-label={copied ? 'Message copied' : 'Copy message'}
+                        aria-label={
+                          copied
+                            ? t('common:message.messageCopied')
+                            : t('common:message.copyMessage')
+                        }
                         onClick={() => void copy('button')}
                       >
                         {copied ? (
@@ -1529,7 +1554,9 @@ export const MessageBubble = memo(function MessageBubble({
                 </div>
                 {reaction && message.role === 'assistant' ? (
                   <TooltipTrigger
-                    content={`Your reaction: ${selectedName || reactionName(reaction)}. Click to remove`}
+                    content={t('common:message.yourReaction', {
+                      name: selectedName || reactionName(reaction),
+                    })}
                     key={reaction}
                   >
                     <button
@@ -1537,15 +1564,36 @@ export const MessageBubble = memo(function MessageBubble({
                       className={reactionClass}
                       disabled={reacting}
                       onClick={() => void leave(reaction, 'pin')}
-                      aria-label={`Remove your ${selectedName || reactionName(reaction)} reaction`}
+                      aria-label={t('common:message.removeReaction', {
+                        name: selectedName || reactionName(reaction),
+                      })}
                     >
                       <span aria-hidden="true">{reactionEmoji(reaction)}</span>
                     </button>
                   </TooltipTrigger>
                 ) : (
                   pin && (
-                    <TooltipTrigger content={pinLabel} key={pin}>
-                      <span className={reactionClass} role="img" aria-label={pinLabel}>
+                    <TooltipTrigger
+                      content={
+                        agentReaction
+                          ? t('common:message.nodReacted', {
+                              name: reactionName(agentReaction),
+                            })
+                          : pinLabel
+                      }
+                      key={pin}
+                    >
+                      <span
+                        className={reactionClass}
+                        role="img"
+                        aria-label={
+                          agentReaction
+                            ? t('common:message.nodReacted', {
+                                name: reactionName(agentReaction),
+                              })
+                            : pinLabel
+                        }
+                      >
                         {pin}
                       </span>
                     </TooltipTrigger>
@@ -1651,7 +1699,7 @@ export const MessageBubble = memo(function MessageBubble({
                   ) : (
                     <CopyIcon size="nav" aria-hidden="true" />
                   )}
-                  Copy
+                  {t('common:copy')}
                 </ActionMenuItem>
                 {!(panel?.kind === 'menu' && panel.compact) && (
                   <ActionMenuItem onClick={() => void copy('context_menu', true)}>

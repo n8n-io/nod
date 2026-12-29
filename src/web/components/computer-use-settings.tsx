@@ -90,9 +90,9 @@ export function ComputerUseSettings({ hidden, titleId }: { hidden: boolean; titl
     return (
       <div ref={container}>
         <SubpageHeading
-          title={view === 'websites' ? 'Websites' : 'Blocked apps'}
+          title={view === 'websites' ? 'Websites' : t('settings:computerUse.keptOut')}
           titleId={titleId}
-          parent="Computer use"
+          parent={t('settings:sections.computer')}
           parentPath={page}
         />
         {view === 'websites' ? (
@@ -117,7 +117,7 @@ export function ComputerUseSettings({ hidden, titleId }: { hidden: boolean; titl
         <section className="account-region">
           <SettingRow
             label="Available in the desktop app"
-            description="Nod can use your apps and Chrome only from the Nod desktop app."
+            description={t('settings:computerUse.desktopOnly')}
           >
             <ButtonLink
               variant="secondary"
@@ -156,7 +156,12 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
   if (!data.available) return null;
 
   const mac = data.platform === 'darwin';
-  const label = mac ? 'Use apps on this Mac' : 'Use apps on this computer';
+  const label = mac ? t('settings:computerUse.allowMac') : t('settings:computerUse.allowOther');
+  const fileManager = mac
+    ? t('settings:computerUse.fileManagerMac')
+    : data.platform === 'win32'
+      ? t('settings:computerUse.fileManagerWindows')
+      : t('settings:computerUse.fileManagerOther');
   const allow = (which: 'accessibility' | 'screen', name: string) => (
     <Button
       variant="secondary"
@@ -175,7 +180,7 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
           <span className="computer-use-optional">· Optional</span>
         </>
       }
-      description="Lets Nod see one app window when its controls aren’t enough. Reopen Nod after turning it on."
+      description={`${t('settings:computerUse.screenHint')}${t('settings:computerUse.macRestart')}`}
     >
       {allow('screen', t('settings:computerUse.screen'))}
     </SettingRow>
@@ -191,7 +196,7 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
       </h3>
       <SettingRow
         label={label}
-        description="Nod opens only the apps your request needs. Password managers and system settings are off limits."
+        description={t('settings:computerUse.description', { fileManager })}
       >
         <Switch
           checked={data.enabled}
@@ -228,7 +233,7 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
                 }
                 description={t('settings:computerUse.accessibilityHint')}
               >
-                {allow('accessibility', 'Accessibility')}
+                {allow('accessibility', t('settings:computerUse.accessibility'))}
               </SettingRow>
               {needsScreen && screen}
             </div>
@@ -238,7 +243,7 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
       )}
       {(data.enabled || data.keptOut.length > 0) && (
         <SubpageLink
-          label="Blocked apps"
+          label={t('settings:computerUse.keptOut')}
           description="Apps Nod never uses."
           value={data.keptOut.length ? `${data.keptOut.length}` : 'None'}
           path={viewPath('blocked-apps')}
@@ -250,14 +255,13 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
 }
 
 function BlockedApps({ computer }: { computer: ReturnType<typeof useStatus> }) {
+  const { t } = useTranslation('common');
   const { data, loadError, busy, error, setError, save } = computer;
   const names = usePageData<{ names: Record<string, string> }>(namesPath).data?.names;
   const apps = (data?.keptOut ?? []).map((bundle) => ({ bundle, name: names?.[bundle] ?? bundle }));
   return (
     <>
-      <p className="computer-use-intro">
-        Nod never uses these apps. To add one, ask Nod in chat. Only you can remove one.
-      </p>
+      <p className="computer-use-intro">{t('settings:computerUse.keptOutHint')}</p>
       {loadError && <Notice>{loadError}</Notice>}
       {data && (
         <div className="computer-use-card">
@@ -270,7 +274,7 @@ function BlockedApps({ computer }: { computer: ReturnType<typeof useStatus> }) {
                 <Button
                   variant="ghost"
                   square
-                  aria-label={`Let Nod use ${name} again`}
+                  aria-label={t('settings:computerUse.useAgain', { app: name })}
                   disabled={busy}
                   onClick={() =>
                     void save(() =>

@@ -579,8 +579,11 @@ export function Apps({
                     className="app-manage"
                     data-manage-service={key}
                     data-pointer-restored={pointerRestoredService === key || undefined}
-                    aria-label={`Manage ${service.name} accounts (${accounts.length})${issue ? ', sign-in required' : ''}`}
-                    title={`${accounts.length} ${accounts.length === 1 ? 'account' : 'accounts'}${issue ? ' · Sign-in required' : ''} · Manage accounts`}
+                    aria-label={t(
+                      issue ? 'settings:apps.manageAccountsIssue' : 'settings:apps.manageAccounts',
+                      { name: service.name, count: accounts.length },
+                    )}
+                    title={`${t('settings:apps.accountsCount', { count: accounts.length })}${issue ? ` · ${t('settings:apps.titleSignInRequired')}` : ''} · ${t('settings:apps.manageAccountsBtn')}`}
                     onKeyDown={() => setPointerRestoredService(null)}
                     onBlur={() => setPointerRestoredService(null)}
                     onClick={(event) => {
@@ -591,7 +594,7 @@ export function Apps({
                       setManageService(key);
                     }}
                   >
-                    {accounts.length} {accounts.length === 1 ? 'account' : 'accounts'}
+                    {t('settings:apps.accountsCount', { count: accounts.length })}
                     {issue && <span className="app-account-attention" aria-hidden="true" />}
                   </Button>
                 ) : (
@@ -599,7 +602,7 @@ export function Apps({
                     variant="secondary"
                     className="app-connect"
                     data-connect-service={key}
-                    aria-label={`Connect ${service.name}`}
+                    aria-label={t('settings:apps.connectNamed', { name: service.name })}
                     aria-busy={busy === `connect:${service.slug}`}
                     disabled={service.status === 'not_configured' || locked}
                     onClick={() =>
@@ -608,7 +611,9 @@ export function Apps({
                         : void connect(service, 'apps')
                     }
                   >
-                    {busy === `connect:${service.slug}` ? 'Opening…' : 'Connect'}
+                    {busy === `connect:${service.slug}`
+                      ? t('settings:apps.opening')
+                      : t('settings:apps.connect')}
                   </Button>
                 )
               }
@@ -653,7 +658,7 @@ export function Apps({
         {configuration && <SetupNotice configuration={configuration} />}
         {connectedApp && (
           <Notice kind="success" onDismiss={() => setConnectedApp('')}>
-            {connectedApp} connected.
+            {t('settings:apps.connectedNotice', { name: connectedApp })}
             <div className="notice-actions">
               <Button
                 variant="secondary"
@@ -741,7 +746,7 @@ export function Apps({
                     key={name}
                     variant="secondary"
                     className="app-category-chip"
-                    aria-label={`Remove ${categoryLabel(name)} filter`}
+                    aria-label={t('settings:apps.removeFilter', { label: categoryLabel(name) })}
                     onClick={() => toggleCategory(name)}
                   >
                     <span>{categoryLabel(name)}</span>
@@ -756,7 +761,7 @@ export function Apps({
             <TabsPanel value={view} className="apps-results">
               {view === 'all' && catalogError && (
                 <Notice>
-                  More apps could not be loaded. {catalogError}{' '}
+                  {t('settings:apps.catalogLoadFailed')} {catalogError}{' '}
                   <Button
                     variant="ghost"
                     disabled={catalogLoading || catalogRefreshing}
@@ -821,7 +826,7 @@ export function Apps({
                       : view === 'connected'
                         ? t('settings:apps.browseApps')
                         : catalogRefreshing
-                          ? 'Reloading…'
+                          ? t('settings:apps.reloading')
                           : t('settings:apps.reloadApps')}
                   </Button>
                 </div>
@@ -839,7 +844,7 @@ export function Apps({
                       onClick={() =>
                         onAsk(
                           query.trim()
-                            ? `Help me connect ${query.trim()}. Guide me through setting it up.`
+                            ? t('settings:apps.connectNamedPrompt', { tool: query.trim() })
                             : t('settings:apps.connectToolPrompt'),
                         )
                       }

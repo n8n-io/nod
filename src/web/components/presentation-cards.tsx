@@ -59,7 +59,7 @@ export function CardPickSend({
         rel="noopener noreferrer"
         referrerPolicy="no-referrer"
       >
-        Open on {hostLabel(link)}
+        {i18n.t('common:presentation.openOn', { host: hostLabel(link) })}
         <ArrowSquareOutIcon size="sm" aria-hidden="true" />
       </a>
     ));
@@ -125,9 +125,9 @@ export function CardPickSend({
                   {action.label}
                 </>
               ) : pick.multiple && selectedCount > 0 ? (
-                `Send (${selectedCount})`
+                t('common:presentation.sendCount', { count: selectedCount })
               ) : (
-                'Send'
+                t('common:send')
               )}
             </button>
           </div>
@@ -157,7 +157,7 @@ export function CardHead({
         {choosable && pick?.multiple && !pick.sent && (
           <p className="card-pick-hint" aria-live="polite">
             {pick.chosen.length
-              ? `${pick.chosen.length} selected`
+              ? t('common:presentation.selectedCount', { count: pick.chosen.length })
               : t('common:presentation.pickOneOrMore')}
           </p>
         )}
@@ -545,7 +545,7 @@ function List({ visual }: { visual: Visual<'items'> }) {
                       rel="noopener noreferrer"
                       referrerPolicy="no-referrer"
                     >
-                      Open on {hostLabel(link)}
+                      {i18n.t('common:presentation.openOn', { host: hostLabel(link) })}
                       <ArrowSquareOutIcon size="sm" aria-hidden="true" />
                     </ButtonLink>
                   )}
@@ -571,7 +571,10 @@ function RouteLine({ item, usualDate }: { item: Item; usualDate?: string }) {
   const nextDay = Boolean(route.to.note && route.from.note && route.to.note !== route.from.note);
   const otherDate = route.from.note && route.from.note !== usualDate ? route.from.note : undefined;
   const places = `${route.from.place} → ${route.to.place}`;
-  const via = route.middle && !item.valueSub ? `via ${route.middle.join(', ')}` : undefined;
+  const via =
+    route.middle && !item.valueSub
+      ? i18n.t('common:presentation.via', { places: route.middle.join(', ') })
+      : undefined;
   return (
     <>
       <span className="card-title-line">
@@ -645,7 +648,7 @@ function Pins({
               key={index}
               type="button"
               className="card-map-pin"
-              aria-label={`Show ${item.title}`}
+              aria-label={t('common:presentation.showTitle', { title: item.title })}
               aria-pressed={selected === index}
               style={{
                 left: `${((point.x - map.x * mapTileSize) / width) * 100}%`,
@@ -694,7 +697,7 @@ function Pins({
             <button
               type="button"
               className="place-pin"
-              aria-label={`Show ${item.title}`}
+              aria-label={t('common:presentation.showTitle', { title: item.title })}
               aria-pressed={selected === index}
               onClick={() => onSelect(index)}
             >
@@ -809,10 +812,10 @@ function CopyValueButton({ value, label }: { value: string; label: string }) {
   const { state, copy } = useCopyState();
   const statusText =
     state === 'copied'
-      ? `Copied ${label}`
+      ? t('common:presentation.copiedLabel', { label })
       : state === 'failed'
-        ? `Could not copy ${label}`
-        : `Copy ${label}`;
+        ? t('common:presentation.copyFailedLabel', { label })
+        : t('common:presentation.copyLabel', { label });
   return (
     <button
       type="button"
@@ -821,10 +824,10 @@ function CopyValueButton({ value, label }: { value: string; label: string }) {
       aria-label={statusText}
       title={
         state === 'copied'
-          ? 'Copied'
+          ? t('common:message.copied')
           : state === 'failed'
             ? t('common:presentation.couldNotCopy')
-            : `Copy ${label}`
+            : t('common:presentation.copyLabel', { label })
       }
       onClick={() => copy(value)}
     >
@@ -888,10 +891,10 @@ function FactReference({ reference }: { reference: NonNullable<Visual<'facts'>['
   const { state, copy } = useCopyState();
   const ariaLabel =
     state === 'copied'
-      ? `Copied ${reference.label}`
+      ? t('common:presentation.copiedLabel', { label: reference.label })
       : state === 'failed'
-        ? `Could not copy ${reference.label}`
-        : `Copy ${reference.label}`;
+        ? t('common:presentation.copyFailedLabel', { label: reference.label })
+        : t('common:presentation.copyLabel', { label: reference.label });
   return (
     <div className="card-band card-reference">
       <div className="card-reference-meta">
@@ -936,7 +939,9 @@ export function FactAction({ action }: { action?: Visual<'facts'>['action'] }) {
     return (
       <div className="card-band card-action-bar">
         <ButtonLink variant="secondary" className="card-action-link" href={appPath}>
-          <span className="card-action-label">{action.label ?? `Open ${pageName}`}</span>
+          <span className="card-action-label">
+            {action.label ?? i18n.t('common:presentation.openApp', { name: pageName })}
+          </span>
         </ButtonLink>
       </div>
     );
@@ -952,7 +957,9 @@ export function FactAction({ action }: { action?: Visual<'facts'>['action'] }) {
         rel="noopener noreferrer"
         referrerPolicy="no-referrer"
       >
-        <span className="card-action-label">{action.label ?? `Open on ${host}`}</span>
+        <span className="card-action-label">
+          {action.label ?? i18n.t('common:presentation.openOn', { host })}
+        </span>
         <ArrowSquareOutIcon size="sm" aria-hidden="true" />
       </ButtonLink>
       <span className="card-action-host">{host}</span>
@@ -1105,9 +1112,9 @@ export function Draft({ visual }: { visual: Visual<'draft'> }) {
   const { t } = useTranslation('common');
 
   const people = [
-    ['From', visual.from ? [visual.from] : undefined],
-    ['To', visual.to],
-    ['Cc', visual.cc],
+    [t('common:presentation.draftFrom'), visual.from ? [visual.from] : undefined],
+    [t('common:presentation.draftTo'), visual.to],
+    [t('common:presentation.draftCc'), visual.cc],
   ] as const;
   return (
     <>
@@ -1146,7 +1153,9 @@ export function Draft({ visual }: { visual: Visual<'draft'> }) {
             rel="noopener noreferrer"
             referrerPolicy="no-referrer"
           >
-            Open{visual.via ? ` in ${visual.via}` : ''}
+            {visual.via
+              ? t('common:presentation.openIn', { via: visual.via })
+              : t('common:fileActions.open')}
             <ArrowSquareOutIcon size="sm" aria-hidden="true" />
           </a>
         )}

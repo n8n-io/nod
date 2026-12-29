@@ -111,7 +111,14 @@
     "copyUnavailable": "Níl cóip ar fáil anseo. Roghnaigh an ID chun é a chóipeáil.",
     "local": "Má bhaintear sonraí áitiúla scriostar an t-aitheantas seo, mar sin cóipeáil ar dtús é.",
     "remote": "Cuir d'ID Analytics Deisce san áireamh freisin (ó Nod → Cóipeáil ID Analytics Deisce sa bharra roghchláir) chun imeachtaí app deisce a bhaint.",
-    "id": "ID Analytics"
+    "id": "ID Analytics",
+    "copyId": "Cóipeáil ID",
+    "copyUnavailableWithId": "Níl cóip ar fáil anseo. Is é {id} d’ID.",
+    "copyFailedWithId": "Níorbh fhéidir d’ID a chóipeáil: {reason} Is é {id} d’ID.",
+    "afterDays": "Tar éis {count, plural, one {# lá} other {# laethanta}}",
+    "deleteOlderTitle": "Scrios aschuir uirlisí níos sine?",
+    "deleteOlderBody": "Tosóidh Nod ag scriosadh go buan aschuir uirlisí sábháilte níos sine ná {count, plural, one {# lá} other {# laethanta}}, lena n-áirítear na cinn atá ann cheana féin. Coinníonn sé aon aschur a bhfuil fós de dhíth ar chomhrá. Ní féidir é seo a chúlghairm.",
+    "deleteOutputs": "Scrios aschuir"
   },
   "localFiles": {
     "access": "Rochtain ar chomhaid áitiúla",
@@ -185,7 +192,9 @@
     "waitToFinish": "Fan go gcríochnóidh an t-athrú reatha.",
     "reviewTitle": "Sábháil do chuid athruithe?",
     "removeAllHint": "Scriosann na sonraí ar an ríomhaire seo agus tosaíonn an socrú arís.",
-    "shareUsage": "Comhroinn sonraí úsáide"
+    "shareUsage": "Comhroinn sonraí úsáide",
+    "serverVersion": "Leagan an fhreastalaí",
+    "version": "Leagan"
   },
   "models": {
     "readsImages": "Léann íomhánna",
@@ -522,7 +531,8 @@
     "repliesWindow": "Tá freagraí ar fáil 24 uair an chloig tar éis do theachtaireacht. Ní thacaítear le teachtaireachtaí réamhghníomhacha moillithe.",
     "chatFromTelegram": "Comhrá ó Telegram",
     "cloudFirstDescription": "Nasc i roinnt céimeanna beaga. Seiceálann Nod do sonraí logála isteach sula sábhálann sé.",
-    "start": "Tosaigh"
+    "start": "Tosaigh",
+    "policyConsent": "Tá seiceáilte agam go gceadaítear mo úsáid faoin <0>téarmaí WhatsApp reatha</0>."
   },
   "artifacts": {
     "typeSlides": "Taispeántais",

@@ -99,7 +99,7 @@ function SpreadsheetLink({ href }: { href: string }) {
         href={target}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={`Open ${url.hostname}`}
+        aria-label={i18n.t('common:attachmentData.openHost', { host: url.hostname })}
       >
         {url.hostname}
         <ArrowSquareOutIcon aria-hidden="true" />
@@ -373,7 +373,10 @@ function SheetView({
       className: `artifact-sheet-input${isNumber ? ' is-number' : ''}${multiline ? ' is-multiline' : ''}`,
       value: current.value,
       autoFocus: true,
-      'aria-label': `Row ${current.row + 1}, Column ${columnName(current.col)}`,
+      'aria-label': t('common:attachmentData.cellAria', {
+        row: current.row + 1,
+        column: columnName(current.col),
+      }),
       onBlur: () => finishEdit(current),
     };
     if (multiline) {
@@ -440,7 +443,7 @@ function SheetView({
             </Button>
             {dirtyCount > 0 && (
               <span className="artifact-sheet-dirty" role="status">
-                {dirtyCount} {dirtyCount === 1 ? 'change' : 'changes'}
+                {t('common:attachmentData.changes', { count: dirtyCount })}
               </span>
             )}
           </div>
@@ -450,7 +453,7 @@ function SheetView({
                 {t('settings:dialog.discard')}
               </Button>
               <Button type="button" disabled={saving} onClick={() => void save()}>
-                {saving ? 'Saving…' : t('common:attachmentData.saveVersion')}
+                {saving ? t('common:saving') : t('common:attachmentData.saveVersion')}
               </Button>
             </div>
           )}
@@ -560,7 +563,9 @@ function SheetView({
               </tbody>
             </table>
             {total > rowIndices.length && (
-              <p className="artifact-sheet-limit">Showing the first {baseRows.length} rows.</p>
+              <p className="artifact-sheet-limit">
+                {t('common:attachmentData.rowLimit', { count: baseRows.length })}
+              </p>
             )}
             {sheet.columns > baseWidth && (
               <p className="artifact-sheet-limit">
@@ -754,7 +759,7 @@ function MarkdownView({ text }: { text: string }) {
                 <span>{children}</span>
               );
             },
-            img: ({ alt }) => <span>{alt || 'Image'}</span>,
+            img: ({ alt }) => <span>{alt || i18n.t('common:message.image')}</span>,
             pre: ({ children }) => {
               const code = children as ReactElement<{ className?: string; children?: ReactNode }>;
               const language = /language-([\w+-]+)/.exec(code?.props?.className ?? '')?.[1];

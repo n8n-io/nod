@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopiranje tukaj ni na voljo. Izberite ID, da ga kopirate.",
     "local": "Z odstranitvijo lokalnih podatkov se ta ID izbriše, zato ga najprej kopirajte.",
     "remote": "Vključite tudi svoj ID analitike namizja (iz Nod → Kopiraj ID analitike namizja v menijski vrstici), da odstranite dogodke namiznih aplikacij.",
-    "id": "ID analitike"
+    "id": "ID analitike",
+    "copyId": "Kopiraj ID",
+    "copyUnavailableWithId": "Kopiranje tukaj ni na voljo. Vaš ID je {id}",
+    "copyFailedWithId": "Vašega ID-ja ni bilo mogoče kopirati: {reason} Vaš ID je {id}",
+    "afterDays": "Po {count, plural, one {# dnu} other {# dneh}}",
+    "deleteOlderTitle": "Izbriši starejše izhode orodij?",
+    "deleteOlderBody": "Nod bo začel trajno brisati shranjene izhode orodij, starejše od {count, plural, one {# dneva} other {# dni}}, vključno z obstoječimi. Obdržal bo tiste, ki jih klepet še potrebuje. Tega ni mogoče razveljaviti.",
+    "deleteOutputs": "Izbriši izhode"
   },
   "localFiles": {
     "access": "Dostop do lokalnih datotek",
@@ -185,7 +192,9 @@
     "waitToFinish": "Počakajte, da trenutna sprememba konča.",
     "reviewTitle": "Shranim vaše spremembe?",
     "removeAllHint": "Izbriše podatke na tem računalniku in znova zažene nastavitev.",
-    "shareUsage": "Deli podatke o porabi"
+    "shareUsage": "Deli podatke o porabi",
+    "serverVersion": "Verzija strežnika",
+    "version": "Verzija"
   },
   "models": {
     "readsImages": "Bere slike",
@@ -522,7 +531,8 @@
     "repliesWindow": "Odgovori so na voljo 24 ur po vašem sporočilu. Zamujena proaktivna sporočila niso podprta.",
     "chatFromTelegram": "Klepet iz Telegrama",
     "cloudFirstDescription": "Povežite se v nekaj majhnih korakih. Nod pred shranjevanjem preveri vaše poverilnice.",
-    "start": "Začetek"
+    "start": "Začetek",
+    "policyConsent": "Preveril sem, da je moja uporaba dovoljena v okviru <0>trenutnih pogojev WhatsAppa</0>."
   },
   "artifacts": {
     "typeSlides": "Predstavitve",

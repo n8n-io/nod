@@ -22,7 +22,7 @@ export function RemoveBotDialog({ bot, onClose }: { bot: Bot; onClose(): void })
     setError('');
     try {
       await removeBot(bot.id);
-      toast(`Removed ${bot.name}`);
+      toast(t('settings:botPanel.removeDone', { name: bot.name }));
       onClose();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -32,7 +32,7 @@ export function RemoveBotDialog({ bot, onClose }: { bot: Bot; onClose(): void })
   return (
     <Dialog open onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogContent>
-        <DialogTitle>Remove {bot.name}?</DialogTitle>
+        <DialogTitle>{t('settings:botPanel.removeTitle', { name: bot.name })}</DialogTitle>
         <DialogDescription>{t('settings:botPanel.removeBody')}</DialogDescription>
         {error && <Notice kind="error">{error}</Notice>}
         <DialogActions>
@@ -40,7 +40,7 @@ export function RemoveBotDialog({ bot, onClose }: { bot: Bot; onClose(): void })
             {t('common:cancel')}
           </Button>
           <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-            {busy ? 'Removing…' : 'Remove'}
+            {busy ? t('settings:botPanel.removing') : t('common:remove')}
           </Button>
         </DialogActions>
       </DialogContent>

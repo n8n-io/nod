@@ -677,7 +677,7 @@ export function Chat({
           : t('common:chat.chooseModelToStart')}
       </h2>
       <ButtonLink variant="secondary" href="/settings/models">
-        Open {appPages['/settings/models']}
+        {t('common:openPage', { name: appPages['/settings/models'] })}
       </ButtonLink>
     </div>
   );
@@ -1549,17 +1549,17 @@ export function Chat({
     const name =
       slug && Object.hasOwn(integrationServices, slug)
         ? integrationServices[slug as keyof typeof integrationServices].name
-        : 'App';
+        : i18n.t('settings:apps.appFallback');
     setConnectionNotice(
       outcome === 'continued'
         ? null
         : {
             text:
               outcome === 'connected'
-                ? `${name} connected.`
+                ? i18n.t('settings:apps.connectedNotice', { name })
                 : outcome === 'cancelled'
-                  ? `${name} connection cancelled. Try again in chat.`
-                  : `${name} could not connect. Try again in chat.`,
+                  ? i18n.t('common:chat.connectionCancelled', { name })
+                  : i18n.t('common:chat.connectionFailed', { name }),
             kind: outcome === 'connected' ? 'success' : 'error',
           },
     );
@@ -2676,7 +2676,7 @@ export function Chat({
     },
     retry(message) {
       void send(
-        'Continue',
+        i18n.t('common:chat.continueAgain'),
         [],
         { id: message.id, role: 'assistant', text: message.text },
         'composer',
@@ -3337,7 +3337,7 @@ export function Chat({
                   variant="secondary"
                   aria-label={
                     unseen
-                      ? `Back to latest, ${unseen} new ${unseen === 1 ? 'reply' : 'replies'}`
+                      ? t('common:chat.backToLatestCount', { count: unseen })
                       : t('common:chat.backToLatest')
                   }
                   onClick={() => {
@@ -3351,7 +3351,9 @@ export function Chat({
                 >
                   <ArrowDownIcon />
                   {unseen
-                    ? `${unseen > 99 ? '99+' : unseen} new ${unseen === 1 ? 'reply' : 'replies'}`
+                    ? unseen > 99
+                      ? t('common:chat.newRepliesPlus')
+                      : t('common:chat.newReplies', { count: unseen })
                     : t('common:chat.backToLatest')}
                 </Button>
               )}
@@ -3391,7 +3393,7 @@ export function Chat({
                     }
                   }}
                 >
-                  {recovering ? 'Restarting…' : t('common:chat.restart')}
+                  {recovering ? t('common:chat.restarting') : t('common:chat.restart')}
                 </Button>
               </div>
             </Notice>
@@ -3423,9 +3425,9 @@ export function Chat({
               return (
                 <Notice kind="info">
                   {state.configuration.modelIssue
-                    ? issueSummary
-                      ? `Your model connection needs attention: ${issueSummary.title}.`
-                      : `Your model connection needs attention: ${state.configuration.modelIssue.reason.replace(/(?<![.!?])$/, '.')}`
+                    ? i18n.t('common:chat.modelNeedsAttention', {
+                        reason: issueSummary?.title ?? state.configuration.modelIssue.reason,
+                      })
                     : i18n.t('common:chat.modelLastFailed')}
                   <span className="notice-actions">
                     {modelAdvice && state.configuration.modelAlternative && (
@@ -3435,7 +3437,9 @@ export function Chat({
                         disabled={recovering || working || sending}
                         onClick={() => void recover(state.configuration.modelAlternative)}
                       >
-                        Use {state.configuration.modelAlternative.label}
+                        {t('common:chat.useModel', {
+                          name: state.configuration.modelAlternative.label,
+                        })}
                       </Button>
                     )}
                     {failedRequest && (
@@ -3455,8 +3459,8 @@ export function Chat({
             })()}
           {spendingPaused && trust?.limit && (
             <Notice kind="info">
-              You reached your {money(trust.limit.monthlyUsd)} monthly spending limit. Raise or
-              remove it in <a href="/usage">{t('nav:usage')}</a>
+              {t('common:chat.spendingLimit', { limit: money(trust.limit.monthlyUsd) })}{' '}
+              <a href="/usage">{t('nav:usage')}</a>
               {t('common:chat.spendingLimitAfter')}
             </Notice>
           )}
@@ -3471,7 +3475,7 @@ export function Chat({
               key={`${ownerId}.${threadId}.${chat?.id ?? ''}`}
               active={visible}
               name={chat?.name ?? 'Nod'}
-              placeholder={chat ? `Message ${chat.name}` : undefined}
+              placeholder={chat ? t('common:chat.messageUser', { name: chat.name }) : undefined}
               ref={composer}
               draftKey={`nod.chat-draft.${ownerId}.${threadId}${chat ? `.${chat.id}` : ''}`}
               privateReply={Boolean(state.verificationRequests?.length)}

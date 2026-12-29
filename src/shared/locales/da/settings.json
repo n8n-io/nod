@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopi er ikke tilgængelig her. Vælg id'et for at kopiere det.",
     "local": "Fjernelse af lokale data sletter dette ID, så kopier det først.",
     "remote": "Inkluder også dit Desktop Analytics ID (fra Nod → Kopiér Desktop Analytics ID i menulinjen) for at fjerne desktop-apphændelser.",
-    "id": "Analytics-id"
+    "id": "Analytics-id",
+    "copyId": "Kopiér ID",
+    "copyUnavailableWithId": "Kopiéring er ikke tilgængelig her. Dit ID er {id}",
+    "copyFailedWithId": "Kunne ikke kopiere dit ID: {reason} Dit ID er {id}",
+    "afterDays": "Efter {count, plural, one {# dag} other {# dage}}",
+    "deleteOlderTitle": "Slet ældre værktøjsudgange?",
+    "deleteOlderBody": "Nod vil begynde at slette gemte værktøjsudgange permanent, der er ældre end {count, plural, one {# dag} other {# dage}}, inklusive dem, der allerede findes. Den beholder dem, som en chat stadig har brug for. Dette kan ikke fortrydes.",
+    "deleteOutputs": "Slet værktøjsudgange"
   },
   "localFiles": {
     "access": "Adgang til lokale filer",
@@ -185,7 +192,9 @@
     "waitToFinish": "Vent til den nuværende ændring er færdig.",
     "reviewTitle": "Vil du gemme dine ændringer?",
     "removeAllHint": "Sletter data på denne computer og genoptager opsætningen.",
-    "shareUsage": "Del forbrugsdata"
+    "shareUsage": "Del forbrugsdata",
+    "serverVersion": "Serverversion",
+    "version": "Version"
   },
   "models": {
     "readsImages": "Læser billeder",
@@ -522,7 +531,8 @@
     "repliesWindow": "Svar er tilgængelige i 24 timer efter din besked. Forsinkede proaktive beskeder understøttes ikke.",
     "chatFromTelegram": "Chat fra Telegram",
     "cloudFirstDescription": "Tilslut i nogle få små trin. Nod tjekker dine legitimationsoplysninger, før den gemmer.",
-    "start": "Start"
+    "start": "Start",
+    "policyConsent": "Jeg har kontrolleret, at min brug er tilladt under de <0>gældende WhatsApp-vilkår</0>."
   },
   "artifacts": {
     "typeSlides": "Præsentationer",

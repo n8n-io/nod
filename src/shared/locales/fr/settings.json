@@ -111,7 +111,14 @@
     "copyUnavailable": "La copie n'est pas disponible ici. Sélectionnez l'ID pour le copier.",
     "local": "La suppression des données locales efface cet identifiant, copiez-le donc d'abord.",
     "remote": "Incluez également votre ID Desktop Analytics (depuis Nod → Copier l'ID Desktop Analytics dans la barre de menu) pour supprimer les événements de l'application de bureau.",
-    "id": "ID d'analyse"
+    "id": "ID d'analyse",
+    "copyId": "Copier l’ID",
+    "copyUnavailableWithId": "La copie n’est pas disponible ici. Votre ID est {id}",
+    "copyFailedWithId": "Impossible de copier votre ID : {reason} Votre ID est {id}",
+    "afterDays": "Après {count, plural, one {# jour} other {# jours}}",
+    "deleteOlderTitle": "Supprimer les sorties d’outils plus anciennes ?",
+    "deleteOlderBody": "Nod commencera à supprimer définitivement les sorties d’outils enregistrées de plus de {count, plural, one {# jour} other {# jours}} d’ancienneté, y compris les sorties existantes. Nod conservera celles dont une conversation a encore besoin. Cette action est irréversible.",
+    "deleteOutputs": "Supprimer les sorties"
   },
   "localFiles": {
     "access": "Accès aux fichiers locaux",
@@ -185,7 +192,9 @@
     "waitToFinish": "Attendez la fin de la modification en cours.",
     "reviewTitle": "Enregistrer vos modifications ?",
     "removeAllHint": "Effacez les données de cet ordinateur, y compris votre identifiant d’analyse, et recommencez la configuration.",
-    "shareUsage": "Partager les données d’utilisation"
+    "shareUsage": "Partager les données d’utilisation",
+    "serverVersion": "Version du serveur",
+    "version": "Version"
   },
   "models": {
     "readsImages": "Lit les images",
@@ -522,7 +531,8 @@
     "repliesWindow": "Les réponses sont possibles pendant 24 heures après votre message. Les messages proactifs différés ne sont pas pris en charge.",
     "chatFromTelegram": "Discuter depuis Telegram",
     "cloudFirstDescription": "Connectez-vous en quelques petites étapes. Nod vérifie vos identifiants avant d’enregistrer.",
-    "start": "Commencer"
+    "start": "Commencer",
+    "policyConsent": "J’ai vérifié que mon utilisation est autorisée selon les <0>conditions WhatsApp en vigueur</0>."
   },
   "artifacts": {
     "typeSlides": "Présentations",

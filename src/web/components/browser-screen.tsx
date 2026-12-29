@@ -194,7 +194,9 @@ export function BrowserScreen({
         </div>
         {updated && (
           <div className="screen-caption">
-            Updated {formatTime(updated, undefined, { seconds: true })}
+            {t('common:browserScreen.updated', {
+              time: formatTime(updated, undefined, { seconds: true }),
+            })}
           </div>
         )}
       </section>
@@ -204,7 +206,10 @@ export function BrowserScreen({
           <DialogTitle>{t('common:browserScreen.screenAlt')}</DialogTitle>
           <img src={currentScreen} alt={t('common:browserScreen.enlargedAlt')} />
           <p className="field-hint">
-            {updated && `Captured ${formatTime(updated, undefined, { seconds: true })}`}
+            {updated &&
+              t('common:browserScreen.captured', {
+                time: formatTime(updated, undefined, { seconds: true }),
+              })}
           </p>
         </DialogContent>
       </Dialog>

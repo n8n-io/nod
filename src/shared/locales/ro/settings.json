@@ -111,7 +111,14 @@
     "copyUnavailable": "Copierea nu este disponibilă aici. Selectați ID-ul pentru a-l copia.",
     "local": "Eliminarea datelor locale șterge acest ID, așa că copiați-l mai întâi.",
     "remote": "Includeți și ID-ul dvs. Analytics pentru desktop (din Nod → Copiați ID-ul Analytics pentru desktop în bara de meniu) pentru a elimina evenimentele aplicației desktop.",
-    "id": "ID Analytics"
+    "id": "ID Analytics",
+    "copyId": "Copiați ID-ul",
+    "copyUnavailableWithId": "Copierea nu este disponibilă aici. ID-ul dvs. este {id}",
+    "copyFailedWithId": "Nu s-a putut copia ID-ul dvs.: {reason} ID-ul dvs. este {id}",
+    "afterDays": "După {count, plural, one {# zi} other {# zile}}",
+    "deleteOlderTitle": "Ștergeți ieșirile mai vechi ale instrumentelor?",
+    "deleteOlderBody": "Nod va începe să șteargă definitiv ieșirile instrumentelor salvate mai vechi de {count, plural, one {# zi} other {# zile}}, inclusiv cele existente. Nod păstrează orice ieșire de care un chat încă are nevoie. Această acțiune nu poate fi anulată.",
+    "deleteOutputs": "Ștergeți ieșirile"
   },
   "localFiles": {
     "access": "Acces la fișiere locale",
@@ -185,7 +192,9 @@
     "waitToFinish": "Așteaptă să se termine modificarea curentă.",
     "reviewTitle": "Salvezi modificările?",
     "removeAllHint": "Șterge datele de pe acest computer și reia configurarea.",
-    "shareUsage": "Partajează datele de utilizare"
+    "shareUsage": "Partajează datele de utilizare",
+    "serverVersion": "Versiunea serverului",
+    "version": "Versiune"
   },
   "models": {
     "readsImages": "Citește imagini",
@@ -522,7 +531,8 @@
     "repliesWindow": "Răspunsurile sunt disponibile 24 de ore după mesajul tău. Mesajele proactive întârziate nu sunt acceptate.",
     "chatFromTelegram": "Conversație din Telegram",
     "cloudFirstDescription": "Conectează în câțiva pași simpli. Nod îți verifică credențialele înainte de salvare.",
-    "start": "Început"
+    "start": "Început",
+    "policyConsent": "Am verificat că utilizarea mea este permisă în baza <0>termenilor actuali WhatsApp</0>."
   },
   "artifacts": {
     "typeSlides": "Prezentări",

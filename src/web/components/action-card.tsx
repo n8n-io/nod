@@ -285,7 +285,9 @@ export function ApprovalChoiceCard({
               }}
             >
               <ChoiceBadge index={index} />
-              <ChoiceCopy label={stopping && index === 2 ? 'Stopping…' : label} />
+              <ChoiceCopy
+                label={stopping && index === 2 ? t('common:actionCard.stopping') : label}
+              />
             </button>
           ))}
         </div>
@@ -304,7 +306,7 @@ export function ApprovalChoiceCard({
                   : state === 'expired'
                     ? approval.failure
                       ? t('common:actionCard.notRun')
-                      : 'Expired'
+                      : t('common:actionCard.expired')
                     : rows[chosen]!
               }
             />
@@ -339,8 +341,9 @@ export function ApprovalChoiceCard({
 }
 
 export function ApprovalCard({ approval, disabled = false, onAnswer, children }: ApprovalProps) {
+  const { t } = useTranslation('common');
   const { state, locked, error, answer } = useApproval(approval, disabled, onAnswer);
-  const verb = approval.title.split(' ')[0] || 'Approve';
+  const verb = approval.title.split(' ')[0] || t('common:actionCard.approve');
   const refusal = declineLabel(approval);
   return (
     <ActionCard

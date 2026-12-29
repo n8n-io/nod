@@ -34,12 +34,12 @@ export function InlineName({
   }, [error, busy]);
   if (!editing)
     return (
-      <Tooltip content={`Edit ${label}`}>
+      <Tooltip content={t('common:inlineName.edit', { label })}>
         <button
           ref={trigger}
           type="button"
           className="inline-name"
-          aria-label={`Edit ${label}: ${value}`}
+          aria-label={t('common:inlineName.editValue', { label, value })}
           onClick={() => {
             setDraft(value);
             setError('');
@@ -83,7 +83,7 @@ export function InlineName({
         onChange={(event) => setDraft(event.target.value)}
       />
       <Button type="submit" disabled={busy || !draft.trim()}>
-        {busy ? 'Saving…' : 'Save'}
+        {busy ? t('common:inlineName.saving') : t('common:inlineName.save')}
       </Button>
       <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
         {t('common:inlineName.cancel')}

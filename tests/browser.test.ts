@@ -11905,8 +11905,8 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await frames();
         assert.equal(settings().length, 8);
         assert.deepEqual([...document.querySelectorAll('.settings-category:not([hidden]) > h2')].map(heading => heading.textContent), ['Privacy & data']);
-        const retentionTrigger = document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]');
-        assert.ok(retentionTrigger, 'Expected Automatically delete tool outputs dropdown');
+        const retentionTrigger = document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]');
+        assert.ok(retentionTrigger, 'Expected Saved tool outputs dropdown');
         assert.match(retentionTrigger.textContent ?? '', /Never/);
         await act(async () => retentionTrigger.click());
         await frames();
@@ -11923,13 +11923,13 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await show('privacy', true);
         await frames();
         assert.deepEqual(retentionUpdates, [30]);
-        await act(async () => document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]').click());
+        await act(async () => document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]').click());
         await frames();
         await act(async () => [...document.querySelectorAll('[role="option"]')].find(el => el.textContent?.trim() === 'After 90 days').click());
         await frames();
         assert.deepEqual(retentionUpdates, [30, 90]);
         await show('privacy', true);
-        await act(async () => document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]').click());
+        await act(async () => document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]').click());
         await frames();
         await act(async () => [...document.querySelectorAll('[role="option"]')].find(el => el.textContent?.trim() === 'After 30 days').click());
         await frames();
@@ -11938,7 +11938,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         await show('privacy', true);
         await frames();
         assert.deepEqual(retentionUpdates, [30, 90, 30]);
-        assert.match(document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]')?.textContent ?? '', /After 30 days/);
+        assert.match(document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]')?.textContent ?? '', /After 30 days/);
         const beforeDisabled = sent.length;
         consent(false);
         await show('models');

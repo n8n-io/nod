@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopija čia nepasiekiama. Pasirinkite ID, kad jį nukopijuotumėte.",
     "local": "Pašalinus vietinius duomenis šis ID ištrinamas, todėl pirmiausia nukopijuokite jį.",
     "remote": "Taip pat įtraukite Desktop Analytics ID (meniu juostoje iš Nod → Kopijuoti Desktop Analytics ID), kad pašalintumėte darbalaukio programos įvykius.",
-    "id": "„Analytics“ ID"
+    "id": "„Analytics“ ID",
+    "copyId": "Kopijuoti ID",
+    "copyUnavailableWithId": "Kopija čia nepasiekiama. Jūsų ID yra {id}",
+    "copyFailedWithId": "Nepavyko nukopijuoti jūsų ID: {reason} Jūsų ID yra {id}",
+    "afterDays": "Praėjus {count, plural, one {# dienai} other {# dienoms}}",
+    "deleteOlderTitle": "Ištrinti senesnes įrankių išvestis?",
+    "deleteOlderBody": "Nod pradės neatšaukiamai ištrinti išsaugotas įrankių išvestis, senesnes nei {count, plural, one {# dienos} other {# dienų}}, įskaitant esamas. Jis paliks tas, kurių pokalbis vis dar reikia. To negalima atšaukti.",
+    "deleteOutputs": "Ištrinti išvestis"
   },
   "localFiles": {
     "access": "Prieiga prie vietinių failų",
@@ -185,7 +192,9 @@
     "waitToFinish": "Palaukite, kol dabartinis pakeitimas bus baigtas.",
     "reviewTitle": "Išsaugoti jūsų pakeitimus?",
     "removeAllHint": "Ištrina duomenis šiame kompiuteryje ir pradeda sąranką iš naujo.",
-    "shareUsage": "Dalytis naudojimo duomenimis"
+    "shareUsage": "Dalytis naudojimo duomenimis",
+    "serverVersion": "Serverio versija",
+    "version": "Versija"
   },
   "models": {
     "readsImages": "Skaito vaizdus",
@@ -522,7 +531,8 @@
     "repliesWindow": "Atsakymai pasiekiami 24 valandas po jūsų žinutės. Vėluojančios iniciatyvios žinutės nepalaikomos.",
     "chatFromTelegram": "Pokalbis iš Telegram",
     "cloudFirstDescription": "Junkitės keliais mažais žingsniais. Nod patikrina jūsų duomenis prieš išsaugodamas.",
-    "start": "Pradėti"
+    "start": "Pradėti",
+    "policyConsent": "Patikrinau, kad mano naudojimas leidžiamas pagal <0>dabartines WhatsApp sąlygas</0>."
   },
   "artifacts": {
     "typeSlides": "Pateiktys",

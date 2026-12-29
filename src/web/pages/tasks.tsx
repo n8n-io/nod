@@ -57,7 +57,8 @@ function TaskActivity({ id }: { id: string }) {
   const { t } = useTranslation('common');
 
   const data = usePageData<TaskDetail>(`/api/tasks/${id}`);
-  if (data.error) return <Notice>Could not load activity. {data.error}</Notice>;
+  if (data.error)
+    return <Notice>{t('settings:tasks.activityFailed', { error: data.error })}</Notice>;
   const rows: Array<TaskDetail['events'][number] & { count: number }> = [];
   for (const event of data.data?.events ?? []) {
     const last = rows.at(-1);
@@ -94,7 +95,7 @@ function TaskActivity({ id }: { id: string }) {
                   className="task-activity-failed"
                 />
               )}
-              {event.parentRunId ? 'Helper · ' : ''}
+              {event.parentRunId ? `${t('settings:tasks.helper')} · ` : ''}
               {event.summary}
               {event.site ? ` · ${event.site}` : ''}
               {event.count > 1 ? ` ×${event.count}` : ''}
@@ -286,8 +287,8 @@ export function TaskCard({
             )}
             <p className="task-preview-meta">
               {task.closedAt
-                ? `${task.status === 'cancelled' ? 'Stopped' : 'Finished'} ${formatDateTime(task.closedAt, format)}${task.result && task.cancelReason ? ` · ${taskCancelReasons[task.cancelReason]}` : ''}`
-                : `Started ${formatDateTime(task.createdAt, format)}`}
+                ? `${t(task.status === 'cancelled' ? 'settings:tasks.stoppedAt' : 'settings:tasks.finishedAt', { when: formatDateTime(task.closedAt, format) })}${task.result && task.cancelReason ? ` · ${taskCancelReasons[task.cancelReason]}` : ''}`
+                : t('settings:tasks.startedAt', { when: formatDateTime(task.createdAt, format) })}
             </p>
             {!closed(task) && (task.waitingFor.length > 0 || task.nextCheck || task.doneWhen) && (
               <ul className="task-facts">
@@ -318,7 +319,7 @@ export function TaskCard({
             <div className="task-preview-actions">
               {task.delegation && task.botId && (
                 <ButtonLink variant="ghost" href={botPath(task.botId)}>
-                  Open {task.delegation.name} →
+                  {t('settings:tasks.openBot', { name: task.delegation.name })}
                 </ButtonLink>
               )}
               {handoffMessage ? (
@@ -388,7 +389,7 @@ export function TaskCard({
                     }
                   }}
                 >
-                  {stopping ? 'Stopping…' : t('settings:tasks.stopTask')}
+                  {stopping ? t('settings:tasks.stopping') : t('settings:tasks.stopTask')}
                 </Button>
               )}
             </div>
@@ -404,12 +405,12 @@ export function TaskCard({
 }
 
 function LoadError({
-  what,
+  label,
   error,
   refreshing,
   retry,
 }: {
-  what: string;
+  label: string;
   error: string;
   refreshing: boolean;
   retry(): Promise<unknown>;
@@ -418,9 +419,9 @@ function LoadError({
 
   return (
     <Notice>
-      Could not load {what}. {error}{' '}
+      {label} {error}{' '}
       <Button variant="ghost" disabled={refreshing} onClick={() => void retry()}>
-        {refreshing ? 'Retrying…' : t('common:tryAgain')}
+        {refreshing ? t('common:retrying') : t('common:tryAgain')}
       </Button>
     </Notice>
   );
@@ -484,7 +485,7 @@ export function Scheduled({
       )}
       {schedules.error && (
         <LoadError
-          what="schedules"
+          label={t('settings:tasks.loadSchedulesFailed')}
           error={schedules.error}
           refreshing={schedules.refreshing}
           retry={schedules.refresh}
@@ -492,7 +493,7 @@ export function Scheduled({
       )}
       {tasks.error && (
         <LoadError
-          what="tasks"
+          label={t('settings:tasks.loadTasksFailed')}
           error={tasks.error}
           refreshing={tasks.refreshing}
           retry={tasks.refresh}
@@ -525,7 +526,7 @@ export function Scheduled({
               <NewPlan onAsk={onAsk} />
             </section>
           ) : (
-            <p className="muted">No upcoming schedules.</p>
+            <p className="muted">{t('settings:tasks.noUpcoming')}</p>
           )}
           {inactive.length > 0 && (
             <details className="schedule-inactive" ref={inactiveGroup} open={showInactiveByDefault}>

@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import type { FastifyReply } from 'fastify';
 import { IntlMessageFormat } from 'intl-messageformat';
 import { JSDOM } from 'jsdom';
 import pg from 'pg';
@@ -217,6 +218,32 @@ test('dynamic keys and shared text helpers resolve in every locale', async () =>
       senderLine(['linear'], t),
       `${t('senderApps.emailFromLead')} Linear. ${t('senderApps.offerClose', { count: 1 })}`,
     );
+  }
+});
+
+test('localized replies interpolate French and Hebrew messages', async () => {
+  const { localizedReply, serverTexts, setOwnerLanguage } = await import('../src/server/texts.ts');
+  for (const code of ['fr', 'he'] as const) {
+    const bodies: Array<{ error: string; messageKey: string }> = [];
+    const reply = {
+      code() {
+        return reply;
+      },
+      send(body: { error: string; messageKey: string }) {
+        bodies.push(body);
+        return reply;
+      },
+    } as unknown as FastifyReply;
+    setOwnerLanguage(code);
+    try {
+      localizedReply(reply, 'common:chat.spendingLimit', 400, {}, { limit: 100 });
+    } finally {
+      setOwnerLanguage(null);
+    }
+    assert.equal(bodies.length, 1);
+    assert.equal(bodies[0].messageKey, 'common:chat.spendingLimit');
+    assert.equal(bodies[0].error, serverTexts(code)('chat.spendingLimit', { limit: 100 }));
+    assert.notEqual(bodies[0].error, messages(code, 'common').get('common.chat.spendingLimit'));
   }
 });
 

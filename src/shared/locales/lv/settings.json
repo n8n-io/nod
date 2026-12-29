@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopija šeit nav pieejama. Atlasiet ID, lai to kopētu.",
     "local": "Noņemot lokālos datus, šis ID tiek izdzēsts, tāpēc vispirms nokopējiet to.",
     "remote": "Lai noņemtu darbvirsmas lietotņu notikumus, iekļaujiet arī savu Desktop Analytics ID (izvēlņu joslā nod → Kopēt Desktop Analytics ID).",
-    "id": "Analytics ID"
+    "id": "Analytics ID",
+    "copyId": "Kopēt ID",
+    "copyUnavailableWithId": "Kopija šeit nav pieejama. Jūsu ID ir {id}",
+    "copyFailedWithId": "Nevarēja nokopēt jūsu ID: {reason} Jūsu ID ir {id}",
+    "afterDays": "Pēc {count, plural, one {# dienas} other {# dienām}}",
+    "deleteOlderTitle": "Dzēst vecākas rīku izvades?",
+    "deleteOlderBody": "Nod sāks neatgriezeniski dzēst saglabātas rīku izvades, kas vecākas par {count, plural, one {# dienu} other {# dienām}}, tostarp esošās. Tas saglabās tās, kurām saruna joprojām nepieciešama. To nevar atsaukt.",
+    "deleteOutputs": "Dzēst izvades"
   },
   "localFiles": {
     "access": "Piekļuve lokālajiem failiem",
@@ -185,7 +192,9 @@
     "waitToFinish": "Pagaidiet, līdz pašreizējā maiņa pabeidzas.",
     "reviewTitle": "Saglabāt jūsu izmaiņas?",
     "removeAllHint": "Dzēš datus šajā datorā un sāk iestatīšanu no jauna.",
-    "shareUsage": "Dalīties ar lietošanas datiem"
+    "shareUsage": "Dalīties ar lietošanas datiem",
+    "serverVersion": "Servera versija",
+    "version": "Versija"
   },
   "models": {
     "readsImages": "Nolasa attēlus",
@@ -522,7 +531,8 @@
     "repliesWindow": "Atbildes ir pieejamas 24 stundas pēc ziņojuma saņemšanas. Aizkavēti proaktīvi ziņojumi netiek atbalstīti.",
     "chatFromTelegram": "Tērzēšana no Telegram",
     "cloudFirstDescription": "Izveidojiet savienojumu ar dažiem maziem soļiem. Nod pārbauda jūsu akreditācijas datus pirms saglabāšanas.",
-    "start": "Sākt"
+    "start": "Sākt",
+    "policyConsent": "Esmu pārbaudījis, ka mana lietošana ir atļauta saskaņā ar <0>pašreizējiem WhatsApp noteikumiem</0>."
   },
   "artifacts": {
     "typeSlides": "Prezentācijas",

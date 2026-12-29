@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopiering är inte tillgänglig här. Välj ID för att kopiera det.",
     "local": "Om du tar bort lokal data raderas detta ID, så kopiera det först.",
     "remote": "Inkludera även ditt Desktop Analytics ID (från Nod → Kopiera Desktop Analytics ID i menyraden) för att ta bort skrivbordsapphändelser.",
-    "id": "Analytics ID"
+    "id": "Analytics ID",
+    "copyId": "Kopiera ID",
+    "copyUnavailableWithId": "Kopiering är inte tillgänglig här. Ditt ID är {id}",
+    "copyFailedWithId": "Det gick inte att kopiera ditt ID: {reason} Ditt ID är {id}",
+    "afterDays": "Efter {count, plural, one {# dag} other {# dagar}}",
+    "deleteOlderTitle": "Ta bort äldre verktygsutgångar?",
+    "deleteOlderBody": "Nod kommer att börja med att permanent ta bort sparade verktygsutgångar som är äldre än {count, plural, one {# dag} other {# dagar}}, inklusive befintliga. Nod behåller de som fortfarande behövs i ett samtal. Detta kan inte ångras.",
+    "deleteOutputs": "Ta bort utgångar"
   },
   "localFiles": {
     "access": "Åtkomst till lokala filer",
@@ -185,7 +192,9 @@
     "waitToFinish": "Vänta tills den pågående ändringen är klar.",
     "reviewTitle": "Vill du spara dina ändringar?",
     "removeAllHint": "Raderar data på den här datorn och startar om inställningen.",
-    "shareUsage": "Dela användningsdata"
+    "shareUsage": "Dela användningsdata",
+    "serverVersion": "Serverversion",
+    "version": "Version"
   },
   "models": {
     "readsImages": "Läser bilder",
@@ -522,7 +531,8 @@
     "repliesWindow": "Svar är tillgängliga i 24 timmar efter ditt meddelande. Fördröjda proaktiva meddelanden stöds inte.",
     "chatFromTelegram": "Chatt från Telegram",
     "cloudFirstDescription": "Anslut i några få steg. Nod kontrollerar dina autentiseringsuppgifter innan den sparar.",
-    "start": "Start"
+    "start": "Start",
+    "policyConsent": "Jag har kontrollerat att min användning är tillåten enligt <0>de aktuella WhatsApp-villkoren</0>."
   },
   "artifacts": {
     "typeSlides": "Presentationer",

@@ -158,7 +158,7 @@ function PassCard({
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
               <CheckIcon size="sm" aria-hidden="true" />
-              Sent to {bot.name}
+              {t('common:presentation.sentTo', { name: bot.name })}
             </a>
           </div>
         ) : onPass ? (
@@ -173,7 +173,9 @@ function PassCard({
               <Suspense fallback={null}>
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
-              {sending ? 'Sending…' : `Send to ${bot.name}`}
+              {sending
+                ? t('common:presentation.sending')
+                : t('common:presentation.sendTo', { name: bot.name })}
             </button>
           </div>
         ) : null
@@ -189,7 +191,7 @@ function PassCard({
             <>
               {' '}
               <Button type="button" variant="ghost" onClick={openBot}>
-                Open {bot.name}
+                {t('common:presentation.openBot', { name: bot.name })}
               </Button>
             </>
           )}
@@ -256,7 +258,7 @@ export function MessagePresentation({
         variant="ghost"
         square
         className="presentation-expand"
-        aria-label={`Open ${visual.title}`}
+        aria-label={t('common:presentation.openVisualAria', { title: visual.title })}
         title={t('common:presentation.openVisual')}
         onClick={(event) => {
           drawer.open(`presentation:${messageId}`, {
@@ -303,11 +305,13 @@ export function MessagePresentation({
       {visual.type !== 'flights' && (visual.asOf || visual.sources.length > 0) && (
         <details className="presentation-sources">
           <summary>
-            {visual.sources.length ? 'Sources' : t('common:presentation.dataDetails')}
+            {visual.sources.length
+              ? t('common:presentation.sources')
+              : t('common:presentation.dataDetails')}
             <CaretDownIcon size="sm" aria-hidden="true" />
           </summary>
           <div>
-            {visual.asOf && <p>As of {visual.asOf}</p>}
+            {visual.asOf && <p>{t('common:presentation.asOf', { date: visual.asOf })}</p>}
             {visual.sources.length > 0 && (
               <ul>
                 {visual.sources.map((source, index) => (
@@ -347,7 +351,7 @@ function PresentedImage({ visual }: { visual: Visual<'image'> }) {
     <button
       type="button"
       className="presentation-image-button"
-      aria-label={`Open image: ${visual.alt}`}
+      aria-label={t('common:presentation.openImage', { alt: visual.alt })}
       onClick={(event) => {
         drawer.open(visual.artifactId, {
           element: event.currentTarget,

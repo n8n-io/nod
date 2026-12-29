@@ -111,7 +111,14 @@
     "copyUnavailable": "העתק אינו זמין כאן. בחר את המזהה כדי להעתיק אותו.",
     "local": "הסרת נתונים מקומיים מוחקת את המזהה הזה, אז תחילה העתק אותו.",
     "remote": "כלול גם את מזהה Desktop Analytics שלך (מ-Nod ← העתק את Desktop Analytics ID בשורת התפריטים) כדי להסיר אירועים של אפליקציית שולחן העבודה.",
-    "id": "מזהה Analytics"
+    "id": "מזהה Analytics",
+    "copyId": "העתק מזהה",
+    "copyUnavailableWithId": "העתקה אינה זמינה כאן. המזהה שלך הוא {id}.",
+    "copyFailedWithId": "לא ניתן היה להעתיק את המזהה שלך: {reason} המזהה שלך הוא {id}.",
+    "afterDays": "לאחר {count, plural, one {# יום} other {# ימים}}",
+    "deleteOlderTitle": "למחוק פלטי כלי ישנים יותר?",
+    "deleteOlderBody": "Nod יתחיל למחוק לצמיתות פלטי כלי שמורים ישנים מ־{count, plural, one {# יום} other {# ימים}}, כולל אלה שכבר קיימים. הוא ישמור כל פלט שעדיין נדרש לצ׳אט. לא ניתן לבטל פעולה זו.",
+    "deleteOutputs": "מחק פלטים"
   },
   "localFiles": {
     "access": "גישה לקבצים במחשב",
@@ -185,7 +192,9 @@
     "waitToFinish": "יש לחכות שהשינוי הנוכחי יסתיים.",
     "reviewTitle": "לשמור את השינויים?",
     "removeAllHint": "מחיקת הנתונים במחשב הזה והתחלת ההגדרה מחדש.",
-    "shareUsage": "שיתוף נתוני שימוש"
+    "shareUsage": "שיתוף נתוני שימוש",
+    "serverVersion": "גרסת השרת",
+    "version": "גרסה"
   },
   "models": {
     "readsImages": "קורא תמונות",
@@ -522,7 +531,8 @@
     "repliesWindow": "תשובות זמינות 24 שעות אחרי ההודעה שלכם. הודעות יזומות עם עיכוב אינן נתמכות.",
     "chatFromTelegram": "צ'אט מ-Telegram",
     "cloudFirstDescription": "חברו בכמה שלבים קטנים. Nod בודק את האישורים לפני שמירה.",
-    "start": "הַתחָלָה"
+    "start": "הַתחָלָה",
+    "policyConsent": "בדקתי שהשימוש שלי מורשה לפי <0>תנאי WhatsApp הנוכחיים</0>."
   },
   "artifacts": {
     "typeSlides": "מצגות",

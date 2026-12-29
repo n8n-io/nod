@@ -111,7 +111,14 @@
     "copyUnavailable": "La copia no está disponible aquí. Seleccione el ID para copiarlo.",
     "local": "Al eliminar los datos locales se borra este ID, así que cópielo primero.",
     "remote": "También incluya su ID de Desktop Analytics (desde Nod → Copiar ID de Desktop Analytics en la barra de menú) para eliminar eventos de la aplicación de escritorio.",
-    "id": "ID de análisis"
+    "id": "ID de análisis",
+    "copyId": "Copiar ID",
+    "copyUnavailableWithId": "La copia no está disponible aquí. Su ID es {id}",
+    "copyFailedWithId": "No se pudo copiar su ID: {reason} Su ID es {id}",
+    "afterDays": "Después de {count, plural, one {# día} other {# días}}",
+    "deleteOlderTitle": "¿Eliminar salidas de herramientas más antiguas?",
+    "deleteOlderBody": "Nod empezará a eliminar permanentemente las salidas de herramientas guardadas con una antigüedad superior a {count, plural, one {# día} other {# días}}, incluidas las existentes. Conservará las que una conversación todavía necesite. Esta acción no se puede deshacer.",
+    "deleteOutputs": "Eliminar salidas"
   },
   "localFiles": {
     "access": "Acceso a archivos locales",
@@ -185,7 +192,9 @@
     "waitToFinish": "Espera a que termine el cambio actual.",
     "reviewTitle": "¿Guardar tus cambios?",
     "removeAllHint": "Borra los datos de este ordenador y vuelve a empezar la configuración.",
-    "shareUsage": "Compartir datos de uso"
+    "shareUsage": "Compartir datos de uso",
+    "serverVersion": "Versión del servidor",
+    "version": "Versión"
   },
   "models": {
     "readsImages": "Lee imágenes",
@@ -522,7 +531,8 @@
     "repliesWindow": "Las respuestas están disponibles durante 24 horas después de tu mensaje. No se admiten mensajes proactivos retrasados.",
     "chatFromTelegram": "Chatear desde Telegram",
     "cloudFirstDescription": "Conéctate en unos pocos pasos. Nod comprueba tus credenciales antes de guardarlas.",
-    "start": "Comenzar"
+    "start": "Comenzar",
+    "policyConsent": "He comprobado que mi uso está permitido en <0>las condiciones actuales de WhatsApp</0>."
   },
   "artifacts": {
     "typeSlides": "Presentaciones",

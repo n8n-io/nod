@@ -844,7 +844,7 @@ function SessionStatement({
   return (
     <>
       <p className="usage-filter">
-        One task or run.{' '}
+        {t('common:usage.oneTaskOrRun')}{' '}
         <button type="button" className="text-link" onClick={onClear}>
           {t('common:usage.showAll')}
         </button>

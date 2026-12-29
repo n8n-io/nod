@@ -46,7 +46,7 @@ import { isSettingsPage, settingsSections } from '../lib/settings-sections';
 import '../components/account-region.css';
 import '../components/account-settings.css';
 import './usage.css';
-import { useTranslation } from 'react-i18next';
+import { IcuTrans, useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
 
 const Usage = lazy(() => import('./usage').then((m) => ({ default: m.Usage })));
@@ -295,7 +295,11 @@ export function AccountSettings({
                     account={account}
                     native={native}
                     desktop={desktop}
-                    versionLabel={remoteDesktop ? 'Server version' : 'Version'}
+                    versionLabel={
+                      remoteDesktop
+                        ? t('settings:dialog.serverVersion')
+                        : t('settings:dialog.version')
+                    }
                     onReplayOnboarding={
                       onReplayOnboarding && (() => requestExit(onReplayOnboarding))
                     }
@@ -442,7 +446,7 @@ export function AccountSettings({
                   <section className="account-region">
                     <SettingRow
                       label={t('settings:dialog.shareUsage')}
-                      description="Help improve Nod by sharing how you use the app, your onboarding answers, and your email if you gave it. Chat messages and screen recordings are excluded."
+                      description={t('settings:dialog.shareUsageHint')}
                     >
                       <Switch
                         checked={account.usageData}
@@ -487,12 +491,20 @@ export function AccountSettings({
                         }
                         description={
                           <>
-                            To request deletion of your usage data or conversation traces, send this
-                            ID, and your email if you shared it, to{' '}
-                            <a href="mailto:privacy@n8n.io">privacy@n8n.io</a>.{' '}
+                            <IcuTrans
+                              i18nKey="settings:analytics.include"
+                              t={t}
+                              defaultTranslation={t('settings:analytics.include')}
+                              content={[
+                                {
+                                  type: 'a',
+                                  props: { href: 'mailto:privacy@n8n.io' },
+                                },
+                              ]}
+                            />{' '}
                             {remoteDesktop
                               ? t('settings:analytics.remote')
-                              : 'Copy your ID before clearing local data. Clearing it also removes your ID.'}
+                              : t('settings:analytics.local')}
                           </>
                         }
                       >
@@ -503,7 +515,9 @@ export function AccountSettings({
                             const id = account.analyticsId!;
                             const copy = navigator.clipboard?.writeText(id);
                             if (!copy) {
-                              setPrivacyError(`Copy is not available here. Your ID is ${id}`);
+                              setPrivacyError(
+                                t('settings:analytics.copyUnavailableWithId', { id }),
+                              );
                               return;
                             }
                             void copy.then(
@@ -513,7 +527,10 @@ export function AccountSettings({
                               (cause) => {
                                 if (active.current)
                                   setPrivacyError(
-                                    `Could not copy your ID: ${errorMessage(cause)} Your ID is ${id}`,
+                                    t('settings:analytics.copyFailedWithId', {
+                                      reason: errorMessage(cause),
+                                      id,
+                                    }),
                                   );
                               },
                             );
@@ -524,7 +541,9 @@ export function AccountSettings({
                           ) : (
                             <CopyIcon size="sm" aria-hidden="true" />
                           )}
-                          {analyticsIdCopied ? 'Copied' : 'Copy ID'}
+                          {analyticsIdCopied
+                            ? t('settings:memory.copied')
+                            : t('settings:analytics.copyId')}
                         </Button>
                       </SettingRow>
                     </section>
@@ -585,8 +604,7 @@ export function AccountSettings({
                         setReview(true);
                       }}
                     >
-                      {footerChanges.length} unsaved{' '}
-                      {footerChanges.length === 1 ? 'change' : 'changes'}
+                      {t('settings:dialog.unsavedCount', { count: footerChanges.length })}
                     </Button>
                   )}
                 </div>
@@ -596,7 +614,7 @@ export function AccountSettings({
                       {t('settings:dialog.discard')}
                     </Button>
                     <Button disabled={busy} onClick={() => void saveAll(false)}>
-                      {saving ? 'Saving…' : t('settings:dialog.saveChanges')}
+                      {saving ? t('settings:dialog.saving') : t('settings:dialog.saveChanges')}
                     </Button>
                   </div>
                 )}
@@ -650,7 +668,7 @@ export function AccountSettings({
                 </Button>
                 <Button disabled={busy} onClick={() => void saveAll(leaving)}>
                   {saving
-                    ? 'Saving…'
+                    ? t('settings:dialog.saving')
                     : leaving
                       ? t('settings:dialog.saveAndContinue')
                       : t('settings:dialog.saveChanges')}

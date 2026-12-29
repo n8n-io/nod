@@ -60,7 +60,7 @@ export function ResetChat({ onReset }: { onReset(): Promise<unknown> }) {
             {t('common:cancel')}
           </Button>
           <Button variant="destructive" disabled={busy} onClick={() => void reset()}>
-            {busy ? 'Resetting…' : t('common:chat.resetTooltip')}
+            {busy ? t('common:chat.resetting') : t('common:chat.resetTooltip')}
           </Button>
         </DialogActions>
       </DialogContent>

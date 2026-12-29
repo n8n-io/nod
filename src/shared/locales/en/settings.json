@@ -111,7 +111,14 @@
     "copyUnavailable": "Copy is not available here. Select the ID to copy it.",
     "local": "Removing local data erases this ID, so copy it first.",
     "remote": "Also include your Desktop Analytics ID (from Nod → Copy Desktop Analytics ID in the menu bar) to remove desktop app events.",
-    "id": "Analytics ID"
+    "id": "Analytics ID",
+    "copyId": "Copy ID",
+    "copyUnavailableWithId": "Copy is not available here. Your ID is {id}",
+    "copyFailedWithId": "Could not copy your ID: {reason} Your ID is {id}",
+    "afterDays": "After {count, plural, one {# day} other {# days}}",
+    "deleteOlderTitle": "Delete older tool outputs?",
+    "deleteOlderBody": "Nod will start permanently deleting saved tool outputs older than {count, plural, one {# day} other {# days}}, including existing ones. It keeps any that a chat still needs. This can’t be undone.",
+    "deleteOutputs": "Delete outputs"
   },
   "localFiles": {
     "access": "Local file access",
@@ -185,7 +192,9 @@
     "waitToFinish": "Wait for the current change to finish.",
     "reviewTitle": "Save your changes?",
     "removeAllHint": "Erase the data on this computer, including your Analytics ID, and start setup again.",
-    "shareUsage": "Share usage data"
+    "shareUsage": "Share usage data",
+    "serverVersion": "Server version",
+    "version": "Version"
   },
   "models": {
     "readsImages": "Reads images",
@@ -522,7 +531,8 @@
     "repliesWindow": "Replies are available for 24 hours after your message. Delayed proactive messages are not supported.",
     "chatFromTelegram": "Chat from Telegram",
     "cloudFirstDescription": "Connect in a few small steps. Nod checks your credentials before saving.",
-    "start": "Start"
+    "start": "Start",
+    "policyConsent": "I have checked that my use is allowed under the <0>current WhatsApp terms</0>."
   },
   "artifacts": {
     "typeSlides": "Slides",

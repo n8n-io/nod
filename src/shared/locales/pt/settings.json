@@ -111,7 +111,14 @@
     "copyUnavailable": "A função de cópia não está disponível aqui. Selecione o ID para copiá-lo.",
     "local": "A remoção de dados locais apaga esse ID, portanto, copie-o primeiro.",
     "remote": "Inclua também seu ID do Desktop Analytics (em Nod → Copiar ID do Desktop Analytics na barra de menu) para remover eventos do aplicativo de desktop.",
-    "id": "ID do Google Analytics"
+    "id": "ID do Google Analytics",
+    "copyId": "Copiar ID",
+    "copyUnavailableWithId": "A função de cópia não está disponível aqui. O seu ID é {id}",
+    "copyFailedWithId": "Não foi possível copiar o seu ID: {reason} O seu ID é {id}",
+    "afterDays": "Após {count, plural, one {# dia} other {# dias}}",
+    "deleteOlderTitle": "Eliminar as saídas de ferramentas mais antigas?",
+    "deleteOlderBody": "O Nod vai começar a eliminar permanentemente as saídas de ferramentas guardadas com uma antiguidade superior a {count, plural, one {# dia} other {# dias}}, incluindo as existentes. O Nod mantém aquellas de que um chat ainda precisa. Esta ação não pode ser anulada.",
+    "deleteOutputs": "Eliminar saídas"
   },
   "localFiles": {
     "access": "Acesso a ficheiros locais",
@@ -185,7 +192,9 @@
     "waitToFinish": "Espere que a alteração atual termine.",
     "reviewTitle": "Guardar as suas alterações?",
     "removeAllHint": "Apaga os dados neste computador e reinicia a configuração.",
-    "shareUsage": "Partilhar dados de utilização"
+    "shareUsage": "Partilhar dados de utilização",
+    "serverVersion": "Versão do servidor",
+    "version": "Versão"
   },
   "models": {
     "readsImages": "Lê imagens",
@@ -522,7 +531,8 @@
     "repliesWindow": "As respostas estão disponíveis durante 24 horas após a sua mensagem. Não são suportadas mensagens proactivas com atraso.",
     "chatFromTelegram": "Conversa a partir do Telegram",
     "cloudFirstDescription": "Configure em poucos passos simples. O Nod verifica as suas credenciais antes de guardar.",
-    "start": "Começar"
+    "start": "Começar",
+    "policyConsent": "Verifiquei que a minha utilização é permitida ao abrigo dos <0>termos atuais do WhatsApp</0>."
   },
   "artifacts": {
     "typeSlides": "Apresentações",

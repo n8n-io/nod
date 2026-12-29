@@ -71,11 +71,15 @@ export function ConnectApps({
                 ) : (
                   <Button
                     variant="secondary"
-                    aria-label={`${mine && signIn.error ? 'Try again' : 'Connect'} ${name(slug)}`}
+                    aria-label={t('common:presentation.connectAria', {
+                      action:
+                        mine && signIn.error ? t('common:tryAgain') : t('settings:apps.connect'),
+                      name: name(slug),
+                    })}
                     disabled={Boolean(signIn.pending)}
                     onClick={() => start(slug)}
                   >
-                    {mine && signIn.error ? i18n.t('common:tryAgain') : 'Connect'}
+                    {mine && signIn.error ? i18n.t('common:tryAgain') : t('settings:apps.connect')}
                   </Button>
                 )
               }
@@ -100,7 +104,7 @@ export function ConnectApps({
       )}
       {unavailable && (
         <Notice kind="info">
-          Open Apps to see the available connections.{' '}
+          {t('common:presentation.openAppsHint')}{' '}
           <Button variant="ghost" onClick={() => navigate('/apps')}>
             {t('common:presentation.openApps')}
           </Button>

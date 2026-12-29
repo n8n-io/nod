@@ -1247,7 +1247,20 @@ function AttachmentEditor({
                 <canvas
                   ref={canvas}
                   role="img"
-                  aria-label={`Image annotation area. ${panMode || spaceHeld ? 'Drag image to pan. Arrow keys scroll the image.' : tool === 'move' ? 'Drag a mark to move it, or drag empty space to pan. Use arrow keys to move the selected mark.' : tool === 'pen' ? 'Draw with pen.' : tool === 'highlight' ? 'Draw to highlight.' : tool === 'redact' ? 'Drag to cover private details.' : 'Click or press Enter to add a comment. Drag notes to move them.'}`}
+                  aria-label={t('common:feedbackEditor.canvasAria', {
+                    state:
+                      panMode || spaceHeld
+                        ? t('common:feedbackEditor.canvasPan')
+                        : tool === 'move'
+                          ? t('common:feedbackEditor.canvasMove')
+                          : tool === 'pen'
+                            ? t('common:feedbackEditor.canvasPen')
+                            : tool === 'highlight'
+                              ? t('common:feedbackEditor.canvasHighlight')
+                              : tool === 'redact'
+                                ? t('common:feedbackEditor.canvasCover')
+                                : t('common:feedbackEditor.canvasComment'),
+                  })}
                   tabIndex={
                     (panMode || tool === 'comment' || tool === 'move') && !locked && !draft ? 0 : -1
                   }
@@ -1404,7 +1417,7 @@ function AttachmentEditor({
                         type="button"
                         className="feedback-image-note"
                         key={index}
-                        aria-label={`Edit comment: ${mark.text}`}
+                        aria-label={t('common:feedbackEditor.editCommentAria', { text: mark.text })}
                         disabled={locked || !!draft || panMode}
                         style={{
                           left: (fitted.areaWidth - fitted.width) / 2 + note.x * scale,
@@ -1594,7 +1607,9 @@ function AttachmentEditor({
                         disabled={locked || !draft.mark.text.trim() || !draftLayout?.fits}
                         onClick={saveComment}
                       >
-                        {draft.index === undefined ? 'Add' : 'Update'}
+                        {draft.index === undefined
+                          ? t('common:feedbackEditor.add')
+                          : t('common:feedbackEditor.update')}
                       </Button>
                     </div>
                   </div>
@@ -1666,7 +1681,7 @@ function AttachmentEditor({
               disabled={locked || !!draft || !!movePreview || panning || !dirty}
               onClick={() => void save()}
             >
-              {saving ? 'Saving…' : t('common:feedbackEditor.saveChanges')}
+              {saving ? t('common:feedbackEditor.saving') : t('common:feedbackEditor.saveChanges')}
             </Button>
           </footer>
           <AlertDialog open={!!discard} onOpenChange={(open) => !open && setDiscard(undefined)}>
@@ -1722,7 +1737,7 @@ function Thumbnail({ file, onOpen }: { file: File; onOpen(): void }) {
       type="button"
       className="feedback-thumbnail"
       onClick={onOpen}
-      aria-label={`Preview and annotate ${file.name}`}
+      aria-label={t('common:feedbackEditor.previewAria', { name: file.name })}
     >
       {url && <img src={url} alt="" draggable={false} />}
       <span className="feedback-thumbnail-edit">
@@ -1771,6 +1786,7 @@ export function FeedbackAttachments({
   onRemove(index: number): void;
   onReplace(index: number, attachment: FeedbackAttachment): boolean;
 }) {
+  const { t } = useTranslation('common');
   const [selected, setSelected] = useState<string | null>(null);
   const selectedIndex = files.findIndex((attachment) => attachment.id === selected);
   const attachment = files[selectedIndex];
@@ -1792,7 +1808,7 @@ export function FeedbackAttachments({
               size="sm"
               className="feedback-thumbnail-remove"
               disabled={disabled}
-              aria-label={`Remove ${file.name}`}
+              aria-label={t('common:feedbackEditor.removeAria', { name: file.name })}
               onClick={() => onRemove(index)}
             >
               <XIcon size="sm" aria-hidden="true" />

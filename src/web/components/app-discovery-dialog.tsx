@@ -106,7 +106,7 @@ export function AppDiscoveryDialog({
     if (complete.current) return;
     complete.current = true;
     report.current?.();
-    connected.current(discovery?.name ?? pending.current?.name ?? 'App');
+    connected.current(discovery?.name ?? pending.current?.name ?? t('settings:apps.appFallback'));
   };
 
   function show(value: DiscoverySignIn | undefined) {
@@ -485,7 +485,9 @@ export function AppDiscoveryDialog({
           </span>
           <div>
             <DialogTitle ref={title} tabIndex={-1}>
-              Connect {discovery?.name ?? 'app'}
+              {t('settings:apps.connectNamed', {
+                name: discovery?.name ?? t('settings:apps.appFallback'),
+              })}
             </DialogTitle>
             <DialogDescription>
               {oauth
@@ -527,15 +529,21 @@ export function AppDiscoveryDialog({
                         : path.source.url}
                   </span>
                 )}
-                {path.scope && <span>Requested access: {path.scope}</span>}
+                {path.scope && (
+                  <span>{t('settings:apps.requestedAccess', { scope: path.scope })}</span>
+                )}
                 {path.kind === 'http' && path.testPath && (
                   <p>
-                    Read check: {path.testMethod ?? 'GET'} {readCheckUrl(path) ?? 'unavailable'}
+                    {t('settings:apps.readCheck', {
+                      check: `${path.testMethod ?? 'GET'} ${readCheckUrl(path) ?? t('settings:apps.checkUnavailable')}`,
+                    })}
                   </p>
                 )}
                 {path.testArgv && (
                   <p>
-                    Read check: {path.command} {path.testArgv.join(' ')}
+                    {t('settings:apps.readCheck', {
+                      check: `${path.command} ${path.testArgv.join(' ')}`,
+                    })}
                   </p>
                 )}
                 {path.source?.sha256 && <p>SHA-256: {path.source.sha256}</p>}
@@ -569,7 +577,7 @@ export function AppDiscoveryDialog({
           (discovery.needsAddress && discovery.oauthStatus !== 'pending' ? (
             <form onSubmit={(event) => void connect(event)} autoComplete="off">
               <Field
-                label={`Your ${discovery.name} address`}
+                label={t('settings:apps.yourAddress', { name: discovery.name })}
                 hint={
                   discovery.localAddress
                     ? desktopRuntimeAvailable()
@@ -611,7 +619,9 @@ export function AppDiscoveryDialog({
               </details>
               <DialogActions>
                 <Button type="submit" disabled={saving}>
-                  {saving ? 'Connecting…' : `Connect ${discovery.name}`}
+                  {saving
+                    ? t('settings:apps.connecting')
+                    : t('settings:apps.connectNamed', { name: discovery.name })}
                 </Button>
               </DialogActions>
             </form>
@@ -620,7 +630,9 @@ export function AppDiscoveryDialog({
               {registration}
               <DialogActions>
                 <Button type="submit" disabled={saving}>
-                  {saving ? t('settings:apps.openingSignIn') : `Continue to ${discovery.name}`}
+                  {saving
+                    ? t('settings:apps.openingSignIn')
+                    : t('settings:apps.continueToName', { name: discovery.name })}
                 </Button>
               </DialogActions>
             </form>
@@ -670,8 +682,8 @@ export function AppDiscoveryDialog({
                   {saving
                     ? paths.length > 0 &&
                       paths.every((path) => path.kind === 'cli' && !path.testArgv)
-                      ? 'Saving…'
-                      : 'Checking…'
+                      ? t('common:saving')
+                      : t('settings:apps.checkingConnection')
                     : t('settings:apps.connectAccount')}
                 </Button>
               </DialogActions>

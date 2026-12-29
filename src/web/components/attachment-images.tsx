@@ -94,12 +94,16 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
   const onlyImages = images.every((image) =>
     previewableImage(image.mimeType ?? 'image/png', image.name),
   );
-  const itemLabel = onlyImages ? 'image' : 'attachment';
   return (
     <div
       ref={gallery}
       className={`attachment-image-gallery${images.length === 1 ? ' is-single' : ''}${images.length >= 3 ? ' is-grid' : ''}`}
-      aria-label={`${images.length} ${itemLabel}${images.length === 1 ? '' : 's'}`}
+      aria-label={t(
+        onlyImages
+          ? 'common:attachmentImages.imageCount'
+          : 'common:attachmentImages.attachmentCount',
+        { count: images.length },
+      )}
     >
       {visible.map((image, index) => (
         <div key={image.id} className="attachment-image-item">
@@ -119,7 +123,7 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                   type="button"
                   variant="ghost"
                   square
-                  aria-label={`Open ${image.name} in gallery`}
+                  aria-label={t('common:attachmentImages.openInGallery', { name: image.name })}
                   title={t('common:attachmentImages.gallery')}
                   onClick={(event) =>
                     drawer.open(image.id, {
@@ -142,7 +146,9 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                     })
                   }
                 >
-                  +{images.length - visible.length} more
+                  {t('common:attachmentImages.more', {
+                    count: images.length - visible.length,
+                  })}
                 </button>
               )}
             </div>
@@ -155,7 +161,12 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                 type="button"
                 className={`attachment-image-tile is-${attachmentKind(image.mimeType ?? 'image/png', image.name)}${image.source === 'sticker' ? ' is-sticker' : ''}`}
                 key={image.id}
-                aria-label={`View ${itemLabel} ${index + 1} of ${images.length}`}
+                aria-label={t(
+                  onlyImages
+                    ? 'common:attachmentImages.viewImage'
+                    : 'common:attachmentImages.viewAttachment',
+                  { current: index + 1, total: images.length },
+                )}
                 aria-current={drawer.selectedId === image.id || undefined}
                 onClick={(event) =>
                   drawer.open(image.id, {

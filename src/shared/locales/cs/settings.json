@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopie zde není k dispozici. Vyberte ID, které chcete zkopírovat.",
     "local": "Odstraněním místních dat se toto ID vymaže, proto jej nejprve zkopírujte.",
     "remote": "Chcete-li odstranit události desktopové aplikace, přidejte také své ID Desktop Analytics (z Nod → Kopírovat ID Desktop Analytics na liště nabídek).",
-    "id": "ID služby Analytics"
+    "id": "ID služby Analytics",
+    "copyId": "Kopírovat ID",
+    "copyUnavailableWithId": "Kopírování zde není k dispozici. Vaše ID je {id}",
+    "copyFailedWithId": "Nepodařilo se zkopírovat vaše ID: {reason} Vaše ID je {id}",
+    "afterDays": "Po {count, plural, one {# dni} other {# dnech}}",
+    "deleteOlderTitle": "Smazat starší výstupy nástrojů?",
+    "deleteOlderBody": "Nod začne trvale mazat uložené výstupy nástrojů starší než {count, plural, one {# den} other {# dní}}, včetně již existujících. Ponechá ty, které chat stále potřebuje. Tuto akci nelze vrátit zpět.",
+    "deleteOutputs": "Smazat výstupy"
   },
   "localFiles": {
     "access": "Přístup k lokálním souborům",
@@ -185,7 +192,9 @@
     "waitToFinish": "Počkejte, až aktuální změna dokončí.",
     "reviewTitle": "Uložit vaše změny?",
     "removeAllHint": "Smaže data v tomto počítači a znovu spustí nastavení.",
-    "shareUsage": "Sdílet údaje o využívání"
+    "shareUsage": "Sdílet údaje o využívání",
+    "serverVersion": "Verze serveru",
+    "version": "Verze"
   },
   "models": {
     "readsImages": "Čte obrázky",
@@ -522,7 +531,8 @@
     "repliesWindow": "Odpovědi jsou k dispozici 24 hodin po vaší zprávě. Zpožděné proaktivní zprávy nejsou podporovány.",
     "chatFromTelegram": "Chatovat z Telegramu",
     "cloudFirstDescription": "Propojte se v několika malých krocích. Nod před uložením zkontroluje vaše přihlašovací údaje.",
-    "start": "Spustit"
+    "start": "Spustit",
+    "policyConsent": "Ověřil jsem, že moje použití je povoleno podle <0>aktuálních podmínek WhatsApp</0>."
   },
   "artifacts": {
     "typeSlides": "Prezentace",

@@ -111,7 +111,14 @@
     "copyUnavailable": "Koopia pole siin saadaval. Kopeerimiseks valige ID.",
     "local": "Kohalike andmete eemaldamine kustutab selle ID, seega kopeerige see esmalt.",
     "remote": "Töölauarakenduse sündmuste eemaldamiseks lisage ka oma Desktop Analytics ID (menüüribal valikust Nod → Kopeeri Desktop Analytics ID).",
-    "id": "Analyticsi ID"
+    "id": "Analyticsi ID",
+    "copyId": "Kopeeri ID",
+    "copyUnavailableWithId": "Kopeerimine pole siin saadaval. Teie ID on {id}",
+    "copyFailedWithId": "Teie ID kopeerimine ebaõnnestus: {reason} Teie ID on {id}",
+    "afterDays": "Pärast {count, plural, one {# päev} other {# päeva}}",
+    "deleteOlderTitle": "Kustutada vanemad tööriista väljundid?",
+    "deleteOlderBody": "Nod hakkab jäädavalt kustutama salvestatud tööriista väljundeid, mis on vanemad kui {count, plural, one {# päev} other {# päeva}}, sealhulgas juba olemasolevaid. Nod säilitab need, mida mõni vestlus veel vajab. Seda ei saa tagasi võtta.",
+    "deleteOutputs": "Kustuta väljundid"
   },
   "localFiles": {
     "access": "Ligipääs kohalikele failidele",
@@ -185,7 +192,9 @@
     "waitToFinish": "Oota, kuni praegune muudatus on lõpetatud.",
     "reviewTitle": "Salvestada sinu muudatused?",
     "removeAllHint": "Kustutab andmed sellelt arvutilt ja alustab seadistust uuesti.",
-    "shareUsage": "Jaga kasutusandmeid"
+    "shareUsage": "Jaga kasutusandmeid",
+    "serverVersion": "Serveri versioon",
+    "version": "Versioon"
   },
   "models": {
     "readsImages": "Loeb pilte",
@@ -522,7 +531,8 @@
     "repliesWindow": "Vastused on kättesaadavad 24 tundi pärast sinu sõnumit. Hilinenud proaktiivseid sõnumeid ei toetata.",
     "chatFromTelegram": "Vestlus Telegramist",
     "cloudFirstDescription": "Ühenda mõne väikese sammuga. Nod kontrollib sinu mandaate enne salvestamist.",
-    "start": "Alusta"
+    "start": "Alusta",
+    "policyConsent": "Olen kontrollinud, et minu kasutus on lubatud <0>praeguste WhatsApp tingimuste alusel</0>."
   },
   "artifacts": {
     "typeSlides": "Esitlused",

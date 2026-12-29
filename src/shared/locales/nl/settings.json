@@ -111,7 +111,14 @@
     "copyUnavailable": "Kopie is hier niet beschikbaar. Selecteer de ID om deze te kopiëren.",
     "local": "Als u lokale gegevens verwijdert, wordt deze ID gewist, dus kopieer deze eerst.",
     "remote": "Voeg ook uw Desktop Analytics-ID toe (van Nod → Kopieer Desktop Analytics-ID in de menubalk) om desktop-app-gebeurtenissen te verwijderen.",
-    "id": "Analytics-ID"
+    "id": "Analytics-ID",
+    "copyId": "ID kopiëren",
+    "copyUnavailableWithId": "Kopiëren is hier niet beschikbaar. Uw ID is {id}",
+    "copyFailedWithId": "Kan uw ID niet kopiëren: {reason} Uw ID is {id}",
+    "afterDays": "Na {count, plural, one {# dag} other {# dagen}}",
+    "deleteOlderTitle": "Oudere gereedschapsuitvoer verwijderen?",
+    "deleteOlderBody": "Nod begint opgeslagen gereedschapsuitvoer die ouder is dan {count, plural, one {# dag} other {# dagen}} permanent te verwijderen, inclusief bestaande. Nod behoudt de items die een chat nog nodig heeft. Dit kan niet ongedaan worden gemaakt.",
+    "deleteOutputs": "Uitvoer verwijderen"
   },
   "localFiles": {
     "access": "Toegang tot lokale bestanden",
@@ -185,7 +192,9 @@
     "waitToFinish": "Wacht tot de huidige wijziging is voltooid.",
     "reviewTitle": "Wijzigingen opslaan?",
     "removeAllHint": "Wis de gegevens op deze computer en start de installatie opnieuw.",
-    "shareUsage": "Gebruiksgegevens delen"
+    "shareUsage": "Gebruiksgegevens delen",
+    "serverVersion": "Serverversie",
+    "version": "Versie"
   },
   "models": {
     "readsImages": "Leest afbeeldingen",
@@ -522,7 +531,8 @@
     "repliesWindow": "Antwoorden zijn 24 uur na je bericht beschikbaar. Vertraagde proactieve berichten worden niet ondersteund.",
     "chatFromTelegram": "Chat vanuit Telegram",
     "cloudFirstDescription": "Koppel in een paar kleine stappen. Nod controleert je inloggegevens voordat ze worden opgeslagen.",
-    "start": "Begin"
+    "start": "Begin",
+    "policyConsent": "Ik heb gecontroleerd dat mijn gebruik is toegestaan volgens de <0>huidige voorwaarden van WhatsApp</0>."
   },
   "artifacts": {
     "typeSlides": "Presentaties",

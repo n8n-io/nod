@@ -1157,11 +1157,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               const uploading = item.state === 'uploading' || item.state === 'queued';
               const status =
                 item.state === 'checking'
-                  ? 'Checking…'
+                  ? t('common:composer.checking')
                   : item.state === 'uploading'
-                    ? 'Uploading…'
+                    ? t('common:composer.uploading')
                     : item.state === 'queued'
-                      ? 'Waiting…'
+                      ? t('common:composer.waiting')
                       : item.state === 'failed'
                         ? item.artifact
                           ? i18n.t('common:composer.checkFailed')
@@ -1174,12 +1174,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                   className={`composer-file${item.state === 'failed' ? ' is-failed' : ''}`}
                   key={item.id}
                 >
-                  <Tooltip content={`${item.name} · ${item.size.toLocaleString()} bytes`}>
+                  <Tooltip
+                    content={t('common:composer.attachmentSize', {
+                      name: item.name,
+                      size: item.size.toLocaleString(),
+                    })}
+                  >
                     <button
                       type="button"
                       className="composer-file-open"
                       disabled={!preview}
-                      aria-label={preview ? `Open ${item.name}` : item.name}
+                      aria-label={preview ? t('common:openPage', { name: item.name }) : item.name}
                       aria-current={drawer.selectedId === item.id || undefined}
                       aria-describedby={`attachment-status-${item.id}`}
                       onClick={(event) =>
@@ -1210,18 +1215,23 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                         type="button"
                         className="composer-file-retry"
                         onClick={() => retryAttachment(item)}
-                        aria-label={`Retry ${item.artifact ? 'checking' : 'uploading'} ${item.name}`}
+                        aria-label={t(
+                          item.artifact
+                            ? 'common:composer.retryCheckingFile'
+                            : 'common:composer.retryUploadingFile',
+                          { name: item.name },
+                        )}
                       >
                         {i18n.t('common:composer.retry')}
                       </button>
                     </Tooltip>
                   )}
-                  <Tooltip content={`Remove ${item.name}`}>
+                  <Tooltip content={t('common:composer.removeFile', { name: item.name })}>
                     <button
                       type="button"
                       className="composer-file-remove"
                       onClick={() => removeAttachment(item)}
-                      aria-label={`Remove ${item.name}`}
+                      aria-label={t('common:composer.removeFile', { name: item.name })}
                     >
                       <XIcon size="sm" />
                     </button>
@@ -1230,7 +1240,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                     <Progress.Root
                       render={<span />}
                       className={`composer-file-progress${item.state === 'queued' ? ' is-queued' : ''}`}
-                      aria-label={`${item.state === 'queued' ? 'Waiting to upload' : 'Uploading'} ${item.name}`}
+                      aria-label={t(
+                        item.state === 'queued'
+                          ? 'common:composer.waitingToUploadFile'
+                          : 'common:composer.uploadingFile',
+                        { name: item.name },
+                      )}
                       value={null}
                     >
                       <span className="composer-file-progress-bar" />
@@ -1250,7 +1265,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         <EditorFormatting editor={editor} underlineShortcut={false} />
         <span className="sr-only" id="composer-keyboard-hint">
           {touch
-            ? `Return for a new line or list item. Use the send button${mac ? ', or Command plus Return,' : ''} to send.`
+            ? t('common:composer.sendHintTouch', {
+                command: mac ? t('common:composer.sendHintTouchMac') : '',
+              })
             : t('common:composer.sendHint')}
         </span>
         <div className="composer-tools">

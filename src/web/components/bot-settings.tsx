@@ -74,7 +74,7 @@ export function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
     setError('');
     try {
       await changeBot(bot.id, change);
-      toast(`Saved ${trimmed}`);
+      toast(t('settings:botPanel.saved', { name: trimmed }));
       setOpen(false);
       onClose();
     } catch (cause) {
@@ -112,9 +112,7 @@ export function EditBotDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
       }}
     >
       <DialogContent className="new-bot-dialog" aria-describedby={undefined}>
-        <DialogTitle>
-          {t('common:edit')} {bot.name}
-        </DialogTitle>
+        <DialogTitle>{t('settings:botPanel.editName', { name: bot.name })}</DialogTitle>
         <form
           autoComplete="off"
           onSubmit={(event) => {
@@ -507,12 +505,11 @@ function InstructionsRow({ bot }: { bot: Bot }) {
   const text = bot.instructions.trim();
   const words = text ? text.split(/\s+/u).length : 0;
   const lines = text ? text.split(/\n+/u).length : 0;
-  const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
   const summary = !words
-    ? 'None'
+    ? t('settings:botPanel.none')
     : lines > 1
-      ? `${count(lines, 'line')} · ${count(words, 'word')}`
-      : count(words, 'word');
+      ? t('settings:botPanel.linesWords', { lines, words })
+      : t('settings:botPanel.words', { count: words });
   return (
     <>
       <button
@@ -554,8 +551,7 @@ function InstructionsDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
       <DialogContent className="instructions-dialog">
         <DialogTitle>{t('settings:botPanel.instructions')}</DialogTitle>
         <DialogDescription>
-          Tell {bot.name} what to always or never do. Instructions shape its answers but never
-          approve an action.
+          {t('settings:botPanel.instructionsDescription', { name: bot.name })}
         </DialogDescription>
         <form
           onSubmit={(event) => {
@@ -568,7 +564,7 @@ function InstructionsDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
             rows={10}
             autoFocus
             aria-label={t('settings:botPanel.instructions')}
-            placeholder="For example, keep answers short and always reply in English"
+            placeholder={t('settings:botPanel.instructionsPlaceholder')}
             maxLength={botInstructionsLimit}
             disabled={busy}
             onChange={(event) => {
@@ -597,11 +593,12 @@ function InstructionsDialog({ bot, onClose }: { bot: Bot; onClose(): void }) {
 }
 
 function RemoveBotLink({ bot }: { bot: Bot }) {
+  const { t } = useTranslation('common');
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button type="button" variant="ghost" className="panel-remove" onClick={() => setOpen(true)}>
-        Remove {bot.name}
+        {t('settings:botPanel.remove', { name: bot.name })}
       </Button>
       {open && <RemoveBotDialog bot={bot} onClose={() => setOpen(false)} />}
     </>
@@ -656,7 +653,7 @@ export function BotPanelContent({
       </div>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList
-          label={bot ? `${bot.name} panel` : 'Nod panel'}
+          label={t('settings:botPanel.panelAria', { name: bot?.name ?? 'Nod' })}
           className="panel-tabs"
           items={[
             { value: 'work', label: t('settings:tasks.heading') },

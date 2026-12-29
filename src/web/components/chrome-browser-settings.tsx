@@ -123,11 +123,11 @@ export function ChromeBrowserSettings({
       ? `Connected to your ${data.profileName} profile.`
       : 'Connected.'
     : data.bridgeError
-      ? `Nod couldn’t reach Chrome: ${data.bridgeError}`
+      ? t('settings:chromeBrowser.bridgeError', { error: data.bridgeError })
       : !data.chromeInstalled
-        ? 'Google Chrome wasn’t found on this computer.'
+        ? t('settings:chromeBrowser.notDetected')
         : connecting === 'waiting'
-          ? 'Waiting for the extension to connect.'
+          ? t('settings:chromeBrowser.waiting')
           : 'Add Nod to Chrome once. After that it connects by itself.';
 
   return (
@@ -148,7 +148,11 @@ export function ChromeBrowserSettings({
         <>
           {data.activeTab && (
             <div className="computer-use-active">
-              <span>Nod is working on {data.activeTab.host || data.activeTab.url}</span>
+              <span>
+                {t('settings:chromeBrowser.activeTab', {
+                  site: data.activeTab.host || data.activeTab.url,
+                })}
+              </span>
               <Button
                 variant="secondary"
                 disabled={busy}
@@ -180,7 +184,7 @@ export function ChromeBrowserSettings({
                 {connecting === 'install'
                   ? 'Open folder again'
                   : connecting
-                    ? 'Connecting...'
+                    ? t('settings:chromeBrowser.connecting')
                     : t('settings:chromeBrowser.connectChrome')}
               </Button>
             )}
@@ -263,7 +267,7 @@ export function ChromeWebsites({ chrome }: { chrome: ReturnType<typeof useChrome
               value={host}
               disabled={busy}
               placeholder="example.com"
-              aria-label="Website to allow"
+              aria-label={t('settings:chromeBrowser.domainAria')}
               onChange={(event) => setHost(event.target.value)}
             />
             <Button type="submit" variant="secondary" disabled={busy || !host.trim()}>
@@ -275,7 +279,7 @@ export function ChromeWebsites({ chrome }: { chrome: ReturnType<typeof useChrome
               <Button
                 variant="ghost"
                 square
-                aria-label={`Remove Chrome access for ${allowed}`}
+                aria-label={t('settings:chromeBrowser.removeAccess', { host: allowed })}
                 disabled={busy}
                 onClick={() =>
                   void save(() =>

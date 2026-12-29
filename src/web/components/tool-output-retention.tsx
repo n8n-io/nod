@@ -26,9 +26,9 @@ export function ToolOutputRetention({
   const { t } = useTranslation('common');
   const choices: readonly SelectOption<`${ToolOutputRetentionDays}`>[] = [
     { value: '0', label: t('settings:analytics.never') },
-    { value: '7', label: 'After 7 days' },
-    { value: '30', label: 'After 30 days' },
-    { value: '90', label: 'After 90 days' },
+    { value: '7', label: t('settings:analytics.afterDays', { count: 7 }) },
+    { value: '30', label: t('settings:analytics.afterDays', { count: 30 }) },
+    { value: '90', label: t('settings:analytics.afterDays', { count: 90 }) },
   ];
   const [next, setNext] = useState(days);
   const [confirming, setConfirming] = useState(false);
@@ -65,14 +65,14 @@ export function ToolOutputRetention({
   return (
     <section className="account-region">
       <SettingRow
-        label="Automatically delete tool outputs"
-        description="Choose how long to keep saved tool outputs. This won't affect your conversations or memory."
+        label={t('settings:analytics.savedToolOutputs')}
+        description={t('settings:analytics.savedToolOutputsDescription')}
       >
         <Select
           options={choices}
           value={`${days}`}
           disabled={disabled || busy}
-          aria-label="Automatically delete tool outputs"
+          aria-label={t('settings:analytics.savedToolOutputs')}
           onValueChange={(value) => choose(Number(value) as ToolOutputRetentionDays)}
         />
       </SettingRow>
@@ -84,10 +84,9 @@ export function ToolOutputRetention({
         }}
       >
         <DialogContent>
-          <DialogTitle>Delete older tool outputs?</DialogTitle>
+          <DialogTitle>{t('settings:analytics.deleteOlderTitle')}</DialogTitle>
           <DialogDescription>
-            Nod will start permanently deleting saved tool outputs older than {next} days, including
-            existing ones. It keeps any that a chat still needs. This can’t be undone.
+            {t('settings:analytics.deleteOlderBody', { count: next })}
           </DialogDescription>
           {error && <Notice>{error}</Notice>}
           <DialogActions>
@@ -95,7 +94,7 @@ export function ToolOutputRetention({
               {t('common:cancel')}
             </Button>
             <Button variant="destructive" disabled={busy} onClick={() => void save(next)}>
-              {busy ? 'Saving…' : 'Delete outputs'}
+              {busy ? t('settings:dialog.saving') : t('settings:analytics.deleteOutputs')}
             </Button>
           </DialogActions>
         </DialogContent>

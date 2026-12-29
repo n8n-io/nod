@@ -67,10 +67,11 @@ function plain(event: MouseEvent) {
 }
 
 function botLine(bot: Bot) {
-  if (bot.status === 'needs_you' && bot.question) return `Needs you: ${bot.question}`;
+  if (bot.status === 'needs_you' && bot.question)
+    return i18n.t('nav:needsYouDetail', { question: bot.question });
   const last = bot.lastMessage;
   if (!last) return bot.job || i18n.t('nav:noMessages');
-  return last.from === 'owner' ? `You: ${last.text}` : last.text;
+  return last.from === 'owner' ? i18n.t('nav:youPreview', { text: last.text }) : last.text;
 }
 
 export function newBot(source: BotOpenSource) {
@@ -357,14 +358,18 @@ export function BotNav({
                           )}
                         </ContextMenu.Trigger>
                       </Tooltip>
-                      <ActionMenuPopup label={`${bot.name} options`} align="start" sideOffset={0}>
+                      <ActionMenuPopup
+                        label={t('nav:optionsFor', { name: bot.name })}
+                        align="start"
+                        sideOffset={0}
+                      >
                         <ActionMenuItem onClick={() => setEditing(bot)}>
                           <PencilSimpleIcon size="nav" aria-hidden="true" />
-                          Edit nod
+                          {t('settings:botPanel.editName', { name: 'Nod' })}
                         </ActionMenuItem>
                         <ActionMenuItem destructive onClick={() => setRemoving(bot)}>
                           <TrashIcon size="nav" aria-hidden="true" />
-                          Remove {bot.name}
+                          {t('settings:botPanel.remove', { name: bot.name })}
                         </ActionMenuItem>
                       </ActionMenuPopup>
                     </ContextMenu.Root>
@@ -453,12 +458,12 @@ export function ChatTop({
               {panel.needs > 0 ? (
                 <>
                   <span className="chat-pill-dot" aria-hidden="true" />
-                  {panel.needs === 1 ? t('nav:needsYou') : `${panel.needs} need you`}
+                  {t('nav:needsYouCount', { count: panel.needs })}
                 </>
               ) : (
                 <>
                   <CircleNotchIcon size="xs" className="spin" aria-hidden="true" />
-                  {panel.running} running
+                  {t('nav:runningCount', { count: panel.running })}
                 </>
               )}
             </span>
@@ -724,7 +729,7 @@ function BotPanel({
     <aside
       id="bot-panel"
       className={`bot-panel${closing ? ' bot-panel-closing' : ''}`}
-      aria-label={bot ? `${bot.name} settings` : 'Nod settings'}
+      aria-label={t('nav:settingsFor', { name: bot?.name ?? 'Nod' })}
       inert={closing}
       onTransitionEnd={(event) => {
         if (closing && event.target === event.currentTarget && event.propertyName === 'opacity')
