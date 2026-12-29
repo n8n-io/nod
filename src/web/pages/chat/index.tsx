@@ -96,6 +96,9 @@ const TaskChip = lazy(() =>
   import('../../components/task-stack').then((m) => ({ default: m.TaskChip })),
 );
 
+const firstMessages = 30;
+const nextMessages = 20;
+
 type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true; from?: string };
 type UnreadVisit = {
   ownerId: string;
@@ -1243,6 +1246,34 @@ export function Chat({
         ]
       : collapseScreenshotMessages(persistedDisplayMessages);
   }, [persistedDisplayMessages, unreadBoundary]);
+  const [shownMessages, setShownMessages] = useState(firstMessages);
+  const firstShown = useMemo(() => {
+    const first = Math.max(0, visiblePersistedMessages.length - shownMessages);
+    if (!first || focusTarget) return 0;
+    const unread = visiblePersistedMessages.findIndex((message) => message.id === unreadBoundary);
+    return unread < 0 ? first : Math.min(first, unread);
+  }, [visiblePersistedMessages, shownMessages, focusTarget, unreadBoundary]);
+  const hasShownMessages = visiblePersistedMessages.length > 0;
+  useEffect(() => {
+    if (!hasShownMessages) return;
+    if (!firstShown) {
+      setShownMessages(Infinity);
+      return;
+    }
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() =>
+        flushSync(() => {
+          anchorHistory();
+          setShownMessages(visiblePersistedMessages.length - firstShown + nextMessages);
+        }),
+      );
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [firstShown, hasShownMessages]);
   const visibleMessages = useMemo(
     () =>
       streamingMessages.length
@@ -1344,7 +1375,7 @@ export function Chat({
       });
     scrollSize.current = { content: element.scrollHeight, viewport: element.clientHeight };
     updateAway();
-  }, [historyPage]);
+  }, [historyPage, shownMessages]);
   const wasForeground = useRef(foreground);
   const readHeld = useRef<UnreadVisit | null>(null);
   const lineAnchor = useRef<ReturnType<typeof scrollPosition> | null>(null);
@@ -2145,7 +2176,7 @@ export function Chat({
       composer.current?.focus();
     });
   }, [requestedMessage, state.configuration.llmReady, welcoming]);
-  function anchorHistoryPage(update: SetStateAction<typeof historyPage>) {
+  function anchorHistory() {
     const element = scroll.current;
     historyAnchor.current = element
       ? {
@@ -2155,6 +2186,9 @@ export function Chat({
           following: stickToBottom.current,
         }
       : null;
+  }
+  function anchorHistoryPage(update: SetStateAction<typeof historyPage>) {
+    anchorHistory();
     setHistoryPage(update);
   }
   function cancelHistory() {
@@ -2489,6 +2523,7 @@ export function Chat({
       returning.current ||
       historyError ||
       !hasEarlier ||
+      firstShown > 0 ||
       !element ||
       element.scrollTop > 160
     )
@@ -2600,6 +2635,7 @@ export function Chat({
     historyError,
     hasEarlier,
     unreadPending,
+    firstShown,
   ]);
   const updateAwayRef = useRef(updateAway);
   updateAwayRef.current = updateAway;
@@ -2789,6 +2825,7 @@ export function Chat({
   const persistedMessageElements = useMemo(
     () =>
       visiblePersistedMessages.map((message, index) => {
+        if (index < firstShown) return null;
         const started = message.role === 'assistant' ? tasksByMessage.get(message.id) : undefined;
         const work = started ? undefined : message.role === 'assistant' ? message.work : undefined;
         const workItem = work
@@ -2986,6 +3023,7 @@ export function Chat({
       }),
     [
       visiblePersistedMessages,
+      firstShown,
       allMessages,
       persistedIds,
       cardChoices,
@@ -3187,7 +3225,7 @@ export function Chat({
               className="messages"
               role="log"
               aria-label="Conversation"
-              aria-live="polite"
+              aria-live={firstShown ? 'off' : 'polite'}
               aria-relevant="additions"
             >
               {[
