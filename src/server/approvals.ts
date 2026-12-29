@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { toUSVString } from 'node:util';
 import type { PoolClient } from 'pg';
 import { pool } from './db.ts';
 import { ownerId } from './config.ts';
@@ -17,6 +16,7 @@ import {
 import { appConfirmation } from '../ports/agent.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { localTimestamp } from '../shared/date-locale.ts';
+import { jsonbJson, jsonbText } from './jsonb.ts';
 import { lockKey, locksTable } from './locks.ts';
 import { withdrawnSql } from './turn-chain.ts';
 import { afterCommit, transaction } from './transaction.ts';
@@ -133,13 +133,6 @@ type TurnRow = {
   background: boolean;
   channel: string;
 };
-
-const jsonbText = (text: string) => toUSVString(text).replaceAll('\0', '\uFFFD');
-
-const jsonbJson = (value: unknown) =>
-  JSON.stringify(value ?? null).replace(/\\(?:\\|u(?:0000|d[89a-f][0-9a-f]{2}))/g, (escape) =>
-    escape === '\\\\' ? escape : '\uFFFD',
-  );
 
 const notRun = (error: unknown) =>
   Boolean(error && typeof error === 'object' && (error as { notRun?: unknown }).notRun === true);

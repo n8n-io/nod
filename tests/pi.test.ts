@@ -2950,7 +2950,7 @@ test('bash output larger than Pi limits stays in the sandbox and never creates h
 });
 
 test('bash on a full workspace disk names the reason, keeps the exit code and still runs commands', async (t) => {
-  const { prefix, root, workspace } = await hostSandbox(t);
+  const { root, workspace } = await hostSandbox(t);
   const outputs = join(root, 'workspace/.nod/outputs');
   await mkdir(outputs, { recursive: true });
   const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;

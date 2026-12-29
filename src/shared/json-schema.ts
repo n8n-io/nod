@@ -404,14 +404,14 @@ function schemaRefs(root: object) {
     const resource = typeof schema.$id === 'string' ? node : next.resource;
     if (typeof schema.$ref === 'string') {
       const ref = schema.$ref;
-      try {
-        const target =
+      const target = scoped<unknown>(
+        () =>
           ref === '#' || ref.startsWith('#/')
             ? pointer(resource, ref)
-            : Resolve.Ref(stack, { $ref: ref }).schema;
-        if (target && typeof target === 'object' && !Array.isArray(target))
-          targets.set(node, target);
-      } catch {}
+            : Resolve.Ref(stack, { $ref: ref }).schema,
+        undefined,
+      );
+      if (target && typeof target === 'object' && !Array.isArray(target)) targets.set(node, target);
     }
     for (const [key, item] of Object.entries(schema)) {
       if ((maps.has(key) || key === 'patternProperties') && item && typeof item === 'object')

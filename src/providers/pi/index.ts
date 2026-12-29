@@ -40,7 +40,7 @@ import {
 import { createPiModelRuntime } from './models.ts';
 import { createTurnFallback, modelKey } from './fallback.ts';
 import { largeResultSize, modelContext, toolResultView } from './context.ts';
-import { createContextOutput, toolOutputReference } from './context-output.ts';
+import { createContextOutput, fitsContext, toolOutputReference } from './context-output.ts';
 import { audioContext, audioEntries, audioMessage, readsNativeAudio } from './audio.ts';
 import { modelFailure, modelRequestError, piModelTrace, recordPiModelCall } from './traces.ts';
 import type { ModelTraces } from '../../ports/traces.ts';
@@ -811,26 +811,16 @@ export function createPiAgent(options: {
               part.type === 'text' ? { ...part, text: compactToolText(part.text) } : part,
             );
         const result = { ...raw, content };
-        const text = result.content
-          .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-          .join('\n');
         const room = contextUsed
           ? Math.max(0, model.contextWindow - budget.margin - contextUsed)
           : Infinity;
         const previewCharacters = Math.floor(budget.toolOutput.previewCharacters / toolCallCount);
         if (
-          (result.content.every((part) => part.type === 'text') &&
-            text.length <= previewCharacters) ||
-          (Buffer.byteLength(text) <= budget.toolOutput.maxBytes / toolCallCount &&
-            estimateTokens({
-              role: 'toolResult',
-              toolCallId: '',
-              toolName: name,
-              content: result.content,
-              isError: result.isError ?? false,
-              timestamp: 0,
-            }) <=
-              Math.min(budget.toolOutput.maxTokens, room) / toolCallCount)
+          fitsContext(name, result, {
+            characters: previewCharacters,
+            bytes: budget.toolOutput.maxBytes / toolCallCount,
+            tokens: Math.min(budget.toolOutput.maxTokens, room) / toolCallCount,
+          })
         )
           return result;
         const saved = await output.save(

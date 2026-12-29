@@ -31,6 +31,28 @@ export function toolOutputReference(
   );
 }
 
+export function fitsContext(
+  name: string,
+  result: { content: Array<TextContent | ImageContent>; isError?: boolean },
+  limits: { characters: number; bytes: number; tokens: number },
+) {
+  const text = result.content
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join('\n');
+  return (
+    (result.content.every((part) => part.type === 'text') && text.length <= limits.characters) ||
+    (Buffer.byteLength(text) <= limits.bytes &&
+      estimateTokens({
+        role: 'toolResult',
+        toolCallId: '',
+        toolName: name,
+        content: result.content,
+        isError: result.isError ?? false,
+        timestamp: 0,
+      }) <= limits.tokens)
+  );
+}
+
 export function createContextOutput(workspace: WorkspaceSession, ownerHeader?: string) {
   const files = new Map<string, string>();
   const save = async (

@@ -726,6 +726,39 @@ export async function retireWorkspaceBot(options: {
     );
 }
 
+function commandRequest(options: {
+  args: string[];
+  input?: string;
+  environment?: Record<string, string>;
+  cli?: ConnectedCli;
+  timeoutMs?: number;
+  maxBytes?: number;
+}) {
+  const timeoutMs = Math.max(1, options.timeoutMs ?? 30_000);
+  const maxBytes = Math.max(1, options.maxBytes ?? 16 * 1024 * 1024);
+  const request =
+    JSON.stringify({
+      args: options.args,
+      input: options.input ?? '',
+      environment: options.environment ?? {},
+      timeoutMs,
+      maxBytes,
+      ...(options.cli && { cli: options.cli, installTimeoutMs: cliInstallTimeoutMs }),
+    }) + '\n';
+  if (Buffer.byteLength(request) > 1024 * 1024)
+    throw new Error('The workspace command is too large.');
+  return { request, timeoutMs, maxBytes };
+}
+
+function stopMessage(reason: string, timeoutMs: number, maxBytes: number) {
+  if (reason === 'timeout')
+    return `Workspace command ran longer than its ${timeoutMs / 1000}-second limit.`;
+  if (reason === 'install')
+    return `The connected CLI install ran longer than its ${cliInstallTimeoutMs / 1000}-second limit.`;
+  if (reason === 'limit') return `Workspace command output passed its ${byteSize(maxBytes)} limit.`;
+  return 'Workspace command stopped because its connection to Nod closed.';
+}
+
 function runSupervisedCommand(options: {
   args: string[];
   input?: string;
@@ -743,19 +776,7 @@ function runSupervisedCommand(options: {
   const transportGraceMs = options.transportGraceMs ?? (process.platform === 'win32' ? 15_000 : 0);
   if (!Number.isInteger(transportGraceMs) || transportGraceMs < 0 || transportGraceMs > 300_000)
     throw new Error('The workspace transport grace period is invalid.');
-  const timeoutMs = Math.max(1, options.timeoutMs ?? 30_000);
-  const maxBytes = Math.max(1, options.maxBytes ?? 16 * 1024 * 1024);
-  const request =
-    JSON.stringify({
-      args: options.args,
-      input: options.input ?? '',
-      environment: options.environment ?? {},
-      timeoutMs,
-      maxBytes,
-      ...(options.cli && { cli: options.cli, installTimeoutMs: cliInstallTimeoutMs }),
-    }) + '\n';
-  if (Buffer.byteLength(request) > 1024 * 1024)
-    throw new Error('The workspace command is too large.');
+  const { request, timeoutMs, maxBytes } = commandRequest(options);
   return new Promise((resolve, reject) => {
     let child: CommandProcess;
     try {
@@ -932,18 +953,7 @@ function runSupervisedCommand(options: {
       if (options.signal?.aborted || reason === 'cancelled')
         return reject(new WorkspaceCommandError(false, 'Task cancelled.'));
       if (reason)
-        return reject(
-          new WorkspaceCommandError(
-            false,
-            reason === 'timeout'
-              ? `Workspace command ran longer than its ${timeoutMs / 1000}-second limit.`
-              : reason === 'install'
-                ? `The connected CLI install ran longer than its ${cliInstallTimeoutMs / 1000}-second limit.`
-                : reason === 'limit'
-                  ? `Workspace command output passed its ${byteSize(maxBytes)} limit.`
-                  : 'Workspace command stopped because its connection to Nod closed.',
-          ),
-        );
+        return reject(new WorkspaceCommandError(false, stopMessage(reason, timeoutMs, maxBytes)));
       resolve({
         stdout: Buffer.concat(output),
         stderr: Buffer.concat(errors),
