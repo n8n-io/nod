@@ -39,7 +39,7 @@ import { integrationServices } from '../../../shared/integrations';
 import { usePresentations } from '../../hooks/use-presentations';
 import { classifyVerificationReply, securityCodeIn } from '../../../shared/verification-code';
 import { ChatTools } from './chat-tools';
-import { Composer, type ComposerHandle, type ComposerSendResult } from '../../components/composer';
+import { Composer, type ComposerHandle, type ComposerSendResult } from './composer';
 import type { Bot } from '../../lib/bots';
 import { usePanel } from '../../lib/bots';
 import { MessageBubble, type MessageWork } from '../../components/message';
@@ -48,7 +48,7 @@ import { ArtifactWorkspace } from '../../components/artifact-workspace';
 import { PrivateEntryWorkspace } from '../../components/private-entry';
 import { BrandMark } from '../../components/brand';
 import { NodAvatar } from '../../components/bot-avatar';
-import { FeedbackLauncher } from '../../components/feedback-discovery';
+import { FeedbackLauncher } from './feedback-discovery';
 import { Tooltip } from '../../ui/tooltip';
 import { Button, ButtonLink } from '../../ui/button';
 import { Notice } from '../../ui/notice';
@@ -77,13 +77,13 @@ import '../../components/schedule-ideas.css';
 
 const ResetChat = lazy(() => import('./reset-chat').then((m) => ({ default: m.ResetChat })));
 const TraceDrawer = lazy(() =>
-  import('../../components/trace-drawer').then((m) => ({ default: m.TraceDrawer })),
+  import('./trace-drawer').then((m) => ({ default: m.TraceDrawer })),
 );
 const PhoneOfferCard = lazy(() =>
   import('../../components/phone-offer').then((m) => ({ default: m.PhoneOfferCard })),
 );
 const TaskChip = lazy(() =>
-  import('../../components/task-stack').then((m) => ({ default: m.TaskChip })),
+  import('./task-stack').then((m) => ({ default: m.TaskChip })),
 );
 
 type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true; from?: string };

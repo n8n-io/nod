@@ -205,7 +205,7 @@ async function start() {
         chat && (await Promise.race([import('./components/composer/editor'), timeout]));
       if (location.pathname === '/' && sessionStore.initialChat(owner) === state) {
         void import('./workspace').catch(() => {});
-        void import('./pages/chat').catch(() => {});
+        void import('./features/chat').catch(() => {});
         if (chat && loaded && !location.search && !location.hash)
           openChat(chat, loaded.createChatEditor);
       }

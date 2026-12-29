@@ -3,10 +3,10 @@ import type { Artifact, Message, Task, TaskStatus } from '../../shared/contracts
 import { taskHeadline, taskLabels } from '../../shared/task-status';
 import { MessageAttachments } from '../components/attachment-card';
 import { StatusPill, WorkRow } from '../features/bots/bot-work';
-import { Composer, type ComposerHandle } from '../components/composer';
-import { VoiceRecorder } from '../components/composer/voice-recorder';
+import { Composer, type ComposerHandle } from '../features/chat/composer';
+import { VoiceRecorder } from '../features/chat/composer/voice-recorder';
 import { MessageBubble } from '../components/message';
-import { TaskChip } from '../components/task-stack';
+import { TaskChip } from '../features/chat/task-stack';
 import { ChatBots, type Bot } from '../lib/bots';
 import { Button } from '../ui/button';
 import { Cell, Grid, Section } from './parts';

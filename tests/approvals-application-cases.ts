@@ -36,7 +36,7 @@ import { transaction } from '../src/server/transaction.ts';
 import { createChannels } from '../src/server/channels.ts';
 import type { AppState, Task } from '../src/shared/contracts.ts';
 import { modelPricingSignature, type WorkUsageResponse } from '../src/shared/models.ts';
-import { mergeMessages } from '../src/web/pages/chat/chat-messages.ts';
+import { mergeMessages } from '../src/web/features/chat/chat-messages.ts';
 import { ApprovalCard, ApprovalChoiceCard } from '../src/web/components/action-card.tsx';
 
 function syntheticConfirmation(input: Record<string, unknown>) {

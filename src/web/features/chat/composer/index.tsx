@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { EditorContent } from '@tiptap/react';
 import { Progress } from '@base-ui/react/progress';
-import { openingEditor, takeOpening } from './opening';
+import { openingEditor, takeOpening } from '../../../components/composer/opening';
 import type { Editor, JSONContent } from '@tiptap/core';
 import {
   ArrowUpIcon,
@@ -24,36 +24,36 @@ import {
   MicrophoneIcon,
   CircleNotchIcon,
   WarningCircleIcon,
-} from '../../ui/common-icons';
-import type { Artifact, Message } from '../../../shared/contracts';
-import { fileBytes } from '../../../shared/files';
-import { messageTextLimit, messageTooLongError } from '../../../shared/message-limits';
-import { api, errorMessage } from '../../lib/api';
-import { isEditingTarget, shortcutLabel } from '../../lib/navigation';
-import { Tooltip } from '../../ui/tooltip';
-import { captureAnalytics } from '../../lib/analytics';
-import { createChatEditor, subscribeTouchKeyboard, touchKeyboard } from './editor';
-import { composerDisplayMarkdown, composerMarkdown, parseComposerMarkdown } from './markdown';
-import { EditorFormatting } from '../formatting';
-import { Button } from '../../ui/button';
-import { Notice } from '../../ui/notice';
-import type { ImagePreview } from '../attachment-images';
-import { FileGlyph } from '../attachment-glyph';
-import { attachmentKind, fileSize, localPreviewable } from '../../lib/attachment-kind';
-import { readChatDraft, writeChatDraft } from './draft';
-import { artifactFromPreview, reuseFile } from '../attachment-files';
-import { ownedArtifactUrl } from '../../lib/attachment-url';
-import { useArtifactDrawer } from '../artifact-context';
-import { useFocusWhen } from '../../hooks/use-focus-when';
-import { usePageData } from '../../hooks/use-page-data';
-import { useDocumentEvent, useWindowEvent } from '../../hooks/use-window-event';
-import { useVoiceRecorder } from './use-voice-recorder';
+} from '../../../ui/common-icons';
+import type { Artifact, Message } from '../../../../shared/contracts';
+import { fileBytes } from '../../../../shared/files';
+import { messageTextLimit, messageTooLongError } from '../../../../shared/message-limits';
+import { api, errorMessage } from '../../../lib/api';
+import { isEditingTarget, shortcutLabel } from '../../../lib/navigation';
+import { Tooltip } from '../../../ui/tooltip';
+import { captureAnalytics } from '../../../lib/analytics';
+import { createChatEditor, subscribeTouchKeyboard, touchKeyboard } from '../../../components/composer/editor';
+import { composerDisplayMarkdown, composerMarkdown, parseComposerMarkdown } from '../../../components/composer/markdown';
+import { EditorFormatting } from '../../../components/formatting';
+import { Button } from '../../../ui/button';
+import { Notice } from '../../../ui/notice';
+import type { ImagePreview } from '../../../components/attachment-images';
+import { FileGlyph } from '../../../components/attachment-glyph';
+import { attachmentKind, fileSize, localPreviewable } from '../../../lib/attachment-kind';
+import { readChatDraft, writeChatDraft } from '../../../components/composer/draft';
+import { artifactFromPreview, reuseFile } from '../../../components/attachment-files';
+import { ownedArtifactUrl } from '../../../lib/attachment-url';
+import { useArtifactDrawer } from '../../../components/artifact-context';
+import { useFocusWhen } from '../../../hooks/use-focus-when';
+import { usePageData } from '../../../hooks/use-page-data';
+import { useDocumentEvent, useWindowEvent } from '../../../hooks/use-window-event';
+import { useVoiceRecorder } from '../../../components/composer/use-voice-recorder';
 import { MicrophonePicker, VoiceRecorder, VoiceSetup } from './voice-recorder';
-import { MessageQuote } from '../message';
-import '../message/markdown.css';
-import './editor.css';
-import './composer-layout.css';
-import './composer.css';
+import { MessageQuote } from '../../../components/message';
+import '../../../components/message/markdown.css';
+import '../../../components/composer/editor.css';
+import '../../../components/composer/composer-layout.css';
+import '../../../components/composer/composer.css';
 
 declare global {
   interface WindowEventMap {

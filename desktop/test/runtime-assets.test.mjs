@@ -6393,7 +6393,7 @@ test('runtime fingerprints cover the locked packages and every source the images
   }
   for (const path of [
     'src/server/index.ts',
-    'src/web/pages/chat/index.tsx',
+    'src/web/features/chat/index.tsx',
     '.github/workflows/desktop-release.yml',
     'patches/libsignal@6.0.0.patch',
     'desktop/scripts/runtime-inputs.mjs',

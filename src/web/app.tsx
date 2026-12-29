@@ -48,7 +48,7 @@ export const loadWorkspace = () =>
   (workspace ??= Promise.all([
     import('./workspace'),
     location.pathname === '/'
-      ? import('./pages/chat')
+      ? import('./features/chat')
       : botIdOf(location.pathname)
         ? import('./pages/bot-chat')
         : undefined,

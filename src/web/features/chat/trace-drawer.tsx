@@ -1,12 +1,12 @@
-import { trackResize } from '../lib/track-resize';
+import { trackResize } from '../../lib/track-resize';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, errorMessage } from '../lib/api';
-import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
-import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
-import { Button } from '../ui/button';
-import { Loading } from '../ui/loading';
-import { SearchField } from '../ui/search-field';
-import Select from '../ui/select';
+import { api, errorMessage } from '../../lib/api';
+import { readUiPreference, writeUiPreference } from '../../lib/ui-preferences';
+import { Tabs, TabsList, TabsPanel } from '../../ui/tabs';
+import { Button } from '../../ui/button';
+import { Loading } from '../../ui/loading';
+import { SearchField } from '../../ui/search-field';
+import Select from '../../ui/select';
 import {
   CheckIcon,
   CopyIcon,
@@ -14,9 +14,9 @@ import {
   ArrowsInSimpleIcon,
   ArrowsClockwiseIcon,
   XIcon,
-} from '../ui/icons';
+} from '../../ui/icons';
 import './trace-drawer.css';
-import './artifact-drawer.css';
+import '../../components/artifact-drawer.css';
 
 type Block = {
   type: string;

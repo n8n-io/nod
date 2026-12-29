@@ -6,7 +6,7 @@ import { Notice } from '../ui/notice';
 import { ChatTop } from '../features/bots/bots';
 import { ChatBot, type Bot } from '../lib/bots';
 import { streamsForChat, type ActiveStream } from '../lib/streams';
-import { Chat } from './chat';
+import { Chat } from '../features/chat';
 
 export function BotChat({
   bot,

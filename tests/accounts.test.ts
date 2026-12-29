@@ -8393,7 +8393,7 @@ test('unread chat boundary crosses the badge cap and keeps equal-time visual rep
     mergeChatReadCursor,
     readChatReadCursor,
     writeChatReadCursor,
-  } = await import('../src/web/pages/chat/chat-unread.ts');
+  } = await import('../src/web/features/chat/chat-unread.ts');
   const messages: import('../src/shared/contracts.ts').Message[] = Array.from(
     { length: 245 },
     (_, index) => ({

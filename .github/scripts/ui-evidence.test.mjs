@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decide } from './ui-evidence.mjs';
 
-const ui = ['src/server/thread.ts', 'src/web/pages/chat/index.tsx'];
+const ui = ['src/server/thread.ts', 'src/web/features/chat/index.tsx'];
 const attachment =
   'https://github.com/user-attachments/assets/0f8fad5b-d9cb-469f-a165-70867728950e';
 
@@ -15,7 +15,7 @@ test('only a pull request that changes UI files needs evidence', () => {
   assert.equal(decide(other, '').state, 'success');
   assert.equal(decide(ui, null).state, 'failure');
   assert.equal(decide(['desktop/ui/setup.tsx'], 'Tidies the setup window.').state, 'failure');
-  assert.deepEqual(decide(ui, '').ui, ['src/web/pages/chat/index.tsx']);
+  assert.deepEqual(decide(ui, '').ui, ['src/web/features/chat/index.tsx']);
 });
 
 test('a screenshot, a video or a stated reason passes, and look-alikes do not', () => {

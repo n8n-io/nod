@@ -128,7 +128,7 @@ function startupAssets(): Plugin {
       await measure('web entry', files, 550_000, 150_000);
       files.add(entryChunk(/[\\/]web[\\/]workspace\.tsx$/));
       await measure('workspace', files, 1_000_000, 275_000);
-      files.add(entryChunk(/[\\/]web[\\/]pages[\\/]chat[\\/]index\.tsx$/));
+      files.add(entryChunk(/[\\/]web[\\/]features[\\/]chat[\\/]index\.tsx$/));
       for (const file of input) files.add(file);
       files.add(entryChunk(/[\\/]clay[\\/]surface\.js$/));
       for (const key of Object.keys(bundle))

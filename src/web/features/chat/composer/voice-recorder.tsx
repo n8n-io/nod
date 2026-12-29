@@ -1,11 +1,11 @@
-import { Tooltip } from '../../ui/tooltip';
+import { Tooltip } from '../../../ui/tooltip';
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ContextMenu } from '@base-ui/react/context-menu';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { Meter } from '@base-ui/react/meter';
-import { useFocusWhen } from '../../hooks/use-focus-when';
-import type { useVoiceRecorder } from './use-voice-recorder';
+import { useFocusWhen } from '../../../hooks/use-focus-when';
+import type { useVoiceRecorder } from '../../../components/composer/use-voice-recorder';
 import {
   CircleNotchIcon,
   MicrophoneIcon,
@@ -13,10 +13,10 @@ import {
   PlayIcon,
   TrashIcon,
   XIcon,
-} from '../../ui/common-icons';
-import { Button } from '../../ui/button';
-import { ActionMenuItem, ActionMenuPopup, ActionMenuRadioItem } from '../../ui/action-menu';
-import '../audio-player.css';
+} from '../../../ui/common-icons';
+import { Button } from '../../../ui/button';
+import { ActionMenuItem, ActionMenuPopup, ActionMenuRadioItem } from '../../../ui/action-menu';
+import '../../../components/audio-player.css';
 import './voice-recorder.css';
 
 export function MicrophonePicker({

@@ -3092,7 +3092,7 @@ check('FA2-native-reuse-once',reused.length===2&&reuseEvents().length===buttonRe
 const invalidStart=reuseEvents().length;
 check('FA2-unowned-rejected',reuseFile({...artifact,url:'https://private.example.test/file'},'drawer')===false&&reused.length===2&&reuseEvents().length===invalidStart);
 delete window.nodDesktop;
-const {ChatTools}=await import('./src/web/pages/chat/chat-tools.tsx');
+const {ChatTools}=await import('./src/web/features/chat/chat-tools.tsx');
 const reuseCommand=()=>[...document.querySelectorAll('[role="option"]')].find(item=>item.textContent.startsWith('Use selected file in message '));
 const {ArtifactDrawerContext}=await import('./src/web/components/artifact-context.tsx');
 await remount(createElement(ArtifactDrawerContext.Provider,{value:{selectedId:artifact.id,open(){},setDrafts(){}}},createElement(ChatTools,{files:[artifact]})));
@@ -3203,7 +3203,7 @@ window.fetch=globalThis.fetch=async(url,options={})=>{
  throw new Error('Unexpected fixture route '+url);
 };
 window.addEventListener('nod:attach-artifact',event=>dispatches.push(event.detail));
-const {Chat}=await import('./src/web/pages/chat/index.tsx');
+const {Chat}=await import('./src/web/features/chat/index.tsx');
 const root=createRoot(document.getElementById('root'));
 const state={threadId:'drop-thread',turns:[],activity:[],tasks:[],verificationRequests:[],configuration:{llmReady:true},messages:[{id:'drop-message',role:'assistant',text:'Synthetic message',turnId:null,createdAt:'2026-10-31T12:00:00Z',attachments:[]}]};
 const keepAlive=setInterval(()=>{},1000);

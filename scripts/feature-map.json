@@ -3,8 +3,7 @@
     "chat": {
       "name": "Chat",
       "where": "Sidebar, Chat (/). A nod's own chat opens from Chats in the sidebar (/bot/<id>)",
-      "current": ["src/web/pages/chat", "src/web/pages/bot-chat.tsx"],
-      "planned": "src/web/features/chat"
+      "current": ["src/web/features/chat", "src/web/pages/bot-chat.tsx"]
     },
     "bots": {
       "name": "Nods",
@@ -82,7 +81,7 @@
       "name": "Send a message and get a reply",
       "feature": "chat",
       "code": [
-        "src/web/pages/chat",
+        "src/web/features/chat",
         "src/web/components/composer",
         "src/web/components/message",
         "src/server/thread.ts",
@@ -107,9 +106,9 @@
       "name": "Stop work in progress",
       "feature": "chat",
       "code": [
-        "src/web/pages/chat/working.tsx",
+        "src/web/features/chat/working.tsx",
         "src/web/components/composer",
-        "src/web/components/task-stack.tsx",
+        "src/web/features/chat/task-stack.tsx",
         "src/server/thread.ts",
         "src/server/turn-records.ts",
         "src/server/turn-cancellation.ts",

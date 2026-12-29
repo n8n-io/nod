@@ -59,7 +59,7 @@ import { memoryObjectStore } from './fixtures/object-store.ts';
 import type { ProductAnalytics } from '../src/ports/analytics.ts';
 import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
-import { suggestedTaskStatus } from '../src/web/pages/chat/chat-messages.ts';
+import { suggestedTaskStatus } from '../src/web/features/chat/chat-messages.ts';
 import { moreIdeasLine } from '../src/shared/sender-apps.ts';
 
 test(

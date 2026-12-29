@@ -7,7 +7,7 @@ import { Payment } from '../../src/web/pages/payment';
 import { pageDataCache } from '../../src/web/lib/page-data-cache';
 import '../../src/web/styles.css';
 import '../../src/web/theme.css';
-import '../../src/web/pages/chat/chat-layout.css';
+import '../../src/web/features/chat/chat-layout.css';
 import '../../src/web/pages/secondary-pages.css';
 import '../../src/web/features/settings/usage.css';
 import '../../src/web/components/private-entry.css';

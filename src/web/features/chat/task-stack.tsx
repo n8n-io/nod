@@ -1,10 +1,10 @@
 import { useContext } from 'react';
-import { ChatBot, ChatBots, focusMessage } from '../lib/bots';
-import { BotAvatar } from './bot-avatar';
-import { ArrowDownIcon } from '../ui/common-icons';
-import { parseClayAvatar } from '../../shared/clay-avatar';
-import type { Task } from '../../shared/contracts';
-import './task-stack.css';
+import { ChatBot, ChatBots, focusMessage } from '../../lib/bots';
+import { BotAvatar } from '../../components/bot-avatar';
+import { ArrowDownIcon } from '../../ui/common-icons';
+import { parseClayAvatar } from '../../../shared/clay-avatar';
+import type { Task } from '../../../shared/contracts';
+import '../../components/task-stack.css';
 
 const started = (task: Task) => task.status === 'queued' || task.status === 'working';
 
