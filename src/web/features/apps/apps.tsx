@@ -25,6 +25,7 @@ import {
   removeConnection,
 } from '../../lib/secondary-pages';
 import { usePageData } from '../../hooks/use-page-data';
+import { useWindowEvent } from '../../hooks/use-window-event';
 import {
   analyticsForCurrentSession,
   appConnectionAnalytics,
@@ -139,11 +140,9 @@ export function Apps({
   const [discoveryId, setDiscoveryId] = useState(() =>
     new URLSearchParams(window.location.search).get('connect'),
   );
-  useEffect(() => {
-    const sync = () => setDiscoveryId(new URLSearchParams(window.location.search).get('connect'));
-    window.addEventListener('popstate', sync);
-    return () => window.removeEventListener('popstate', sync);
-  }, []);
+  useWindowEvent('popstate', () =>
+    setDiscoveryId(new URLSearchParams(window.location.search).get('connect')),
+  );
   const page = useRef<HTMLDivElement>(null);
   const catalogEnd = useRef<HTMLDivElement>(null);
   const appSearch = useRef<HTMLInputElement>(null);
