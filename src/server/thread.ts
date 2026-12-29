@@ -29,17 +29,10 @@ import { createTurnBurst } from './turn-burst.ts';
 import { recordIntent, showIntent } from './turn-intent.ts';
 import { localArtifacts } from './artifacts.ts';
 import type { Artifact, MessageReaction } from '../shared/contracts.ts';
-import type { RuntimeContext } from '../ports/agent.ts';
 import { isMessageReaction, reactionEmoji } from '../shared/emoji.ts';
 import { defaultPreferences } from './preferences.ts';
 import type { ChatConfirmationInput, ChatConfirmationResult } from './approvals.ts';
-import {
-  analyticsModel,
-  snapshotAnalytics,
-  turnAnalyticsSession,
-  turnEvents,
-  type CaptureAnalytics,
-} from './analytics.ts';
+import { snapshotAnalytics, turnAnalyticsSession, type CaptureAnalytics } from './analytics.ts';
 import type { ExecutionEvent } from '../shared/execution.ts';
 import { type ModelSelection, type WorkKind } from '../shared/models.ts';
 import { ownerTaskSources } from './communication.ts';
@@ -62,13 +55,7 @@ import {
   type TurnRef,
   withdraw,
 } from './turn-records.ts';
-import {
-  analyticsWork,
-  loadTurnContext,
-  type ThreadDependencies,
-  type TurnSource,
-  turnStopped,
-} from './turn-context.ts';
+import { loadTurnContext, type ThreadDependencies, type TurnSource } from './turn-context.ts';
 import {
   abortTurns,
   boss,
@@ -81,7 +68,6 @@ import {
   runningTurnFence,
   sendDrain,
   stopSignal,
-  streamedTurns,
   turnLeaseMs,
   turnState,
   turnStreamedReply,
@@ -89,12 +75,12 @@ import {
   withTurnLock,
 } from './turn-state.ts';
 import { createFenced, createTurnTools } from './turn-tools.ts';
-import type { TurnRun } from './turn-run.ts';
 import { createTurnAttachments, createTurnStaging, stagedUploadName } from './turn-attachments.ts';
 import { createTurnPost, reply } from './turn-post.ts';
 import { startTurnWatch } from './turn-watch.ts';
 import { settleTurn } from './turn-settle.ts';
 import { settleTurnFailure } from './turn-failure.ts';
+import { createTurnRun, endTurnRun, scheduledTurn, setUpTurn } from './turn-setup.ts';
 
 export {
   activeThread,
@@ -1282,94 +1268,10 @@ async function drainNext(threadId: string) {
 }
 
 async function executeTurn(turn: any, dependencies: ThreadDependencies) {
-  const startedAt = Date.now();
-  const providerChannel = String(turn.channel).split(':')[0];
-  let routed: Awaited<ReturnType<NonNullable<ThreadDependencies['workModel']>>>;
-  let routeError: unknown;
-  try {
-    routed = await dependencies.workModel?.(turn.id);
-  } catch (error) {
-    routeError = error;
-  }
-  const selectedModel = routed
-    ? { provider: routed.provider, name: routed.name, configured: true }
-    : dependencies.currentModel?.();
-  const model = selectedModel?.configured
-    ? analyticsModel(selectedModel.provider, selectedModel.name)
-    : undefined;
-  const work = dependencies.analytics
-    ? await analyticsWork(turn).catch(() => undefined)
-    : undefined;
-  const scheduleDefault =
-    work?.work_type === 'scheduled'
-      ? await dependencies.scheduleDefault?.(turn.id as string).catch(() => undefined)
-      : undefined;
-  const analyticsProperties = {
-    ...work,
-    ...(dependencies.taskClassification ? { task_taxonomy_version: 1 as const } : {}),
-    source: turn.source as TurnSource,
-    channel: (['web', 'telegram', 'whatsapp'].includes(providerChannel)
-      ? providerChannel
-      : 'other') as 'web' | 'telegram' | 'whatsapp' | 'other',
-    background: Boolean(turn.background),
-    chat: (turn.bot_id ? 'bot' : 'nod') as 'nod' | 'bot',
-    ...model,
-  };
-  if (work)
-    dependencies.analytics?.({
-      event: 'turn_started',
-      properties: { ...analyticsProperties, ...work },
-    });
-  const turnId = turn.id as string;
-  const fenceToken = typeof turn.fence_token === 'number' ? turn.fence_token : undefined;
-  const threadId = turn.thread_id as string;
-  const ref: TurnRef = { threadId, turnId, browserId: turn.session_id, chat: turn.bot_id ?? null };
-  const artifacts = dependencies.artifacts ?? localArtifacts;
-  const controller = new AbortController();
-  const { signal } = controller;
-  running.set(turnId, controller);
-  if (turnState.stopping) controller.abort();
-  const current = async <T>(operation: (client: PoolClient) => Promise<T>) => {
-    if (signal.aborted) throw turnStopped();
-    return withTurnLock({ turnId, signal, fenceToken }, operation);
-  };
-  const ensureCurrent = () => current(async () => {});
-  const run: TurnRun = {
-    ownerMessageIds: [],
-    burst: [],
-    turn,
-    dependencies,
-    ref,
-    turnId,
-    threadId,
-    fenceToken,
-    artifacts,
-    controller,
-    signal,
-    current,
-    ensureCurrent,
-    replies: [],
-    plainReplies: [],
-    published: new Map(),
-    filed: [],
-    shared: [],
-    settledTurn: false,
-    leaseLost: false,
-    timeoutKind: undefined,
-    replyCommitted: false,
-    sourceMessageId: null,
-    taskStarted: false,
-    assignmentResult: undefined,
-    explicitAudio: false,
-    voice: false,
-    ownerMessage: false,
-    outcome: 'failed',
-    waitingReason: undefined,
-    limited: false,
-    failure: 'unknown',
-    modelFailure: { kind: 'unknown' },
-    modelOutput: false,
-  };
+  const setup = await setUpTurn(turn, dependencies);
+  const { providerChannel, routed, routeError, selectedModel } = setup;
+  const run = createTurnRun(turn, dependencies);
+  const { turnId, threadId, ref, signal, current, ensureCurrent } = run;
   const watch = startTurnWatch(run);
   const { touchProgress, holdProgress, timeoutFailure } = watch;
   const intentLine =
@@ -1468,27 +1370,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       mode: (await dependencies.audioReplies?.()) ?? defaultPreferences.speechReply,
       available: Boolean(dependencies.speech.configured),
     };
-    let scheduleCache: RuntimeContext['scheduleCache'];
-    if (turn.source === 'schedule')
-      try {
-        scheduleCache = await dependencies.scheduleCache?.(turnId);
-      } catch (error) {
-        logFailure('schedule_cache_policy_failed', error, { threadId, turnId });
-      }
-    const scheduledRun =
-      turn.source === 'schedule' ||
-      (Boolean(turn.background) &&
-        (work
-          ? work.work_type === 'scheduled'
-          : turn.session_id !== threadId &&
-            Boolean(
-              (
-                await pool.query(
-                  "SELECT 1 FROM turns WHERE id=$1 AND owner_id=$2 AND source='schedule'",
-                  [turn.session_id, ownerId],
-                )
-              ).rowCount,
-            )));
+    const { scheduleCache, scheduledRun } = await scheduledTurn(run, setup.work);
     if (routeError) throw routeError;
     const ran = await dependencies.runTurn({
       threadId,
@@ -1562,61 +1444,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
   } catch (error) {
     await settleTurnFailure(run, error, { post, timeoutFailure, selectedModel });
   } finally {
-    run.settledTurn = true;
-    watch.stop();
-    if (signal.aborted && !turnState.stopping && !run.timeoutKind && !run.leaseLost)
-      await cancellationTransaction((client) =>
-        client.query(
-          "UPDATE turns SET status='cancelled',lease_expires_at=NULL,fence_token=fence_token+1,finished_at=now() WHERE id=$1 AND owner_id=$2 AND status='running'",
-          [turnId, ownerId],
-        ),
-      )
-        .then(({ rowCount }) => {
-          if (rowCount) refresh();
-        })
-        .catch((error: unknown) => logFailure('turn_cancellation_failed', error));
-    if (work)
-      for (const event of turnEvents({
-        ...analyticsProperties,
-        ...work,
-        outcome: run.outcome,
-        result:
-          run.outcome === 'succeeded'
-            ? run.replyCommitted
-              ? 'reply'
-              : run.taskStarted
-                ? 'task_started'
-                : 'no_reply'
-            : run.outcome === 'waiting_user' || run.outcome === 'waiting_credentials'
-              ? 'needs_owner'
-              : run.outcome,
-        duration_ms: Math.max(0, Date.now() - startedAt),
-        queue_duration_ms: Math.max(0, startedAt - new Date(turn.created_at).getTime()),
-        ...(scheduleDefault ? { schedule_default: scheduleDefault } : {}),
-        ...(run.waitingReason ? { waiting_reason: run.waitingReason } : {}),
-        ...(run.outcome === 'failed'
-          ? {
-              failure_reason: run.limited
-                ? ('spending_limit' as const)
-                : run.modelOutput
-                  ? ('model' as const)
-                  : run.failure,
-              ...(run.failure === 'model' || run.modelOutput
-                ? {
-                    failure_class: run.modelFailure.kind,
-                    ...(run.modelFailure.status
-                      ? { provider_status: run.modelFailure.status }
-                      : {}),
-                  }
-                : {}),
-            }
-          : {}),
-      }))
-        dependencies.analytics?.(event);
-    running.delete(turnId);
-    runningFences.delete(turnId);
-    streamedTurns.delete(turnId);
-    dependencies.endTurn?.(turnId);
+    await endTurnRun(run, setup, watch);
   }
 }
 
