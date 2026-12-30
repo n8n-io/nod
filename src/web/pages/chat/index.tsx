@@ -37,7 +37,7 @@ import type {
 import type { SuggestedTask, TaskSuggestions } from '../../../shared/onboarding';
 import type { TrustView } from '../../../shared/trust';
 import { describeModelFailure } from '../../../shared/model-quota';
-import { appPages } from '../../../shared/app-links';
+import { appPageLabel } from '../../../shared/app-links';
 import { choiceAnswerText } from '../../../shared/answer-text';
 import type { QuestionAnswer } from '../../../shared/answer-choices';
 import { integrationMetadata, integrationServices } from '../../../shared/integrations';
@@ -677,7 +677,9 @@ export function Chat({
           : t('common:chat.chooseModelToStart')}
       </h2>
       <ButtonLink variant="secondary" href="/settings/models">
-        {t('common:openPage', { name: appPages['/settings/models'] })}
+        {t('common:openPage', {
+          name: appPageLabel('/settings/models', (key, params) => t(key, params ?? {})),
+        })}
       </ButtonLink>
     </div>
   );
@@ -1318,7 +1320,7 @@ export function Chat({
         message.answerChoices
       )
         continue;
-      const choices = presentations.presentationChoices(message.presentation);
+      const choices = presentations.presentationChoices(message.presentation, t);
       if (choices.length)
         optionTexts.set(
           message.id,
@@ -1338,7 +1340,7 @@ export function Chat({
       )
         chosen.set(message.replyTo.id, message.text);
     return chosen;
-  }, [visiblePersistedMessages, presentations]);
+  }, [visiblePersistedMessages, presentations, t]);
   const lastOwnerIndex = useMemo(
     () => visiblePersistedMessages.findLastIndex((message) => message.role === 'user'),
     [visiblePersistedMessages],
@@ -3452,7 +3454,11 @@ export function Chat({
                         {i18n.t('common:tryAgain')}
                       </Button>
                     )}
-                    {modelAdvice && <a href="/settings/models">{appPages['/settings/models']}</a>}
+                    {modelAdvice && (
+                      <a href="/settings/models">
+                        {appPageLabel('/settings/models', (key, params) => t(key, params ?? {}))}
+                      </a>
+                    )}
                   </span>
                 </Notice>
               );

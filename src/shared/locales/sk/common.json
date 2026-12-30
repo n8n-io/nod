@@ -394,7 +394,8 @@
     "openAppsHint": "Otvorte Aplikácie a zobrazte dostupné pripojenia.",
     "openOn": "Otvoriť na {host}",
     "copyFailedLabel": "Nepodarilo sa skopírovať {label}",
-    "sendTo": "Odoslať {name}"
+    "sendTo": "Odoslať {name}",
+    "draftSend": "Odoslať"
   },
   "searchKeysHelp": "Pomocou šípok nahor a nadol vyberte výsledok, Enter ho otvorí a Esc zavrie.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Zrušiť odkaz",
     "placeholder": "Zadajte alebo vložte odkaz"
   },
-  "ok": "Dobre"
+  "ok": "Dobre",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

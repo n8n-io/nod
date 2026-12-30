@@ -1,5 +1,5 @@
 import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
-import { appPagePath, appPages } from '../../shared/app-links';
+import { appPagePath, appPageLabel } from '../../shared/app-links';
 import {
   compareColumn,
   draftSendLabel,
@@ -41,7 +41,7 @@ export function CardPickSend({
   children,
 }: {
   placeholder?: string;
-  action?: { label: string; icon?: ReactNode };
+  action?: { label: string; value?: string; icon?: ReactNode };
   links?: (string | undefined)[];
   children?: ReactNode;
 }) {
@@ -68,7 +68,8 @@ export function CardPickSend({
   const written = pick?.written.trim() ?? '';
   const idle = !open || pick.disabled || (!written && !action && !pick.chosen.length);
   const send = () => {
-    if (!idle) pick.send(written || pick.chosen.length ? undefined : action?.label);
+    if (!idle)
+      pick.send(written || pick.chosen.length ? undefined : (action?.value ?? action?.label));
   };
   const skip = () => {
     if (open && !pick.disabled) pick.skip();
@@ -933,9 +934,7 @@ export function FactAction({ action }: { action?: Visual<'facts'>['action'] }) {
   if (!action) return null;
   const appPath = appPagePath(action.url);
   if (appPath) {
-    const pageName = Object.hasOwn(appPages, appPath)
-      ? appPages[appPath as keyof typeof appPages]
-      : 'Nod';
+    const pageName = appPageLabel(appPath, (key, params) => i18n.t(key, params ?? {}));
     return (
       <div className="card-band card-action-bar">
         <ButtonLink variant="secondary" className="card-action-link" href={appPath}>
@@ -1141,7 +1140,8 @@ export function Draft({ visual }: { visual: Visual<'draft'> }) {
       <CardPickSend
         placeholder={t('common:presentation.askForChange')}
         action={{
-          label: draftSendLabel,
+          label: t('common:presentation.draftSend'),
+          value: draftSendLabel,
           icon: <PaperPlaneTiltIcon size="sm" aria-hidden="true" />,
         }}
       >

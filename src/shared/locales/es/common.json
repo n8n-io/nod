@@ -394,7 +394,8 @@
     "openAppsHint": "Abra Aplicaciones para ver las conexiones disponibles.",
     "openOn": "Abrir en {host}",
     "copyFailedLabel": "No se pudo copiar {label}",
-    "sendTo": "Enviar a {name}"
+    "sendTo": "Enviar a {name}",
+    "draftSend": "Enviarlo"
   },
   "searchKeysHelp": "Usa las flechas arriba y abajo para elegir un resultado, Entrar para abrir y Escape para cerrar.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Cancelar enlace",
     "placeholder": "Escribe o pega un enlace"
   },
-  "ok": "Aceptar"
+  "ok": "Aceptar",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

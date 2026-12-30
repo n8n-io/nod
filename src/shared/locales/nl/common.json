@@ -394,7 +394,8 @@
     "openAppsHint": "Open Apps om de beschikbare verbindingen te zien.",
     "openOn": "Openen op {host}",
     "copyFailedLabel": "{label} kon niet worden gekopieerd",
-    "sendTo": "Verzenden naar {name}"
+    "sendTo": "Verzenden naar {name}",
+    "draftSend": "Versturen"
   },
   "searchKeysHelp": "Gebruik de pijlen omhoog en omlaag om een resultaat te kiezen, Enter om te openen en Escape om te sluiten.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Link annuleren",
     "placeholder": "Typ of plak een link"
   },
-  "ok": "OK"
+  "ok": "OK",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

@@ -394,7 +394,8 @@
     "openAppsHint": "Avaa Sovellukset nähdäksesi käytettävissä olevat yhteydet.",
     "openOn": "Avaa osoitteessa {host}",
     "copyFailedLabel": "Ei voitu kopioida {label}",
-    "sendTo": "Lähetä {name}:lle"
+    "sendTo": "Lähetä {name}:lle",
+    "draftSend": "Lähetä se"
   },
   "searchKeysHelp": "Valitse tulos nuolinäppäimillä, avaa se Enterillä ja sulje Escillä.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Peruuta linkitys",
     "placeholder": "Kirjoita tai liitä linkki"
   },
-  "ok": "OK"
+  "ok": "OK",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

@@ -394,7 +394,8 @@
     "openAppsHint": "Atidarykite Apps, kad pamatytumėte galimus ryšius.",
     "openOn": "Atidaryti {host}",
     "copyFailedLabel": "Nepavyko nukopijuoti {label}",
-    "sendTo": "Siųsti {name}"
+    "sendTo": "Siųsti {name}",
+    "draftSend": "Siųsti"
   },
   "searchKeysHelp": "Naudokite rodykles aukštyn ir žemyn rezultatui pasirinkti, Enter – atidaryti, Esc – uždaryti.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Atšaukti nuorodą",
     "placeholder": "Įveskite arba įklijuokite nuorodą"
   },
-  "ok": "Gerai"
+  "ok": "Gerai",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

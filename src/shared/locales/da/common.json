@@ -394,7 +394,8 @@
     "openAppsHint": "Åbn Apps for at se de tilgængelige forbindelser.",
     "openOn": "Åbn på {host}",
     "copyFailedLabel": "Kunne ikke kopiere {label}",
-    "sendTo": "Send til {name}"
+    "sendTo": "Send til {name}",
+    "draftSend": "Send den"
   },
   "searchKeysHelp": "Brug pilene op og ned til at vælge et resultat, Enter til at åbne og Esc til at lukke.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Annullér link",
     "placeholder": "Skriv eller indsæt et link"
   },
-  "ok": "OK"
+  "ok": "OK",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

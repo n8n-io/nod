@@ -794,7 +794,7 @@ export const MessageBubble = memo(function MessageBubble({
     !streaming &&
     message.presentation &&
     presentations
-      ? presentations.presentationChoices(message.presentation).map((choice, index) => ({
+      ? presentations.presentationChoices(message.presentation, t).map((choice, index) => ({
           ...choice,
           id: String(index),
         }))

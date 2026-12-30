@@ -394,7 +394,8 @@
     "openAppsHint": "Öppna Appar för att se tillgängliga anslutningar.",
     "openOn": "Öppna på {host}",
     "copyFailedLabel": "Det gick inte att kopiera {label}",
-    "sendTo": "Skicka till {name}"
+    "sendTo": "Skicka till {name}",
+    "draftSend": "Skicka"
   },
   "searchKeysHelp": "Använd pilarna upp och ner för att välja ett resultat, Enter för att öppna och Esc för att stänga.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Avbryt länk",
     "placeholder": "Skriv eller klistra in en länk"
   },
-  "ok": "OK"
+  "ok": "OK",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

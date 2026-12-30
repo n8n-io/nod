@@ -394,7 +394,8 @@
     "openAppsHint": "Отворете Приложения, за да видите наличните връзки.",
     "openOn": "Отваряне на {host}",
     "copyFailedLabel": "Не можа да се копира {label}",
-    "sendTo": "Изпращане до {name}"
+    "sendTo": "Изпращане до {name}",
+    "draftSend": "Изпрати го"
   },
   "searchKeysHelp": "Използвайте стрелките нагоре и надолу, за да изберете резултат, Enter за отваряне и Esc за затваряне.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Отказ от връзката",
     "placeholder": "Въведете или поставете връзка"
   },
-  "ok": "OK"
+  "ok": "OK",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

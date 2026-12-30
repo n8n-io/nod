@@ -1,6 +1,7 @@
 import { formatClockTime, formatDateTime, type DateFormat } from './date-format';
 import {
   scheduleLabel as sharedScheduleLabel,
+  scheduleLabelWords,
   type ScheduleFrequency,
 } from '../../shared/schedule-timing';
 import i18n from './i18n';
@@ -40,7 +41,11 @@ export function scheduleExpression(
 }
 
 export function scheduleLabel(cron: string, format?: DateFormat) {
-  return sharedScheduleLabel(cron, (time) => formatClockTime(time, format));
+  return sharedScheduleLabel(
+    cron,
+    (time) => formatClockTime(time, format),
+    scheduleLabelWords((key, params) => i18n.t(key, params ?? {}), i18n.language),
+  );
 }
 
 export function scheduleLocalTime(value: string, timeZone: string) {

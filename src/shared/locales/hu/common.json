@@ -394,7 +394,8 @@
     "openAppsHint": "Nyissa meg az Alkalmazásokat az elérhető kapcsolatok megtekintéséhez.",
     "openOn": "{host} megnyitása",
     "copyFailedLabel": "{label} másolása nem sikerült",
-    "sendTo": "Küldés: {name}"
+    "sendTo": "Küldés: {name}",
+    "draftSend": "Küldés"
   },
   "searchKeysHelp": "A fel és le nyilakkal választhat ki eredményt, az Enter megnyitja, az Esc bezárja.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Hivatkozás megszakítása",
     "placeholder": "Írjon be vagy illesszen be egy hivatkozást"
   },
-  "ok": "Rendben"
+  "ok": "Rendben",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

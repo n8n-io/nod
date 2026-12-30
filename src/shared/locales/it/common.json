@@ -394,7 +394,8 @@
     "openAppsHint": "Apri App per vedere le connessioni disponibili.",
     "openOn": "Apri su {host}",
     "copyFailedLabel": "Impossibile copiare {label}",
-    "sendTo": "Invia a {name}"
+    "sendTo": "Invia a {name}",
+    "draftSend": "Invia"
   },
   "searchKeysHelp": "Usa le frecce su e giù per scegliere un risultato, Invio per aprire ed Esc per chiudere.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Annulla collegamento",
     "placeholder": "Digita o incolla un collegamento"
   },
-  "ok": "OK"
+  "ok": "OK",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

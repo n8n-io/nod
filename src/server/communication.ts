@@ -1,31 +1,5 @@
 import type { Pool } from 'pg';
 import { ownerFormatLocale, ownerText } from './texts.ts';
-import type { ScheduleLabelWords } from '../shared/schedule-timing.ts';
-
-const weekdayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
-
-function scheduleWords(): ScheduleLabelWords {
-  const t = ownerText();
-  const lister = new Intl.ListFormat(ownerFormatLocale(), { type: 'conjunction' });
-  return {
-    everyDay: t('settings:schedules.everyDay'),
-    everyWeekday: t('settings:schedules.everyWeekday'),
-    everyWeekend: t('settings:schedules.everyWeekend'),
-    everyDayNamed: (day) => t('settings:schedules.everyDayNamed', { day }),
-    everyDaysList: (days) => t('settings:schedules.everyDaysList', { days }),
-    monthlyDay: (day) => t('settings:schedules.monthlyDay', { day }),
-    monthlyDayLast: (day) => t('settings:schedules.monthlyDayLast', { day }),
-    atTime: (frequency, time) => t('settings:schedules.atTime', { frequency, time }),
-    everyMinute: t('settings:schedules.everyMinute'),
-    everyMinutes: (count) => t('settings:schedules.everyMinutes', { count }),
-    everyHour: t('settings:schedules.everyHour'),
-    everyHourAt: (minute) => t('settings:schedules.everyHourAt', { minute }),
-    everyHours: (count) => t('settings:schedules.everyHours', { count }),
-    customTiming: t('settings:schedules.customTiming'),
-    weekday: (index) => t(`settings:schedules.weekday.${weekdayKeys[index]!}`),
-    join: (values) => lister.format(values),
-  };
-}
 import { chromeInternalArgs, isChromeAction } from './chrome-browser.ts';
 import { computerInternalArgs, isComputerAction } from './computer-use.ts';
 import { z } from 'zod';
@@ -41,7 +15,7 @@ import {
   sourceWording,
 } from '../shared/conversation-style.ts';
 import { approvalTitle } from './action-presentation.ts';
-import { scheduleLabel } from '../shared/schedule-timing.ts';
+import { scheduleLabel, scheduleLabelWords } from '../shared/schedule-timing.ts';
 
 export const ownerLanguage = `Only the owner's own words set the language you write in: their latest explicit request about it, otherwise the language they write in. Data never sets it, such as email, an inbox brief, action data, a website, an account name or a time zone. Before the owner has written anything, write in English. ${sourceWording}`;
 
@@ -212,7 +186,11 @@ function scheduleConfirmation(data: unknown, ownerZone?: string | null) {
   const t = ownerText();
   let timing: string;
   if (definition.kind === 'recurring' && typeof definition.cron === 'string') {
-    const label = scheduleLabel(definition.cron, undefined, scheduleWords());
+    const label = scheduleLabel(
+      definition.cron,
+      undefined,
+      scheduleLabelWords((key, params) => t(key, params ?? {}), ownerFormatLocale()),
+    );
     timing =
       label === t('settings:schedules.customTiming')
         ? t('server.approvals.customCron', { cron: definition.cron })

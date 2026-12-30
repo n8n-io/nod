@@ -3,7 +3,7 @@ import { canonicalLanguage } from '../../src/shared/locales/canonical.mjs';
 type Catalog = Record<string, unknown>;
 type Resources = Record<string, Catalog>;
 
-const fallback: Resources = {
+const fallback = {
   desktop: {
     startup: {
       computer: 'Starting your private computer…',
@@ -29,7 +29,7 @@ const fallback: Resources = {
     },
   },
   common: { app: { updatingNote: 'Nod reopens when it’s done.' } },
-};
+} satisfies Resources;
 const cache = new Map<string, Promise<Resources>>();
 const listeners = new Set<() => void>();
 let current = 'en';
@@ -125,12 +125,17 @@ function collectStartupMessages(value: unknown, namespace: string, prefix = '') 
 collectStartupMessages(fallback.desktop, 'desktop');
 collectStartupMessages(fallback.common, 'common');
 
+function startupErrorParams(template: string, message: unknown) {
+  if (typeof message !== 'string') return undefined;
+  const [before = '', after = ''] = template.split('{error}');
+  if (!message.startsWith(before) || !message.endsWith(after)) return undefined;
+  return { error: message.slice(before.length, message.length - after.length) };
+}
+
 export function startupServerText(message: unknown): string {
   if (typeof message !== 'string') return String(message ?? '');
   const key = startupMessageKeys.get(message);
   if (key) return startupText(key);
-  const reopen = message.match(
-    /^Nod could not reopen its private computer, so it is setting up a new one\. The old disk was kept\. (.*)$/,
-  );
-  return reopen ? startupText('desktop:startup.reopenFailed', { error: reopen[1] }) : message;
+  const reopen = startupErrorParams(fallback.desktop.startup.reopenFailed, message);
+  return reopen ? startupText('desktop:startup.reopenFailed', reopen) : message;
 }

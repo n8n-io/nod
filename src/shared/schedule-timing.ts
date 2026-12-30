@@ -59,6 +59,31 @@ export interface ScheduleLabelWords {
   join: (values: string[]) => string;
 }
 
+export type ScheduleText = (key: string, params?: Record<string, unknown>) => string;
+
+export function scheduleLabelWords(t: ScheduleText, locale?: string): ScheduleLabelWords {
+  const lister = new Intl.ListFormat(locale, { type: 'conjunction' });
+  const weekdayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+  return {
+    everyDay: t('settings:schedules.everyDay'),
+    everyWeekday: t('settings:schedules.everyWeekday'),
+    everyWeekend: t('settings:schedules.everyWeekend'),
+    everyDayNamed: (day) => t('settings:schedules.everyDayNamed', { day }),
+    everyDaysList: (days) => t('settings:schedules.everyDaysList', { days }),
+    monthlyDay: (day) => t('settings:schedules.monthlyDay', { day }),
+    monthlyDayLast: (day) => t('settings:schedules.monthlyDayLast', { day }),
+    atTime: (frequency, time) => t('settings:schedules.atTime', { frequency, time }),
+    everyMinute: t('settings:schedules.everyMinute'),
+    everyMinutes: (count) => t('settings:schedules.everyMinutes', { count }),
+    everyHour: t('settings:schedules.everyHour'),
+    everyHourAt: (minute) => t('settings:schedules.everyHourAt', { minute }),
+    everyHours: (count) => t('settings:schedules.everyHours', { count }),
+    customTiming: t('settings:schedules.customTiming'),
+    weekday: (index) => t(`settings:schedules.weekday.${weekdayKeys[index]!}`),
+    join: (values) => lister.format(values),
+  };
+}
+
 const englishWords: ScheduleLabelWords = {
   everyDay: 'Every day',
   everyWeekday: 'Every weekday',

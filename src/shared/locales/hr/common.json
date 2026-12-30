@@ -394,7 +394,8 @@
     "openAppsHint": "Otvorite Aplikacije da vidite dostupne veze.",
     "openOn": "Otvori na {host}",
     "copyFailedLabel": "Kopiranje nije uspjelo: {label}",
-    "sendTo": "Pošalji na {name}"
+    "sendTo": "Pošalji na {name}",
+    "draftSend": "Pošalji"
   },
   "searchKeysHelp": "Strelicama gore i dolje odaberite rezultat, Enterom otvorite, Esc zatvorite.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Otkaži vezu",
     "placeholder": "Upišite ili zalijepite vezu"
   },
-  "ok": "U redu"
+  "ok": "U redu",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

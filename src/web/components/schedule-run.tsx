@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { scheduleRunLate, type ScheduleRunPresentation } from '../../shared/presentation';
-import { appPages } from '../../shared/app-links';
+import { appPageLabel } from '../../shared/app-links';
 import { describeModelFailure, modelFailureAlternative } from '../../shared/model-quota';
 import { useAnalyticsView } from '../hooks/use-analytics-view';
 import {
@@ -224,7 +224,7 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
           )}
           {run.link === 'models' && !blocked && (
             <a className="chat-notice-link" href="/settings/models" onClick={followed('models')}>
-              {appPages['/settings/models']}
+              {appPageLabel('/settings/models', (key, params) => t(key, params ?? {}))}
             </a>
           )}
         </div>

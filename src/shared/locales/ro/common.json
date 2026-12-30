@@ -394,7 +394,8 @@
     "openAppsHint": "Deschideți Aplicații pentru a vedea conexiunile disponibile.",
     "openOn": "Deschide pe {host}",
     "copyFailedLabel": "{label} nu a putut fi copiat",
-    "sendTo": "Trimite la {name}"
+    "sendTo": "Trimite la {name}",
+    "draftSend": "Trimite"
   },
   "searchKeysHelp": "Folosește săgețile sus și jos pentru a alege un rezultat, Enter pentru a deschide și Esc pentru a închide.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Anulează linkul",
     "placeholder": "Scrie sau lipește un link"
   },
-  "ok": "OK"
+  "ok": "OK",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

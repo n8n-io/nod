@@ -394,7 +394,8 @@
     "openAppsHint": "Atveriet Apps, lai redzētu pieejamos savienojumus.",
     "openOn": "Atvērt vietnē {host}",
     "copyFailedLabel": "Nevarēja nokopēt {label}",
-    "sendTo": "Sūtīt uz {name}"
+    "sendTo": "Sūtīt uz {name}",
+    "draftSend": "Nosūtīt"
   },
   "searchKeysHelp": "Ar bultu taustiņiem augšup un lejup izvēlieties rezultātu, ar Enter atveriet un ar Esc aizveriet.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Atcelt saiti",
     "placeholder": "Ierakstiet vai ielīmējiet saiti"
   },
-  "ok": "Labi"
+  "ok": "Labi",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

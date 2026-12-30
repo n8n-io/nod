@@ -394,7 +394,8 @@
     "openAppsHint": "פתח את האפליקציות כדי לראות את החיבורים הזמינים.",
     "openOn": "פתיחה ב-{host}",
     "copyFailedLabel": "לא ניתן היה להעתיק {label}",
-    "sendTo": "שליחה ל-{name}"
+    "sendTo": "שליחה ל-{name}",
+    "draftSend": "שליחה"
   },
   "searchKeysHelp": "החצים למעלה ולמטה בוחרים תוצאה, Enter פותח ו-Escape סוגר.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "ביטול קישור",
     "placeholder": "הקלידו או הדביקו קישור"
   },
-  "ok": "אישור"
+  "ok": "אישור",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

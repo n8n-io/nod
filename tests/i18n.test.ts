@@ -221,6 +221,54 @@ test('dynamic keys and shared text helpers resolve in every locale', async () =>
   }
 });
 
+test('schedule labels use catalog words in every locale', async () => {
+  const { scheduleLabel, scheduleLabelWords } = await import('../src/shared/schedule-timing.ts');
+  const { serverTexts } = await import('../src/server/texts.ts');
+  for (const code of Object.keys(translations) as LanguageCode[]) {
+    const t = serverTexts(code);
+    const words = scheduleLabelWords((key, params) => t(key, params ?? {}), code);
+    assert.equal(
+      scheduleLabel('0 9 * * 1-5', undefined, words),
+      t('settings:schedules.atTime', {
+        frequency: t('settings:schedules.everyWeekday'),
+        time: '09:00',
+      }),
+    );
+    assert.equal(
+      scheduleLabel('*/15 * * * *', undefined, words),
+      t('settings:schedules.everyMinutes', { count: 15 }),
+    );
+  }
+});
+
+test('page and draft labels preserve stable choice values', async () => {
+  const { appPageLabel } = await import('../src/shared/app-links.ts');
+  const { draftSendLabel, presentationChoices } = await import('../src/shared/presentation.ts');
+  const { choiceAnswerText } = await import('../src/shared/answer-text.ts');
+  const { serverTexts } = await import('../src/server/texts.ts');
+  for (const code of Object.keys(translations) as LanguageCode[]) {
+    const t = serverTexts(code);
+    const translate = (key: string, params?: Record<string, unknown>) => t(key, params ?? {});
+    assert.equal(
+      appPageLabel('/settings/models', translate),
+      t('common:appPages.settingsSection', {
+        settings: t('common:settings'),
+        section: t('settings:sections.models'),
+      }),
+    );
+    const [choice] = presentationChoices(
+      { type: 'draft', status: 'draft' } as unknown as Parameters<typeof presentationChoices>[0],
+      t,
+    );
+    assert.equal(choice.label, t('common:presentation.draftSend'));
+    assert.equal(choice.value, draftSendLabel);
+    assert.equal(
+      choiceAnswerText([{ ...choice, id: '00000000-0000-4000-8000-000000000000' }]),
+      draftSendLabel,
+    );
+  }
+});
+
 test('localized replies interpolate French and Hebrew messages', async () => {
   const { localizedReply, serverTexts, setOwnerLanguage } = await import('../src/server/texts.ts');
   for (const code of ['fr', 'he'] as const) {

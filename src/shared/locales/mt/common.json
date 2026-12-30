@@ -394,7 +394,8 @@
     "openAppsHint": "Iftaħ l-Apps biex tara l-konnessjonijiet disponibbli.",
     "openOn": "Iftaħ fuq {host}",
     "copyFailedLabel": "Ma setgħax jikkopja {label}",
-    "sendTo": "Ibgħat lil {name}"
+    "sendTo": "Ibgħat lil {name}",
+    "draftSend": "Ibgħatha"
   },
   "searchKeysHelp": "Uża l-vleġeġ ’l fuq u ’l isfel biex tagħżel riżultat, Enter biex tiftaħ u Esc biex tagħlaq.",
   "canvas": {
@@ -2247,5 +2248,8 @@
     "cancel": "Ikkanċella l-link",
     "placeholder": "Akkteb jew inkolla link"
   },
-  "ok": "OK"
+  "ok": "OK",
+  "appPages": {
+    "settingsSection": "{settings} > {section}"
+  }
 }

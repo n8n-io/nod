@@ -923,8 +923,14 @@ export function presentationPickChoices(value: Presentation) {
 
 export const draftSendLabel = 'Send it';
 
-export function presentationChoices(value: Presentation) {
-  if (value.type === 'draft' && value.status === 'draft') return [{ label: draftSendLabel }];
+export function presentationChoices(value: Presentation, t?: TFunction<'common'>) {
+  if (value.type === 'draft' && value.status === 'draft')
+    return [
+      {
+        label: t ? t('common:presentation.draftSend') : draftSendLabel,
+        value: draftSendLabel,
+      },
+    ];
   return [];
 }
 
