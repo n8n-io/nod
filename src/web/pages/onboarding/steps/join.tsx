@@ -205,7 +205,7 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
         nextLabel={
           error?.field === 'server'
             ? t('common:onboarding.join.continueWithoutSubscribing')
-            : (nextLabel ?? 'Continue')
+            : (nextLabel ?? t('common:onboarding.continue'))
         }
         busy={saving}
       />

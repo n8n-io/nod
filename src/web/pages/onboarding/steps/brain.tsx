@@ -281,11 +281,11 @@ function ConnectButton({
     <Button type="submit" variant="secondary" disabled={checking || disabled}>
       {checking
         ? saved
-          ? 'Saving'
-          : 'Connecting'
+          ? t('common:onboarding.brain.saving')
+          : t('common:onboarding.brain.connecting')
         : saved
           ? t('common:onboarding.brain.saveKey')
-          : 'Connect'}
+          : t('common:onboarding.brain.connect')}
     </Button>
   );
 }
@@ -842,7 +842,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                     aria-label={
                       modelProviderInfo[item.provider].catalog === 'bundled'
                         ? i18n.t('common:onboarding.brain.keySaved')
-                        : 'Connected'
+                        : i18n.t('common:voiceConnections.connected')
                     }
                   >
                     <CheckIcon size="xs" aria-hidden="true" />
@@ -979,7 +979,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
       <Footer
         show={revealed >= 3}
         onBack={view === 'setup' ? back : (keepCurrent ?? onBack)}
-        backLabel={keepCurrent ? t('common:onboarding.brain.keepCurrent') : 'Back'}
+        backLabel={keepCurrent ? t('common:onboarding.brain.keepCurrent') : t('common:back')}
         busy={c.locked}
         onNext={onNext}
         nextLabel={

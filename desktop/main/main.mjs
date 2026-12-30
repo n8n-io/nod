@@ -4487,8 +4487,7 @@ async function freshStart() {
 async function resetComputer(parent = setupWindow) {
   if (quitting || !status.runtime.needsComputerReset)
     throw new Error(nativeText('desktop:native.setupUnavailable'));
-  if (lifecycle.computerBusy || resetOffer)
-    throw new Error(nativeText('desktop:native.waitSetup'));
+  if (lifecycle.computerBusy || resetOffer) throw new Error(nativeText('desktop:native.waitSetup'));
   const { signal } = (resetOffer = new AbortController());
   const keep = status.runtime.dataInComputer;
   try {

@@ -1304,9 +1304,7 @@ function AddNote({
         data-analytics-private
         finalFocus={() => (trigger.isConnected ? trigger : false)}
       >
-        <DialogTitle>
-          {copy ? 'Review a copy' : t('settings:memory.addANote')}
-        </DialogTitle>
+        <DialogTitle>{copy ? 'Review a copy' : t('settings:memory.addANote')}</DialogTitle>
         {copy && (
           <DialogDescription>
             Nod can’t verify which note replaced this one. Check for conflicts before adding a new

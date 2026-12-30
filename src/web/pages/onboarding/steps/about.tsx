@@ -87,22 +87,30 @@ function trimmed(profile: OnboardingProfile): OnboardingProfile {
   });
 }
 
-function label(list: readonly { id: string; label: string }[], id?: string) {
-  return list.find((item) => item.id === id)?.label;
+type Translate = (key: string) => string;
+
+function label(
+  list: readonly { id: string; label: string }[],
+  id: string | undefined,
+  group: 'scope' | 'role' | 'whoFor' | 'size' | 'job',
+  t: Translate,
+) {
+  const option = list.find((item) => item.id === id);
+  return option ? t(`common:onboarding.about.${group}.${option.id}`) : undefined;
 }
 
-function answer(question: Question, profile: OnboardingProfile) {
-  if (question === 'scope') return label(profileScopes, profile.scope);
+function answer(question: Question, profile: OnboardingProfile, t: Translate) {
+  if (question === 'scope') return label(profileScopes, profile.scope, 'scope', t);
   if (question === 'roles')
     return (
-      [...profile.roles.map((role) => label(profileRoles, role)), profile.roleText]
+      [...profile.roles.map((role) => label(profileRoles, role, 'role', t)), profile.roleText]
         .filter(Boolean)
         .join(', ') || undefined
     );
-  if (question === 'whoFor') return label(profileWhoFor, profile.whoFor);
-  if (question === 'size') return label(profileCompanySizes, profile.companySize);
+  if (question === 'whoFor') return label(profileWhoFor, profile.whoFor, 'whoFor', t);
+  if (question === 'size') return label(profileCompanySizes, profile.companySize, 'size', t);
   return (
-    [...profile.jobs.map((job) => label(profileJobs, job)), profile.jobsText]
+    [...profile.jobs.map((job) => label(profileJobs, job, 'job', t)), profile.jobsText]
       .filter(Boolean)
       .join(', ') || undefined
   );
@@ -389,7 +397,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
           on={profile.scope === option.id}
           onClick={() => settle('scope', { ...profile, scope: option.id })}
         >
-          {option.label}
+          {t(`common:onboarding.about.scope.${option.id}`)}
         </Chip>
       ));
     if (question === 'size')
@@ -399,7 +407,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
           on={profile.companySize === option.id}
           onClick={() => settle('size', { ...profile, companySize: option.id })}
         >
-          {option.label}
+          {t(`common:onboarding.about.size.${option.id}`)}
         </Chip>
       ));
     if (question === 'whoFor')
@@ -409,7 +417,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
           on={profile.whoFor === option.id}
           onClick={() => settle('whoFor', { ...profile, whoFor: option.id })}
         >
-          {option.label}
+          {t(`common:onboarding.about.whoFor.${option.id}`)}
         </Chip>
       ));
     if (question === 'roles')
@@ -423,7 +431,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
               on={profile.roles.includes(option.id)}
               onClick={() => toggleRole(option.id)}
             >
-              {option.label}
+              {t(`common:onboarding.about.role.${option.id}`)}
             </Chip>
           )),
         <Other
@@ -447,7 +455,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
     return [
       ...profileJobs.map((option) => (
         <Chip key={option.id} check on={has(option.id)} onClick={() => toggleJob(option.id)}>
-          {option.label}
+          {t(`common:onboarding.about.job.${option.id}`)}
         </Chip>
       )),
       <Other
@@ -508,7 +516,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
     turns.push(
       <Reply
         key={`${question}-answered`}
-        text={answer(question, profile) ?? 'Skipped'}
+        text={answer(question, profile, (key) => t(key)) ?? t('common:onboarding.about.skipped')}
         onEdit={() => edit(question)}
         disabled={saving}
       />,
@@ -555,7 +563,11 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
             : t('common:phoneOffer.notNow')
         }
         onNext={ready}
-        nextLabel={canContinue ? t('common:onboarding.about.continueWithoutRetry') : 'Continue'}
+        nextLabel={
+          canContinue
+            ? t('common:onboarding.about.continueWithoutRetry')
+            : t('common:onboarding.continue')
+        }
         busy={saving}
       />
     </section>

@@ -13,8 +13,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 function specificAction(runtime: NonNullable<DesktopStatus['runtime']>) {
-  if (runtime.needsWsl)
-    return { labelKey: 'common:computer.installWsl', run: installDesktopWsl };
+  if (runtime.needsWsl) return { labelKey: 'common:computer.installWsl', run: installDesktopWsl };
   if (runtime.needsStorage)
     return { labelKey: 'common:computer.chooseFolder', run: chooseDesktopComputerFolder };
   if (runtime.needsRuntimeArchive)
