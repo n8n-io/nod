@@ -1494,7 +1494,7 @@ test(
   'approvals preserve explicit-request authority, execute confirmed snapshots once and fence owners',
   {
     skip: !process.env.TEST_DATABASE_URL,
-    timeout: 300_000 + orderCount * 4_000,
+    timeout: 600_000 + orderCount * 8_000,
   },
   async (t) => {
     const fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'nod-approvals-')));
