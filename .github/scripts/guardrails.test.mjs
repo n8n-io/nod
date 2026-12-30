@@ -179,6 +179,14 @@ test('a new direct api or post call in web code is a rise, also untyped or under
   assert.deepEqual(keysOf(risen({ 'src/web/b.ts': "export { post } from './lib/api';\n" })), [
     'src/web/b.ts#renamed',
   ]);
+  for (const reexport of [
+    "export * from './lib/api';\n",
+    "export * as client from './lib/api';\n",
+  ]) {
+    assert.deepEqual(keysOf(risen({ 'src/web/c.ts': reexport })), ['src/web/c.ts#renamed']);
+  }
+  const after = "export interface P {}\nimport { api } from '../lib/api';\napi('/a');\n";
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/d.tsx': after })), ['src/web/pages/d.tsx#calls']);
   const spaced = "import * as client from '../lib/api';\nclient.api('/a');\nclient.post('/b');\n";
   assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': spaced })), ['src/web/pages/b.tsx#calls']);
   const checked = [

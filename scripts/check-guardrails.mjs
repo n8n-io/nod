@@ -21,8 +21,8 @@ const effectHomes = ['src/web/hooks/', 'src/web/ui/'];
 const requestHomes = ['src/web/lib/', 'src/web/hooks/'];
 const apiModule = String.raw`['"](?:\.{1,2}/)+(?:[\w.-]+/)*lib/api(?:\.[cm]?[jt]sx?)?['"]`;
 const apiImport = new RegExp(
-  String.raw`(?<keyword>import|export)\s+(?<clause>[^'";]*?)\s*from\s*${apiModule}`,
-  'g',
+  String.raw`^\s*(?<keyword>import|export)\s+(?<clause>(?:(?!\b(?:import|export)\b)[^'";])*?)\s*from\s*${apiModule}`,
+  'gm',
 );
 const apiLoad = new RegExp(String.raw`import\s*\(\s*${apiModule}\s*\)`, 'g');
 const lintCategories = [
@@ -133,6 +133,10 @@ function directRequests(text) {
   let renamed = text.match(apiLoad)?.length ?? 0;
   for (const { groups } of text.matchAll(apiImport)) {
     if (/^type\s/.test(groups.clause)) continue;
+    if (groups.keyword === 'export' && groups.clause.startsWith('*')) {
+      renamed++;
+      continue;
+    }
     const namespace = /\*\s*as\s+([\w$]+)/.exec(groups.clause)?.[1];
     if (namespace) names.push(String.raw`${namespace}\s*\.\s*(?:api|post)`);
     for (const binding of /\{([^}]*)\}/.exec(groups.clause)?.[1].split(',') ?? []) {
