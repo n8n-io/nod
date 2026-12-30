@@ -14,6 +14,8 @@ import { analyticsForCurrentSession } from '../lib/analytics';
 import { attachmentKind, textPreviewBytes } from '../lib/attachment-kind';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { exportFile, exportFormats, tabSeparated } from '../lib/convert';
+import { useTimeout } from '../hooks/use-timeout';
+import { useDocumentEvent } from '../hooks/use-window-event';
 
 export const AttachTargets = createContext<{
   bots: Bot[];
@@ -102,21 +104,14 @@ export function FileActions({
     target.addEventListener('contextmenu', open);
     return () => target.removeEventListener('contextmenu', open);
   }, [item.id, item.url, item.downloadUrl, image]);
-  useEffect(() => {
-    if (!notice || notice === 'Saved to Downloads') return;
-    const timer = setTimeout(() => setNotice(''), 5000);
-    return () => clearTimeout(timer);
-  }, [notice]);
-  useEffect(() => {
-    if (!notice) return;
-    const escape = (event: KeyboardEvent) => {
+  useTimeout(() => setNotice(''), notice && notice !== 'Saved to Downloads' ? 5000 : null, notice);
+  useDocumentEvent(
+    'keydown',
+    (event) => {
       if (event.key === 'Escape' && !event.isComposing) event.preventDefault();
-    };
-    document.addEventListener('keydown', escape, true);
-    return () => {
-      document.removeEventListener('keydown', escape, true);
-    };
-  }, [notice]);
+    },
+    { when: Boolean(notice), capture: true },
+  );
   const converted =
     location === 'drawer' && kind !== 'file' && (kind === 'html' || item.size <= textPreviewBytes)
       ? exportFormats[kind]

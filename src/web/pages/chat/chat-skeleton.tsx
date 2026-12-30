@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ArrowUpIcon, MicrophoneIcon, PaperclipIcon } from '../../ui/common-icons';
 import { BrandMark } from '../../components/brand';
 import { Skeleton } from '../../ui/loading';
 import { readUiPreference } from '../../lib/ui-preferences';
+import { useTimeout } from '../../hooks/use-timeout';
 import '../../components/composer/composer-layout.css';
 import '../../components/message/message-layout.css';
 import './chat-layout.css';
@@ -10,10 +11,7 @@ import './chat-skeleton.css';
 
 function useElapsed(afterMs: number) {
   const [passed, setPassed] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setPassed(true), afterMs);
-    return () => clearTimeout(timer);
-  }, [afterMs]);
+  useTimeout(() => setPassed(true), afterMs);
   return passed;
 }
 

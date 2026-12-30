@@ -3,12 +3,7 @@ import { observeAnalyticsView, type AnalyticsProperties } from '../lib/analytics
 
 export function useAnalyticsView<
   Element extends HTMLElement,
-  Event extends
-    | 'presentation_viewed'
-    | 'artifact_viewed'
-    | 'answer_choices_viewed'
-    | 'schedule_notice_viewed'
-    | 'sleep_notice_viewed',
+  Event extends Parameters<typeof observeAnalyticsView>[2],
 >(event: Event, properties: AnalyticsProperties<Event>, key: string, enabled = true) {
   const serialized = JSON.stringify(properties);
   return useCallback(

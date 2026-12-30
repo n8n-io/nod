@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Schedule } from '../../shared/contracts';
 import { taskHeadline } from '../../shared/task-status';
 import { usePageData } from '../hooks/use-page-data';
+import { useWindowEvent } from '../hooks/use-window-event';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import { ScheduleDetail, ScheduleRow } from './schedule';
 import { TaskCard } from './tasks';
@@ -46,10 +47,7 @@ export default function WorkDialog({
   const dateFormat = useDateFormat();
   const schedules = usePageData<Schedule[]>(schedulesPath);
   const [finishedOpen, setFinishedOpen] = useState(false);
-  useEffect(() => {
-    window.addEventListener('nod:focus-message', onClose);
-    return () => window.removeEventListener('nod:focus-message', onClose);
-  }, [onClose]);
+  useWindowEvent('nod:focus-message', onClose);
   const work = sortWork(tasks, botId);
   const plans = sortSchedules(schedules.data ?? [], botId);
   const ask = (text: string) => {

@@ -34,6 +34,30 @@ Keep a feature's components, style sheets, hooks and helpers together. Start wit
 
 Don't add `useEffect` or `useLayoutEffect` to a page or component. Put a hook that needs an effect in `hooks/`, where a person reads each new effect before it merges. Don't add a timer or `requestAnimationFrame` to make something work one tick later. See [Keep counts from rising](/contribute/checks-and-tests/#keep-counts-from-rising).
 
+## Before you write an effect
+
+An effect connects React to something outside it, such as a browser event or a timer. Find what your code needs in this table first. Most of the time, it needs no effect.
+
+| What you need                                        | What to use                                                                                                      |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Show a value that depends on props or state          | Work it out while rendering                                                                                      |
+| Clear state when something else changes              | Set it while rendering, behind a condition, or give the component a `key`                                        |
+| Do something after a click, a key press or a request | Do it in that handler                                                                                            |
+| Focus an element that appears                        | `autoFocus` on a form control, or a function outside the component as the `ref` of any other element             |
+| Focus an element after a change in a handler         | Make the change inside `flushSync`, then call `focus()`                                                          |
+| Read server data                                     | `usePageData`                                                                                                    |
+| Listen to an event on the window or the document     | `useWindowEvent` or `useDocumentEvent`. Pass `when` to listen only some of the time                              |
+| Do something once after a delay                      | `useTimeout`. Pass `null` as the delay to stop it, and a third value to start again each time that value changes |
+| Measure an element, now and each time it resizes     | `useResize`                                                                                                      |
+| Know whether an element is on or near the screen     | `useVisible`. Pass `once` to stop looking after the first time                                                   |
+| Record that someone saw an element                   | `useAnalyticsView`                                                                                               |
+
+The event, delay and size hooks always call the newest version of the function you pass, so you don't need `useCallback` or a ref for it. To listen to a new `nod:` event, add its type to the list in `hooks/use-window-event.ts`.
+
+Don't keep a ref that says whether a component is still mounted only to protect a state update. React ignores an update after the component is gone.
+
+Add a hook to `hooks/` only when several effects do the same thing, and move those effects to it in the same pull request.
+
 ## How style sheets load
 
 Import a component's style sheet in the component. This lets a dialog or browser handoff load its styles when it opens. Keep page styles for page layout. Style a variant with a class or attribute on the component. When a message wraps an action card, the message owns the spacing around the card.

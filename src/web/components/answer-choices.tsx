@@ -38,7 +38,6 @@ export function AnswerChoices({
 }: AnswerChoicesProps) {
   const id = useId();
   const root = useRef<HTMLElement>(null);
-  const mounted = useRef(true);
   const pending = useRef(false);
   const unavailable = useRef(disabled);
   unavailable.current = disabled;
@@ -54,13 +53,6 @@ export function AnswerChoices({
   const count = picked.length + (typed ? 1 : 0);
 
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
     if (submitted || !root.current || !track) return;
     return observeAnalyticsView(root.current, question.id, 'answer_choices_viewed', {
       multiple,
@@ -69,7 +61,7 @@ export function AnswerChoices({
   }, [multiple, options.length, question.id, submitted, track]);
 
   async function answer(chosen: typeof options, written: string) {
-    if (!mounted.current || unavailable.current || pending.current) return;
+    if (unavailable.current || pending.current) return;
     if (!chosen.length && !written) return;
     const choiceIds = chosen.map((option) => option.id);
     const selection: QuestionAnswer = !chosen.length
@@ -101,20 +93,19 @@ export function AnswerChoices({
             (document.activeElement === document.body && focused && !focused.isConnected))
         )
           message.focus({ preventScroll: true });
-        if (mounted.current)
-          setSubmitted(
-            outcome === 'unavailable'
-              ? 'unavailable'
-              : { choiceIds, ...(written ? { text: written } : {}) },
-          );
+        setSubmitted(
+          outcome === 'unavailable'
+            ? 'unavailable'
+            : { choiceIds, ...(written ? { text: written } : {}) },
+        );
         return;
       }
-      if (mounted.current) setError('Your answer could not be sent. Try again.');
+      setError('Your answer could not be sent. Try again.');
     } catch (cause) {
-      if (mounted.current) setError(errorMessage(cause));
+      setError(errorMessage(cause));
     }
     pending.current = false;
-    if (mounted.current) setBusy(false);
+    setBusy(false);
   }
 
   async function dismiss() {
@@ -136,15 +127,15 @@ export function AnswerChoices({
       const ok = await onDismiss();
       if (ok) {
         restoreFocus();
-        if (mounted.current) setSubmitted('unavailable');
+        setSubmitted('unavailable');
         return;
       }
-      if (mounted.current) setError('Could not dismiss this prompt. Try again.');
+      setError('Could not dismiss this prompt. Try again.');
     } catch (cause) {
-      if (mounted.current) setError(errorMessage(cause));
+      setError(errorMessage(cause));
     }
     pending.current = false;
-    if (mounted.current) setBusy(false);
+    setBusy(false);
   }
 
   if (submitted === 'unavailable' || !options.length) return <>{title}</>;

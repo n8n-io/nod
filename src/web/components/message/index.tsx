@@ -38,6 +38,8 @@ import { ModelFailureCard, type ModelRecovery } from '../model-failure';
 import { LiveLine } from '../live-line';
 import { reactionEmoji } from '../../../shared/emoji';
 import { usePresentations } from '../../hooks/use-presentations';
+import { useTimeout } from '../../hooks/use-timeout';
+import { useDocumentEvent, useWindowEvent } from '../../hooks/use-window-event';
 import { Button } from '../../ui/button';
 import { Loading } from '../../ui/loading';
 import { Notice } from '../../ui/notice';
@@ -150,11 +152,7 @@ const ScheduleRunTrack = lazy(() =>
 function CopyBlock({ children, table = false }: { children: React.ReactNode; table?: boolean }) {
   const content = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState('');
-  useEffect(() => {
-    if (!status) return;
-    const timer = setTimeout(() => setStatus(''), 3000);
-    return () => clearTimeout(timer);
-  }, [status]);
+  useTimeout(() => setStatus(''), status ? 3000 : null, status);
   return (
     <div className="message-copy-block" ref={content}>
       {children}
@@ -928,21 +926,16 @@ export const MessageBubble = memo(function MessageBubble({
       ),
     });
   }, [quote]);
-  useEffect(() => {
-    if (!quote) return;
-    const clear = () => setQuote('');
-    const selectionChanged = () => {
-      if (selectedText(articleElement.current).trim().slice(0, 4000) !== quote) clear();
-    };
-    window.addEventListener('scroll', clear, true);
-    window.addEventListener('resize', clear);
-    document.addEventListener('selectionchange', selectionChanged);
-    return () => {
-      window.removeEventListener('scroll', clear, true);
-      window.removeEventListener('resize', clear);
-      document.removeEventListener('selectionchange', selectionChanged);
-    };
-  }, [quote]);
+  const quoting = Boolean(quote);
+  useWindowEvent('scroll', () => setQuote(''), { when: quoting, capture: true });
+  useWindowEvent('resize', () => setQuote(''), { when: quoting });
+  useDocumentEvent(
+    'selectionchange',
+    () => {
+      if (selectedText(articleElement.current).trim().slice(0, 4000) !== quote) setQuote('');
+    },
+    { when: quoting },
+  );
   const [reaction, setReaction] = useState(message.reaction ?? null);
   const [reacting, setReacting] = useState(false);
   const [selectedName, setSelectedName] = useState('');

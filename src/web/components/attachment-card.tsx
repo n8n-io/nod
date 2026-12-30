@@ -8,6 +8,7 @@ import { AudioPlayer } from './media-players';
 import { SharedMessageCard } from './shared-message-card';
 import { useArtifactDrawer } from './artifact-context';
 import { observeAnalyticsView } from '../lib/analytics';
+import { useVisible } from '../hooks/use-visible';
 import { ImageGallery, type AttachmentTrigger, type ImagePreview } from './attachment-images';
 import type { loadPreviewPdf, PreviewPdfDocument, PreviewPdfLoading } from './attachment-pdf';
 import './attachment-card.css';
@@ -40,25 +41,7 @@ export function DataThumbnail({
   wide?: boolean;
 }) {
   const element = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const target = element.current;
-    if (!target) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        setVisible(true);
-        observer.disconnect();
-      },
-      { rootMargin: '100px' },
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, []);
+  const visible = useVisible(element, { rootMargin: '100px', once: true });
   return (
     <div
       className={`attachment-card-preview is-data${wide ? ' is-wide' : ''}`}
@@ -109,27 +92,11 @@ function PdfThumbnail({
     void task.current?.destroy().catch(() => {});
     task.current = undefined;
   }).current;
+  const near = useVisible(element, { rootMargin: '200px', once: true });
   useEffect(() => {
-    const target = element.current;
-    if (!target) return;
-    const show = () => setWidth(target.clientWidth > 32 ? target.clientWidth - 32 : 288);
-    if (typeof IntersectionObserver === 'undefined') {
-      show();
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
-        show();
-      },
-      { rootMargin: '200px' },
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    if (!width) return;
+    if (!near || !element.current) return;
+    const available = element.current.clientWidth;
+    setWidth(available > 32 ? available - 32 : 288);
     const controller = new AbortController();
     void (async () => {
       try {
@@ -152,7 +119,7 @@ function PdfThumbnail({
       controller.abort();
       release();
     };
-  }, [width, url, loadDocument, onPages, hide, release]);
+  }, [near, url, loadDocument, onPages, hide, release]);
   return (
     <span className="attachment-card-preview" ref={element} aria-hidden="true">
       {document && (

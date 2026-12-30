@@ -15,6 +15,8 @@ import {
   ArrowsClockwiseIcon,
   XIcon,
 } from '../ui/icons';
+import { useTimeout } from '../hooks/use-timeout';
+import { useWindowEvent } from '../hooks/use-window-event';
 import './trace-drawer.css';
 import './artifact-drawer.css';
 
@@ -112,11 +114,7 @@ function toolCalls(call: TraceCall) {
 
 function Copyable({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1600);
-    return () => clearTimeout(timer);
-  }, [copied]);
+  useTimeout(() => setCopied(false), copied ? 1600 : null);
   return (
     <Button
       variant="ghost"
@@ -418,14 +416,13 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
     return () => observer.disconnect();
   }, []);
   const [messagesOpen, setMessagesOpen] = useState(true);
-  useEffect(() => {
-    if (!expanded) return;
-    const leave = (event: KeyboardEvent) => {
+  useWindowEvent(
+    'keydown',
+    (event) => {
       if (event.key === 'Escape' && !event.defaultPrevented) setExpanded(false);
-    };
-    window.addEventListener('keydown', leave);
-    return () => window.removeEventListener('keydown', leave);
-  }, [expanded]);
+    },
+    { when: expanded },
+  );
   const root = useRef<HTMLElement>(null);
   const load = useCallback(async (turn: string, signal?: AbortSignal) => {
     setLoading(true);

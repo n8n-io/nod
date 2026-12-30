@@ -31,6 +31,8 @@ import type { AccountPreferences, SessionResponse } from '../shared/account';
 import type { AccountControls } from './components/account-menu';
 import { resolveBrowserRegion, setDateFormat } from './lib/date-format';
 import { useBrowserTimeZone } from './hooks/use-browser-time-zone';
+import { useTimeout } from './hooks/use-timeout';
+import { useWindowEvent } from './hooks/use-window-event';
 import { subscribeDesktopFocusMessage } from './lib/desktop';
 
 const Apps = lazy(() => import('./pages/apps').then((m) => ({ default: m.Apps })));
@@ -151,11 +153,7 @@ export default function WorkspaceView({
     if (botRemoved && !covered) replaceNavigation('/');
   }, [botRemoved, covered]);
   const chatTone = openBot ? parseClayAvatar(openBot.avatar)?.color : undefined;
-  useEffect(() => {
-    const changed = () => void refresh();
-    window.addEventListener('nod:bots-changed', changed);
-    return () => window.removeEventListener('nod:bots-changed', changed);
-  }, [refresh]);
+  useWindowEvent('nod:bots-changed', () => void refresh());
   const mainStreams = useMemo(() => streamsForChat(streams, null), [streams]);
   const mainState = useMemo(
     () =>
@@ -264,10 +262,7 @@ export default function WorkspaceView({
       writeUiPreference('nod.chat-layout', hasMessages ? 'conversation' : 'welcome');
   }, [hasMessages]);
   const [entering, setEntering] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setEntering(false), 600);
-    return () => clearTimeout(timer);
-  }, []);
+  useTimeout(() => setEntering(false), 600);
   useEffect(() => {
     writeUiPreference('nod.side-panel', panelHidden ? 'hidden' : 'shown');
   }, [panelHidden]);

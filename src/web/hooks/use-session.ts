@@ -1,13 +1,10 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { sessionStore } from '../lib/session';
+import { useWindowEvent } from './use-window-event';
 
 export function useSession() {
   const state = useSyncExternalStore(sessionStore.subscribe, sessionStore.getSnapshot);
-  useEffect(() => {
-    const focus = () => void sessionStore.refresh();
-    window.addEventListener('focus', focus);
-    return () => window.removeEventListener('focus', focus);
-  }, []);
+  useWindowEvent('focus', () => void sessionStore.refresh());
   return {
     ...state,
     refresh: sessionStore.refresh,
