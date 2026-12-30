@@ -4447,7 +4447,7 @@ test(
       );
       CREATE TABLE preferences (
         owner_id text PRIMARY KEY, notification_rule text NOT NULL DEFAULT '',
-        rules text NOT NULL DEFAULT '', time_zone text, locale text,
+        rules text NOT NULL DEFAULT '', time_zone text, locale text, language text,
         hour_cycle text NOT NULL DEFAULT 'auto', quiet_hours_enabled boolean NOT NULL DEFAULT false,
         quiet_start text NOT NULL DEFAULT '22:00', quiet_end text NOT NULL DEFAULT '08:00',
         speech_voice text, speech_reply text NOT NULL DEFAULT 'auto',

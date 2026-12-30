@@ -51,6 +51,7 @@ export async function browserInputs(root = repository) {
     if (sources.has(path)) return;
     sources.add(path);
     const source = await readFile(join(root, path), 'utf8');
+    if (path.endsWith('.json')) return;
     for (const [, target] of source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g))
       if (target.startsWith('.')) await visit(posix.join(posix.dirname(path), target));
       else if (!target.startsWith('node:')) packages.add(target.match(/^(?:@[^/]+\/)?[^/]+/)[0]);

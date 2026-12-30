@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { FastifyReply } from 'fastify';
@@ -705,7 +706,7 @@ test('language selection loads catalogs, updates direction and falls back to Eng
 });
 
 test('desktop preferences synchronize a canonical language through the save path', async (t) => {
-  const directory = await mkdtemp(join('/tmp/opencode', 'nod-i18n-desktop-'));
+  const directory = await mkdtemp(join(tmpdir(), 'nod-i18n-desktop-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const { createAppPreferencesStore } = await import('../desktop/main/app-preferences.mjs');
   let saved = {

@@ -609,7 +609,9 @@ export function actionTarget(
         'monthlyUsd' in args &&
           dollarsOrNone(
             args.monthlyUsd,
-            ownerText()('common:usage.monthlyLimitLabel'),
+            ownerText()('common:usage.monthlyLimitLabel').replace(/^./, (letter) =>
+              letter.toLowerCase(),
+            ),
             'common:usage.noMonthlyLimit',
           ),
         'taskUsd' in args && dollarsOrNone(args.taskUsd, 'task check-in'),
