@@ -884,7 +884,9 @@ export async function playOrders<Step extends string>(
   play: (order: Step[], seed: number) => Promise<void>,
 ) {
   const first = Number(process.env.NOD_TEST_ORDER_SEED) || randomInt(1, 2 ** 31);
-  t.diagnostic(`NOD_TEST_ORDER_SEED=${first} NOD_TEST_ORDERS=${orderCount}`);
+  const start = `${t.name}: NOD_TEST_ORDER_SEED=${first} NOD_TEST_ORDERS=${orderCount}`;
+  console.error(start);
+  t.diagnostic(start);
   for (let index = 0; index < orderCount; index++) {
     const seed = first + index;
     let state = seed;

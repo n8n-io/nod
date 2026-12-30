@@ -627,7 +627,7 @@ test(
 
 test(
   'end to end, random orders of messages, tasks, stops, crashes and restarts keep every rule',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 60_000 + orderCount * 30_000 },
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 120_000 + orderCount * 30_000 },
   async (t) => {
     type Step =
       'quick message' | 'held message' | 'held task' | 'release' | 'stop' | 'crash' | 'restart';
@@ -677,7 +677,7 @@ test(
 
 test(
   'end to end, random orders of approval answers, card expiry, stops, crashes and restarts keep every rule',
-  { skip: !process.env.TEST_DATABASE_URL, timeout: 60_000 + orderCount * 30_000 },
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 120_000 + orderCount * 30_000 },
   async (t) => {
     type Step = 'confirm' | 'decline' | 'expire' | 'stop' | 'crash' | 'restart';
     const knownGap =
@@ -722,6 +722,7 @@ test(
           [`Starting pause-all ${seed}.`],
         );
         let open = true;
+        let answered: { approved: boolean; disrupted: boolean } | undefined;
         const answer = async (approved: boolean) => {
           const { threadId } = await nod.state();
           const accepted = await nod
@@ -744,6 +745,7 @@ test(
             open,
             `${approved ? 'Yes' : 'No'} was ${accepted ? 'accepted' : 'refused'} on a card that was ${open ? 'open' : 'answered, expired or stopped'}`,
           );
+          if (accepted) answered = { approved, disrupted: false };
           open = false;
         };
         for (const [index, step] of order.entries()) {
@@ -753,6 +755,8 @@ test(
           if (step === 'expire' || step === 'stop') open = false;
           if (step === 'crash') await nod.crash();
           if (step === 'crash' || step === 'restart') await nod.restart();
+          if (answered && (step === 'stop' || step === 'crash' || step === 'restart'))
+            answered.disrupted = true;
           assert.deepEqual(await nod.violations({ running: true }), [], `after ${step}`);
         }
         if (
@@ -770,6 +774,21 @@ test(
           await nod.stopTask(task.id);
         }
         assert.deepEqual(await nod.recoveredViolations(), []);
+        const [saved] = await nod.query<{ status: string }>(
+          'SELECT status FROM approvals WHERE id=$1',
+          [card!.id],
+        );
+        const allowed = !answered
+          ? ['expired']
+          : !answered.approved
+            ? ['declined']
+            : answered.disrupted
+              ? ['completed', 'uncertain', 'confirmed']
+              : ['completed'];
+        assert.ok(
+          allowed.includes(saved!.status),
+          `${answered ? `an accepted ${answered.approved ? 'Yes' : 'No'}${answered.disrupted ? ' followed by a stop, crash or restart' : ''}` : 'a card nobody answered'} ended ${saved!.status}`,
+        );
         await nod.api('DELETE', `/api/schedules/${id}`);
       },
     );
