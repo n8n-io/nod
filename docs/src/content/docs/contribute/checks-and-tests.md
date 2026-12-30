@@ -151,6 +151,7 @@ The **Guardrails** workflow compares each pull request with its base branch. It 
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `lint-off`      | Each setting that makes Oxlint check less. See the list below.                                                                                                                                                |
 | `lint-disable`  | `oxlint-disable`, `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, and `@ts-nocheck` comments in JavaScript, TypeScript, Astro, Vue, and Svelte files.                                                     |
+| `empty-block`   | Empty `catch`, `try`, `finally`, `if`, `else`, loop, and `switch` blocks in the same files. A block that holds only a comment, and an empty function such as `() => {}`, don't count.                         |
 | `effect`        | `useEffect`, `useLayoutEffect`, and `useInsertionEffect` calls under `src/web` and `desktop/ui`, outside `src/web/hooks` and `src/web/ui`. Any other use of these names counts too, such as a renamed import. |
 | `effect-shared` | The same calls inside `src/web/hooks` and `src/web/ui`.                                                                                                                                                       |
 | `timer`         | `setTimeout` and `setInterval` calls under `src/web` and `desktop/ui`. Any other use of these names counts too, except in a `typeof` check.                                                                   |
@@ -174,6 +175,8 @@ Effects are counted per file. The ones already in a page or component stay, and 
 Timers and deferrals are counted the same way. The ones already there stay, and a pull request can't add one. A timer with no delay often hides an ordering problem, and the next change copies it. Run the work where its cause is known: in the event handler, or after the promise that finishes first.
 
 Direct requests are counted the same way. A direct call's type is a claim nothing checks. Pass a schema from `src/shared` to `usePageData`, or call `apiChecked` or `postChecked`, so a response that doesn't match fails with the route and the field. When you change that page's data with `pageDataCache.update`, pass the same schema, so the change starts from the last response that matched.
+
+Empty blocks are counted per file too. Most of them are a `catch` that drops an error. Handle the failure, return the fallback in the block, or let the error through.
 
 The workflow compares each entry on its own. A new violation in one file fails even when the pull request removes one from another file. So does a comment that switches off a different check than the one it replaces. A renamed file keeps its count.
 

@@ -159,6 +159,208 @@ function directRequests(text) {
   return { calls, renamed: renamed + mentions - calls };
 }
 
+const plainScript = /\.[cm]?[jt]s$/;
+const wordPattern = /[\p{L}\p{N}_$]+/uy;
+const spacePattern = /\s*/y;
+const tagPattern = /[\p{L}\p{N}_$.:-]*/uy;
+const valueEnds = new Set([')', ']', '}']);
+const regexAfter = new Set([
+  'return',
+  'typeof',
+  'case',
+  'do',
+  'else',
+  'in',
+  'of',
+  'new',
+  'delete',
+  'void',
+  'throw',
+  'instanceof',
+  'yield',
+  'await',
+]);
+const blockAfter = new Set(['else', 'try', 'finally', 'do']);
+const blockAfterParens = new Set(['if', 'for', 'while', 'switch', 'with']);
+
+function sticky(pattern, text, at) {
+  pattern.lastIndex = at;
+  return pattern.exec(text)?.[0] ?? '';
+}
+
+function tokensOf(text, jsx) {
+  const tokens = [];
+  let at = 0;
+  let last;
+  const push = (type, value = type) => {
+    tokens.push({ type, value });
+    if (type !== 'comment') last = tokens.at(-1);
+  };
+  const skipPast = (end, from) => {
+    const found = text.indexOf(end, from);
+    at = found < 0 ? text.length : found + end.length;
+  };
+  const skipSpace = () => {
+    at += sticky(spacePattern, text, at).length;
+  };
+  const regexAllowed = () =>
+    !last ||
+    ((last.type === 'word' ? regexAfter.has(last.value) : last.type === 'punct') &&
+      !valueEnds.has(last.value));
+  const quoted = (quote) => {
+    at++;
+    while (at < text.length && text[at] !== quote && text[at] !== '\n')
+      at += text[at] === '\\' ? 2 : 1;
+    at++;
+  };
+  const regex = () => {
+    let inClass = false;
+    for (at++; at < text.length && text[at] !== '\n'; at++) {
+      if (text[at] === '\\') at++;
+      else if (text[at] === '[') inClass = true;
+      else if (text[at] === ']') inClass = false;
+      else if (text[at] === '/' && !inClass) break;
+    }
+    at++;
+    at += sticky(wordPattern, text, at).length;
+  };
+  const container = () => {
+    at++;
+    push('punct', '{jsx');
+    code(true);
+  };
+  const template = () => {
+    at++;
+    while (at < text.length && text[at] !== '`') {
+      if (text.startsWith('${', at)) {
+        at += 2;
+        push('punct', '${');
+        code(true);
+      } else at += text[at] === '\\' ? 2 : 1;
+    }
+    at++;
+  };
+  function children(name) {
+    if (name === 'script' || name === 'style') {
+      const end = text.indexOf(`</${name}`, at);
+      const inner = text.slice(at, end < 0 ? text.length : end);
+      if (name === 'script') for (const token of tokensOf(inner, false)) tokens.push(token);
+      at += inner.length;
+    }
+    while (at < text.length) {
+      if (text.startsWith('</', at)) return skipPast('>', at);
+      if (text[at] === '<' && element()) push('jsx');
+      else if (text[at] === '{') container();
+      else at++;
+    }
+  }
+  function openTag(name) {
+    if (!name && text[at] !== '>') return false;
+    if (/^\s*(?:,|extends\b)/.test(text.slice(at, at + 20))) return false;
+    while (at < text.length) {
+      skipSpace();
+      const attribute = sticky(tagPattern, text, at);
+      if (text.startsWith('/>', at)) {
+        at += 2;
+        return true;
+      }
+      if (text[at] === '>') {
+        at++;
+        children(name);
+        return true;
+      }
+      if (text[at] === '{') container();
+      else if (!attribute) return false;
+      else {
+        at += attribute.length;
+        skipSpace();
+        if (text[at] !== '=') continue;
+        at++;
+        skipSpace();
+        if (text[at] === '"' || text[at] === "'") skipPast(text[at], at + 1);
+        else if (text[at] === '{') container();
+        else if (text[at] !== '<' || !element()) return false;
+      }
+    }
+    return false;
+  }
+  function element() {
+    const start = at;
+    const kept = tokens.length;
+    const before = last;
+    at++;
+    const name = sticky(tagPattern, text, at);
+    at += name.length;
+    if (openTag(name)) return true;
+    at = start;
+    tokens.length = kept;
+    last = before;
+    return false;
+  }
+  function code(nested) {
+    let depth = 0;
+    while (at < text.length) {
+      const char = text[at];
+      const name = sticky(wordPattern, text, at);
+      if (/\s/.test(char)) at++;
+      else if (name) {
+        at += name.length;
+        push('word', name);
+      } else if (text.startsWith('//', at) || text.startsWith('/*', at)) {
+        skipPast(text[at + 1] === '/' ? '\n' : '*/', at + 2);
+        push('comment');
+      } else if (char === '"' || char === "'") {
+        quoted(char);
+        push('string');
+      } else if (char === '`') {
+        template();
+        push('string');
+      } else if (char === '/' && regexAllowed()) {
+        regex();
+        push('regex');
+      } else if (char === '<' && jsx && regexAllowed() && element()) push('jsx');
+      else if (char === '}' && nested && !depth) {
+        at++;
+        return;
+      } else {
+        depth += char === '{' ? 1 : char === '}' ? -1 : 0;
+        at++;
+        push('punct', char);
+      }
+    }
+  }
+  code(false);
+  return tokens;
+}
+
+function opensBlock(before, last) {
+  if (last?.type === 'word' && blockAfter.has(last.value)) return before?.value !== '.';
+  if (last?.type === 'word' && last.value === 'catch') return before?.value === '}';
+  if (last?.value !== ')') return false;
+  const [owner, keyword] = last.opener;
+  if (keyword?.type !== 'word') return false;
+  if (keyword.value === 'catch') return owner?.value === '}';
+  if (keyword.value === 'await') return owner?.value === 'for';
+  return blockAfterParens.has(keyword.value) && owner?.value !== '.';
+}
+
+function emptyBlocks(text, path) {
+  const tokens = tokensOf(text, !plainScript.test(path));
+  const opened = [];
+  let before;
+  let last;
+  let count = 0;
+  for (const [index, token] of tokens.entries()) {
+    if (token.type === 'comment') continue;
+    if (token.value === '(') opened.push([before, last]);
+    if (token.value === ')') token.opener = opened.pop() ?? [];
+    if (token.value === '{' && tokens[index + 1]?.value === '}' && opensBlock(before, last))
+      count++;
+    [before, last] = [last, token];
+  }
+  return count;
+}
+
 const hashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8);
 
 function checkParts(text, path) {
@@ -176,6 +378,11 @@ export const rules = {
     fix: 'Remove the comment that switches the check off and fix what the lint rule or the type checker reports.',
     appliesTo: (path) => codeFile.test(path),
     count: disabledChecks,
+  },
+  'empty-block': {
+    fix: 'Do not leave a block empty. In an empty catch, handle the failure, return the fallback in the block, or let the error through. Remove any other empty block, or put its work in it.',
+    appliesTo: (path) => codeFile.test(path),
+    count: emptyBlocks,
   },
   effect: {
     fix: 'Do not add useEffect, useLayoutEffect or useInsertionEffect to a page or component, and do not call one under another name. Work the value out while rendering, or do the work in the event handler that causes it. Read server data with usePageData. For anything else, use a hook from src/web/hooks.',
