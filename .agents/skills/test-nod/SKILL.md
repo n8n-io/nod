@@ -16,6 +16,8 @@ A plain start is enough for most changes. Add an option only when the change nee
 - `pnpm test-nod log` shows the timeline. `check` saves screenshots and reports errors.
 - `pnpm test-nod help` lists commands and scripted actions. See the [guide](../../../docs/src/content/docs/contribute/test-nod.md) for examples.
 
+`pnpm verify` lists saved flows, and `pnpm verify <flow>` runs one on its own copy. It writes a report with screenshots and a video. Run the flows your change touches, and add one to `tests/flows` when a feature has none.
+
 Verify the result that matters for your change. Without `--model`, the model is scripted. Without `--full`, Nod's browser and workspace are unavailable.
 
 Always run `pnpm test-nod stop` when you finish. Screenshots stay on disk.

@@ -77,7 +77,7 @@ Use `snapshot -i`, `click @e3`, `fill` and `press` to test the message box. The 
 
 Use `check` without a path to capture the current screen. A path opens that page first. Inspect the screenshots to check the layout. You can run several checks at once, because commands that use the window wait for each other. The command fails on page errors, failed requests (including HTTP 400 and 500 responses), failed tools, failed turns and server errors since the last check.
 
-For scripts, use `pnpm --silent test-nod status --json`. The `start`, `restart`, `say`, `check` and `stop` commands also accept `--json`. A failed tool makes `say` exit with an error even if the turn finished. A turn that needs input returns `waiting`. A cancelled turn or a timeout returns a nonzero exit code.
+For scripts, use `pnpm --silent test-nod status --json`. The `start`, `restart`, `say`, `check`, `db` and `stop` commands also accept `--json`. A failed tool makes `say` exit with an error even if the turn finished. A turn that needs input returns `waiting`. A cancelled turn or a timeout returns a nonzero exit code.
 
 ## Edit while it runs
 
@@ -120,13 +120,58 @@ pnpm test-nod snapshot -i
 
 The turn waits and the count stays at zero. Select **Confirm** in the app and repeat the query. The count increases to one. A read such as `schedule_list` can run without approval.
 
+## Run saved flows
+
+A flow is a saved list of steps that uses the app as its owner would. `pnpm verify` runs each flow on its own clean test copy and writes one report with a screenshot of each step and a video.
+
+```sh
+pnpm verify                  # list the flows
+pnpm verify chat approval    # run some at the same time
+pnpm verify --all            # run them all
+```
+
+The video needs `ffmpeg`. Add `--no-video` to run without it. Don't edit the app until the run finishes, because the copies reload as you edit. If a run is killed, its copies stay open until you run the same flows again.
+
+A flow stops at the first step that fails. A step also fails if the page, a request, a tool or the server reports an error while it runs. The run then exits with an error. The report names the commit and is a single file that you can share. Its folder in `/tmp` also holds each video, the screenshots and the full timeline. Attach the video or screenshots to your pull request, because GitHub doesn't accept HTML files.
+
+### Add a flow
+
+Add a file to `tests/flows`. Its name is the name of the flow.
+
+```js title="tests/flows/chat.mjs"
+export default {
+  title: 'Send a message and read the reply',
+  expected: 'Nod replies in the chat, and the reply is still there after a reload.',
+  steps: {
+    'Send a message': async ({ send, see }) => {
+      await send('hello from a saved flow');
+      await see('Scripted reply to: hello from a saved flow');
+    },
+    'Reload the app': async ({ nod, see }) => {
+      await nod('reload');
+      await see('Scripted reply to: hello from a saved flow');
+    },
+  },
+};
+```
+
+| In a step      | What it does                                              |
+| -------------- | --------------------------------------------------------- |
+| `send(text)`   | Types a message in the message box and sends it           |
+| `see(text)`    | Waits up to 25 seconds for text to appear                 |
+| `click(name)`  | Selects the button with exactly that name                 |
+| `rows(sql)`    | Returns the rows of a database query                      |
+| `nod(...args)` | Runs any `pnpm test-nod` command and returns what it says |
+
+Check the result as well as the screen. For example, `approval` checks that no schedule is saved before the owner confirms.
+
 ## What keeps it separate
 
-- **Your Nod isn't touched.** Each checkout has its own test Nod, with its own profile, database, home and downloads folder.
+- **Your Nod isn't touched.** Each checkout has its own test Nod, with its own profile, database, home and downloads folder. Each saved flow has one too, so flows don't share data with each other or with the copy you started.
 - **It uses your `.env`.** The copy takes the model keys and other settings from the `.env` file in your checkout, as `pnpm run dev` does. Three things stay its own: where it keeps data, its database, and its channels. It ignores Telegram and WhatsApp settings, so it can't answer your real messages. Never connect a real account.
 - **You choose the model.** With or without a key in `.env`, `start` uses the scripted model unless you add `--model`. Trust checks use it too, so `NOD_TRUST_MODEL` applies only with `--model`. With a key in `.env`, Nod can still make a small request to that provider while it starts.
 - **It stays out of your way.** On a Mac the window is invisible, never takes focus and isn't in the Dock. The test copy suppresses native dialogs and notifications. It logs external links. Add `--show` to `start` to see the window.
-- **It cleans up.** `stop` removes every process and file except the screenshots, also after a crash. Two empty lock files stay in `.local`.
+- **It cleans up.** `stop` removes every process and file except the screenshots, also after a crash. A few empty lock files stay in `.local`.
 
 ## What it can't tell you
 
