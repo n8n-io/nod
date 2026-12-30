@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Påminn mig att skicka mina fakturor",
     "ideaPriceWatch": "Övervaka priset på en produkt och meddela när det sjunker",
     "deliveryNotDelivered": "Inte levererat",
-    "deliveryNotConfirmed": "Inte bekräftat"
+    "deliveryNotConfirmed": "Inte bekräftat",
+    "deliveryNotice": "„{title}“ kördes, men {outcome}. Den finns här i Nod."
   },
   "apps": {
     "disconnecting": "Kopplar bort…",

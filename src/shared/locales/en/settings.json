@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Remind me to send my invoices",
     "ideaPriceWatch": "Watch a product's price and tell me when it drops",
     "deliveryNotDelivered": "Not delivered",
-    "deliveryNotConfirmed": "Not confirmed"
+    "deliveryNotConfirmed": "Not confirmed",
+    "deliveryNotice": "“{title}” ran, but {outcome}. It’s here in Nod."
   },
   "apps": {
     "disconnecting": "Disconnecting…",

@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Atgādināt man nosūtīt rēķinus",
     "ideaPriceWatch": "Sekojiet produkta cenai un pastāstiet man, kad tā samazinās",
     "deliveryNotDelivered": "Nav piegādāts",
-    "deliveryNotConfirmed": "Nav apstiprināts"
+    "deliveryNotConfirmed": "Nav apstiprināts",
+    "deliveryNotice": "„{title}“ tika palaists, bet {outcome}. Tas ir šeit Nod."
   },
   "apps": {
     "disconnecting": "Notiek savienojuma pārtraukšana…",

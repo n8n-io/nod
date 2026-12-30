@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Υπενθυμίστε μου να στείλω τα τιμολόγιά μου",
     "ideaPriceWatch": "Παρακολουθήστε την τιμή ενός προϊόντος και πείτε μου πότε πέφτει",
     "deliveryNotDelivered": "Δεν παραδόθηκε",
-    "deliveryNotConfirmed": "Δεν επιβεβαιώθηκε"
+    "deliveryNotConfirmed": "Δεν επιβεβαιώθηκε",
+    "deliveryNotice": "Το „{title}“ εκτελέστηκε, αλλά {outcome}. Βρίσκεται εδώ στο Nod."
   },
   "apps": {
     "disconnecting": "Αποσύνδεση…",

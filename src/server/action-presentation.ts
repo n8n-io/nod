@@ -279,8 +279,10 @@ export function calendarEventTarget(result: unknown, expectedId: string) {
     eventId: expectedId,
     title:
       title.length > 300
-        ? `${title.slice(0, 288).replace(/[\uD800-\uDBFF]$/, '')} [truncated]`
-        : title || 'Untitled event',
+        ? ownerText()('common:server.approvals.truncatedTitle', {
+            title: title.slice(0, 288).replace(/[\uD800-\uDBFF]$/, ''),
+          })
+        : title || ownerText()('common:server.approvals.untitledEvent'),
     startsAt: startsAt.value,
     endsAt: endsAt.value,
     endExclusive: true,
@@ -309,7 +311,7 @@ const fieldKeys: Array<[string, string[], string?]> = [
   ['To', ['recipient_email', 'to', 'extra_recipients'], 'common:presentation.draftTo'],
   ['Cc', ['cc'], 'common:presentation.draftCc'],
   ['Bcc', ['bcc'], 'common:server.approvals.fieldBcc'],
-  ['Channel', ['channel']],
+  ['Channel', ['channel'], 'common:server.approvals.fieldChannel'],
   ['Subject', ['subject'], 'common:server.approvals.fieldSubject'],
 ];
 const bodyKeys = ['body', 'message_body', 'text', 'markdown_text'];
@@ -329,7 +331,7 @@ function listed(values: string[]) {
   }
   const rest = values.length - kept.length;
   const text = kept.join(', ');
-  return rest ? `${text} and ${rest} more` : text;
+  return rest ? ownerText()('common:server.approvals.listOverflow', { text, count: rest }) : text;
 }
 
 function plainText(html: string) {

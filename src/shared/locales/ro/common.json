@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Limita de cheltuieli pentru această lună a fost atinsă.",
-      "spendingLimit": "Limita de cheltuieli de {limit} pentru această lună a fost atinsă."
+      "spendingLimit": "Limita de cheltuieli de {limit} pentru această lună a fost atinsă.",
+      "proactiveStopped": "Această activitate proactivă a fost oprită.",
+      "proactivePaused": "Activitatea proactivă este în pauză.",
+      "proactiveNoEstimate": "Activitatea proactivă a fost oprită deoarece acest model nu are o estimare a costurilor.",
+      "proactiveLimit": "Următoarea solicitare a modelului nu încape în limita lunară de activitate proactivă {maximum}. Modificați limita activității proactive în Usage pentru a continua."
     },
     "activity": {
       "csvAllowedBy": "Permis de",
@@ -502,7 +506,11 @@
       "settings": "Schimbă setările Nod",
       "appComputerUse": "Folosirea computerului",
       "goAhead": "Poate Nod să continue: {title}{where}?",
-      "rules": "Schimbă regulile tale"
+      "rules": "Schimbă regulile tale",
+      "fieldChannel": "canal",
+      "listOverflow": "{text} și încă {count}",
+      "truncatedTitle": "{title} [trunchiat]",
+      "untitledEvent": "Eveniment fără titlu"
     },
     "schedules": {
       "cronFiveFields": "Folosește o programare cron cu cinci câmpuri pentru activitate recurentă.",
@@ -644,7 +652,11 @@
       "conversationReset": "Această conversație a fost resetată. Reîncarc-o înainte de a continua.",
       "cardClosed": "Acest card nu mai este deschis.",
       "optionUnavailable": "Alege o opțiune disponibilă.",
-      "questionClosed": "Această întrebare nu mai este deschisă."
+      "questionClosed": "Această întrebare nu mai este deschisă.",
+      "attachmentDeliveryUnavailable": "Livrarea atașamentelor nu este disponibilă.",
+      "channelPollFailed": "Canalele nu au putut verifica mesajele noi. Verificați setările canalului.",
+      "channelProcessingFailed": "Prelucrarea canalului necesită atenție. Verificați baza de date locală și serviciul de thread-uri.",
+      "channelConfigurationUnavailable": "Configurația canalului nu este disponibilă."
     },
     "integrations": {
       "accountAlreadySaved": "Acest cont este deja salvat ca altă conexiune.",

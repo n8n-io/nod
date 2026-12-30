@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Das monatliche Ausgabenlimit ist erreicht.",
-      "spendingLimit": "Das monatliche Ausgabenlimit von {limit} ist erreicht."
+      "spendingLimit": "Das monatliche Ausgabenlimit von {limit} ist erreicht.",
+      "proactiveStopped": "Diese proaktive Arbeit wurde gestoppt.",
+      "proactivePaused": "Die proaktive Arbeit ist pausiert.",
+      "proactiveNoEstimate": "Die proaktive Arbeit wurde gestoppt, weil diesem Modell keine Kostenschätzung vorliegt.",
+      "proactiveLimit": "Die nächste Modellanfrage passt nicht in das monatliche Limit für proaktive Arbeit {maximum}. Ändern Sie das Limit für proaktive Arbeit in Usage, um fortzufahren."
     },
     "activity": {
       "csvAllowedBy": "Erlaubt von",
@@ -502,7 +506,11 @@
       "settings": "Nod-Einstellungen ändern",
       "appComputerUse": "Rechnersteuerung",
       "goAhead": "Darf Nod fortfahren: {title}{where}?",
-      "rules": "Deine Regeln ändern"
+      "rules": "Deine Regeln ändern",
+      "fieldChannel": "Kanal",
+      "listOverflow": "{text} und {count} weitere",
+      "truncatedTitle": "{title} [gekürzt]",
+      "untitledEvent": "Ereignis ohne Titel"
     },
     "schedules": {
       "cronFiveFields": "Verwende einen Cron-Zeitplan mit fünf Feldern für wiederkehrende Arbeit.",
@@ -644,7 +652,11 @@
       "conversationReset": "Diese Konversation wurde zurückgesetzt. Laden Sie sie vor dem Fortfahren neu.",
       "cardClosed": "Diese Karte ist nicht mehr geöffnet.",
       "optionUnavailable": "Wählen Sie eine verfügbare Option.",
-      "questionClosed": "Diese Frage ist nicht mehr geöffnet."
+      "questionClosed": "Diese Frage ist nicht mehr geöffnet.",
+      "attachmentDeliveryUnavailable": "Der Versand von Anhängen ist nicht verfügbar.",
+      "channelPollFailed": "Kanäle konnten keine neuen Nachrichten abrufen. Prüfen Sie die Kanaleinstellung.",
+      "channelProcessingFailed": "Die Kanalverarbeitung benötigt Aufmerksamkeit. Prüfen Sie die lokale Datenbank und den Thread-Dienst.",
+      "channelConfigurationUnavailable": "Die Kanalkonfiguration ist nicht verfügbar."
     },
     "integrations": {
       "accountAlreadySaved": "Dieses Konto ist bereits als eine andere Verbindung gespeichert.",

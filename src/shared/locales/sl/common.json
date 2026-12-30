@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Dosegli ste mesečno omejitev porabe.",
-      "spendingLimit": "Dosegli ste mesečno omejitev porabe {limit}."
+      "spendingLimit": "Dosegli ste mesečno omejitev porabe {limit}.",
+      "proactiveStopped": "Ta proaktivna dejavnost je ustavljena.",
+      "proactivePaused": "Proaktivna dejavnost je začasno ustavljena.",
+      "proactiveNoEstimate": "Proaktivna dejavnost je ustavljena, ker ta model nima ocene stroškov.",
+      "proactiveLimit": "Naslednja poizvedba modela se ne ujema z mesečno omejitvijo proaktivne dejavnosti {maximum}. Za nadaljevanje spremenite omejitev proaktivne dejavnosti v Usage."
     },
     "activity": {
       "csvAllowedBy": "Dovoljeno s",
@@ -502,7 +506,11 @@
       "settings": "Spremeni nastavitve Noda",
       "appComputerUse": "Uporaba računalnika",
       "goAhead": "Ali lahko Nod nadaljuje: {title}{where}?",
-      "rules": "Spremeni vaša pravila"
+      "rules": "Spremeni vaša pravila",
+      "fieldChannel": "kanal",
+      "listOverflow": "{text} in še {count}",
+      "truncatedTitle": "{title} [skrajšano]",
+      "untitledEvent": "Dogodek brez naslova"
     },
     "schedules": {
       "cronFiveFields": "Za ponavljajoče se delo uporabite cron razpored z petimi polji.",
@@ -644,7 +652,11 @@
       "conversationReset": "Ta pogovor je bil ponastavljen. Pred nadaljevanjem ga znova naložite.",
       "cardClosed": "Ta kartica ni več odprta.",
       "optionUnavailable": "Izberite razpoložljivo možnost.",
-      "questionClosed": "To vprašanje ni več odprto."
+      "questionClosed": "To vprašanje ni več odprto.",
+      "attachmentDeliveryUnavailable": "Dostava prilogov ni na voljo.",
+      "channelPollFailed": "Kanali niso mogli preveriti novih sporočil. Preverite nastavitve kanala.",
+      "channelProcessingFailed": "Obdelava kanala zahteva pozornost. Preverite lokalno podatkovno bazo in storitev niti.",
+      "channelConfigurationUnavailable": "Konfiguracija kanala ni na voljo."
     },
     "integrations": {
       "accountAlreadySaved": "Ta račun je že shranjen kot drugo povezavo.",

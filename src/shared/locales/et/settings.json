@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Meenuta mulle arveid saata",
     "ideaPriceWatch": "Jälgi toote hinda ja teata, kui see langeb",
     "deliveryNotDelivered": "Ei ole kohale toimetatud",
-    "deliveryNotConfirmed": "Ei ole kinnitatud"
+    "deliveryNotConfirmed": "Ei ole kinnitatud",
+    "deliveryNotice": "„{title}“ käivitati, kuid {outcome}. See on siin Nodis."
   },
   "apps": {
     "disconnecting": "Katkestamine…",

@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Den här månadens utgiftsgräns är nådd.",
-      "spendingLimit": "Den här månadens utgiftsgräns på {limit} är nådd."
+      "spendingLimit": "Den här månadens utgiftsgräns på {limit} är nådd.",
+      "proactiveStopped": "Detta proaktiva arbete har stoppats.",
+      "proactivePaused": "Det proaktiva arbetet är pausat.",
+      "proactiveNoEstimate": "Det proaktiva arbetet stoppades eftersom den här modellen inte har någon kostnadsuppskattning.",
+      "proactiveLimit": "Nästa modellförfrågan får inte plats i den månatliga gränsen för proaktivt arbete {maximum}. Ändra gränsen för proaktivt arbete i Usage för att fortsätta."
     },
     "activity": {
       "csvAllowedBy": "Tillåten av",
@@ -502,7 +506,11 @@
       "settings": "Ändra Nod-inställningar",
       "appComputerUse": "Datorstyrning",
       "goAhead": "Får Nod fortsätta: {title}{where}?",
-      "rules": "Ändra dina regler"
+      "rules": "Ändra dina regler",
+      "fieldChannel": "kanal",
+      "listOverflow": "{text} och {count} till",
+      "truncatedTitle": "{title} [förkortad]",
+      "untitledEvent": "Händelse utan titel"
     },
     "schedules": {
       "cronFiveFields": "Använd ett femfältigt cron-schema för återkommande arbete.",
@@ -644,7 +652,11 @@
       "conversationReset": "Det här samtalet har återställts. Ladda om det innan du fortsätter.",
       "cardClosed": "Det här kortet är inte längre öppet.",
       "optionUnavailable": "Välj ett tillgängligt alternativ.",
-      "questionClosed": "Den här frågan är inte längre öppen."
+      "questionClosed": "Den här frågan är inte längre öppen.",
+      "attachmentDeliveryUnavailable": "Leverans av bilagor är inte tillgänglig.",
+      "channelPollFailed": "Kanalerna kunde inte kontrollera nya meddelanden. Kontrollera kanalinställningarna.",
+      "channelProcessingFailed": "Kanalbehandlingen kräver uppmärksamhet. Kontrollera den lokala databasen och trådtjänsten.",
+      "channelConfigurationUnavailable": "Kanalkonfigurationen är inte tillgänglig."
     },
     "integrations": {
       "accountAlreadySaved": "Det här kontot är redan sparat som en annan anslutning.",

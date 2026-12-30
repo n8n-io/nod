@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Selle kuu kulupiir on saavutatud.",
-      "spendingLimit": "Selle kuu {limit} kulupiir on saavutatud."
+      "spendingLimit": "Selle kuu {limit} kulupiir on saavutatud.",
+      "proactiveStopped": "See proaktiivne töö on peatatud.",
+      "proactivePaused": "Proaktiivne töö on pausil.",
+      "proactiveNoEstimate": "Proaktiivne töö peatati, sest sellel mudelil pole kulude hinnangut.",
+      "proactiveLimit": "Järgmine mudeli päring ei mahu proaktiivse töö kuukulimiiti {maximum}. Jätkamiseks muutke proaktiivse töö limiiti jaotises Usage."
     },
     "activity": {
       "csvAllowedBy": "Lubatud",
@@ -502,7 +506,11 @@
       "settings": "Muuda Nodi seadeid",
       "appComputerUse": "Arvuti kasutamine",
       "goAhead": "Kas Nod võib jätkata: {title}{where}?",
-      "rules": "Muuda oma reegleid"
+      "rules": "Muuda oma reegleid",
+      "fieldChannel": "kanal",
+      "listOverflow": "{text} ja veel {count}",
+      "truncatedTitle": "{title} [lühendatud]",
+      "untitledEvent": "Nimetu sündmus"
     },
     "schedules": {
       "cronFiveFields": "Kasuta korduva töö jaoks viieväljalist cron ajakava.",
@@ -644,7 +652,11 @@
       "conversationReset": "See vestlus on lähtestatud. Lae see enne jätkamist uuesti.",
       "cardClosed": "See kaart pole enam avatud.",
       "optionUnavailable": "Vali saadaolev valik.",
-      "questionClosed": "See küsimus pole enam avatud."
+      "questionClosed": "See küsimus pole enam avatud.",
+      "attachmentDeliveryUnavailable": "Manuste edastamine ei ole saadaval.",
+      "channelPollFailed": "Kanali ei saanud uusi sõnumeid kontrollida. Kontrollige kanali seadeid.",
+      "channelProcessingFailed": "Kanali töötlemine vajab tähelepanu. Kontrollige kohalikku andmebaasi ja niidi teenust.",
+      "channelConfigurationUnavailable": "Kanali konfiguratsioon ei ole saadaval."
     },
     "integrations": {
       "accountAlreadySaved": "See konto on juba salvestatud kui teine ühendus.",

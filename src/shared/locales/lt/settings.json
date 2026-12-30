@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Priminti man išsiųsti sąskaitas",
     "ideaPriceWatch": "Stebėti produkto kainą ir pranešti, kai ji krenta",
     "deliveryNotDelivered": "Nepristatytas",
-    "deliveryNotConfirmed": "Nepatvirtinta"
+    "deliveryNotConfirmed": "Nepatvirtinta",
+    "deliveryNotice": "„{title}“ paleistas, bet {outcome}. Jis čia Nod."
   },
   "apps": {
     "disconnecting": "Atjungiama…",

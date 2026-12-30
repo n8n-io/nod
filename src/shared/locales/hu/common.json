@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Elérte ennek a hónapnak a költési limitjét.",
-      "spendingLimit": "Elérte ennek a hónapnak a {limit} költési limitjét."
+      "spendingLimit": "Elérte ennek a hónapnak a {limit} költési limitjét.",
+      "proactiveStopped": "Ez a proaktív munka leállt.",
+      "proactivePaused": "A proaktív munka szünetel.",
+      "proactiveNoEstimate": "A proaktív munka leállt, mert ennek a modellnek nincs költségbecslése.",
+      "proactiveLimit": "A következő modellkérés nem fér bele a proaktív munka havi korlátjába {maximum}. A folytatáshoz módosítsa a proaktív munka korlátját a Usage részben."
     },
     "activity": {
       "csvAllowedBy": "Engedélyezte",
@@ -502,7 +506,11 @@
       "settings": "Nod beállításainak módosítása",
       "appComputerUse": "Számítógép-használat",
       "goAhead": "Folytathatja a Nod: {title}{where}?",
-      "rules": "Szabályok módosítása"
+      "rules": "Szabályok módosítása",
+      "fieldChannel": "csatorna",
+      "listOverflow": "{text} és még {count}",
+      "truncatedTitle": "{title} [rövidítve]",
+      "untitledEvent": "Cím nélküli esemény"
     },
     "schedules": {
       "cronFiveFields": "Ismétlődő munkához ötmezős cron-ütemezést használjon.",
@@ -644,7 +652,11 @@
       "conversationReset": "Ez a beszélgetés vissza lett állítva. A folytatás előtt töltse be újra.",
       "cardClosed": "Ez a kártya már nem nyitott.",
       "optionUnavailable": "Válasszon elérhető lehetőséget.",
-      "questionClosed": "Ez a kérdés már nem nyitott."
+      "questionClosed": "Ez a kérdés már nem nyitott.",
+      "attachmentDeliveryUnavailable": "A mellékletek kézbesítése nem érhető el.",
+      "channelPollFailed": "A csatornák nem tudták ellenőrizni az új üzeneteket. Ellenőrizze a csatorna beállításait.",
+      "channelProcessingFailed": "A csatornafeldolgozás figyelmet igényel. Ellenőrizze a helyi adatbázist és a szálszolgáltatást.",
+      "channelConfigurationUnavailable": "A csatorna konfigurációja nem érhető el."
     },
     "integrations": {
       "accountAlreadySaved": "Ez a fiók már másik kapcsolódásként mentve van.",

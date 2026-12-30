@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Tämän kuun käyttöraja on saavutettu.",
-      "spendingLimit": "Tämän kuun {limit} käyttöraja on saavutettu."
+      "spendingLimit": "Tämän kuun {limit} käyttöraja on saavutettu.",
+      "proactiveStopped": "Tämä proaktiivinen työ on pysäytetty.",
+      "proactivePaused": "Proaktiivinen työ on tauolla.",
+      "proactiveNoEstimate": "Proaktiivinen työ pysäytettiin, koska tällä mallilla ei ole kustannusarviota.",
+      "proactiveLimit": "Seuraava mallin pyyntö ei mahdu proaktiivisen työn kuukausirajaan {maximum}. Jatkaaksesi muuta proaktiivisen työn rajaa kohdassa Usage."
     },
     "activity": {
       "csvAllowedBy": "Sallittu",
@@ -502,7 +506,11 @@
       "settings": "Muuta Nodin asetuksia",
       "appComputerUse": "Tietokoneen käyttö",
       "goAhead": "Saako Nod jatkaa: {title}{where}?",
-      "rules": "Muuta sääntöjäsi"
+      "rules": "Muuta sääntöjäsi",
+      "fieldChannel": "kanava",
+      "listOverflow": "{text} ja {count} muuta",
+      "truncatedTitle": "{title} [lyhennetty]",
+      "untitledEvent": "Nimetön tapahtuma"
     },
     "schedules": {
       "cronFiveFields": "Käytä viisikenttäistä cron-aikataulua toistuville töille.",
@@ -644,7 +652,11 @@
       "conversationReset": "Tämä keskustelu on palautettu. Lataa se uudelleen ennen jatkamista.",
       "cardClosed": "Tämä kortti ei ole enää avoinna.",
       "optionUnavailable": "Valitse saatavilla oleva vaihtoehto.",
-      "questionClosed": "Tämä kysymys ei ole enää avoinna."
+      "questionClosed": "Tämä kysymys ei ole enää avoinna.",
+      "attachmentDeliveryUnavailable": "Liitteiden toimittaminen ei ole käytettävissä.",
+      "channelPollFailed": "Kanavat eivät voineet tarkistaa uusia viestejä. Tarkista kanavan asetukset.",
+      "channelProcessingFailed": "Kanavan käsittely vaatii huomiota. Tarkista paikallinen tietokanta ja säiepalvelu.",
+      "channelConfigurationUnavailable": "Kanavan määritys ei ole käytettävissä."
     },
     "integrations": {
       "accountAlreadySaved": "Tämä tili on jo tallennettu toisena yhteytenä.",

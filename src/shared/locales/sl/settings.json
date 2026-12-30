@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Opomni me, naj pošljem svoje račune",
     "ideaPriceWatch": "Spremljaj ceno izdelka in mi povej, ko pade",
     "deliveryNotDelivered": "Ni dostavljeno",
-    "deliveryNotConfirmed": "Ni potrjeno"
+    "deliveryNotConfirmed": "Ni potrjeno",
+    "deliveryNotice": "„{title}“ je bil zagnan, vendar {outcome}. Tu je v Nod."
   },
   "apps": {
     "disconnecting": "Odklopitev…",

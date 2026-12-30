@@ -532,7 +532,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       | Promise<{ text: string; attachments?: Artifact[]; presentation?: ChannelPresentation }>
       | { text: string; attachments?: Artifact[]; presentation?: ChannelPresentation },
   ) {
-    if (closed || replacing || !permitted(inbox)) throw new Error('Channel configuration changed.');
+    if (closed || replacing || !permitted(inbox))
+      throw new Error(ownerText()('common:server.errors.channelChanged'));
     const receipt = await client.query(
       `INSERT INTO channel_inbox(source_id,provider,account_id,sender_id,thread_id,text,received_at,message_id,state,owner_id,channel)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'discarded',$9,$10) ON CONFLICT(source_id) DO NOTHING`,
@@ -553,7 +554,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
     const thread = await activeThreadId(client);
     const reply = await compose(thread);
     await saveReply(client, inbox.sourceId, thread, reply);
-    if (closed || replacing || !permitted(inbox)) throw new Error('Channel configuration changed.');
+    if (closed || replacing || !permitted(inbox))
+      throw new Error(ownerText()('common:server.errors.channelChanged'));
   }
 
   async function acceptReaction(input: InboundReaction, channelId: string) {
@@ -1112,7 +1114,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       const persist = async (database: PoolClient, strict = true) => {
         if (closed || replacing || receiveSignal.aborted || !permitted(identity)) {
           if (!strict) return false;
-          throw new Error('Channel configuration changed.');
+          throw new Error(ownerText()('common:server.errors.channelChanged'));
         }
         if (!(await currentConversation(database))) return true;
         let attachments: Artifact[] = [];
@@ -1156,7 +1158,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           ],
         );
         if (strict && (closed || replacing || receiveSignal.aborted || !permitted(identity)))
-          throw new Error('Channel configuration changed.');
+          throw new Error(ownerText()('common:server.errors.channelChanged'));
         return true;
       };
       const commandReply = options.commandReply;
@@ -1164,7 +1166,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       if (command && commandReply && !hasMedia) {
         const name = command === 'usage' ? 'usage' : 'memory';
         if (closed || replacing || receiveSignal.aborted || !permitted(identity))
-          throw new Error('Channel configuration changed.');
+          throw new Error(ownerText()('common:server.errors.channelChanged'));
         const existing = await pool.query(
           'SELECT 1 FROM channel_inbox WHERE source_id=$1 AND owner_id=$2',
           [sourceId, ownerId],
@@ -1669,13 +1671,13 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           .parse(row.attachments);
         const unique = [...new Map(requested.map((item) => [item.id, item])).values()];
         if (!options.resolveAttachments || !row.message_thread_id)
-          throw new Error('Attachment delivery is unavailable.');
+          throw new Error(ownerText()('common:server.errors.attachmentDeliveryUnavailable'));
         const resolved = await options.resolveAttachments(
           row.message_thread_id,
           unique.map(({ id }) => id),
         );
         if (resolved.length !== unique.length)
-          throw new Error('Attachment delivery is unavailable.');
+          throw new Error(ownerText()('common:server.errors.attachmentDeliveryUnavailable'));
         if (canDeliverAttachments) attachments = resolved;
       } catch (cause) {
         logFailure('channel_attachment_unavailable', cause);
@@ -2013,8 +2015,13 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       const name = channelNames[provider] ?? ownerText()('settings:schedules.chatApp');
       const outcome =
         row.state === 'uncertain'
-          ? `${name} didn’t confirm that its result arrived`
-          : `its result didn’t reach ${name}${row.refusal ? `: ${row.refusal}` : ''}`;
+          ? ownerText()('settings:schedules.deliveryUnconfirmed', { channel: name })
+          : ownerText()(
+              row.refusal
+                ? 'settings:schedules.deliveryBlocked'
+                : 'settings:schedules.deliveryBlockedNoReason',
+              { channel: name, reason: row.refusal ?? '' },
+            );
       const posted = await transaction(async (client) => {
         const thread = await activeThreadId(client);
         const marked = await client.query(
@@ -2027,7 +2034,10 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
           [
             randomUUID(),
             ownerId,
-            `“${row.title.slice(0, 120).replace(/[\uD800-\uDBFF]$/, '')}” ran, but ${outcome}. It’s here in Nod.`,
+            ownerText()('settings:schedules.deliveryNotice', {
+              title: row.title.slice(0, 120).replace(/[\uD800-\uDBFF]$/, ''),
+              outcome,
+            }),
             thread,
           ],
         );
@@ -2395,7 +2405,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
             pollingError =
               cause instanceof MessagingConnectionError
                 ? cause.message
-                : 'Channels could not check for new messages. Check the channel setup.';
+                : ownerText()('common:server.errors.channelPollFailed');
             logRepeatedFailure(
               'channel_poll_failed',
               cause instanceof Error ? cause.message : String(cause),
@@ -2426,7 +2436,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
         }
       } finally {
         lastError = processingFailed
-          ? 'Channel processing needs attention. Check the local database and thread service.'
+          ? ownerText()('common:server.errors.channelProcessingFailed')
           : pollingError;
         running = undefined;
         release?.();
@@ -2462,7 +2472,7 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
   async function replaceTransport(next: MessagingTransport) {
     if (closed || replacing) {
       await next.close();
-      throw new Error('Channel configuration is unavailable.');
+      throw new Error(ownerText()('common:server.errors.channelConfigurationUnavailable'));
     }
     replacing = true;
     receiving.abort();
@@ -2575,7 +2585,8 @@ export async function createChannels(pool: Pool, options: ChannelOptions) {
       return transport.pairing();
     },
     async unlink() {
-      if (closed || replacing) throw new Error('Channel configuration is unavailable.');
+      if (closed || replacing)
+        throw new Error(ownerText()('common:server.errors.channelConfigurationUnavailable'));
       await transport.unlink?.();
     },
     async cancelPairing(pairingId: string, restart = false) {

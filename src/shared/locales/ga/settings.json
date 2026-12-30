@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Cuir cuimhne orm mo bhillí a sheoladh",
     "ideaPriceWatch": "Féach ar phraghas táirge agus inis dom nuair a thiteann sé",
     "deliveryNotDelivered": "Nár seachadadh",
-    "deliveryNotConfirmed": "Nár deimhníodh"
+    "deliveryNotConfirmed": "Nár deimhníodh",
+    "deliveryNotice": "Rinneadh „{title}“ a rith, ach {outcome}. Tá sé anseo i Nod."
   },
   "apps": {
     "disconnecting": "Ag dínascadh…",

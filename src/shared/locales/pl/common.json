@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Osiągnięto miesięczny limit wydatków.",
-      "spendingLimit": "Osiągnięto miesięczny limit wydatków {limit}."
+      "spendingLimit": "Osiągnięto miesięczny limit wydatków {limit}.",
+      "proactiveStopped": "Ta proaktywna praca została zatrzymana.",
+      "proactivePaused": "Proaktywna praca jest wstrzymana.",
+      "proactiveNoEstimate": "Proaktywna praca została zatrzymana, ponieważ ten model nie ma szacunku kosztów.",
+      "proactiveLimit": "Następne żądanie modelu nie mieści się w miesięcznym limicie proaktywnej pracy {maximum}. Zmień limit proaktywnej pracy w Usage, aby kontynuować."
     },
     "activity": {
       "csvAllowedBy": "Dozwolone przez",
@@ -502,7 +506,11 @@
       "settings": "Zmień ustawienia Nod",
       "appComputerUse": "Korzystanie z komputera",
       "goAhead": "Czy Nod może kontynuować: {title}{where}?",
-      "rules": "Zmień swoje reguły"
+      "rules": "Zmień swoje reguły",
+      "fieldChannel": "kanał",
+      "listOverflow": "{text} i jeszcze {count}",
+      "truncatedTitle": "{title} [skrócone]",
+      "untitledEvent": "Zdarzenie bez tytułu"
     },
     "schedules": {
       "cronFiveFields": "Użyj harmonogramu cron z pięcioma polami dla powtarzalnej pracy.",
@@ -644,7 +652,11 @@
       "conversationReset": "Ta rozmowa została zresetowana. Załaduj ją ponownie przed kontynuowaniem.",
       "cardClosed": "Ta karta nie jest już otwarta.",
       "optionUnavailable": "Wybierz dostępną opcję.",
-      "questionClosed": "To pytanie nie jest już otwarte."
+      "questionClosed": "To pytanie nie jest już otwarte.",
+      "attachmentDeliveryUnavailable": "Dostarczanie załączników jest niedostępne.",
+      "channelPollFailed": "Kanały nie mogły sprawdzić nowych wiadomości. Sprawdź ustawienia kanału.",
+      "channelProcessingFailed": "Przetwarzanie kanału wymaga uwagi. Sprawdź lokalną bazę danych i usługę wątków.",
+      "channelConfigurationUnavailable": "Konfiguracja kanału jest niedostępna."
     },
     "integrations": {
       "accountAlreadySaved": "To konto jest już zapisane jako inne połączenie.",

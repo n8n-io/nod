@@ -1165,7 +1165,8 @@
     "ideaInvoices": "תזכירו לי לשלוח חשבוניות",
     "ideaPriceWatch": "מעקב אחרי מחיר מוצר והודעה כשהוא יורד",
     "deliveryNotDelivered": "לא נמסר",
-    "deliveryNotConfirmed": "לא אושר"
+    "deliveryNotConfirmed": "לא אושר",
+    "deliveryNotice": "„{title}“ רץ, אבל {outcome}. הוא כאן ב-Nod."
   },
   "apps": {
     "disconnecting": "מנתוק…",

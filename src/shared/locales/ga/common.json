@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Tá an teorainn caiteachais na míosa seo bainte amach.",
-      "spendingLimit": "Tá an teorainn caiteachais {limit} na míosa seo bainte amach."
+      "spendingLimit": "Tá an teorainn caiteachais {limit} na míosa seo bainte amach.",
+      "proactiveStopped": "Tá an obair rhaghníomhach seo stoptha.",
+      "proactivePaused": "Tá an obair rhaghníomhach ar sos.",
+      "proactiveNoEstimate": "Stopadh an obair rhaghníomhach mar níl meastachán costais ag an samhail seo.",
+      "proactiveLimit": "Níl an iarratas samhail seo chugainn ina chlúdach ag an teorainn míosúil oibre rhaghníomhach {maximum}. Athraigh an teorainn oibre rhaghníomhach i Usage chun leanúint."
     },
     "activity": {
       "csvAllowedBy": "Ceadaithe ag",
@@ -502,7 +506,11 @@
       "settings": "Athraigh socruithe Nod",
       "appComputerUse": "Úsáid ríomhaire",
       "goAhead": "An féidir le Nod leanúint: {title}{where}?",
-      "rules": "Athraigh do riail"
+      "rules": "Athraigh do riail",
+      "fieldChannel": "cainéal",
+      "listOverflow": "{text} agus {count} eile",
+      "truncatedTitle": "{title} [gearrtha]",
+      "untitledEvent": "Imeachtain gan teideal"
     },
     "schedules": {
       "cronFiveFields": "Úsáid sceideal cron cúig réimse d’obair athráiteach.",
@@ -644,7 +652,11 @@
       "conversationReset": "Aisíodh an comhrá seo. Athluigh é sula leanann tú.",
       "cardClosed": "Níl an cárta seo oscailte a thuilleadh.",
       "optionUnavailable": "Roghnaigh rogha atá ar fáil.",
-      "questionClosed": "Níl an cheist seo oscailte a thuilleadh."
+      "questionClosed": "Níl an cheist seo oscailte a thuilleadh.",
+      "attachmentDeliveryUnavailable": "Níl seachadtáil na gceangaltán ar fáil.",
+      "channelPollFailed": "Níl na cainéil in ann seiceáil le haghaidh teachtaireachtaí nua. Seiceáil socruithe an chainéil.",
+      "channelProcessingFailed": "Teastaíonn aird ar phróiseáil an chainéil. Seiceáil an bunachar sonraí áitiúil agus an tseirbhís snáithe.",
+      "channelConfigurationUnavailable": "Níl cumraíocht an chainéil ar fáil."
     },
     "integrations": {
       "accountAlreadySaved": "Tá an cuntas seo taifeadta cheana mar cheangal eile.",

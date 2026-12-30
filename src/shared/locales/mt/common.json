@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Il-limitu tal-ispejjeż ta’ dan ix-xahar intlaħaq.",
-      "spendingLimit": "Il-limitu tal-ispejjeż ta’ {limit} ta’ dan ix-xahar intlaħaq."
+      "spendingLimit": "Il-limitu tal-ispejjeż ta’ {limit} ta’ dan ix-xahar intlaħaq.",
+      "proactiveStopped": "Dan ix-xogħol proattiv twaqqaf.",
+      "proactivePaused": "Ix-xogħol proattiv ġie sospiż.",
+      "proactiveNoEstimate": "Ix-xogħol proattiv twaqqaf minħabba li dan il-mudell m’għandu prezz.",
+      "proactiveLimit": "It-talba tal-mudell li jmiss ma tidħolx fil-limitu xehri tax-xogħol proattiv {maximum}. Ibdel il-limitu tax-xogħol proattiv f’Usage biex tkompli."
     },
     "activity": {
       "csvAllowedBy": "Permess minn",
@@ -502,7 +506,11 @@
       "settings": "Biddel is-settings ta’ Nod",
       "appComputerUse": "Użu tal-kompjuter",
       "goAhead": "Nista’ Nod ikompli: {title}{where}?",
-      "rules": "Biddel ir-regoli"
+      "rules": "Biddel ir-regoli",
+      "fieldChannel": "canal",
+      "listOverflow": "{text} u {count} oħra",
+      "truncatedTitle": "{title} [imqassar]",
+      "untitledEvent": "Okkażżjoni mingħajr titlu"
     },
     "schedules": {
       "cronFiveFields": "Uża skeda cron b’ħames campi għall-ħidma ripetuta.",
@@ -644,7 +652,11 @@
       "conversationReset": "Din il-konversazzjoni ġiet reset. Reloadha qabel tkompli.",
       "cardClosed": "Din il-karta ma returnedx miftuħa.",
       "optionUnavailable": "Agħżel għażla li hija disponibbli.",
-      "questionClosed": "Din il-mistoqsija ma returnedx miftuħa."
+      "questionClosed": "Din il-mistoqsija ma returnedx miftuħa.",
+      "attachmentDeliveryUnavailable": "Il-kunsinna tal-attakkments m’hi disponibbli.",
+      "channelPollFailed": "Il-kanali ma setgħux jiċċekkjaw messaġġi ġodda. Iċċekkja l-impostazzjonijiet tal-kanal.",
+      "channelProcessingFailed": "Il-proċess tal-kanal jeħtieġ attenzjoni. Iċċekkja d-base data lokali u s-servizz tat-threads.",
+      "channelConfigurationUnavailable": "Il-konfigurazzjoni tal-kanal m’hi disponibbli."
     },
     "integrations": {
       "accountAlreadySaved": "Dan il-kont diġà huwa salvat bħala konnessjoni oħra.",

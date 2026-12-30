@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Tento měsíc byl dosažen limit útraty.",
-      "spendingLimit": "Tento měsíc byl dosažen limit útraty {limit}."
+      "spendingLimit": "Tento měsíc byl dosažen limit útraty {limit}.",
+      "proactiveStopped": "Tato proaktivní práce byla zastavena.",
+      "proactivePaused": "Proaktivní práce je pozastavena.",
+      "proactiveNoEstimate": "Proaktivní práce byla zastavena, protože tento model nemá odhad nákladů.",
+      "proactiveLimit": "Další požadavek modelu se nevejde do měsíčního limitu pro proaktivní práci {maximum}. Změňte limit proaktivní práce v Usage, abyste mohli pokračovat."
     },
     "activity": {
       "csvAllowedBy": "Povoleno",
@@ -502,7 +506,11 @@
       "settings": "Změnit nastavení Nodu",
       "appComputerUse": "Ovládání počítače",
       "goAhead": "Může Nod pokračovat: {title}{where}?",
-      "rules": "Změnit vaše pravidla"
+      "rules": "Změnit vaše pravidla",
+      "fieldChannel": "kanál",
+      "listOverflow": "{text} a dalších {count}",
+      "truncatedTitle": "{title} [zkráceno]",
+      "untitledEvent": "Událost bez názvu"
     },
     "schedules": {
       "cronFiveFields": "Pro opakující se práci použijte plán cron s pěti poli.",
@@ -644,7 +652,11 @@
       "conversationReset": "Tento rozhovor byl obnoven. Před pokračováním jej znovu načtěte.",
       "cardClosed": "Tato karta již není otevřená.",
       "optionUnavailable": "Vyberte dostupnou možnost.",
-      "questionClosed": "Tato otázka již není otevřená."
+      "questionClosed": "Tato otázka již není otevřená.",
+      "attachmentDeliveryUnavailable": "Doručení příloh není k dispozici.",
+      "channelPollFailed": "Kanály nemohly zkontrolovat nové zprávy. Zkontrolujte nastavení kanálu.",
+      "channelProcessingFailed": "Zpracování kanálu vyžaduje pozornost. Zkontrolujte místní databázi a službu vláken.",
+      "channelConfigurationUnavailable": "Konfigurace kanálu není k dispozici."
     },
     "integrations": {
       "accountAlreadySaved": "Tento účet je již uložen jako jiné připojení.",

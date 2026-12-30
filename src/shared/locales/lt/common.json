@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Šio mėnesio išlaidų limitas pasiektas.",
-      "spendingLimit": "Šio mėnesio {limit} išlaidų limitas pasiektas."
+      "spendingLimit": "Šio mėnesio {limit} išlaidų limitas pasiektas.",
+      "proactiveStopped": "Ši proaktyvi veikla sustabdyta.",
+      "proactivePaused": "Proaktyvi veikla pristabdyta.",
+      "proactiveNoEstimate": "Proaktyvi veikla sustabdyta, nes šis modelis neturi išlaidų įvertinimo.",
+      "proactiveLimit": "Kitas modelio užklausa netelpa į proaktyvios veiklos mėnesinę ribą {maximum}. Norėdami tęsti, pakeiskite proaktyvios veiklos ribą Usage."
     },
     "activity": {
       "csvAllowedBy": "Leidžia",
@@ -502,7 +506,11 @@
       "settings": "Keisti Nod nustatymus",
       "appComputerUse": "Kompiuterio naudojimas",
       "goAhead": "Ar Nod gali tęsti: {title}{where}?",
-      "rules": "Keisti jūsų taisykles"
+      "rules": "Keisti jūsų taisykles",
+      "fieldChannel": "kanalas",
+      "listOverflow": "{text} ir dar {count}",
+      "truncatedTitle": "{title} [sutrumpinta]",
+      "untitledEvent": "Įvykis be pavadinimo"
     },
     "schedules": {
       "cronFiveFields": "Pasikartojančiam darbui naudokite penkių laukų cron tvarkaraštį.",
@@ -644,7 +652,11 @@
       "conversationReset": "Šis pokalbis buvo atstatytas. Prieš tęsdami jį įkelkite iš naujo.",
       "cardClosed": "Ši kortelė jau nebėra atidaryta.",
       "optionUnavailable": "Pasirinkite galimą parinktį.",
-      "questionClosed": "Šis klausimas jau nebėra atidarytas."
+      "questionClosed": "Šis klausimas jau nebėra atidarytas.",
+      "attachmentDeliveryUnavailable": "Priedų pristatymas nepasiekiamas.",
+      "channelPollFailed": "Kanalai negalėjo patikrinti naujų žinučių. Patikrinkite kanalo nustatymus.",
+      "channelProcessingFailed": "Kanalo apdorojimas reikalauja dėmesio. Patikrinkite vietinę duomenų bazę ir gijos paslaugą.",
+      "channelConfigurationUnavailable": "Kanalo konfigūracija nepasiekiama."
     },
     "integrations": {
       "accountAlreadySaved": "Ši paskyra jau išsaugota kaip kitas ryšys.",

@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Denne måneds forbrugsgrænse er nået.",
-      "spendingLimit": "Denne måneds {limit}-forbrugsgrænse er nået."
+      "spendingLimit": "Denne måneds {limit}-forbrugsgrænse er nået.",
+      "proactiveStopped": "Dette proaktive arbejde er stoppet.",
+      "proactivePaused": "Det proaktive arbejde er paused.",
+      "proactiveNoEstimate": "Det proaktive arbejde er stoppet, fordi denne model ikke har et omkostningsoverslag.",
+      "proactiveLimit": "Den næste modelanmodning passer ikke ind i den månedlige grænse for proaktivt arbejde {maximum}. Ændr grænsen for proaktivt arbejde i Usage for at fortsætte."
     },
     "activity": {
       "csvAllowedBy": "Tilladt af",
@@ -502,7 +506,11 @@
       "settings": "Ændr Nod-indstillinger",
       "appComputerUse": "Computerstyring",
       "goAhead": "Må Nod fortsætte: {title}{where}?",
-      "rules": "Ændr dine regler"
+      "rules": "Ændr dine regler",
+      "fieldChannel": "kanal",
+      "listOverflow": "{text} og {count} mere",
+      "truncatedTitle": "{title} [forkortet]",
+      "untitledEvent": "Hændelse uden titel"
     },
     "schedules": {
       "cronFiveFields": "Brug en cron-plan med fem felter til tilbagevendende arbejde.",
@@ -644,7 +652,11 @@
       "conversationReset": "Denne samtale er nulstillet. Indlæs den igen, før du fortsætter.",
       "cardClosed": "Dette kort er ikke længere åbent.",
       "optionUnavailable": "Vælg en tilgængelig mulighed.",
-      "questionClosed": "Dette spørgsmål er ikke længere åbent."
+      "questionClosed": "Dette spørgsmål er ikke længere åbent.",
+      "attachmentDeliveryUnavailable": "Vedhæftede filer kan ikke leveres.",
+      "channelPollFailed": "Kanalerne kunne ikke kontrollere nye beskeder. Kontrollér kanalindstillingen.",
+      "channelProcessingFailed": "Kanalbehandlingen kræver opmærksomhed. Kontrollér den lokale database og trådtjenesten.",
+      "channelConfigurationUnavailable": "Kanalkonfigurationen er ikke tilgængelig."
     },
     "integrations": {
       "accountAlreadySaved": "Denne konto er allerede gemt som en anden forbindelse.",

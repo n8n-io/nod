@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Muistuta minua lähettämään laskuni",
     "ideaPriceWatch": "Tarkkaile tuotteen hintaa ja kerro, kun se laskee",
     "deliveryNotDelivered": "Ei toimitettu",
-    "deliveryNotConfirmed": "Ei vahvistettu"
+    "deliveryNotConfirmed": "Ei vahvistettu",
+    "deliveryNotice": "„{title}“ suoritettiin, mutta {outcome}. Se on täällä Nodissa."
   },
   "apps": {
     "disconnecting": "Katkaistaan yhteyttä…",

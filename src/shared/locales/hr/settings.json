@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Podsjeti me poslati račune",
     "ideaPriceWatch": "Prati cijenu proizvoda i javi mi kad padne",
     "deliveryNotDelivered": "Nije isporučeno",
-    "deliveryNotConfirmed": "Nije potvrđeno"
+    "deliveryNotConfirmed": "Nije potvrđeno",
+    "deliveryNotice": "„{title}“ je pokrenut, ali {outcome}. Ovdje je u Nod."
   },
   "apps": {
     "disconnecting": "Prekidanje veze…",

@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Il limite di spesa di questo mese è stato raggiunto.",
-      "spendingLimit": "Il limite di spesa di {limit} di questo mese è stato raggiunto."
+      "spendingLimit": "Il limite di spesa di {limit} di questo mese è stato raggiunto.",
+      "proactiveStopped": "Questo lavoro proattivo è stato interrotto.",
+      "proactivePaused": "Il lavoro proattivo è in pausa.",
+      "proactiveNoEstimate": "Il lavoro proattivo è stato interrotto perché questo modello non ha una stima dei costi.",
+      "proactiveLimit": "La prossima richiesta del modello non entra nel limite mensile del lavoro proattivo {maximum}. Modificare il limite del lavoro proattivo in Usage per continuare."
     },
     "activity": {
       "csvAllowedBy": "Consentito da",
@@ -502,7 +506,11 @@
       "settings": "Modifica le impostazioni di Nod",
       "appComputerUse": "Uso del computer",
       "goAhead": "Nod può procedere: {title}{where}?",
-      "rules": "Modifica le tue regole"
+      "rules": "Modifica le tue regole",
+      "fieldChannel": "canale",
+      "listOverflow": "{text} e altri {count}",
+      "truncatedTitle": "{title} [tronco]",
+      "untitledEvent": "Evento senza titolo"
     },
     "schedules": {
       "cronFiveFields": "Usa una pianificazione cron a cinque campi per il lavoro ricorrente.",
@@ -644,7 +652,11 @@
       "conversationReset": "Questa conversazione è stata ripristinata. Ricaricala prima di continuare.",
       "cardClosed": "Questa card non è più aperta.",
       "optionUnavailable": "Scegli un’opzione disponibile.",
-      "questionClosed": "Questa domanda non è più aperta."
+      "questionClosed": "Questa domanda non è più aperta.",
+      "attachmentDeliveryUnavailable": "La consegna degli allegati non è disponibile.",
+      "channelPollFailed": "I canali non hanno potuto controllare i nuovi messaggi. Controllare le impostazioni del canale.",
+      "channelProcessingFailed": "L’elaborazione del canale richiede attenzione. Controllare il database locale e il servizio dei thread.",
+      "channelConfigurationUnavailable": "La configurazione del canale non è disponibile."
     },
     "integrations": {
       "accountAlreadySaved": "Questo account è già salvato come un'altra connessione.",

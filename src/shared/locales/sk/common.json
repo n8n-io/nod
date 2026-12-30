@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Bol dosiahnutý mesačný limit výdavkov.",
-      "spendingLimit": "Bol dosiahnutý mesačný limit výdavkov {limit}."
+      "spendingLimit": "Bol dosiahnutý mesačný limit výdavkov {limit}.",
+      "proactiveStopped": "Táto proaktívna činnosť bola zastavená.",
+      "proactivePaused": "Proaktívna činnosť je pozastavená.",
+      "proactiveNoEstimate": "Proaktívna činnosť bola zastavená, pretože tento model nemá odhad nákladov.",
+      "proactiveLimit": "Ďalšia požiadavka modelu sa nezmestí do mesačného limitu proaktívnej činnosti {maximum}. Zmeňte limit proaktívnej činnosti v Usage, aby ste mohli pokračovať."
     },
     "activity": {
       "csvAllowedBy": "Povolil",
@@ -502,7 +506,11 @@
       "settings": "Zmeniť nastavenia Noda",
       "appComputerUse": "Ovládanie počítača",
       "goAhead": "Môže Nod pokračovať: {title}{where}?",
-      "rules": "Zmeniť vaše pravidlá"
+      "rules": "Zmeniť vaše pravidlá",
+      "fieldChannel": "kanál",
+      "listOverflow": "{text} a ďalších {count}",
+      "truncatedTitle": "{title} [skrátené]",
+      "untitledEvent": "Udalosť bez názvu"
     },
     "schedules": {
       "cronFiveFields": "Použite päťpolový cron rozvrh pre opakujúcu sa prácu.",
@@ -644,7 +652,11 @@
       "conversationReset": "Tento rozhovor bol obnovený. Pred pokračovaním ho znova načítajte.",
       "cardClosed": "Táto karta už nie je otvorená.",
       "optionUnavailable": "Vyberte dostupnú možnosť.",
-      "questionClosed": "Táto otázka už nie je otvorená."
+      "questionClosed": "Táto otázka už nie je otvorená.",
+      "attachmentDeliveryUnavailable": "Doručenie príloh nie je k dispozícii.",
+      "channelPollFailed": "Kanály nemohli skontrolovať nové správy. Skontrolujte nastavenia kanála.",
+      "channelProcessingFailed": "Spracovanie kanála vyžaduje pozornosť. Skontrolujte miestnu databázu a službu vlákien.",
+      "channelConfigurationUnavailable": "Konfigurácia kanála nie je k dispozícii."
     },
     "integrations": {
       "accountAlreadySaved": "Tento účet je už uložený ako iné pripojenie.",

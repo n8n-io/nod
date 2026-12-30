@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Připomenout mi odeslat faktury",
     "ideaPriceWatch": "Sledovat cenu produktu a dát mi vědět, kdy klesne",
     "deliveryNotDelivered": "Nedoručeno",
-    "deliveryNotConfirmed": "Nepotvrzeno"
+    "deliveryNotConfirmed": "Nepotvrzeno",
+    "deliveryNotice": "„{title}“ se spustil, ale {outcome}. Je to zde v Nod."
   },
   "apps": {
     "disconnecting": "Odpojování…",

@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "הושגה מגבלת ההוצאה החודשית.",
-      "spendingLimit": "הושגה מגבלת ההוצאה החודשית שלכם {limit}."
+      "spendingLimit": "הושגה מגבלת ההוצאה החודשית שלכם {limit}.",
+      "proactiveStopped": "עבודה פרואקטיבית זו הופסקה.",
+      "proactivePaused": "עבודה פרואקטיבית מושהית.",
+      "proactiveNoEstimate": "עבודה פרואקטיבית הופסקה מכיוון שלמודל זה אין הערכת עלויות.",
+      "proactiveLimit": "בקשת המודל הבאה אינה מתאימה למגבלה החודשית של עבודה פרואקטיבית {maximum}. שנו את מגבלת העבודה הפרואקטיבית ב-Usage כדי להמשיך."
     },
     "activity": {
       "csvAllowedBy": "מורשה על ידי",
@@ -502,7 +506,11 @@
       "settings": "שינוי הגדרות Nod",
       "appComputerUse": "שליטה במחשב",
       "goAhead": "להמשיך עם Nod: {title}{where}?",
-      "rules": "שינוי הכללים שלכם"
+      "rules": "שינוי הכללים שלכם",
+      "fieldChannel": "ערוץ",
+      "listOverflow": "{text} ו-{count} נוספים",
+      "truncatedTitle": "{title} [מקוצר]",
+      "untitledEvent": "אירוע ללא שם"
     },
     "schedules": {
       "cronFiveFields": "השתמשו בלוח זמנים cron בן חמישה שדות לעבודה חוזרת.",
@@ -644,7 +652,11 @@
       "conversationReset": "שיחה זו אופסה. טען אותה שוב לפני ההמשך.",
       "cardClosed": "כרטיס זה כבר אינו פתוח.",
       "optionUnavailable": "בחר אפשרות זמינה.",
-      "questionClosed": "שאלה זו כבר אינה פתוחה."
+      "questionClosed": "שאלה זו כבר אינה פתוחה.",
+      "attachmentDeliveryUnavailable": "מסירת צרופות אינה זמינה.",
+      "channelPollFailed": "ערוצים לא הצליחו לבדוק הודעות חדשות. בדקו את הגדרת הערוץ.",
+      "channelProcessingFailed": "עיבוד הערוץ דורש תשומת לב. בדקו את מסד הנתונים המקומי ואת שירות השרשורים.",
+      "channelConfigurationUnavailable": "תצורת הערוץ אינה זמינה."
     },
     "integrations": {
       "accountAlreadySaved": "חשבון זה כבר נשמר כחיבור אחר.",

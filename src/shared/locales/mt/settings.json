@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Iftakarni nibgħat il-fatturi.",
     "ideaPriceWatch": "Ħares il-prezz ta’ prodott u għidli meta jonqos",
     "deliveryNotDelivered": "Ma ġiex ikkonsinjat",
-    "deliveryNotConfirmed": "Ma ġiex ikkonfermat"
+    "deliveryNotConfirmed": "Ma ġiex ikkonfermat",
+    "deliveryNotice": "„{title}“ tħaddem, pero {outcome}. Huwa hawn f’Nod."
   },
   "apps": {
     "disconnecting": "Qed jiskonnettja…",

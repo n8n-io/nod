@@ -521,13 +521,13 @@ export function createLedger({
 
   async function reserve(maximum: number | null | (() => number | null), signal?: AbortSignal) {
     const scope = preparation.getStore();
-    if (scope?.closed) throw new Error('This proactive work has stopped.');
+    if (scope?.closed) throw new Error(ownerText()('common:server.ledger.proactiveStopped'));
     signal?.throwIfAborted();
     await flushUsage();
     if (!scope) return async () => {};
     const maximumUsd = typeof maximum === 'function' ? maximum() : maximum;
     if (maximumUsd === null || !Number.isFinite(maximumUsd) || maximumUsd < 0)
-      throw new Error('Proactive work stopped because this model has no cost estimate.');
+      throw new Error(ownerText()('common:server.ledger.proactiveNoEstimate'));
     let month: Date | undefined;
     const outcome = await transaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
@@ -550,10 +550,10 @@ export function createLedger({
           SELECT maximum::float8,month,paused,committed>=maximum OR committed+$2::numeric>maximum AS exceeded FROM budget`,
         [ownerId, maximumUsd],
       );
-      if (scope.closed) throw new Error('This proactive work has stopped.');
+      if (scope.closed) throw new Error(ownerText()('common:server.ledger.proactiveStopped'));
       signal?.throwIfAborted();
       if (rows[0].paused && activeTurn.getStore()?.automatic !== false)
-        throw new Error('Proactive work is paused.');
+        throw new Error(ownerText()('common:server.ledger.proactivePaused'));
       month = rows[0].month;
       if (rows[0].exceeded) {
         await client.query(
@@ -579,7 +579,9 @@ export function createLedger({
     }, pool);
     if (outcome.exceeded)
       throw new PreparationLimitError(
-        `The next model request does not fit the $${outcome.maximum} monthly limit for proactive work. Change the Proactive work limit in Usage to continue.`,
+        ownerText()('common:server.ledger.proactiveLimit', {
+          maximum: `$${outcome.maximum}`,
+        }),
       );
     let settled = false;
     const settle = async (spentUsd: number | null) => {
@@ -595,7 +597,7 @@ export function createLedger({
     };
     if (scope.closed) {
       await settle(0);
-      throw new Error('This proactive work has stopped.');
+      throw new Error(ownerText()('common:server.ledger.proactiveStopped'));
     }
     return settle;
   }

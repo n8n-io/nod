@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "La limite de dépenses de ce mois est atteinte.",
-      "spendingLimit": "La limite de dépenses de {limit} de ce mois est atteinte."
+      "spendingLimit": "La limite de dépenses de {limit} de ce mois est atteinte.",
+      "proactiveStopped": "Ce travail proactif est arrêté.",
+      "proactivePaused": "Le travail proactif est en pause.",
+      "proactiveNoEstimate": "Le travail proactif est arrêté car ce modèle n’a pas d’estimation des coûts.",
+      "proactiveLimit": "La prochaine requête du modèle ne rentre pas dans la limite mensuelle de travail proactif {maximum}. Modifiez la limite de travail proactif dans Usage pour continuer."
     },
     "activity": {
       "csvAllowedBy": "Autorisé par",
@@ -502,7 +506,11 @@
       "settings": "Modifier les réglages de Nod",
       "appComputerUse": "Usage de l’ordinateur",
       "goAhead": "Nod peut-il continuer : {title}{where} ?",
-      "rules": "Modifier vos règles"
+      "rules": "Modifier vos règles",
+      "fieldChannel": "canal",
+      "listOverflow": "{text} et {count} de plus",
+      "truncatedTitle": "{title} [tronqué]",
+      "untitledEvent": "Événement sans titre"
     },
     "schedules": {
       "cronFiveFields": "Utilisez une expression cron à cinq champs pour un travail récurrent.",
@@ -644,7 +652,11 @@
       "conversationReset": "Cette conversation a été réinitialisée. Rechargez-la avant de continuer.",
       "cardClosed": "Cette carte n’est plus ouverte.",
       "optionUnavailable": "Choisissez une option disponible.",
-      "questionClosed": "Cette question n’est plus ouverte."
+      "questionClosed": "Cette question n’est plus ouverte.",
+      "attachmentDeliveryUnavailable": "La livraison des pièces jointes n’est pas disponible.",
+      "channelPollFailed": "Les canaux n’ont pas pu vérifier les nouveaux messages. Vérifiez la configuration du canal.",
+      "channelProcessingFailed": "Le traitement du canal nécessite votre attention. Vérifiez la base de données locale et le service de threads.",
+      "channelConfigurationUnavailable": "La configuration du canal n’est pas disponible."
     },
     "integrations": {
       "accountAlreadySaved": "Ce compte est déjà enregistré comme une autre connexion.",

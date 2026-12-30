@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Ir sasniegts šī mēneša tēriņu limits.",
-      "spendingLimit": "Ir sasniegts šī mēneša {limit} tēriņu ierobežojums."
+      "spendingLimit": "Ir sasniegts šī mēneša {limit} tēriņu ierobežojums.",
+      "proactiveStopped": "Šī proaktīvā darbība ir apturēta.",
+      "proactivePaused": "Proaktīvā darbība ir pauzēta.",
+      "proactiveNoEstimate": "Proaktīvā darbība apturēta, jo šim modelim nav izmaksu novērtējuma.",
+      "proactiveLimit": "Nākamais modeļa pieprasījums neietilpst proaktīvās darbības mēneša limitā {maximum}. Lai turpinātu, mainiet proaktīvās darbības limitu Usage."
     },
     "activity": {
       "csvAllowedBy": "Atļāva",
@@ -502,7 +506,11 @@
       "settings": "Mainiet Nod iestatījumus",
       "appComputerUse": "Datora lietošana",
       "goAhead": "Vai Nod var turpināt: {title}{where}?",
-      "rules": "Mainiet savus noteikumus"
+      "rules": "Mainiet savus noteikumus",
+      "fieldChannel": "kanāls",
+      "listOverflow": "{text} un vēl {count}",
+      "truncatedTitle": "{title} [saīsināts]",
+      "untitledEvent": "Notikums bez nosaukuma"
     },
     "schedules": {
       "cronFiveFields": "Izmantojiet piecu lauku cron grafiku atkārtotam darbam.",
@@ -644,7 +652,11 @@
       "conversationReset": "Šī saruna ir atjaunota. Pirms turpināšanas to ielādējiet vēlreiz.",
       "cardClosed": "Šī karte vairs nav atvērta.",
       "optionUnavailable": "Izvēlieties pieejamu opciju.",
-      "questionClosed": "Šis jautājums vairs nav atvērts."
+      "questionClosed": "Šis jautājums vairs nav atvērts.",
+      "attachmentDeliveryUnavailable": "Pielikumu piegāde nav pieejama.",
+      "channelPollFailed": "Kanāli nevarēja pārbaudīt jaunus ziņojumus. Pārbaudiet kanāla iestatījumus.",
+      "channelProcessingFailed": "Kanāla apstrāde prasa uzmanību. Pārbaudiet lokālo datubāzi un pavedienu pakalpojumu.",
+      "channelConfigurationUnavailable": "Kanāla konfigurācija nav pieejama."
     },
     "integrations": {
       "accountAlreadySaved": "Šis konts jau ir saglabāts kā cits savienojums.",

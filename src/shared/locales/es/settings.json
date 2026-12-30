@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Recuerdame enviar mis facturas",
     "ideaPriceWatch": "Vigila el precio de un producto y avísame cuando baje",
     "deliveryNotDelivered": "No entregado",
-    "deliveryNotConfirmed": "No confirmado"
+    "deliveryNotConfirmed": "No confirmado",
+    "deliveryNotice": "«{title}» se ejecutó, pero {outcome}. Está aquí en Nod."
   },
   "apps": {
     "disconnecting": "Desconectando…",

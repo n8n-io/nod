@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Mind mig om at sende mine fakturaer",
     "ideaPriceWatch": "Overvåg et produkts pris og sig til, når den falder",
     "deliveryNotDelivered": "Ikke leveret",
-    "deliveryNotConfirmed": "Ikke bekræftet"
+    "deliveryNotConfirmed": "Ikke bekræftet",
+    "deliveryNotice": "„{title}“ kørte, men {outcome}. Den er her i Nod."
   },
   "apps": {
     "disconnecting": "Frakobler…",

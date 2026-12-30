@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Reamintește-mi să trimit facturile",
     "ideaPriceWatch": "Urmărește prețul unui produs și spune-mi când scade",
     "deliveryNotDelivered": "Nelivrat",
-    "deliveryNotConfirmed": "Neconfirmat"
+    "deliveryNotConfirmed": "Neconfirmat",
+    "deliveryNotice": "„{title}“ a fost executat, dar {outcome}. Se află aici în Nod."
   },
   "apps": {
     "disconnecting": "Se deconectează…",

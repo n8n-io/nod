@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Emlékeztessen a számláim elküldésére",
     "ideaPriceWatch": "Figyelje egy termék árát, és szóljon, amikor csökken",
     "deliveryNotDelivered": "Nem került kézbesítésre",
-    "deliveryNotConfirmed": "Nincs megerősítve"
+    "deliveryNotConfirmed": "Nincs megerősítve",
+    "deliveryNotice": "„{title}“ futott, de {outcome}. Itt van a Nodban."
   },
   "apps": {
     "disconnecting": "Leválasztás…",

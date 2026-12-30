@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "O limite de gastos deste mês foi atingido.",
-      "spendingLimit": "O limite de despesas de {limit} deste mês foi atingido."
+      "spendingLimit": "O limite de despesas de {limit} deste mês foi atingido.",
+      "proactiveStopped": "Este trabalho proativo foi interrompido.",
+      "proactivePaused": "O trabalho proativo está em pausa.",
+      "proactiveNoEstimate": "O trabalho proativo foi interrompido porque este modelo não tem uma estimativa de custos.",
+      "proactiveLimit": "O próximo pedido do modelo não cabe no limite mensal de trabalho proativo {maximum}. Altere o limite de trabalho proativo em Usage para continuar."
     },
     "activity": {
       "csvAllowedBy": "Permitido por",
@@ -502,7 +506,11 @@
       "settings": "Alterar as definições do Nod",
       "appComputerUse": "Utilização do computador",
       "goAhead": "Nod pode avançar: {title}{where}?",
-      "rules": "Mude as suas regras"
+      "rules": "Mude as suas regras",
+      "fieldChannel": "canal",
+      "listOverflow": "{text} e mais {count}",
+      "truncatedTitle": "{title} [truncado]",
+      "untitledEvent": "Evento sem título"
     },
     "schedules": {
       "cronFiveFields": "Utilize uma programação cron de cinco campos para trabalhos recorrentes.",
@@ -644,7 +652,11 @@
       "conversationReset": "Esta conversa foi reiniciada. Recarregue-a antes de continuar.",
       "cardClosed": "Este cartão já não está aberto.",
       "optionUnavailable": "Escolha uma opção disponível.",
-      "questionClosed": "Esta pergunta já não está aberta."
+      "questionClosed": "Esta pergunta já não está aberta.",
+      "attachmentDeliveryUnavailable": "A entrega de anexos não está disponível.",
+      "channelPollFailed": "Os canais não puderam verificar novas mensagens. Verifique a configuração do canal.",
+      "channelProcessingFailed": "O processamento do canal requer atenção. Verifique o banco de dados local e o serviço de threads.",
+      "channelConfigurationUnavailable": "A configuração do canal não está disponível."
     },
     "integrations": {
       "accountAlreadySaved": "Esta conta já está guardada como outra ligação.",

@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "De bestedingslimiet voor deze maand is bereikt.",
-      "spendingLimit": "De bestedingslimiet van {limit} voor deze maand is bereikt."
+      "spendingLimit": "De bestedingslimiet van {limit} voor deze maand is bereikt.",
+      "proactiveStopped": "Deze proactieve werkzaamheden zijn gestopt.",
+      "proactivePaused": "De proactieve werkzaamheden zijn gepauzeerd.",
+      "proactiveNoEstimate": "De proactieve werkzaamheden zijn gestopt omdat dit model geen kosteninschatting heeft.",
+      "proactiveLimit": "De volgende modelaanvraag past niet in de maandelijkse limiet voor proactief werk {maximum}. Wijzig de limiet voor proactief werk in Usage om door te gaan."
     },
     "activity": {
       "csvAllowedBy": "Toegestaan door",
@@ -502,7 +506,11 @@
       "settings": "Nod-instellingen wijzigen",
       "appComputerUse": "Computerbediening",
       "goAhead": "Mag Nod doorgaan: {title}{where}?",
-      "rules": "Je regels wijzigen"
+      "rules": "Je regels wijzigen",
+      "fieldChannel": "kanaal",
+      "listOverflow": "{text} en {count} meer",
+      "truncatedTitle": "{title} [inkort]",
+      "untitledEvent": "Gebeurtenis zonder titel"
     },
     "schedules": {
       "cronFiveFields": "Gebruik een cron-schema met vijf velden voor terugkerend werk.",
@@ -644,7 +652,11 @@
       "conversationReset": "Dit gesprek is gereset. Laad het opnieuw voordat u verdergaat.",
       "cardClosed": "Deze kaart is niet meer open.",
       "optionUnavailable": "Kies een beschikbare optie.",
-      "questionClosed": "Deze vraag is niet meer open."
+      "questionClosed": "Deze vraag is niet meer open.",
+      "attachmentDeliveryUnavailable": "Het afleveren van bijlagen is niet beschikbaar.",
+      "channelPollFailed": "Kanalen konden niet controleren op nieuwe berichten. Controleer de kanaalinstellingen.",
+      "channelProcessingFailed": "De kanaalverwerking vraagt aandacht. Controleer de lokale database en de threaddienst.",
+      "channelConfigurationUnavailable": "De kanaalconfiguratie is niet beschikbaar."
     },
     "integrations": {
       "accountAlreadySaved": "Dit account is al opgeslagen als een andere verbinding.",

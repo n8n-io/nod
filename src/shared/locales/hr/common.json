@@ -428,7 +428,11 @@
   "server": {
     "ledger": {
       "spendingLimitReached": "Dosegli ste ovomjesečno ograničenje potrošnje.",
-      "spendingLimit": "Dosegli ste ovomjesečno ograničenje potrošnje od {limit}."
+      "spendingLimit": "Dosegli ste ovomjesečno ograničenje potrošnje od {limit}.",
+      "proactiveStopped": "Ovaj proaktivni rad je zaustavljen.",
+      "proactivePaused": "Proaktivni rad je pausiran.",
+      "proactiveNoEstimate": "Proaktivni rad je zaustavljen jer ovaj model nema procjenu troškova.",
+      "proactiveLimit": "Sljedeći zahtjev modela ne stane u mjesečno ograničenje proaktivnog rada {maximum}. Promijenite ograničenje proaktivnog rada u Usage da nastavite."
     },
     "activity": {
       "csvAllowedBy": "Dopustio",
@@ -502,7 +506,11 @@
       "settings": "Promijeni Nodove postavke",
       "appComputerUse": "Korištenje računala",
       "goAhead": "Mogu li nastaviti: {title}{where}?",
-      "rules": "Promijeni svoja pravila"
+      "rules": "Promijeni svoja pravila",
+      "fieldChannel": "kanal",
+      "listOverflow": "{text} i još {count}",
+      "truncatedTitle": "{title} [skraćeno]",
+      "untitledEvent": "Događaj bez naslova"
     },
     "schedules": {
       "cronFiveFields": "Za ponavljajući posao koristite cron raspored s pet polja.",
@@ -644,7 +652,11 @@
       "conversationReset": "Ovaj razgovor je vraćen na početne postavke. Ponovo ga učitajte prije nastavka.",
       "cardClosed": "Ova kartica više nije otvorena.",
       "optionUnavailable": "Odaberite dostupnu opciju.",
-      "questionClosed": "Ovo pitanje više nije otvoreno."
+      "questionClosed": "Ovo pitanje više nije otvoreno.",
+      "attachmentDeliveryUnavailable": "Dostava privitaka nije dostupna.",
+      "channelPollFailed": "Kanali nisu mogli provjeriti nove poruke. Provjerite postavke kanala.",
+      "channelProcessingFailed": "Obrada kanala zahtijeva pozornost. Provjerite lokalnu bazu podataka i uslugu niti.",
+      "channelConfigurationUnavailable": "Konfiguracija kanala nije dostupna."
     },
     "integrations": {
       "accountAlreadySaved": "Ovaj račun već je spremljen kao drugo povezivanje.",

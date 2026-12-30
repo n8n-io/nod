@@ -1165,7 +1165,8 @@
     "ideaInvoices": "Herinner me mijn facturen te verzenden",
     "ideaPriceWatch": "Houd de prijs van een product in de gaten en vertel het als deze daalt",
     "deliveryNotDelivered": "Niet afgeleverd",
-    "deliveryNotConfirmed": "Niet bevestigd"
+    "deliveryNotConfirmed": "Niet bevestigd",
+    "deliveryNotice": "„{title}“ is uitgevoerd, maar {outcome}. Het staat hier in Nod."
   },
   "apps": {
     "disconnecting": "Koppeling verbreken…",
