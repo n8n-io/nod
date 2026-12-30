@@ -692,7 +692,9 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
         </Button>
       )}
       {(() => {
-        const failure = issue ? describeModelFailure(issue.reason) : undefined;
+        const failure = issue
+          ? describeModelFailure(issue.reason, (key, params) => t(key, params ?? {}))
+          : undefined;
         return (
           <>
             <Problem>

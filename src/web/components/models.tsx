@@ -979,7 +979,9 @@ export function ModelSettings() {
                     : t('settings:models.nConnections', { count: accounts.length })}
                 </span>
                 {reasons.map(({ id, account, reason }) => {
-                  const failure = describeModelFailure(reason);
+                  const failure = describeModelFailure(reason, (key, params) =>
+                    t(key, params ?? {}),
+                  );
                   return (
                     <div className="model-connection-meta reconnect" key={id}>
                       {account && <strong>{account}: </strong>}

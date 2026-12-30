@@ -1155,7 +1155,7 @@ export const MessageBubble = memo(function MessageBubble({
   }
   const modelFailure =
     !run && message.role === 'assistant' && message.streamId?.startsWith('model-failure:')
-      ? describeModelFailure(message.text)
+      ? describeModelFailure(message.text, (key, params) => t(key, params ?? {}))
       : undefined;
   const unexpectedError =
     !run &&
@@ -1228,7 +1228,9 @@ export const MessageBubble = memo(function MessageBubble({
           <ModelFailureCard
             failure={modelFailure}
             alternative={
-              modelRecovery?.alternative ? undefined : modelFailureAlternative(message.text)
+              modelRecovery?.alternative
+                ? undefined
+                : modelFailureAlternative(message.text, (key, params) => t(key, params ?? {}))
             }
             onRetry={modelRecovery?.tryAgain ?? (onRetry && !streaming ? onRetry : undefined)}
             useAlternative={modelRecovery?.alternative}

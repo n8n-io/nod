@@ -1114,7 +1114,9 @@ export function Chat({
       ? beforeLast.text
       : undefined;
   const cardRecovery =
-    modelFailed && !state.configuration.modelIssue && describeModelFailure(lastMessage.text)
+    modelFailed &&
+    !state.configuration.modelIssue &&
+    describeModelFailure(lastMessage.text, (key, params) => t(key, params ?? {}))
       ? {
           tryAgain: Boolean(failedRequest),
           ...(modelAdvice && state.configuration.modelAlternative
@@ -3422,7 +3424,9 @@ export function Chat({
                 (failedRequest || (modelAdvice && state.configuration.modelAlternative)))) &&
             (() => {
               const issueSummary = state.configuration.modelIssue
-                ? describeModelFailure(state.configuration.modelIssue.reason)
+                ? describeModelFailure(state.configuration.modelIssue.reason, (key, params) =>
+                    t(key, params ?? {}),
+                  )
                 : undefined;
               return (
                 <Notice kind="info">

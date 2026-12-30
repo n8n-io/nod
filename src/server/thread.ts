@@ -1957,7 +1957,10 @@ async function tookOutsideAction(turnId: string, threadId: string) {
 function failureText(error: unknown) {
   let text = error instanceof Error ? error.message || error.name : String(error);
   if (error instanceof ModelRequestError) text = modelFailureReason(text);
-  const advice = error instanceof ModelRequestError ? modelFailureAdvice(text) : '';
+  const advice =
+    error instanceof ModelRequestError
+      ? modelFailureAdvice(text, (key, params) => ownerText()(key, params ?? {}))
+      : '';
   const safe = redactSecretText(text).trim().slice(0, 2_000);
   if (!advice || safe.length + advice.length >= 2_000) return safe || 'Unknown error.';
   return `${safe} ${advice}`;

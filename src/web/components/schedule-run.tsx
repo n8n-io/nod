@@ -135,7 +135,9 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
   const skipped = skippedText(run, t);
   const settled = !failed || restarted;
   const modelFailure =
-    failed && run.link === 'models' && run.reason ? describeModelFailure(run.reason) : undefined;
+    failed && run.link === 'models' && run.reason
+      ? describeModelFailure(run.reason, (key, params) => t(key, params ?? {}))
+      : undefined;
   const reason = !failed
     ? ''
     : modelFailure
@@ -143,7 +145,9 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
       : run.link === 'models'
         ? t('settings:schedules.noticeModelFailed')
         : firstSentence(run.reason ?? '') || t('settings:schedules.noticeUnknown');
-  const alternative = modelFailure ? modelFailureAlternative(run.reason ?? '') : undefined;
+  const alternative = modelFailure
+    ? modelFailureAlternative(run.reason ?? '', (key, params) => t(key, params ?? {}))
+    : undefined;
   const stated = run.reason?.trim().replace(/(?<![.!?])$/, '.');
   const needsInstruction = run.code === 'owner_instruction_unavailable';
   const details = modelFailure

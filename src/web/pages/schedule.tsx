@@ -629,7 +629,9 @@ function ScheduleRunLine({
         <span className="schedule-run-preview">
           {(() => {
             const failure =
-              run.modelFailed && run.error ? describeModelFailure(run.error) : undefined;
+              run.modelFailed && run.error
+                ? describeModelFailure(run.error, (key, params) => t(key, params ?? {}))
+                : undefined;
             return failure
               ? `${failure.title} — ${failure.guidance}`
               : run.error ||
@@ -705,7 +707,9 @@ function ScheduleRunDetail({
       {facts.length > 0 && <p className="saved-plan-note">{facts.join(' · ')}</p>}
       {run.error &&
         (() => {
-          const failure = run.modelFailed ? describeModelFailure(run.error) : undefined;
+          const failure = run.modelFailed
+            ? describeModelFailure(run.error, (key, params) => t(key, params ?? {}))
+            : undefined;
           return failure ? (
             <div className="schedule-run-error">
               <ModelFailureInline failure={failure} />

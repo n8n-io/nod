@@ -192,14 +192,15 @@ const failures = [
 ];
 
 export function ModelFailurePage() {
+  const { t } = useTranslation('common');
   return (
     <Examples
       examples={failures.map(({ label, text, other }) => ({
         label,
         card: (
           <ModelFailureCard
-            failure={describeModelFailure(text)!}
-            alternative={modelFailureAlternative(text)}
+            failure={describeModelFailure(text, (key, params) => t(key, params ?? {}))!}
+            alternative={modelFailureAlternative(text, (key, params) => t(key, params ?? {}))}
             useAlternative={other ? { label: other, use: () => {} } : undefined}
             onRetry={() => {}}
           />

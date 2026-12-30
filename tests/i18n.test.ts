@@ -269,6 +269,151 @@ test('page and draft labels preserve stable choice values', async () => {
   }
 });
 
+test('model failures use complete ICU messages in every locale', async () => {
+  const { describeModelFailure, modelFailureAdvice, modelFailureAlternative } =
+    await import('../src/shared/model-quota.ts');
+  const { appPageLabel } = await import('../src/shared/app-links.ts');
+  const { serverTexts } = await import('../src/server/texts.ts');
+  const cases: Array<{
+    kind: 'credits' | 'signin' | 'zero' | 'daily' | 'minute' | 'tpm' | 'rate';
+    text: string;
+    title: string;
+    sentence: string;
+    guidance: string;
+    advice: string;
+    delay?: number;
+  }> = [
+    {
+      kind: 'credits',
+      text: 'HTTP 402 Insufficient credits.',
+      title: 'titleCredits',
+      sentence: 'sentenceCredits',
+      guidance: 'guidanceCredits',
+      advice: 'adviceCredits',
+    },
+    {
+      kind: 'signin',
+      text: 'HTTP 401 invalid_api_key',
+      title: 'titleSignIn',
+      sentence: 'sentenceSignIn',
+      guidance: 'guidanceSignIn',
+      advice: '',
+    },
+    {
+      kind: 'zero',
+      text: 'HTTP 429: Quota exceeded. Limit: 0; quotaValue: 0',
+      title: 'titleZeroQuota',
+      sentence: 'sentenceZeroQuota',
+      guidance: 'guidanceZeroQuota',
+      advice: 'adviceZeroQuota',
+    },
+    {
+      kind: 'daily',
+      text: 'HTTP 429: Daily quota exceeded; retryDelay: 30s',
+      title: 'titleDailyQuota',
+      sentence: 'sentenceDaily',
+      guidance: 'guidanceDailyRetry',
+      advice: 'adviceDailyRetry',
+      delay: 30,
+    },
+    {
+      kind: 'daily',
+      text: 'HTTP 429: Daily quota exceeded',
+      title: 'titleDailyQuota',
+      sentence: 'sentenceDaily',
+      guidance: 'guidanceDaily',
+      advice: 'adviceDaily',
+    },
+    {
+      kind: 'minute',
+      text: 'HTTP 429: quotaId: InputTokensPerMinute; retryDelay: 57s',
+      title: 'titleMinuteQuota',
+      sentence: 'sentenceMinute',
+      guidance: 'guidanceMinuteRetry',
+      advice: 'adviceMinuteRetry',
+      delay: 57,
+    },
+    {
+      kind: 'minute',
+      text: 'HTTP 429: quotaId: InputTokensPerMinute',
+      title: 'titleMinuteQuota',
+      sentence: 'sentenceMinute',
+      guidance: 'guidanceMinute',
+      advice: 'adviceMinute',
+    },
+    {
+      kind: 'tpm',
+      text: 'Request too large: tokens per minute (TPM): Limit 6000, Requested 12000 (HTTP 413)',
+      title: 'titleTpm',
+      sentence: 'sentenceTpm',
+      guidance: 'guidanceTpm',
+      advice: 'adviceTpm',
+    },
+    {
+      kind: 'rate',
+      text: 'HTTP 429 Too many requests',
+      title: 'titleRateLimit',
+      sentence: 'sentenceRateLimit',
+      guidance: 'guidanceRateLimit',
+      advice: '',
+    },
+  ];
+  for (const code of Object.keys(translations) as LanguageCode[]) {
+    const t = serverTexts(code);
+    const translate = (key: string, params?: Record<string, unknown>) => t(key, params ?? {});
+    const who = t('common:modelFailure.genericProvider');
+    const whose = t('common:modelFailure.genericProviderPossessive');
+    const limit = t('common:modelFailure.limitInput');
+    for (const item of cases) {
+      const failure = describeModelFailure(item.text, translate);
+      const delay = item.delay ? t('common:modelFailure.retrySecond', { count: item.delay }) : '';
+      const sentenceParams =
+        item.kind === 'credits' || item.kind === 'signin' || item.kind === 'zero'
+          ? { who }
+          : item.kind === 'tpm'
+            ? { whose: whose.replace(/^The/, 'the') }
+            : item.kind === 'minute'
+              ? { whose, limit }
+              : { whose };
+      const extraParams = item.delay ? (item.kind === 'minute' ? { limit, delay } : { delay }) : {};
+      assert.equal(failure?.title, t(`common:modelFailure.${item.title}`), `${code}/${item.kind}`);
+      assert.equal(
+        failure?.sentence,
+        t(`common:modelFailure.${item.sentence}`, sentenceParams),
+        `${code}/${item.kind} sentence`,
+      );
+      assert.equal(
+        failure?.guidance,
+        t(`common:modelFailure.${item.guidance}`, extraParams),
+        `${code}/${item.kind} guidance`,
+      );
+      const adviceParams =
+        item.kind === 'minute' ? { limit, ...(item.delay ? { delay } : {}) } : extraParams;
+      const advice = modelFailureAdvice(item.text, translate);
+      assert.equal(
+        advice,
+        item.advice ? t(`common:modelFailure.${item.advice}`, adviceParams) : '',
+        `${code}/${item.kind} advice`,
+      );
+      assert.equal(
+        describeModelFailure(`${item.text} ${advice}`.trim(), translate)?.details,
+        item.text,
+        `${code}/${item.kind} localized advice cleanup`,
+      );
+    }
+    assert.equal(
+      modelFailureAlternative(
+        'Your Synthetic connection is also set up: you can switch to it in Settings > Models.',
+        translate,
+      ),
+      t('common:modelFailure.alternative', {
+        label: 'Synthetic',
+        page: appPageLabel('/settings/models', translate),
+      }),
+    );
+  }
+});
+
 test('localized replies interpolate French and Hebrew messages', async () => {
   const { localizedReply, serverTexts, setOwnerLanguage } = await import('../src/server/texts.ts');
   for (const code of ['fr', 'he'] as const) {
