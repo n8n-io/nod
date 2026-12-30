@@ -462,7 +462,7 @@
     "websites": "Web-mjesta",
     "websitesHint": "Gdje Nod može raditi u Chromeu.",
     "allPublic": "Sva javna",
-    "allowedCount": "{count, plural, one {# dopušteno web-mjesto} few {# dopuštena web-mjesta} many {# dopuštenih web-mjesta} other {# dopuštenih web-mjesta}}",
+    "allowedCount": "{count, plural, one {# dopušteno web-mjesto} few {# dopuštena web-mjesta} other {# dopuštenih web-mjesta}}",
     "websitesIntro": "Odaberite gdje Nod može raditi u Chromeu. Lokalne adrese i adrese privatne mreže uvijek su blokirane.",
     "workOn": "Nod može raditi na",
     "websitesAria": "Web-mjesta na kojima Nod može raditi"
