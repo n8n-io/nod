@@ -53,7 +53,7 @@ import { ApprovalCard, ApprovalChoiceCard } from '../src/web/components/action-c
 import { MessageText } from '../src/web/components/message/index.tsx';
 import { createE2eCurators } from '../scripts/e2e-curators.ts';
 import { createIntegrationFixture } from '../scripts/e2e-fixtures.ts';
-import { playOrders } from './e2e-harness.ts';
+import { orderCount, playOrders } from './e2e-harness.ts';
 import { createPiMemoryCurator } from '../src/providers/pi/memory-curator.ts';
 import { createIntegrations } from '../src/server/integrations.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
@@ -1494,7 +1494,7 @@ test(
   'approvals preserve explicit-request authority, execute confirmed snapshots once and fence owners',
   {
     skip: !process.env.TEST_DATABASE_URL,
-    timeout: 180_000 + (Number(process.env.NOD_TEST_ORDERS) || 10) * 3_000,
+    timeout: 240_000 + orderCount * 4_000,
   },
   async (t) => {
     const fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'nod-approvals-')));

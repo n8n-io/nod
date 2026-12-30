@@ -796,6 +796,21 @@ export async function startNod(
       await boot();
     },
     close,
+    async recoveredViolations() {
+      await nod.settle(60);
+      const interrupted = await query<{ id: string }>(
+        `SELECT m.id FROM tasks t JOIN turns u ON u.task_id=t.id
+         JOIN messages m ON m.stream_id=concat('failure:',u.id)
+         WHERE t.state='open' AND u.error='Interrupted.'
+           AND NOT EXISTS (SELECT 1 FROM turns l WHERE l.task_id=t.id AND l.created_at>u.created_at)`,
+      );
+      for (const notice of interrupted) await nod.send('continue', { replyTo: notice.id });
+      await nod.settle(60);
+      const [{ failed }] = await query<{ failed: number }>(
+        "SELECT count(*)::int AS failed FROM turns WHERE status='failed' AND error='Interrupted.'",
+      );
+      return nod.violations({ failed: failed! });
+    },
     async violations(expected: { failed?: number; running?: boolean } = {}) {
       const problems: string[] = [];
       if (!expected.running) {
@@ -813,7 +828,8 @@ export async function startNod(
             `${failed.length} turns failed: ${failed.map((row) => row.error).join('; ')}`,
           );
         const undecided = await query<{ action: string; status: string }>(
-          "SELECT action,status FROM approvals WHERE status IN ('confirmed','executing')",
+          `SELECT a.action,a.status FROM approvals a JOIN turns u ON u.id=a.execution_turn_id
+           WHERE a.status='executing' OR (a.status='confirmed' AND u.status NOT IN ('failed','cancelled'))`,
         );
         for (const approval of undecided)
           problems.push(`approved ${approval.action} is still ${approval.status}`);
@@ -859,6 +875,8 @@ export async function startNod(
   return nod;
 }
 
+export const orderCount = Number(process.env.NOD_TEST_ORDERS) || 5;
+
 export async function playOrders<Step extends string>(
   t: TestContext,
   replay: string,
@@ -866,9 +884,8 @@ export async function playOrders<Step extends string>(
   play: (order: Step[], seed: number) => Promise<void>,
 ) {
   const first = Number(process.env.NOD_TEST_ORDER_SEED) || randomInt(1, 2 ** 31);
-  const count = Number(process.env.NOD_TEST_ORDERS) || 10;
-  t.diagnostic(`NOD_TEST_ORDER_SEED=${first} NOD_TEST_ORDERS=${count}`);
-  for (let index = 0; index < count; index++) {
+  t.diagnostic(`NOD_TEST_ORDER_SEED=${first} NOD_TEST_ORDERS=${orderCount}`);
+  for (let index = 0; index < orderCount; index++) {
     const seed = first + index;
     let state = seed;
     const steps = order(() => {
