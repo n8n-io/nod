@@ -31,7 +31,7 @@ import {
   type createDiscoveredConnections,
 } from './discovered-connections.ts';
 import { bundledApps } from './app-catalog.ts';
-import { localizedReply } from './texts.ts';
+import { localizedReply, ownerText } from './texts.ts';
 import { afterRollback, transaction } from './transaction.ts';
 import type { WorkAdmission } from './work-admission.ts';
 import type { SiteIcon } from '../ports/link-preview.ts';
@@ -61,11 +61,23 @@ import { normalizedEmail } from './email-address.ts';
 import { logFailure } from './failure-log.ts';
 import { isLocalFilesAction, type LocalFiles } from './local-files.ts';
 
-const unverifiedAccount =
-  "Nod can't confirm this is the same account, so it can't reconnect it in place. Connect the app again as a new connection; the old one stays in Apps until you remove it.";
+function integrationText(key: string, params?: Record<string, unknown>) {
+  return params ? ownerText()(key, params) : ownerText()(key);
+}
+
+function integrationError(key: string, statusCode = 400, params?: Record<string, unknown>) {
+  return Object.assign(new IntegrationError(integrationText(key, params), statusCode), {
+    messageKey: key,
+  });
+}
+
+function textError(key: string, params?: Record<string, unknown>) {
+  return Object.assign(new Error(integrationText(key, params)), { messageKey: key });
+}
+
+const unverifiedAccountKey = 'common:server.integrations.unverifiedAccount';
 const retiredNotionMcp = 'notion_mcp';
-const retiredNotionMessage =
-  'This older Notion MCP connection cannot read pages. Connect Notion again, then remove this connection in Apps.';
+const retiredNotionMessageKey = 'common:server.integrations.retiredNotion';
 
 const slugSchema = z.string().regex(/^[a-z][a-z0-9_]{0,79}$/);
 type Slug = z.infer<typeof slugSchema>;
@@ -197,14 +209,14 @@ function failure(prefix: string, error: unknown) {
 }
 const serviceRefusal = z.object({ status: z.union([z.literal(429), z.literal(503)]) });
 const notRunMarker = z.object({ notRun: z.literal(true) });
-function requestFailure(prefix: string, error: unknown) {
+function requestFailure(prefixKey: string, error: unknown) {
   const status = z.object({ status: z.number().int().min(100).max(599) }).safeParse(error);
   const code = connectionCode((error as { code?: unknown } | null)?.code);
   const reason = z
     .object({ reason: z.enum(['rate_limit', 'timeout', 'unavailable']) })
     .safeParse(error);
   return Object.assign(
-    new IntegrationError(failure(prefix, error), 502),
+    new IntegrationError(failure(integrationText(prefixKey), error), 502),
     status.success ? { upstreamStatus: status.data.status } : {},
     code ? { code } : {},
     reason.success ? { reason: reason.data.reason } : {},
@@ -379,7 +391,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   }
   function providerForRow(row: Pick<ConnectionRow, 'provider_id'>) {
     if (row.provider_id !== providerId)
-      throw new IntegrationError('This connection provider is unavailable.', 503);
+      throw integrationError('common:server.integrations.providerUnavailable', 503);
     return provider;
   }
   function configurationMatches(row: Pick<ConnectionRow, 'provider_id' | 'configuration_id'>) {
@@ -405,7 +417,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   }
   function requiredProvider() {
     if (!provider.configured)
-      throw new IntegrationError('Configure a connection provider before linking services.', 503);
+      throw integrationError('common:server.integrations.configureProvider', 503);
     return provider;
   }
 
@@ -420,17 +432,21 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     )
       return;
     const reason = `${wait.code ? `${wait.code}, ` : ''}HTTP ${wait.status}`;
-    throw Object.assign(
-      new IntegrationError(
-        `The connection service ${wait.status === 429 ? 'is rate limiting this install' : 'is unavailable'} (${reason}), so Nod is not calling it until ${new Date(wait.until).toISOString()}. ${
-          work === 'background'
-            ? 'Nod did not read this source. Do not retry this source now; it is checked again after that time.'
-            : 'Nod did not send this action. It can run after that time.'
-        }`,
-        wait.status,
-      ),
-      { status: wait.status, notRun: true, ...(wait.code ? { code: wait.code } : {}) },
-    );
+    const until = new Date(wait.until).toISOString();
+    const key =
+      wait.status === 429
+        ? 'common:server.integrations.serviceWaitRateLimited'
+        : 'common:server.integrations.serviceWaitUnavailable';
+    const workKey =
+      work === 'background'
+        ? 'common:server.integrations.serviceWaitBackground'
+        : 'common:server.integrations.serviceWaitAction';
+    const params = { reason, until, work: integrationText(workKey) };
+    throw Object.assign(integrationError(key, wait.status, params), {
+      status: wait.status,
+      notRun: true,
+      ...(wait.code ? { code: wait.code } : {}),
+    });
   }
 
   function identityFailure(error: Error) {
@@ -452,7 +468,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
 
   function assertOwner(ownerId: string) {
     if (ownerId !== configuredOwner)
-      throw new IntegrationError('This account is unavailable.', 403);
+      throw integrationError('common:server.integrations.accountUnavailable', 403);
   }
 
   async function connectionRows(ownerId: string, client?: PoolClient) {
@@ -475,7 +491,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           signal: AbortSignal.any([signal, timeout.signal]),
           ref: false,
         }).then(() => {
-          throw new Error('Account request timed out.');
+          throw textError('common:server.integrations.accountRequestTimedOut');
         }),
       ]);
     } finally {
@@ -490,7 +506,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     operation: (session: IntegrationSession) => Promise<T>,
   ) {
     if (rows.some((row) => !configurationMatches(row)))
-      throw new IntegrationError('This connected account is unavailable.', 404);
+      throw integrationError('common:server.integrations.connectedAccountUnavailable', 404);
     signal?.throwIfAborted();
     const accounts: Partial<Record<Slug, string[]>> = {};
     for (const row of rows) (accounts[row.slug] ??= []).push(row.account_id!);
@@ -514,9 +530,12 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           latest.watch_revision !== row.watch_revision ||
           latest.account_id !== row.account_id
         )
-          throw Object.assign(new IntegrationError('This connected account is unavailable.', 404), {
-            notRun: true,
-          });
+          throw Object.assign(
+            integrationError('common:server.integrations.connectedAccountUnavailable', 404),
+            {
+              notRun: true,
+            },
+          );
       }
       return await operation(session);
     } finally {
@@ -560,7 +579,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       if (error instanceof IntegrationConnectionError || error instanceof IntegrationCatalogFailure)
         throw error;
       logFailure('app_catalog_failed', error);
-      throw new IntegrationError('The app catalog is unavailable. Try again later.', 502);
+      throw integrationError('common:server.integrations.appCatalogUnavailable', 502);
     }
     serviceCatalog = new Map(
       entries
@@ -573,7 +592,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   async function requireService(slug: Slug) {
     if (provider.configured && provider.supportedServices?.includes(slug)) return;
     if (!(await providerCatalog()).has(slug))
-      throw new IntegrationError('This app is unavailable with the configured provider.', 503);
+      throw integrationError('common:server.integrations.appUnavailableWithProvider', 503);
   }
 
   async function catalog(): Promise<Connection[]> {
@@ -703,7 +722,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               provider.inspectAccount(row.account_id!, row.owner_id),
               new Promise<never>((_, reject) => {
                 timer = setTimeout(
-                  () => reject(new Error('Account inspection timed out.')),
+                  () => reject(textError('common:server.integrations.accountInspectionTimedOut')),
                   10_000,
                 );
                 timer.unref();
@@ -794,7 +813,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           result.push({
             slug,
             name: 'Notion MCP',
-            description: retiredNotionMessage,
+            description: integrationText(retiredNotionMessageKey),
             status: 'disconnected',
             connectionId: row.id,
             accountId: row.account_id!,
@@ -873,11 +892,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           ...(changed && lost ? { unavailable: identityFailure(lost).message } : {}),
           description:
             changed && !lost
-              ? "Nod's app connection settings changed since this account was connected. Connect it again to use it."
+              ? integrationText('common:server.integrations.connectionSettingsChanged')
               : row?.inbox_reconnect_required
-                ? 'Inbox history expired. Reconnect this account to resume new email updates. Review the missing interval separately; reconnecting does not recover it.'
+                ? integrationText('common:server.integrations.inboxHistoryExpired')
                 : row && !row.revoked && !row.account_active
-                  ? 'This account is inactive. Reconnect it to use it again.'
+                  ? integrationText('common:server.integrations.accountInactiveDescription')
                   : service.description,
         });
       }
@@ -991,16 +1010,16 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     if (lost && (!client || !rows.length)) throw identityFailure(lost);
     if (connectionId) {
       const row = rows.find((item) => item.id === connectionId);
-      if (!row) throw new IntegrationError('This connected account is unavailable.', 404);
+      if (!row)
+        throw integrationError('common:server.integrations.connectedAccountUnavailable', 404);
       return row;
     }
     if (rows.length > 1)
-      throw new IntegrationError(
-        'Choose an account using connectionId from the connection list.',
-        409,
-      );
+      throw integrationError('common:server.integrations.chooseAccountFromList', 409);
     if (!rows[0])
-      throw new IntegrationError(`Connect ${serviceInfo(slug).name} in Apps first.`, 409);
+      throw integrationError('common:server.integrations.connectAppFirst', 409, {
+        name: serviceInfo(slug).name,
+      });
     return rows[0];
   }
 
@@ -1019,7 +1038,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     turn?: TurnRef,
     replacement?: ConnectionRow,
   ) {
-    if (slug === retiredNotionMcp) throw new IntegrationError(retiredNotionMessage, 409);
+    if (slug === retiredNotionMcp) throw integrationError(retiredNotionMessageKey, 409);
     const { nonce, hash, callbackUrl } = signInCallback();
     await requireIdentity();
     await requireService(slug);
@@ -1031,15 +1050,12 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     );
     const saved = await connectionRows(configuredOwner);
     if (saved.some((row) => row.slug === slug && protectedCallback(row) && !row.revoked))
-      throw new IntegrationError(
-        'This sign-in is finishing. Wait for its result before starting again.',
-        409,
-      );
+      throw integrationError('common:server.integrations.signInFinishing', 409);
     const active = saved.filter(
       (row) => row.slug === slug && row.account_id && !row.revoked && configurationMatches(row),
     );
     if (active.length >= 10)
-      throw new IntegrationError('This service supports up to ten connected accounts.', 409);
+      throw integrationError('common:server.integrations.accountLimitTen', 409);
     const configurationId = provider.configurationId;
     track(slug, 'started');
     let session: IntegrationSession | undefined;
@@ -1054,10 +1070,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         redirect.username ||
         redirect.password
       )
-        throw new IntegrationError(
-          'The connection provider did not return a valid sign-in link.',
-          502,
-        );
+        throw integrationError('common:server.integrations.invalidSignInLink', 502);
       let discarded: ConnectionRow[] = [];
       await transaction(async (client) => {
         const pending = await client.query<ConnectionRow>(
@@ -1066,10 +1079,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           [configuredOwner, slug],
         );
         if (pending.rows.some(protectedCallback))
-          throw new IntegrationError(
-            'This sign-in is finishing. Wait for its result before starting again.',
-            409,
-          );
+          throw integrationError('common:server.integrations.signInFinishing', 409);
         if (replacement) {
           const current = await client.query<ConnectionRow>(
             `SELECT * FROM app_connections WHERE id=$1 AND owner_id=$2 AND provider_id=$3
@@ -1087,7 +1097,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             configurationMatches(current.rows[0]) ||
             current.rows[0].account_email !== replacement.account_email
           )
-            throw new IntegrationError('This connected account changed. Try again.', 409);
+            throw integrationError('common:server.integrations.connectedAccountChanged', 409);
           discarded = (
             await client.query<ConnectionRow>(
               'DELETE FROM app_connections WHERE owner_id=$1 AND replaces_connection_id=$2 AND account_id IS NULL RETURNING *',
@@ -1119,10 +1129,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           [configuredOwner, createHash('sha256').update(redirect.href).digest('hex'), slug],
         );
         if (provider.configurationId !== configurationId)
-          throw new IntegrationError(
-            'Your app connection changed while this was starting. Try again.',
-            409,
-          );
+          throw integrationError('common:server.integrations.appConnectionChangedStarting', 409);
       }, pool);
       for (const previous of discarded) await discardReconnect(previous);
       watchExpiry(slug, hash);
@@ -1199,20 +1206,17 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     returnTo: ReturnTarget,
     turn?: TurnRef,
   ) {
-    if (slug === retiredNotionMcp) throw new IntegrationError(retiredNotionMessage, 409);
+    if (slug === retiredNotionMcp) throw integrationError(retiredNotionMessageKey, 409);
     const { nonce, hash, callbackUrl } = signInCallback();
     await requireIdentity();
     const row = await selectConnection(configuredOwner, slug, connectionId, true);
     if (protectedCallback(row))
-      throw new IntegrationError(
-        'This sign-in is finishing. Wait for its result before starting again.',
-        409,
-      );
+      throw integrationError('common:server.integrations.signInFinishing', 409);
     if (row.callback_claim_id && row.callback_hash)
       await clearReconnect(row.id, row.callback_hash, row.callback_claim_id, true);
     if (!configurationMatches(row)) {
       if (row.revoked || !normalizedEmail(row.account_email ?? ''))
-        throw new IntegrationError(unverifiedAccount, 409);
+        throw integrationError(unverifiedAccountKey, 409);
       return {
         ...(await connect(slug, returnTo, turn, row)),
         account: {
@@ -1223,17 +1227,14 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     }
     const selected = providerForRow(row);
     if (row.revoked || !selected.configured || !selected.reconnectAccount)
-      throw new IntegrationError(
-        'This account cannot be reconnected. Add an account separately.',
-        409,
-      );
+      throw integrationError('common:server.integrations.accountCannotReconnect', 409);
     let email = normalizedEmail(row.account_email ?? '');
     if (!email) {
       const original = await provider.inspectAccount(row.account_id!, configuredOwner);
       if (original.active && original.service === row.slug)
         email = normalizedEmail(original.accountEmail ?? '');
     }
-    if (!email) throw new IntegrationError(unverifiedAccount, 409);
+    if (!email) throw integrationError(unverifiedAccountKey, 409);
     const reserved = await pool.query<ConnectionRow>(
       `WITH previous AS (
          SELECT * FROM app_connections WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND account_id=$4 AND NOT revoked
@@ -1256,7 +1257,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       ],
     );
     if (!reserved.rowCount)
-      throw new IntegrationError('This connected account changed. Try again.', 409);
+      throw integrationError('common:server.integrations.connectedAccountChanged', 409);
     await discardReconnect(reserved.rows[0]);
     track(slug, 'started');
     let attemptedId: string | undefined;
@@ -1274,10 +1275,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         redirect.username ||
         redirect.password
       )
-        throw new IntegrationError(
-          'The connection provider did not return a valid sign-in link.',
-          502,
-        );
+        throw integrationError('common:server.integrations.invalidSignInLink', 502);
       const saved = await pool.query(
         `UPDATE app_connections SET pending_account_id=$6,pending_auth_config_id=$7,setup_link_hash=$8,callback_verifier=$9
            WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND account_id=$4 AND callback_hash=$5 AND NOT revoked`,
@@ -1294,10 +1292,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         ],
       );
       if (!saved.rowCount)
-        throw new IntegrationError(
-          'This connection attempt was replaced. Use the newest sign-in link.',
-          409,
-        );
+        throw integrationError('common:server.integrations.connectionAttemptReplaced', 409);
       await pool.query(
         'INSERT INTO app_setup_links(owner_id,link_hash,slug) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
         [configuredOwner, createHash('sha256').update(redirect.href).digest('hex'), slug],
@@ -1325,7 +1320,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       current.provider_id !== expected.providerId ||
       current.configuration_id !== expected.configurationId
     )
-      throw new IntegrationError('This connected account is unavailable.', 404);
+      throw integrationError('common:server.integrations.connectedAccountUnavailable', 404);
     signal.throwIfAborted();
     return expected.accountId;
   }
@@ -1356,7 +1351,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         .learn(
           async (signal) => {
             signal.throwIfAborted();
-            if (!(await style.enabled())) throw new Error('Memory saving is disabled.');
+            if (!(await style.enabled()))
+              throw textError('common:server.integrations.memorySavingDisabled');
             return selected.sentEmails!(await emailAccount(row.id, pending, signal), signal);
           },
           stop.signal,
@@ -1419,7 +1415,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           configurationMatches(replacement) ||
           normalizedEmail(replacement.account_email ?? '') !== row.pending_account_email
         )
-          throw new IntegrationError('This connected account changed. Start sign-in again.', 409);
+          throw integrationError('common:server.integrations.connectedAccountChangedSignIn', 409);
       }
       const claimed = await client.query<ConnectionRow>(
         `SELECT * FROM app_connections WHERE id=$1 AND owner_id=$2 AND provider_id=$3 AND callback_hash=$4
@@ -1435,7 +1431,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         ],
       );
       if (!claimed.rows[0])
-        throw new IntegrationError('This connection link was already used.', 409);
+        throw integrationError('common:server.integrations.connectionLinkUsed', 409);
       previousTrigger = claimed.rows[0].trigger_id;
       if (row.setup_link_hash)
         await client.query(
@@ -1450,7 +1446,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         const previous = replacement ?? row;
         connectedId = previous.id;
         if (existing.rows.some((item) => item.id !== connectedId))
-          throw new IntegrationError('This account is already saved as another connection.', 409);
+          throw integrationError('common:server.integrations.accountAlreadySaved', 409);
         await client.query(
           `UPDATE app_connections SET account_id=$4,pending_account_id=NULL,pending_account_email=NULL,pending_auth_config_id=NULL,
            callback_hash=NULL,callback_claim_id=NULL,callback_verifier=NULL,callback_expires=NULL,setup_link_hash=NULL,replaces_connection_id=NULL,account_active=true,account_checked_at=now(),account_name=$2,account_email=$3,
@@ -1540,7 +1536,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         [row.id, configuredOwner, row.provider_id],
       );
       if (!current.rows[0])
-        throw new IntegrationError('This connected account is unavailable.', 404);
+        throw integrationError('common:server.integrations.connectedAccountUnavailable', 404);
       row = current.rows[0];
       await client.query(
         `UPDATE app_connections SET revoked=true,triggers_enabled=false,watch_requested=false,writing_style_pending=NULL,
@@ -1610,20 +1606,19 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     client?: PoolClient,
   ): Promise<Slug> {
     const unmatched = () =>
-      new IntegrationError(
-        'This action matches no connected app. To find the exact action name, call apps with action SEARCH_TOOLS and args {"query":"what you need"}.',
-        403,
-      );
+      integrationError('common:server.integrations.actionMatchesNoApp', 403, {
+        example: '{"query":"what you need"}',
+      });
     if (!/^[A-Z][A-Z0-9_]*_[A-Z0-9_]+$/.test(action)) throw unmatched();
     const rows = await connectionRows(ownerId, client);
     const selected = connectionId ? rows.find((row) => row.id === connectionId) : undefined;
     if (connectionId && !selected)
-      throw new IntegrationError('This connected account is unavailable.', 404);
+      throw integrationError('common:server.integrations.connectedAccountUnavailable', 404);
     const slug = matchingService(action, knownServices(rows));
     if (!slug) throw unmatched();
-    if (slug === retiredNotionMcp) throw new IntegrationError(retiredNotionMessage, 409);
+    if (slug === retiredNotionMcp) throw integrationError(retiredNotionMessageKey, 409);
     if (selected && selected.slug !== slug)
-      throw new IntegrationError('This connected account is unavailable.', 404);
+      throw integrationError('common:server.integrations.connectedAccountUnavailable', 404);
     return slug;
   }
 
@@ -1692,10 +1687,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       return;
     }
     if (!offered)
-      throw new IntegrationError(
-        `${action} is not an action the connection service offers, so no app request was sent. Find the exact action name with SEARCH_TOOLS.`,
-        404,
-      );
+      throw integrationError('common:server.integrations.actionNotOffered', 404, { action });
     offeredActions.add(action);
   }
 
@@ -1707,7 +1699,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     assertOwner(ownerId);
     const connectionId = z.string().uuid().safeParse(args.connectionId);
     if (!connectionId.success)
-      throw new IntegrationError('Choose a connected account for this action.', 409);
+      throw integrationError('common:server.integrations.chooseConnectedAccount', 409);
     const slug = await actionToolkit(ownerId, action, connectionId.data);
     const row = await selectConnection(ownerId, slug, connectionId.data);
     return row;
@@ -1720,20 +1712,19 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   ) {
     signal?.throwIfAborted();
     if (!turn || !options.readWorkspaceFile)
-      throw new IntegrationError('Workspace files are unavailable.', 503);
+      throw integrationError('common:server.integrations.workspaceFilesUnavailable', 503);
     const bytes = await options.readWorkspaceFile(turn, input.workspaceFile, fileBytes);
     if (!bytes.byteLength || bytes.byteLength > fileBytes)
-      throw new IntegrationError(
-        `The file must be between 1 byte and ${fileBytes / 1024 / 1024} MB.`,
-      );
+      throw integrationError('common:server.integrations.fileSizeLimit', 400, {
+        limit: fileBytes / 1024 / 1024,
+      });
     if (
       input.sha256 !== undefined &&
       (bytes.byteLength !== input.size || fileDigest(bytes) !== input.sha256)
     )
-      throw new IntegrationError(
-        `${input.workspaceFile} changed after this action was confirmed, so nothing was written.`,
-        409,
-      );
+      throw integrationError('common:server.integrations.workspaceFileChangedWritten', 409, {
+        file: input.workspaceFile,
+      });
     return bytes;
   }
 
@@ -1750,7 +1741,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       assertOwner(ownerId);
       signal?.throwIfAborted();
       const localFiles = options.localFiles;
-      if (!localFiles) throw new IntegrationError('Local files are unavailable.', 503);
+      if (!localFiles)
+        throw integrationError('common:server.integrations.localFilesUnavailable', 503);
       await localFiles.assertStartedByOwner(turn);
       return withServiceAnalytics(
         options.analytics,
@@ -1771,7 +1763,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     ) {
       assertOwner(ownerId);
       if (!options.discovered)
-        throw new IntegrationError('Discovered connections are unavailable.', 503);
+        throw integrationError('common:server.integrations.discoveredConnectionsUnavailable', 503);
       return options.discovered.execute(action, args, turn, signal, expectedBinding);
     }
     assertOwner(ownerId);
@@ -1797,9 +1789,12 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               current.account_id !== row.account_id ||
               (expectedBinding !== undefined && (await binding(row.id)) !== expectedBinding)
             )
-              throw Object.assign(new IntegrationError('The selected account changed.', 409), {
-                notRun: true,
-              });
+              throw Object.assign(
+                integrationError('common:server.integrations.selectedAccountChanged', 409),
+                {
+                  notRun: true,
+                },
+              );
             if (beforeDispatch) {
               try {
                 await beforeDispatch();
@@ -1824,11 +1819,16 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         error instanceof IntegrationError || error instanceof ScheduledAppReadError
           ? error
           : error instanceof IntegrationPermissionError && known
-            ? new IntegrationError(
-                `${failure('The app request failed', error)} The selected ${known.slug} connection (${known.id}) lacks permissions for this action. Preserve this account and prepared work. Do not retry until permissions change. Ask before switching to browser sign-in unless the user already chose that recovery. The connection service's auth configuration must request the missing permission before reconnection can grant it; its operator may need to update it first. If the user chooses to reconnect, use manage_apps connect ${JSON.stringify({ service: known.slug, connectionId: known.id })}.`,
-                403,
-              )
-            : requestFailure('The app request failed', error);
+            ? integrationError('common:server.integrations.appRequestPermission', 403, {
+                failure: failure(
+                  integrationText('common:server.integrations.appRequestFailed'),
+                  error,
+                ),
+                service: known.slug,
+                connectionId: known.id,
+                command: JSON.stringify({ service: known.slug, connectionId: known.id }),
+              })
+            : requestFailure('common:server.integrations.appRequestFailed', error);
       throw !dispatched || notRunMarker.safeParse(error).success
         ? Object.assign(failed, { notRun: true })
         : failed;
@@ -1860,8 +1860,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         return {
           status: 'rejected',
           code: 'invalid_search_arguments',
-          message:
-            'SEARCH_TOOLS requires a query of 1 to 1000 characters and accepts an optional UUID connectionId. No app request was sent. Correct the arguments before continuing.',
+          message: integrationText('common:server.integrations.invalidSearchArguments'),
         };
       const { query, connectionId } = input.data;
       let abortedBeforeDispatch = false;
@@ -1888,15 +1887,12 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             if (!inventory.some((connection) => connection.connectionId === connectionId)) {
               const refreshError = refreshErrors.get(inactive.id);
               if (refreshError) throw refreshError;
-              throw new IntegrationError(
-                'This connected account is inactive. Reconnect it before using it again.',
-                409,
-              );
+              throw integrationError('common:server.integrations.connectedAccountInactive', 409);
             }
           }
           if (!inventory.some((connection) => connection.connectionId === connectionId)) {
             if (ownerRows.some((row) => row.id === connectionId)) await requireIdentity();
-            throw new IntegrationError('This connected account is unavailable.', 404);
+            throw integrationError('common:server.integrations.connectedAccountUnavailable', 404);
           }
         } else if (!connectionId && provider.configured && !closed) {
           const staleInactive = ownerRows.filter(
@@ -2022,35 +2018,35 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           (backgroundServiceRefusal ||
             (!discovered?.accounts.length && (failed || !options.discovered)))
         )
-          throw failed ?? new Error('No app tool catalog is available.');
+          throw failed ?? textError('common:server.integrations.noAppToolCatalog');
         if (discovered?.accounts.length) {
           Object.assign(tools, {
             CONNECTED_HTTP: {
-              description: 'Call one saved HTTP API path.',
+              description: integrationText('common:server.integrations.connectedHttpDescription'),
               parameters: {
-                connectionId: 'Saved account ID.',
-                pathId: 'Saved path ID.',
-                method: 'GET, POST, PUT, PATCH or DELETE.',
-                path: 'Relative API path.',
-                body: 'Optional JSON request body.',
+                connectionId: integrationText('common:server.integrations.savedAccountId'),
+                pathId: integrationText('common:server.integrations.savedPathId'),
+                method: integrationText('common:server.integrations.httpMethods'),
+                path: integrationText('common:server.integrations.relativeApiPath'),
+                body: integrationText('common:server.integrations.optionalJsonBody'),
               },
             },
             CONNECTED_MCP_CALL: {
-              description: 'Call one discovered MCP tool.',
+              description: integrationText('common:server.integrations.connectedMcpDescription'),
               parameters: {
-                connectionId: 'Saved account ID.',
-                pathId: 'Saved path ID.',
-                tool: 'Exact MCP tool name.',
-                input: 'Exact tool arguments.',
+                connectionId: integrationText('common:server.integrations.savedAccountId'),
+                pathId: integrationText('common:server.integrations.savedPathId'),
+                tool: integrationText('common:server.integrations.exactMcpTool'),
+                input: integrationText('common:server.integrations.exactToolArguments'),
               },
             },
             CONNECTED_CLI: {
-              description: 'Run one saved CLI path with its Vault grant.',
+              description: integrationText('common:server.integrations.connectedCliDescription'),
               parameters: {
-                connectionId: 'Saved account ID.',
-                pathId: 'Saved path ID.',
-                argv: 'CLI arguments without the program name or a token.',
-                timeoutSeconds: 'Optional runtime limit in seconds.',
+                connectionId: integrationText('common:server.integrations.savedAccountId'),
+                pathId: integrationText('common:server.integrations.savedPathId'),
+                argv: integrationText('common:server.integrations.cliArguments'),
+                timeoutSeconds: integrationText('common:server.integrations.optionalTimeout'),
               },
             },
           });
@@ -2073,7 +2069,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           ...search,
           ...(!exactMatch && /^[A-Z][A-Z0-9_]+$/.test(query)
             ? {
-                schemaError: `No tool named ${query} was returned. Choose a returned tool name and read its schema.`,
+                schemaError: integrationText('common:server.integrations.noToolNamed', { query }),
               }
             : {}),
           tools: workspaceFileSchemas(
@@ -2095,15 +2091,17 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           ),
           ...(indexed
             ? {
-                schemaLookup:
-                  'For a tool marked hasFullSchema:false, call SEARCH_TOOLS with its exact name as query to read its full schema. Several exact names can be separated by commas.',
+                schemaLookup: integrationText('common:server.integrations.schemaLookup'),
               }
             : {}),
           accounts,
           discovered: discovered?.accounts ?? [],
           ...(failed
             ? {
-                incomplete: `${failure(`Could not search ${providerId}`, failed)} Matching tools may be missing.`,
+                incomplete: integrationText('common:server.integrations.appSearchIncomplete', {
+                  provider: providerId,
+                  error: failed instanceof Error ? failed.message : String(failed),
+                }),
               }
             : {}),
         };
@@ -2112,10 +2110,10 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           const failed =
             error instanceof IntegrationError || error instanceof ScheduledAppReadError
               ? error
-              : requestFailure('App tool search failed', error);
+              : requestFailure('common:server.integrations.appToolSearchFailed', error);
           throw Object.assign(failed, { notRun: true });
         }
-        throw requestFailure('App tool search failed', error);
+        throw requestFailure('common:server.integrations.appToolSearchFailed', error);
       }
     }
     serviceWait(work, action);
@@ -2142,7 +2140,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     assertOwner(ownerId);
     signal?.throwIfAborted();
     if (isLocalFilesAction(action)) {
-      if (!options.localFiles) throw new IntegrationError('Local files are unavailable.', 503);
+      if (!options.localFiles)
+        throw integrationError('common:server.integrations.localFilesUnavailable', 503);
       if (turn) await options.localFiles.assertStartedByOwner(turn, client);
       const prepared = (await options.localFiles.prepare(action, args, client)) as Record<
         string,
@@ -2156,7 +2155,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     }
     if (['CONNECTED_HTTP', 'CONNECTED_MCP_CALL', 'CONNECTED_CLI'].includes(action)) {
       if (!options.discovered)
-        throw new IntegrationError('Discovered connections are unavailable.', 503);
+        throw integrationError('common:server.integrations.discoveredConnectionsUnavailable', 503);
       await options.discovered.validate(action, args, client);
       return args;
     }
@@ -2173,27 +2172,27 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       if (hasWorkspaceFiles(args)) {
         const read = options.readWorkspaceFile;
         if (!turn && !pin && pinnedWorkspaceFiles(args)) return { ...args, connectionId: row.id };
-        if (!turn || !read) throw new IntegrationError('Workspace file upload is unavailable.');
+        if (!turn || !read)
+          throw integrationError('common:server.integrations.workspaceFileUploadUnavailable', 400);
         let remaining = fileBytes;
         const load = async (input: { workspaceFile: string; size?: number; sha256?: string }) => {
           signal?.throwIfAborted();
           if (!remaining)
-            throw new IntegrationError(
-              `The app files must total between 1 byte and ${fileBytes / 1024 / 1024} MB.`,
-            );
+            throw integrationError('common:server.integrations.appFilesSizeLimit', 400, {
+              limit: fileBytes / 1024 / 1024,
+            });
           const bytes = await read(turn, input.workspaceFile, remaining);
           if (!bytes.byteLength || bytes.byteLength > remaining)
-            throw new IntegrationError(
-              `The app files must total between 1 byte and ${fileBytes / 1024 / 1024} MB.`,
-            );
+            throw integrationError('common:server.integrations.appFilesSizeLimit', 400, {
+              limit: fileBytes / 1024 / 1024,
+            });
           if (
             input.sha256 !== undefined &&
             (bytes.byteLength !== input.size || fileDigest(bytes) !== input.sha256)
           )
-            throw new IntegrationError(
-              `${input.workspaceFile} changed after this action was confirmed, so nothing was sent.`,
-              409,
-            );
+            throw integrationError('common:server.integrations.workspaceFileChangedSent', 409, {
+              file: input.workspaceFile,
+            });
           remaining -= bytes.byteLength;
           signal?.throwIfAborted();
           return bytes;
@@ -2201,7 +2200,8 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         if (pin)
           return { ...((await pinWorkspaceFiles(args, load)) as object), connectionId: row.id };
         args = (await withAccountSession(ownerId, [row], signal, async (session) => {
-          if (!session.upload) throw new IntegrationError('This app provider cannot upload files.');
+          if (!session.upload)
+            throw integrationError('common:server.integrations.appProviderCannotUpload', 400);
           return uploadWorkspaceFiles(
             args,
             async (input) => ({
@@ -2219,7 +2219,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         })) as Record<string, unknown>;
         const current = await selectConnection(ownerId, slug, row.id);
         if (current.account_id !== row.account_id)
-          throw new IntegrationError('The selected account changed.');
+          throw integrationError('common:server.integrations.selectedAccountChanged', 400);
       }
       return { ...args, connectionId: row.id };
     } catch (error) {
@@ -2346,9 +2346,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       );
     const row = await current();
     const reader = row && activityReader(row.slug);
-    if (!row || !reader) throw new Error('This connection has no supported activity reader.');
+    if (!row || !reader) throw textError('common:server.integrations.activityReaderUnavailable');
     if (input.revision !== undefined && input.revision !== activityRevision(row))
-      throw Object.assign(new Error('The source changed before its read.'), { notRun: true });
+      throw Object.assign(textError('common:server.integrations.sourceChangedBeforeRead'), {
+        notRun: true,
+      });
     const { connectionId: _, revision: _revision, ...query } = input;
     serviceWait('background');
     return withServiceAnalytics(
@@ -2363,7 +2365,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           latest.account_id !== row.account_id ||
           activityRevision(latest) !== activityRevision(row)
         )
-          throw new Error('The connection changed during the source check.');
+          throw textError('common:server.integrations.connectionChangedDuringCheck');
         return result;
       },
       signal,
@@ -2601,7 +2603,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
                 row.inbox_claim_id,
                 error instanceof IntegrationInboxCursorExpired,
                 `${providerId}:inbox-expired:${row.id}:${row.watch_revision}`,
-                `Gmail inbox updates need reconnection because the saved history expired. Reconnect this account to resume future updates; the missing interval still needs a separate inbox review. Source connectionId: ${row.id}.`,
+                integrationText('common:server.integrations.inboxReconnectEvent', {
+                  connectionId: row.id,
+                }),
                 provider.configurationId ?? null,
                 retryAfterMs,
               ],
@@ -2749,16 +2753,23 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           !(error instanceof IntegrationError || error instanceof IntegrationCatalogFailure)
         )
           logFailure('connection_failed', error);
+        const integrationFailure =
+          error instanceof IntegrationError ||
+          error instanceof IntegrationCatalogFailure ||
+          error instanceof IntegrationConnectionError ||
+          error instanceof DiscoveredConnectionError;
+        const fallbackKey =
+          status === 400
+            ? 'common:server.integrations.invalidConnectionRequest'
+            : 'common:server.integrations.connectionProviderFailed';
+        const messageKey = (error as { messageKey?: unknown } | null)?.messageKey;
         reply.code(status).send({
-          error:
-            error instanceof IntegrationError ||
-            error instanceof IntegrationCatalogFailure ||
-            error instanceof IntegrationConnectionError ||
-            error instanceof DiscoveredConnectionError
-              ? error.message
-              : status === 400
-                ? 'Check the connection request.'
-                : 'The connection provider could not complete this request.',
+          error: integrationFailure ? error.message : integrationText(fallbackKey),
+          ...(typeof messageKey === 'string'
+            ? { messageKey }
+            : integrationFailure
+              ? {}
+              : { messageKey: fallbackKey }),
         });
       });
       scope.get('/api/apps', async () =>
@@ -2903,7 +2914,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           [configuredOwner, hash, returnTo],
         );
         if (!changed.rowCount)
-          throw new IntegrationError('This sign-in link is no longer available.', 409);
+          throw integrationError('common:server.integrations.signInLinkUnavailable', 409);
         return reply.header('Cache-Control', 'no-store').send({ ok: true });
       });
       scope.post('/api/apps/setup-cancel', async (request, reply) => {
@@ -2929,20 +2940,20 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           .parse(request.body ?? {});
         const service = request.params.slug === retiredNotionMcp ? 'notion' : request.params.slug;
         if (request.params.slug === retiredNotionMcp && input.connectionId)
-          throw new IntegrationError(retiredNotionMessage, 409);
+          throw integrationError(retiredNotionMessageKey, 409);
         if (directApps.has(service)) {
           if (!options.discovered)
-            throw new IntegrationError('Discovered connections are unavailable.', 503);
+            throw integrationError(
+              'common:server.integrations.discoveredConnectionsUnavailable',
+              503,
+            );
           const selected = (await options.discovered.list()).find(
             (entry) => entry.connectionId === input.connectionId && entry.slug === service,
           );
           if (input.restartAttempt && input.connectionId && !selected)
-            throw new IntegrationError(
-              'This sign-in changed. Use the newest window or try again.',
-              409,
-            );
+            throw integrationError('common:server.integrations.signInChanged', 409);
           if (input.connectionId && !selected)
-            throw new IntegrationError('This connected account is unavailable.', 404);
+            throw integrationError('common:server.integrations.connectedAccountUnavailable', 404);
           return options.discovered.authorize(
             service,
             selected?.status === 'disconnected' && !input.newAccount
@@ -2966,10 +2977,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               input.connectionId,
               input.returnTo,
               input.newAccount,
-            ) ?? Promise.reject(new IntegrationError('This service is unavailable.', 404))
+            ) ??
+            Promise.reject(integrationError('common:server.integrations.serviceUnavailable', 404))
           );
         if (input.connectionId && input.newAccount)
-          throw new IntegrationError('An additional account cannot replace a saved account.', 400);
+          throw integrationError('common:server.integrations.additionalAccountReplace', 400);
         if (input.restartAttempt) {
           const hash = createHash('sha256').update(input.restartAttempt).digest('hex');
           const previous = (await connectionRows(configuredOwner)).find(
@@ -2988,10 +3000,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               Boolean(previous.callback_claim_id),
             )) === undefined
           )
-            throw new IntegrationError(
-              'This sign-in is finishing or has ended. Wait for its result before starting again.',
-              409,
-            );
+            throw integrationError('common:server.integrations.signInFinishingEnded', 409);
         }
         const slug = slugSchema.parse(request.params.slug);
         await provider.renew?.().catch((error: Error) => {
@@ -3218,15 +3227,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       connectionId?: string,
     ) => {
       if (connectionId !== undefined && (action !== 'connect' || newAccount === true))
-        throw new IntegrationError(
-          'A saved account can only be selected for reconnecting, without requesting an additional account.',
-          400,
-        );
+        throw integrationError('common:server.integrations.savedAccountReconnectOnly', 400);
       if (newAccount !== undefined && action !== 'connect')
-        throw new IntegrationError(
-          'Additional accounts can only be requested when connecting.',
-          400,
-        );
+        throw integrationError('common:server.integrations.additionalAccountsConnectOnly', 400);
       if (action === 'discover') {
         const search = z.string().trim().max(200).optional().parse(query) ?? '';
         const words = search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -3323,9 +3326,11 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
             ? [
                 {
                   savedLogins: logins.length,
-                  note: site
-                    ? 'No saved logins matched that query. Call list with no query or the exact website host to see saved logins.'
-                    : 'Call list with query set to the website or service to see its saved logins.',
+                  note: integrationText(
+                    site
+                      ? 'common:server.integrations.noSavedLoginsMatched'
+                      : 'common:server.integrations.listSavedLogins',
+                  ),
                 },
               ]
             : []),
@@ -3333,15 +3338,21 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       }
       if (action === 'propose') {
         if (!options.discovered)
-          throw new IntegrationError('Discovered connections are unavailable.', 503);
+          throw integrationError(
+            'common:server.integrations.discoveredConnectionsUnavailable',
+            503,
+          );
         return options.discovered.propose(proposal, turn);
       }
       const slug = slugSchema.parse(service === retiredNotionMcp ? 'notion' : service);
       if (service === retiredNotionMcp && connectionId)
-        throw new IntegrationError(retiredNotionMessage, 409);
+        throw integrationError(retiredNotionMessageKey, 409);
       if (directApps.has(slug)) {
         if (!options.discovered)
-          throw new IntegrationError('Discovered connections are unavailable.', 503);
+          throw integrationError(
+            'common:server.integrations.discoveredConnectionsUnavailable',
+            503,
+          );
         const accounts = (await options.discovered.list())
           .filter((entry) => entry.slug === slug)
           .map(({ connectionId, accountName }) => ({ connectionId, accountName }));
