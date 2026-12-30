@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { SentEmail } from '../ports/integrations.ts';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
+import { logFailure } from './failure-log.ts';
 import { line, unsafe } from './memory-tree.ts';
 import type { MemoryService } from './memory.ts';
 
@@ -97,5 +98,7 @@ async function learnWritingStyle(
     signal.throwIfAborted();
     if (reply.success)
       await options.memory.style(`Writing style: ${reply.data.style}`, tree.generation);
-  } catch {}
+  } catch (error) {
+    if (!stop?.aborted) logFailure('writing_style_failed', error);
+  }
 }

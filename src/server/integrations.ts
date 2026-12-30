@@ -1147,7 +1147,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         [configuredOwner, row.provider_id, accountId],
       );
       if (!retained.rowCount) await selected.deleteAccount(accountId, configuredOwner);
-    } catch {}
+    } catch (error) {
+      logFailure('app_reconnect_discard_failed', error);
+    }
   }
 
   async function clearReconnect(id: string, hash: string, claimId?: string, expiredOnly = false) {
