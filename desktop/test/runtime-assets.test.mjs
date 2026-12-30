@@ -8695,6 +8695,36 @@ test(
   },
 );
 
+test(
+  'removing a profile with damaged private computer settings removes its only computer',
+  windowsOnly,
+  async (t) => {
+    const { removeProfile } = await import('../runtime/index.mjs');
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'nod-remove-damaged-')));
+    const home = process.env.HOME;
+    process.env.HOME = join(root, 'home');
+    t.after(async () => {
+      process.env.HOME = home;
+      await rm(root, { recursive: true, force: true });
+    });
+    const homes = join(root, 'home', '.nod-desktop');
+    const dataRoot = join(root, 'nod/profiles/local');
+    const statePath = join(dataRoot, 'desktop-runtime/state.json');
+    const computer = createHash('sha256').update(dataRoot).digest('hex').slice(0, 12);
+    for (const damaged of ['', '{"version":1,"limaHo', 'null', '{"version":1}']) {
+      await mkdir(dirname(statePath), { recursive: true });
+      await writeFile(statePath, damaged);
+      await mkdir(join(homes, computer, 'nod'), { recursive: true });
+      await writeFile(join(homes, computer, 'nod/disk'), 'Synthetic owner data');
+      assert.deepEqual(await readdir(homes), [computer]);
+      await removeProfile({ dataRoot, resourcesPath: root });
+      await assert.rejects(stat(dataRoot), { code: 'ENOENT' }, damaged);
+      await assert.rejects(stat(homes), { code: 'ENOENT' }, damaged);
+      assert.deepEqual(await readdir(dirname(dataRoot)), [], damaged);
+    }
+  },
+);
+
 test('local test installs refuse normal apps and cannot reuse or follow foreign profiles', async (t) => {
   const { testProfile, validateTestApplication } = await import('../scripts/test-install.mjs');
   const temporary = await realpath(await mkdtemp(join(tmpdir(), 'nod-test-install-')));
