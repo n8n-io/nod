@@ -1974,6 +1974,35 @@ test('a null prepared-work response shows the route and the mismatch instead of 
   }
 });
 
+test('a Vault list change before the list loads shows no mismatch and never reuses a stale list', () => {
+  const login = {
+    kind: 'login',
+    id: 'synthetic-login',
+    label: 'Synthetic bank',
+    origin: 'https://bank.example.test',
+    usernameHint: 's***',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    username: 'synthetic-user@example.test',
+  } as VaultListEntry;
+  const added = { ...login, id: 'synthetic-second', label: 'Synthetic shop' } as VaultListEntry;
+  const labels = () =>
+    pageDataCache.getSnapshot('/api/vault', vaultListSchema).data?.map((entry) => entry.label);
+  pageDataCache.clear();
+  try {
+    pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => current?.slice(1) ?? current);
+    assert.equal(pageDataCache.getSnapshot('/api/vault', vaultListSchema).error, '');
+    pageDataCache.update<VaultListEntry[]>('/api/vault', () => [login]);
+    assert.deepEqual(labels(), ['Synthetic bank']);
+    pageDataCache.update<VaultListEntry[]>('/api/vault', () => null);
+    assert.deepEqual(labels(), ['Synthetic bank']);
+    pageDataCache.revalidateActive('/api/vault');
+    pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => [added, ...(current ?? [])]);
+    assert.deepEqual(labels(), ['Synthetic shop']);
+  } finally {
+    pageDataCache.clear();
+  }
+});
+
 test('Vault does not open or prefill a login from arbitrary query data', async () => {
   for (const query of [
     '',

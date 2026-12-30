@@ -21,7 +21,7 @@ const effectHomes = ['src/web/hooks/', 'src/web/ui/'];
 const requestHomes = ['src/web/lib/', 'src/web/hooks/'];
 const apiModule = String.raw`['"](?:\.{1,2}/)+(?:[\w.-]+/)*lib/api(?:\.[cm]?[jt]sx?)?['"]`;
 const apiImport = new RegExp(
-  String.raw`^\s*(?<keyword>import|export)\s+(?<clause>(?:(?!\b(?:import|export)\b)[^'";])*?)\s*from\s*${apiModule}`,
+  String.raw`(?:^|;)[ \t]*(?:\/\*(?:(?!\*\/)[^])*\*\/[ \t]*)*(?<keyword>import|export)\s+(?<clause>(?:(?!\b(?:import|export)\b)[^'";])*?)\s*from\s*${apiModule}`,
   'gm',
 );
 const apiLoad = new RegExp(String.raw`import\s*\(\s*${apiModule}\s*\)`, 'g');

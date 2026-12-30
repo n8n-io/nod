@@ -210,11 +210,18 @@ function createPageDataCache(
       value.timer = undefined;
       value.needsRefresh = false;
       const view = [...value.checked.values()].find(
-        (checked) => checked.mismatch && checked.source.data === value.snapshot.data,
+        (checked) => checked.mismatch && checked.source === value.snapshot,
       );
       const data = update((view ? view.snapshot.data : value.snapshot.data) as T | null);
       value.fetchedAt = Date.now();
-      publish(value, { data, error: '', loading: false, refreshing: false, received: true });
+      const received = data !== null || value.snapshot.received;
+      publish(value, {
+        data,
+        error: '',
+        loading: false,
+        refreshing: false,
+        ...(received && { received }),
+      });
     },
   };
 }
