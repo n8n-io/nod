@@ -1,4 +1,5 @@
-import { api, ApiError, errorMessage } from './api';
+import type { ZodType } from 'zod';
+import { api, ApiError, errorMessage, responseMismatch } from './api';
 
 interface PageDataSnapshot<T> {
   data: T | null;
@@ -19,6 +20,10 @@ type Entry = {
   needsRefresh: boolean;
   visited: boolean;
   fetchedAt?: number;
+  checked: Map<
+    ZodType,
+    { source: PageDataSnapshot<unknown>; snapshot: PageDataSnapshot<unknown>; mismatch: string }
+  >;
 };
 
 function createPageDataCache(
@@ -42,6 +47,7 @@ function createPageDataCache(
         lastStarted: 0,
         needsRefresh: false,
         visited: false,
+        checked: new Map(),
       };
       entries.set(path, value);
     }
@@ -121,11 +127,27 @@ function createPageDataCache(
       value.snapshot = { data: null, error: '', loading: true, refreshing: !!value.pending };
     }
   }
+  function checked(path: string, value: Entry, schema: ZodType) {
+    const source = value.snapshot;
+    const last = value.checked.get(schema);
+    if (last?.source === source) return last.snapshot;
+    const mismatch =
+      source.data === null
+        ? ''
+        : last && last.source.data === source.data
+          ? last.mismatch
+          : responseMismatch('GET', path, schema, source.data);
+    const snapshot = mismatch
+      ? { ...source, data: last?.snapshot.data ?? null, error: source.error || mismatch }
+      : source;
+    value.checked.set(schema, { source, snapshot, mismatch });
+    return snapshot;
+  }
   return {
-    getSnapshot<T>(path: string) {
+    getSnapshot<T>(path: string, schema?: ZodType<T>) {
       const value = entry(path);
       expirePrefetch(value);
-      return value.snapshot as PageDataSnapshot<T>;
+      return (schema ? checked(path, value, schema) : value.snapshot) as PageDataSnapshot<T>;
     },
     subscribe(path: string, listener: () => void) {
       const value = entry(path);
