@@ -909,7 +909,8 @@
     "downloadName": "Изтегляне на {name}",
     "open": "Отваряне",
     "saveToDownloads": "Запазване в Изтегляния",
-    "n8nWorkflow": "n8n работен процес"
+    "n8nWorkflow": "n8n работен процес",
+    "tsvFile": "TSV файл"
   },
   "emoji": {
     "search": "Търсене на емотикон",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Запазване на версията",
     "openHost": "Отваряне на {host}",
     "column": "Колона",
-    "notReadyToSave": "Файлът не е готов за запазване."
+    "notReadyToSave": "Файлът не е готов за запазване.",
+    "columnLimit": "Показват се първите {shown} от {total} колони."
   },
   "clipboard": {
     "copyFailed": "Изображението не можа да бъде копирано.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Всичко запазено за този етап",
     "copyRaw": "Копиране на суровата следа",
     "copySystemPrompt": "Копиране на системната подкана",
-    "latestTurn": "Последен етап"
+    "latestTurn": "Последен етап",
+    "agent": "агент",
+    "subagent": "подагент",
+    "curator": "куратор"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} ч {minutes} мин",

@@ -909,7 +909,8 @@
     "downloadName": "Prenesi {name}",
     "open": "Odpri",
     "saveToDownloads": "Shrani v prenose",
-    "n8nWorkflow": "Delovni potek n8n"
+    "n8nWorkflow": "Delovni potek n8n",
+    "tsvFile": "TSV datoteka"
   },
   "emoji": {
     "search": "Iskanje emojijev",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Shrani različico",
     "openHost": "Odpri {host}",
     "column": "Stolpec",
-    "notReadyToSave": "Datoteka ni pripravljena za shranjevanje."
+    "notReadyToSave": "Datoteka ni pripravljena za shranjevanje.",
+    "columnLimit": "Prikaz prvih {shown} od {total} stolpcev."
   },
   "clipboard": {
     "copyFailed": "Slike ni bilo mogoče kopirati.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Vse shranjeno za ta krog",
     "copyRaw": "Kopiraj surovo sled",
     "copySystemPrompt": "Kopiraj sistemski poziv",
-    "latestTurn": "Zadnji krog"
+    "latestTurn": "Zadnji krog",
+    "agent": "agent",
+    "subagent": "podagent",
+    "curator": "kurator"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} h {minutes} min",

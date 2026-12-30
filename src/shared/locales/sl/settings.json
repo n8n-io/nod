@@ -409,7 +409,12 @@
     "talkUses": "Ko govorite z Nodom, ta uporabi",
     "modelFor": "Model za {title}",
     "apiRegionLabel": "Regija API",
-    "descByKey": "Modeli z {provider} API-ključem"
+    "descByKey": "Modeli z {provider} API-ključem",
+    "connected": "Povezano",
+    "priceWorkLast30": "Zadnjih 30 dni tega dela",
+    "priceOwnUsd": "Cene, ki ste jih nastavili, v USD",
+    "priceRouterUsd": "Cena usmerjevalnika v USD; mere se lahko razlikujejo",
+    "pricePerMillionUsd": "ZDA dolarji na milijon žetonov"
   },
   "sectionsAria": "Razdelki nastavitev",
   "needsAttention": "Zahteva pozornost",

@@ -409,7 +409,12 @@
     "talkUses": "Când vorbiți cu Nod, acesta folosește",
     "modelFor": "Model pentru {title}",
     "apiRegionLabel": "Regiunea API",
-    "descByKey": "Modele cu o cheie API {provider}"
+    "descByKey": "Modele cu o cheie API {provider}",
+    "connected": "Conectat",
+    "priceWorkLast30": "Ultimele 30 de zile ale acestei lucrări",
+    "priceOwnUsd": "Prețurile pe care le-ai setat, în USD",
+    "priceRouterUsd": "Prețul routerului în USD; tarifele pot varia",
+    "pricePerMillionUsd": "USD per milion de tokeni"
   },
   "sectionsAria": "Secțiuni de setări",
   "needsAttention": "Necesită atenție",

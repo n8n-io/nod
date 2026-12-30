@@ -909,7 +909,8 @@
     "downloadName": "Niżżel {name}",
     "open": "Iftaħ",
     "saveToDownloads": "Issejvja fil-Downloads",
-    "n8nWorkflow": "fluss ta’ n8n"
+    "n8nWorkflow": "fluss ta’ n8n",
+    "tsvFile": "fajl TSV"
   },
   "emoji": {
     "search": "Fittex emoji",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Issejvja l-verżjoni",
     "openHost": "Iftaħ {host}",
     "column": "Kolonna",
-    "notReadyToSave": "Il-fajl ma huwiex lest biex jiġi salvat."
+    "notReadyToSave": "Il-fajl ma huwiex lest biex jiġi salvat.",
+    "columnLimit": "Qiegħda turi l-ewwel {shown} minn {total} kolonni."
   },
   "clipboard": {
     "copyFailed": "Ma setgħax jikkopja l-immaġini.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Kull ħaġa salvata għal dan it-turn",
     "copyRaw": "Ikkopja t-trace grezz",
     "copySystemPrompt": "Ikkopja l-prompt tas-sistema",
-    "latestTurn": "L-aħħar turn"
+    "latestTurn": "L-aħħar turn",
+    "agent": "aġent",
+    "subagent": "sott’aġent",
+    "curator": "kuratur"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} siegħa {minutes} min",

@@ -909,7 +909,8 @@
     "downloadName": "Λήψη {name}",
     "open": "Άνοιγμα",
     "saveToDownloads": "Αποθήκευση στις Λήψεις",
-    "n8nWorkflow": "ροή εργασίας n8n"
+    "n8nWorkflow": "ροή εργασίας n8n",
+    "tsvFile": "Αρχείο TSV"
   },
   "emoji": {
     "search": "Αναζήτηση emoji",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Αποθήκευση έκδοσης",
     "openHost": "Άνοιγμα {host}",
     "column": "Στήλη",
-    "notReadyToSave": "Το αρχείο δεν είναι έτοιμο για αποθήκευση."
+    "notReadyToSave": "Το αρχείο δεν είναι έτοιμο για αποθήκευση.",
+    "columnLimit": "Εμφανίζονται οι πρώτες {shown} από τις {total} στήλες."
   },
   "clipboard": {
     "copyFailed": "Δεν ήταν δυνατή η αντιγραφή της εικόνας.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Όλα όσα αποθηκεύτηκαν για αυτή την αλληλεπίδραση",
     "copyRaw": "Αντιγραφή ακατέργαστου ιχνους",
     "copySystemPrompt": "Αντιγραφή προτροπής συστήματος",
-    "latestTurn": "Τελευταία αλληλεπίδραση"
+    "latestTurn": "Τελευταία αλληλεπίδραση",
+    "agent": "πράκτορας",
+    "subagent": "υποπράκτορας",
+    "curator": "συντονιστής"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} ωρ {minutes} λεπ.",

@@ -409,7 +409,12 @@
     "talkUses": "Kad jūs runājat ar Nod, tas izmanto",
     "modelFor": "Modelis: {title}",
     "apiRegionLabel": "API reģions",
-    "descByKey": "Modeļi ar {provider} API atslēgu"
+    "descByKey": "Modeļi ar {provider} API atslēgu",
+    "connected": "Savienots",
+    "priceWorkLast30": "Pēdējās 30 dienas šī darba",
+    "priceOwnUsd": "Jūsu noteiktās cenas ASV dolāros",
+    "priceRouterUsd": "Maršrutētāja cena USD; tarifi var mainīties",
+    "pricePerMillionUsd": "ASV dolāri par miljonu tokenu"
   },
   "sectionsAria": "Iestatījumu sadaļas",
   "needsAttention": "Nepieciešama uzmanība",

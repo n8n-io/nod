@@ -104,8 +104,11 @@ function blocks(content: TraceMessage['content']): Block[] {
 }
 
 function callLabel(call: TraceCall) {
-  if (call.source === 'curator') return call.task ? `curator · ${call.task}` : 'curator';
-  return call.parentRunId ? 'subagent' : 'agent';
+  if (call.source === 'curator')
+    return call.task
+      ? `${i18n.t('common:trace.curator')} · ${call.task}`
+      : i18n.t('common:trace.curator');
+  return call.parentRunId ? i18n.t('common:trace.subagent') : i18n.t('common:trace.agent');
 }
 
 function toolCalls(call: TraceCall) {
@@ -113,6 +116,7 @@ function toolCalls(call: TraceCall) {
 }
 
 function Copyable({ text, label }: { text: string; label: string }) {
+  const { t } = useTranslation('common');
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -123,8 +127,8 @@ function Copyable({ text, label }: { text: string; label: string }) {
     <Button
       variant="ghost"
       square
-      aria-label={copied ? 'Copied' : label}
-      title={copied ? 'Copied' : label}
+      aria-label={copied ? t('common:message.copied') : label}
+      title={copied ? t('common:message.copied') : label}
       onClick={() =>
         void navigator.clipboard?.writeText(text).then(
           () => setCopied(true),
@@ -149,6 +153,8 @@ function parsed(text: string): { value: unknown } | undefined {
 }
 
 function JsonValue({ value }: { value: unknown }): ReactNode {
+  const { t } = useTranslation('common');
+
   if (typeof value === 'string') {
     const inner = parsed(value);
     if (inner) return <JsonValue value={inner.value} />;
@@ -169,7 +175,9 @@ function JsonValue({ value }: { value: unknown }): ReactNode {
             <summary>
               <span className="trace-json-key">{key}</span>
               <span className="trace-json-count">
-                {Array.isArray(item) ? `${item.length} items` : `${Object.keys(item).length} keys`}
+                {Array.isArray(item)
+                  ? t('common:trace.items', { count: item.length })
+                  : t('common:trace.keys', { count: Object.keys(item).length })}
               </span>
             </summary>
             <JsonValue value={item} />
@@ -227,7 +235,7 @@ function BlockView({ block }: { block: Block }) {
     return (
       <div className="trace-block">
         <span className="trace-label">
-          tool call · <code>{block.name}</code>
+          {t('common:trace.toolCall')} · <code>{block.name}</code>
         </span>
         <JsonValue value={block.arguments} />
       </div>
@@ -248,9 +256,10 @@ function MessageView({
   index: number;
   open: boolean;
 }) {
+  const { t } = useTranslation('common');
   const role =
     message.role === 'toolResult'
-      ? `tool result · ${message.toolName ?? ''}${message.isError ? ' · error' : ''}`
+      ? `${t('common:trace.toolResult')} · ${message.toolName ?? ''}${message.isError ? ` · ${t('common:trace.error')}` : ''}`
       : message.role;
   const extra =
     message.role === 'system'
@@ -265,7 +274,9 @@ function MessageView({
       <summary>
         <span className="trace-label">{index + 1}</span>
         <span className="trace-message-role">{role}</span>
-        <span className="trace-label">{tokens(Math.round(messageSize(message) / 4))} tokens</span>
+        <span className="trace-label">
+          {t('common:trace.tokensCount', { count: tokens(Math.round(messageSize(message) / 4)) })}
+        </span>
       </summary>
       {blocks(message.content).map((block, position) => (
         <BlockView key={position} block={block} />
@@ -317,8 +328,11 @@ function Timeline({
                 {callLabel(call)} · {call.model}
               </span>
               <span className="trace-call-meta">
-                {seconds(time(call.endedAt) - time(call.startedAt))} ·{' '}
-                {tokens(call.usage.inputTokens)} in · {tokens(call.usage.outputTokens)} out
+                {t('common:trace.callMeta', {
+                  duration: seconds(time(call.endedAt) - time(call.startedAt)),
+                  input: tokens(call.usage.inputTokens),
+                  output: tokens(call.usage.outputTokens),
+                })}
                 {call.usage.costUsd !== null && ` · $${call.usage.costUsd.toFixed(4)}`}
                 {call.error && ` · ${call.error}`}
               </span>
@@ -357,7 +371,10 @@ function ToolList({ tools }: { tools: TraceTool[] }) {
     <>
       <div className="trace-toolbar">
         <span>
-          {tools.length} tools · {tokens(Math.round(JSON.stringify(tools).length / 4))} tokens
+          {t('common:trace.toolsCount', {
+            count: tools.length,
+            tokens: tokens(Math.round(JSON.stringify(tools).length / 4)),
+          })}
         </span>
         <SearchField
           aria-label={t('common:trace.filterAria')}
@@ -371,7 +388,11 @@ function ToolList({ tools }: { tools: TraceTool[] }) {
         <details key={tool.name} className="trace-tool" open>
           <summary>
             <code>{tool.name}</code>
-            <span>{tokens(Math.round(JSON.stringify(tool).length / 4))} tokens</span>
+            <span>
+              {t('common:trace.tokensCount', {
+                count: tokens(Math.round(JSON.stringify(tool).length / 4)),
+              })}
+            </span>
           </summary>
           <pre>{tool.description}</pre>
           <span className="trace-label">{t('common:trace.inputSchema')}</span>
@@ -530,8 +551,11 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
       <>
         <div className="trace-toolbar">
           <span>
-            Call {shown.calls.indexOf(selected) + 1} · {callLabel(selected)} ·{' '}
-            {selected.systemPrompt.length.toLocaleString()} characters
+            {t('common:trace.promptCallInfo', {
+              number: shown.calls.indexOf(selected) + 1,
+              source: callLabel(selected),
+              characters: selected.systemPrompt.length.toLocaleString(),
+            })}
           </span>
           <Copyable text={selected.systemPrompt} label={t('common:trace.copySystemPrompt')} />
         </div>
@@ -544,8 +568,13 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
       <>
         <div className="trace-toolbar">
           <span>
-            Call {shown.calls.indexOf(selected) + 1} · {callLabel(selected)} · {selected.provider} ·{' '}
-            {selected.model} · {selected.messages.length} messages sent
+            {t('common:trace.messagesCallInfo', {
+              number: shown.calls.indexOf(selected) + 1,
+              source: callLabel(selected),
+              provider: selected.provider,
+              model: selected.model,
+              count: selected.messages.length,
+            })}
           </span>
           <Button variant="ghost" onClick={() => setMessagesOpen(!messagesOpen)}>
             {messagesOpen ? t('common:trace.collapseAll') : t('common:trace.expandAll')}
@@ -641,7 +670,9 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
               options={[
                 {
                   value: 'latest',
-                  label: `Latest turn${recent[0] ? ` · ${recent[0].status}` : ''}`,
+                  label: recent[0]
+                    ? t('common:trace.latestTurnStatus', { status: recent[0].status })
+                    : t('common:trace.latestTurn'),
                 },
                 ...recent.map((turn) => ({
                   value: turn.id,
@@ -707,7 +738,12 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
               <dt>{t('common:trace.statTokensIn')}</dt>
               <dd>
                 {tokens(totals.input)}
-                {totals.cached > 0 && <small> · {tokens(totals.cached)} cached</small>}
+                {totals.cached > 0 && (
+                  <small>
+                    {' · '}
+                    {t('common:trace.cached', { count: tokens(totals.cached) })}
+                  </small>
+                )}
               </dd>
             </div>
             <div>

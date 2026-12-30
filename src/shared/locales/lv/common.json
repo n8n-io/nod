@@ -909,7 +909,8 @@
     "downloadName": "Lejupielādēt {name}",
     "open": "Atvērt",
     "saveToDownloads": "Saglabāt mapē Lejupielādes",
-    "n8nWorkflow": "n8n darbplūsma"
+    "n8nWorkflow": "n8n darbplūsma",
+    "tsvFile": "TSV fails"
   },
   "emoji": {
     "search": "Meklēt emocijzīmes",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Saglabāt versiju",
     "openHost": "Atvērt {host}",
     "column": "Kolonna",
-    "notReadyToSave": "Fails nav gatavs saglabāšanai."
+    "notReadyToSave": "Fails nav gatavs saglabāšanai.",
+    "columnLimit": "Tiek rādītas pirmās {shown} no {total} kolonnām."
   },
   "clipboard": {
     "copyFailed": "Attēlu nevarēja nokopēt.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Viss, kas saglabāts šim solim",
     "copyRaw": "Kopēt neapstrādāto pēdu",
     "copySystemPrompt": "Kopēt sistēmas uzvedni",
-    "latestTurn": "Pēdējais solis"
+    "latestTurn": "Pēdējais solis",
+    "agent": "aģents",
+    "subagent": "apakšaģents",
+    "curator": "kurators"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} h {minutes} min",

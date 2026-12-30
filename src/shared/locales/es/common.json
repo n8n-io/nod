@@ -909,7 +909,8 @@
     "downloadName": "Descargar {name}",
     "open": "Abrir",
     "saveToDownloads": "Guardar en Descargas",
-    "n8nWorkflow": "Flujo de trabajo de n8n"
+    "n8nWorkflow": "Flujo de trabajo de n8n",
+    "tsvFile": "archivo TSV"
   },
   "emoji": {
     "search": "Buscar emoji",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Guardar versión",
     "openHost": "Abrir {host}",
     "column": "Columna",
-    "notReadyToSave": "El archivo no está listo para guardarse."
+    "notReadyToSave": "El archivo no está listo para guardarse.",
+    "columnLimit": "Mostrando las primeras {shown} de {total} columnas."
   },
   "clipboard": {
     "copyFailed": "No se pudo copiar la imagen.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Todo lo almacenado para este turno",
     "copyRaw": "Copiar traza sin procesar",
     "copySystemPrompt": "Copiar prompt del sistema",
-    "latestTurn": "Último turno"
+    "latestTurn": "Último turno",
+    "agent": "agente",
+    "subagent": "subagente",
+    "curator": "curador"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} h {minutes} min",

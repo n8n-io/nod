@@ -409,7 +409,12 @@
     "talkUses": "Kun Te puhutte Nodille, se käyttää",
     "modelFor": "Malli: {title}",
     "apiRegionLabel": "API-alue",
-    "descByKey": "Mallit {provider} API -avaimella"
+    "descByKey": "Mallit {provider} API -avaimella",
+    "connected": "Yhdistetty",
+    "priceWorkLast30": "Tämän työn viimeiset 30 päivää",
+    "priceOwnUsd": "Sinun asettamasi hinnat USD:nä",
+    "priceRouterUsd": "Reitittimen hinta USD:nä; hinnat voivat vaihdella",
+    "pricePerMillionUsd": "USD miljoonaa tokenia kohden"
   },
   "sectionsAria": "Asetusosiot",
   "needsAttention": "Vaatii huomiota",

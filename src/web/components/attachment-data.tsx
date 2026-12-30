@@ -569,7 +569,10 @@ function SheetView({
             )}
             {sheet.columns > baseWidth && (
               <p className="artifact-sheet-limit">
-                Showing the first {baseWidth} of {sheet.columns} columns.
+                {t('common:attachmentData.columnLimit', {
+                  shown: baseWidth,
+                  total: sheet.columns,
+                })}
               </p>
             )}
           </TabsPanel>

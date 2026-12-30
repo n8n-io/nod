@@ -28,12 +28,16 @@ function FlightAirport({
   compact?: boolean;
   showDate?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   return (
     <div className="flight-airport">
       <strong>{point.time}</strong>
       <span className="flight-airport-code">{point.airport}</span>
       {showDate && point.date && <span className="flight-airport-date">{point.date}</span>}
-      {!compact && point.terminal && <span>Terminal {point.terminal}</span>}
+      {!compact && point.terminal && (
+        <span>{t('common:travel.terminal', { terminal: point.terminal })}</span>
+      )}
       {!compact && point.timeZone && <small>{point.timeZone}</small>}
     </div>
   );
@@ -59,14 +63,17 @@ function JourneyStops({ journey }: { journey: Journey }) {
             type:
               segment.connectionAfter.airportChange === 'yes'
                 ? t('common:travel.airportChange')
-                : 'Connection',
+                : t('common:travel.connection'),
           },
         ]
       : []),
   ]);
   if (!stops.length) return null;
   return (
-    <ul className="flight-summary-stops" aria-label={`${journey.label} stops`}>
+    <ul
+      className="flight-summary-stops"
+      aria-label={t('common:travel.journeyStopsAria', { label: journey.label })}
+    >
       {stops.map((stop, index) => (
         <li key={index}>
           <span>{stop.type}</span>
@@ -100,7 +107,10 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                 return connection
                   ? [
                       connection.airportChange === 'yes'
-                        ? `Airport change: ${segment.arrival.airport} → ${journey.segments[index + 1]!.departure.airport}`
+                        ? t('common:travel.airportChangeDetail', {
+                            from: segment.arrival.airport,
+                            to: journey.segments[index + 1]!.departure.airport,
+                          })
                         : undefined,
                       connection.selfTransfer === 'yes'
                         ? t('common:travel.selfTransfer')
@@ -146,7 +156,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                   {booked || bookingUnknown ? (
                     <span className="flight-status">
                       {booked && <CheckIcon size="xs" aria-hidden="true" />}
-                      {booked ? 'Booked' : i18n.t('common:travel.bookingUnknown')}
+                      {booked ? t('common:travel.booked') : t('common:travel.bookingUnknown')}
                     </span>
                   ) : (
                     flight.recommended && (
@@ -275,7 +285,7 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                 )}
                                 {segment.operatedBy && (
                                   <p className="flight-segment-meta">
-                                    Operated by {segment.operatedBy}
+                                    {t('common:travel.operatedBy', { name: segment.operatedBy })}
                                   </p>
                                 )}
                                 {journey.segments.length > 1 ? (
@@ -298,7 +308,11 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                           </dt>
                                           <dd>
                                             {point.terminal && (
-                                              <span>Terminal {point.terminal}</span>
+                                              <span>
+                                                {t('common:travel.terminal', {
+                                                  terminal: point.terminal,
+                                                })}
+                                              </span>
                                             )}
                                             {point.timeZone && <span>{point.timeZone}</span>}
                                           </dd>
@@ -314,7 +328,11 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                 )}
                                 {segment.technicalStops?.map((stop, stopIndex) => (
                                   <div className="flight-stop" key={stopIndex}>
-                                    <strong>Technical stop · {stop.airport}</strong>
+                                    <strong>
+                                      {t('common:travel.technicalStopAt', {
+                                        airport: stop.airport,
+                                      })}
+                                    </strong>
                                     {stop.duration && <span>{stop.duration}</span>}
                                     {stop.details && <p>{stop.details}</p>}
                                   </div>
@@ -324,10 +342,9 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                                     className={`flight-connection${segment.connectionAfter.airportChange === 'yes' || segment.connectionAfter.selfTransfer === 'yes' ? ' has-risk' : ''}`}
                                   >
                                     <strong>
-                                      Connection · {segment.arrival.airport}
-                                      {segment.arrival.airport !==
-                                        journey.segments[index + 1]!.departure.airport &&
-                                        ` → ${journey.segments[index + 1]!.departure.airport}`}
+                                      {t('common:travel.connectionAt', {
+                                        airport: `${segment.arrival.airport}${segment.arrival.airport !== journey.segments[index + 1]!.departure.airport ? ` → ${journey.segments[index + 1]!.departure.airport}` : ''}`,
+                                      })}
                                     </strong>
                                     {segment.connectionAfter.duration && (
                                       <span>{segment.connectionAfter.duration}</span>
@@ -368,7 +385,9 @@ export function Flights({ visual, action }: { visual: FlightsVisual; action?: Re
                     )}
                     {(visual.asOf || visual.sources.length > 0) && (
                       <div className="flight-evidence">
-                        {visual.asOf && <span>As of {visual.asOf}</span>}
+                        {visual.asOf && (
+                          <span>{t('common:presentation.asOf', { date: visual.asOf })}</span>
+                        )}
                         {visual.sources.length > 0 && (
                           <div
                             className="flight-sources"
@@ -471,7 +490,7 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
       </div>
       <p className="seat-coverage">
         {visual.coverage
-          ? `${{ 'full-aircraft': 'Full aircraft', cabin: 'One cabin', selection: 'Selected rows' }[visual.coverage.scope]} · ${visual.coverage.description}`
+          ? `${{ 'full-aircraft': t('common:travel.coverageFull'), cabin: t('common:travel.coverageCabin'), selection: t('common:travel.coverageSelection') }[visual.coverage.scope]} · ${visual.coverage.description}`
           : t('common:travel.coverageNote')}
       </p>
       {visual.sections.length > 1 && (
@@ -541,7 +560,7 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
                       className="seat-row"
                       key={row.label}
                       role="group"
-                      aria-label={`Row ${row.label}`}
+                      aria-label={t('common:travel.rowAria', { label: row.label })}
                     >
                       <span className="seat-row-label" aria-hidden="true">
                         {row.label}
@@ -552,7 +571,10 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
                             className="seat-group"
                             key={groupIndex}
                             role="group"
-                            aria-label={`Seat group ${groupIndex + 1} of ${row.groups.length}`}
+                            aria-label={t('common:travel.seatGroupAria', {
+                              number: groupIndex + 1,
+                              total: row.groups.length,
+                            })}
                           >
                             {group.map((item, index) => {
                               if (!item)
@@ -570,7 +592,25 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
                                   <button
                                     type="button"
                                     className={`seat is-${item.status}${suggested ? ' is-recommended' : ''}${item.note ? ' has-note' : ''}`}
-                                    aria-label={`Seat ${item.label}, ${item.status}, ${section.name}${section.deck ? `, ${section.deck}` : ''}${suggested ? ', recommended' : ''}${item.note ? `, ${item.note}` : ''}`}
+                                    aria-label={t('common:travel.seatAria', {
+                                      label: item.label,
+                                      status:
+                                        item.status === 'available'
+                                          ? t('common:travel.available')
+                                          : item.status === 'unavailable'
+                                            ? t('common:travel.unavailable')
+                                            : t('common:travel.statusUnknown'),
+                                      section: section.name,
+                                      deck: section.deck
+                                        ? t('common:travel.seatDeck', { deck: section.deck })
+                                        : '',
+                                      recommended: suggested
+                                        ? t('common:travel.seatRecommended')
+                                        : '',
+                                      note: item.note
+                                        ? t('common:travel.seatNote', { note: item.note })
+                                        : '',
+                                    })}
                                     aria-pressed={active}
                                     aria-describedby={active ? detailId : undefined}
                                     onClick={() =>
@@ -603,7 +643,8 @@ export function Seats({ visual }: { visual: SeatsVisual }) {
           <strong className="seat-number">{current.seat.label}</strong>
           <div className="seat-inspector-facts">
             <span className="seat-location">
-              {recommended ? 'Recommended' : 'Selected'} · {current.section.name}
+              {recommended ? t('common:travel.recommended') : t('common:travel.selected')} ·{' '}
+              {current.section.name}
               {current.section.deck ? ` · ${current.section.deck}` : ''}
             </span>
             <span className={`seat-status is-${current.seat.status}`}>

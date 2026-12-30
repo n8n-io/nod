@@ -909,7 +909,8 @@
     "downloadName": "Download {name}",
     "open": "Open",
     "saveToDownloads": "Save to Downloads",
-    "n8nWorkflow": "n8n workflow"
+    "n8nWorkflow": "n8n workflow",
+    "tsvFile": "TSV file"
   },
   "emoji": {
     "search": "Search emoji",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Save version",
     "openHost": "Open {host}",
     "column": "Column",
-    "notReadyToSave": "The file is not ready to save."
+    "notReadyToSave": "The file is not ready to save.",
+    "columnLimit": "Showing the first {shown} of {total} columns."
   },
   "clipboard": {
     "copyFailed": "The image could not be copied.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Everything stored for this turn",
     "copyRaw": "Copy raw trace",
     "copySystemPrompt": "Copy system prompt",
-    "latestTurn": "Latest turn"
+    "latestTurn": "Latest turn",
+    "agent": "agent",
+    "subagent": "subagent",
+    "curator": "curator"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} hr {minutes} min",

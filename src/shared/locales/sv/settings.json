@@ -409,7 +409,12 @@
     "talkUses": "När Ni pratar med Nod använder den",
     "modelFor": "Modell för {title}",
     "apiRegionLabel": "API-region",
-    "descByKey": "Modeller med en {provider} API-nyckel"
+    "descByKey": "Modeller med en {provider} API-nyckel",
+    "connected": "Ansluten",
+    "priceWorkLast30": "De senaste 30 dagarna av detta arbete",
+    "priceOwnUsd": "Priser du har angett, i USD",
+    "priceRouterUsd": "Router-pris i USD; priserna kan variera",
+    "pricePerMillionUsd": "USD per miljoner tokens"
   },
   "sectionsAria": "Inställningsavsnitt",
   "needsAttention": "Kräver uppmärksamhet",

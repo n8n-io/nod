@@ -409,7 +409,12 @@
     "talkUses": "Cuando habla con Nod, este usa",
     "modelFor": "Modelo para {title}",
     "apiRegionLabel": "Región de API",
-    "descByKey": "Modelos con una clave API de {provider}"
+    "descByKey": "Modelos con una clave API de {provider}",
+    "connected": "Conectado",
+    "priceWorkLast30": "Los últimos 30 días de este trabajo",
+    "priceOwnUsd": "Precios que has establecido, en USD",
+    "priceRouterUsd": "Precio del enrutador en USD; las tarifas pueden variar",
+    "pricePerMillionUsd": "USD por millón de tokens"
   },
   "sectionsAria": "Secciones de la configuración",
   "needsAttention": "Requiere atención",

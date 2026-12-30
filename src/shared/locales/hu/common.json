@@ -909,7 +909,8 @@
     "downloadName": "{name} letöltése",
     "open": "Megnyitás",
     "saveToDownloads": "Mentés a Letöltések mappába",
-    "n8nWorkflow": "n8n-munkafolyamat"
+    "n8nWorkflow": "n8n-munkafolyamat",
+    "tsvFile": "TSV-fájl"
   },
   "emoji": {
     "search": "Emodzsi keresése",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Verzió mentése",
     "openHost": "{host} megnyitása",
     "column": "Oszlop",
-    "notReadyToSave": "A fájl még nem menthető."
+    "notReadyToSave": "A fájl még nem menthető.",
+    "columnLimit": "Megjelenik az első {shown} oszlop a {total} oszlopból."
   },
   "clipboard": {
     "copyFailed": "A kép másolása nem sikerült.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Minden ebben a körben tárolva",
     "copyRaw": "Nyers nyom másolása",
     "copySystemPrompt": "Rendszerprompt másolása",
-    "latestTurn": "Legutóbbi kör"
+    "latestTurn": "Legutóbbi kör",
+    "agent": "ügynök",
+    "subagent": "alügynök",
+    "curator": "kurátor"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} ó {minutes} perc",

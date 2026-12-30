@@ -409,7 +409,12 @@
     "talkUses": "Kada razgovarate s Nodom, on koristi",
     "modelFor": "Model za {title}",
     "apiRegionLabel": "API regija",
-    "descByKey": "Modeli s {provider} API ključem"
+    "descByKey": "Modeli s {provider} API ključem",
+    "connected": "Povezano",
+    "priceWorkLast30": "Posljednjih 30 dana ovog posla",
+    "priceOwnUsd": "Cijene koje ste postavili u USD",
+    "priceRouterUsd": "Cijena routera u USD; stope se mogu razlikovati",
+    "pricePerMillionUsd": "USD po milijunu tokena"
   },
   "sectionsAria": "Odjeljci postavki",
   "needsAttention": "Zahtijeva pažnju",

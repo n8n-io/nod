@@ -409,7 +409,12 @@
     "talkUses": "כשאתם מדברים עם Nod, הוא משתמש ב־",
     "modelFor": "מודל עבור {title}",
     "apiRegionLabel": "אזור API",
-    "descByKey": "מודלים עם מפתח API של {provider}"
+    "descByKey": "מודלים עם מפתח API של {provider}",
+    "connected": "מחוברות",
+    "priceWorkLast30": "30 הימים האחרונים של עבודה זו",
+    "priceOwnUsd": "מחירים שהגדרת, בדולרים אמריקאיים",
+    "priceRouterUsd": "מחיר הנתב בדולרים אמריקאיים; התעריפים עשויים להשתנות",
+    "pricePerMillionUsd": "דולר אמריקאי למיליון טוקנים"
   },
   "sectionsAria": "מקטעי הגדרות",
   "needsAttention": "נדרשת תשומת לב",

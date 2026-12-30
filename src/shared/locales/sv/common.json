@@ -909,7 +909,8 @@
     "downloadName": "Ladda ner {name}",
     "open": "Öppna",
     "saveToDownloads": "Spara till Nedladdningar",
-    "n8nWorkflow": "n8n-arbetsflöde"
+    "n8nWorkflow": "n8n-arbetsflöde",
+    "tsvFile": "TSV-fil"
   },
   "emoji": {
     "search": "Sök emoji",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Spara version",
     "openHost": "Öppna {host}",
     "column": "Kolumn",
-    "notReadyToSave": "Filen är inte redo att sparas."
+    "notReadyToSave": "Filen är inte redo att sparas.",
+    "columnLimit": "Visar de första {shown} av {total} kolumnerna."
   },
   "clipboard": {
     "copyFailed": "Bilden kunde inte kopieras.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Allt lagrat för det här varvet",
     "copyRaw": "Kopiera rått spår",
     "copySystemPrompt": "Kopiera systemprompt",
-    "latestTurn": "Senaste varv"
+    "latestTurn": "Senaste varv",
+    "agent": "agent",
+    "subagent": "underagent",
+    "curator": "kurator"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} tim {minutes} min",

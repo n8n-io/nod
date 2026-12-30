@@ -909,7 +909,8 @@
     "downloadName": "Atsisiųsti {name}",
     "open": "Atidaryti",
     "saveToDownloads": "Išsaugoti Atsisiuntimuose",
-    "n8nWorkflow": "n8n darbo eiga"
+    "n8nWorkflow": "n8n darbo eiga",
+    "tsvFile": "TSV failas"
   },
   "emoji": {
     "search": "Ieškoti emodžių",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Išsaugoti versiją",
     "openHost": "Atidaryti {host}",
     "column": "Stulpelis",
-    "notReadyToSave": "Failas dar nepasiruošęs išsaugoti."
+    "notReadyToSave": "Failas dar nepasiruošęs išsaugoti.",
+    "columnLimit": "Rodomos pirmosios {shown} iš {total} stulpelių."
   },
   "clipboard": {
     "copyFailed": "Nepavyko nukopijuoti paveikslėlio.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Viskas, kas saugoma šiam ciklui",
     "copyRaw": "Kopijuoti žalią pėdsaką",
     "copySystemPrompt": "Kopijuoti sistemos užklausą",
-    "latestTurn": "Naujausias ciklas"
+    "latestTurn": "Naujausias ciklas",
+    "agent": "agentas",
+    "subagent": "poagentis",
+    "curator": "kuratorius"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} val. {minutes} min",

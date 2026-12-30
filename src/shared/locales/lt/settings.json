@@ -409,7 +409,12 @@
     "talkUses": "Kai kalbatės su Nod, jis naudoja",
     "modelFor": "{title} modelis",
     "apiRegionLabel": "API regionas",
-    "descByKey": "Modeliai su {provider} API raktu"
+    "descByKey": "Modeliai su {provider} API raktu",
+    "connected": "Prijungta",
+    "priceWorkLast30": "Paskutinės 30 dienų šio darbo",
+    "priceOwnUsd": "Kainos, kurias nustatėte, JAV doleriais",
+    "priceRouterUsd": "Maršrutizatoriaus kaina JAV doleriais; tarifai gali skirtis",
+    "pricePerMillionUsd": "JAV doleriai už milijoną žetonų"
   },
   "sectionsAria": "Nustatymų skyriai",
   "needsAttention": "Reikia dėmesio",

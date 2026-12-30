@@ -909,7 +909,8 @@
     "downloadName": "Laadi {name} alla",
     "open": "Ava",
     "saveToDownloads": "Salvesta allalaadimistesse",
-    "n8nWorkflow": "n8n töövoog"
+    "n8nWorkflow": "n8n töövoog",
+    "tsvFile": "TSV fail"
   },
   "emoji": {
     "search": "Otsi emotikone",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Salvesta versioon",
     "openHost": "Ava {host}",
     "column": "Veerg",
-    "notReadyToSave": "Fail pole salvestamiseks valmis."
+    "notReadyToSave": "Fail pole salvestamiseks valmis.",
+    "columnLimit": "Kuvatakse {shown} esimest veergu {total} veerust."
   },
   "clipboard": {
     "copyFailed": "Pildi kopeerimine ebaõnnestus.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Kõik selle vooru jaoks salvestatud",
     "copyRaw": "Kopeeri toores jälg",
     "copySystemPrompt": "Kopeeri süsteemi käsk",
-    "latestTurn": "Viimane voor"
+    "latestTurn": "Viimane voor",
+    "agent": "agent",
+    "subagent": "alagent",
+    "curator": "koordinaator"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} t {minutes} min",

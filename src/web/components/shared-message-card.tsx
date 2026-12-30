@@ -117,10 +117,12 @@ export function SharedMessageCard({
           </div>
         ))
       ) : (
-        <p role="status">{failed ? t('common:attachment.previewUnavailable') : 'Loading…'}</p>
+        <p role="status">
+          {failed ? t('common:attachment.previewUnavailable') : t('common:loading')}
+        </p>
       )}
       {content && 'contacts' in content && content.contacts.length > 3 && (
-        <p>{content.contacts.length - 3} more contacts in the file</p>
+        <p>{t('common:sharedCard.moreContacts', { count: content.contacts.length - 3 })}</p>
       )}
       <ButtonLink
         variant="ghost"

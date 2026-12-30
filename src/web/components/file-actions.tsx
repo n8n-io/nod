@@ -135,7 +135,7 @@ export function FileActions({
             ? t('common:fileActions.openDocumentFile')
             : t('common:fileActions.excelFile')
           : tabSeparated(item.name, artifact.mimeType)
-            ? 'TSV file'
+            ? t('common:fileActions.tsvFile')
             : t('common:fileActions.csvFile');
   if (!ownedArtifactUrl(artifact.url)) return null;
   function attach(botId?: string, capture = analyticsForCurrentSession()) {

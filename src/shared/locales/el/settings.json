@@ -409,7 +409,12 @@
     "talkUses": "Όταν μιλάτε με το Nod, χρησιμοποιεί",
     "modelFor": "Μοντέλο για {title}",
     "apiRegionLabel": "Περιοχή API",
-    "descByKey": "Μοντέλα με κλειδί API {provider}"
+    "descByKey": "Μοντέλα με κλειδί API {provider}",
+    "connected": "Συνδέθηκε",
+    "priceWorkLast30": "Οι τελευταίες 30 ημέρες αυτής της εργασίας",
+    "priceOwnUsd": "Τιμές που έχετε ορίσει, σε δολάρια ΗΠΑ",
+    "priceRouterUsd": "Τιμή δρομολογητή σε δολάρια ΗΠΑ; οι χρεώσεις μπορεί να διαφέρουν",
+    "pricePerMillionUsd": "Δολάρια ΗΠΑ ανά εκατομμύριο διακριτικά"
   },
   "sectionsAria": "Ενότητες ρυθμίσεων",
   "needsAttention": "Απαιτεί προσοχή",

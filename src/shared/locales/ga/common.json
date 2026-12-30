@@ -909,7 +909,8 @@
     "downloadName": "Íoslódáil {name}",
     "open": "Oscail",
     "saveToDownloads": "Sábháil go Downloads",
-    "n8nWorkflow": "sreabhadh oibre n8n"
+    "n8nWorkflow": "sreabhadh oibre n8n",
+    "tsvFile": "comhad TSV"
   },
   "emoji": {
     "search": "Cuardaigh emoji",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Sábháil leagan",
     "openHost": "Oscail {host}",
     "column": "Colún",
-    "notReadyToSave": "Níl an comhad réidh le sábháil."
+    "notReadyToSave": "Níl an comhad réidh le sábháil.",
+    "columnLimit": "Ag taispeáint na chéad {shown} de {total} colún."
   },
   "clipboard": {
     "copyFailed": "Níorbh fhéidir an íomhá a chóipeáil.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Gach rud stóráilte don turn seo",
     "copyRaw": "Cóipeáil rian amh",
     "copySystemPrompt": "Cóipeáil prompt an chórais",
-    "latestTurn": "An turn is déanaí"
+    "latestTurn": "An turn is déanaí",
+    "agent": "gníomhaire",
+    "subagent": "fo-ghníomhaire",
+    "curator": "stiúrthóir"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} u {minutes} nóim",

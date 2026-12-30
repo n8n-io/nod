@@ -409,7 +409,12 @@
     "talkUses": "Når De taler med Nod, bruger den",
     "modelFor": "Model til {title}",
     "apiRegionLabel": "API-region",
-    "descByKey": "Modeller med en {provider} API-nøgle"
+    "descByKey": "Modeller med en {provider} API-nøgle",
+    "connected": "Tilsluttet",
+    "priceWorkLast30": "De sidste 30 dage af dette arbejde",
+    "priceOwnUsd": "Priser, du har angivet, i USD",
+    "priceRouterUsd": "Router-pris i USD; satserne kan variere",
+    "pricePerMillionUsd": "USD pr. million tokens"
   },
   "sectionsAria": "Indstillingsafsnit",
   "needsAttention": "Kræver opmærksomhed",

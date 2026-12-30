@@ -409,7 +409,12 @@
     "talkUses": "Nuair a labhraíonn tú le Nod, úsáideann sé",
     "modelFor": "Múnra do {title}",
     "apiRegionLabel": "Réigiún API",
-    "descByKey": "Múnraí le heochair API {provider}"
+    "descByKey": "Múnraí le heochair API {provider}",
+    "connected": "Nasctha",
+    "priceWorkLast30": "Na 30 lá deireanacha den obair seo",
+    "priceOwnUsd": "Praghsanna a shocraigh tú, in USD",
+    "priceRouterUsd": "Praghas an mhuirearáin in USD; d’fhéadfadh rátaí athrú",
+    "pricePerMillionUsd": "USD in aghaidh an mhilliún comhartha"
   },
   "sectionsAria": "Akhraí socruithe",
   "needsAttention": "Teastaíonn aire",

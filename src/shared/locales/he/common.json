@@ -909,7 +909,8 @@
     "downloadName": "הורדת {name}",
     "open": "פתיחה",
     "saveToDownloads": "שמירה בהורדות",
-    "n8nWorkflow": "זרימת עבודה של n8n"
+    "n8nWorkflow": "זרימת עבודה של n8n",
+    "tsvFile": "קובץ TSV"
   },
   "emoji": {
     "search": "חיפוש אימוג׳י",
@@ -1075,7 +1076,8 @@
     "saveVersion": "שמירת הגרסה",
     "openHost": "פתיחת {host}",
     "column": "עמודה",
-    "notReadyToSave": "הקובץ עדיין אינו מוכן לשמירה."
+    "notReadyToSave": "הקובץ עדיין אינו מוכן לשמירה.",
+    "columnLimit": "מציג את {shown} העמודות הראשונות מתוך {total}."
   },
   "clipboard": {
     "copyFailed": "לא ניתן היה להעתיק את התמונה.",
@@ -1621,7 +1623,10 @@
     "storedAll": "הכל שמור לסיבוב זה",
     "copyRaw": "העתקת מעקב גולמי",
     "copySystemPrompt": "העתקת הנחיית מערכת",
-    "latestTurn": "הסיבוב האחרון"
+    "latestTurn": "הסיבוב האחרון",
+    "agent": "סוכן",
+    "subagent": "תת-סוכן",
+    "curator": "מתאם"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} שע׳ {minutes} דק׳",

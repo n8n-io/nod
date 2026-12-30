@@ -409,7 +409,12 @@
     "talkUses": "Quando parla con Nod, questo usa",
     "modelFor": "Modello per {title}",
     "apiRegionLabel": "Regione API",
-    "descByKey": "Modelli con una chiave API {provider}"
+    "descByKey": "Modelli con una chiave API {provider}",
+    "connected": "Connesso",
+    "priceWorkLast30": "Gli ultimi 30 giorni di questo lavoro",
+    "priceOwnUsd": "Prezzi che hai impostato, in USD",
+    "priceRouterUsd": "Prezzo del router in USD; le tariffe possono variare",
+    "pricePerMillionUsd": "USD per milione di token"
   },
   "sectionsAria": "Sezioni delle impostazioni",
   "needsAttention": "Richiede attenzione",

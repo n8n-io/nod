@@ -909,7 +909,8 @@
     "downloadName": "Lataa {name}",
     "open": "Avaa",
     "saveToDownloads": "Tallenna latauksiin",
-    "n8nWorkflow": "n8n-työnkulku"
+    "n8nWorkflow": "n8n-työnkulku",
+    "tsvFile": "TSV-tiedosto"
   },
   "emoji": {
     "search": "Etsi emojia",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Tallenna versio",
     "openHost": "Avaa {host}",
     "column": "Sarake",
-    "notReadyToSave": "Tiedosto ei ole valmis tallennettavaksi."
+    "notReadyToSave": "Tiedosto ei ole valmis tallennettavaksi.",
+    "columnLimit": "Näytetään ensimmäiset {shown} saraketta {total} sarakkeesta."
   },
   "clipboard": {
     "copyFailed": "Kuvaa ei voitu kopioida.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Kaikki tälle vuorolle tallennettu",
     "copyRaw": "Kopioi raaka jälki",
     "copySystemPrompt": "Kopioi järjestelmäkehote",
-    "latestTurn": "Viimeisin vuoro"
+    "latestTurn": "Viimeisin vuoro",
+    "agent": "agentti",
+    "subagent": "alagentti",
+    "curator": "koordinaattori"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} h {minutes} min",

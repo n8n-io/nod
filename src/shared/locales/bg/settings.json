@@ -409,7 +409,12 @@
     "talkUses": "Когато говорите с Nod, той използва",
     "modelFor": "Модел за {title}",
     "apiRegionLabel": "API регион",
-    "descByKey": "Модели с API ключ на {provider}"
+    "descByKey": "Модели с API ключ на {provider}",
+    "connected": "Свързан",
+    "priceWorkLast30": "Последните 30 дни от тази работа",
+    "priceOwnUsd": "Цени, които сте задали, в щатски долари",
+    "priceRouterUsd": "Цена на рутера в щатски долари; таксите могат да варират",
+    "pricePerMillionUsd": "Щатски долари за милион токена"
   },
   "sectionsAria": "Раздели на настройките",
   "needsAttention": "Изисква внимание",

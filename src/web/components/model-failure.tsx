@@ -1,4 +1,3 @@
-import { appPages } from '../../shared/app-links';
 import type { ModelFailureSummary } from '../../shared/model-quota';
 import { WarningCircleIcon, ArrowSquareOutIcon } from '../ui/common-icons';
 import { Button, ButtonLink } from '../ui/button';
@@ -95,7 +94,7 @@ export function ModelFailureCard({
             disabled={retryDisabled}
             onClick={useAlternative.use}
           >
-            Use {useAlternative.label}
+            {t('common:failure.useModel', { label: useAlternative.label })}
           </Button>
         )}
         {onRetry && !blocked && (
@@ -105,7 +104,7 @@ export function ModelFailureCard({
         )}
         {!blocked && (
           <a className="chat-notice-link" href="/settings/models">
-            {appPages['/settings/models']}
+            {t('settings:sections.models')}
           </a>
         )}
       </div>

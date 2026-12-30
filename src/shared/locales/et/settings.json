@@ -409,7 +409,12 @@
     "talkUses": "Kui pöördute Nodi poole, kasutab see",
     "modelFor": "{title} mudel",
     "apiRegionLabel": "API piirkond",
-    "descByKey": "Mudelid {provider} API võtmega"
+    "descByKey": "Mudelid {provider} API võtmega",
+    "connected": "Ühendatud",
+    "priceWorkLast30": "Selle töö viimased 30 päeva",
+    "priceOwnUsd": "Sinu määratud hinnad USA dollarites",
+    "priceRouterUsd": "Marsuuri hind USA dollarites; tariifid võivad erineda",
+    "pricePerMillionUsd": "USA dollarit miljoni tokeni kohta"
   },
   "sectionsAria": "Seadete jaotised",
   "needsAttention": "Nõuab tähelepanu",

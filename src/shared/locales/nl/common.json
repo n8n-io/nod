@@ -909,7 +909,8 @@
     "downloadName": "{name} downloaden",
     "open": "Openen",
     "saveToDownloads": "Opslaan in Downloads",
-    "n8nWorkflow": "n8n-workflow"
+    "n8nWorkflow": "n8n-workflow",
+    "tsvFile": "TSV-bestand"
   },
   "emoji": {
     "search": "Emoji zoeken",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Versie opslaan",
     "openHost": "{host} openen",
     "column": "Kolom",
-    "notReadyToSave": "Het bestand is niet klaar om te worden opgeslagen."
+    "notReadyToSave": "Het bestand is niet klaar om te worden opgeslagen.",
+    "columnLimit": "De eerste {shown} van {total} kolommen worden weergegeven."
   },
   "clipboard": {
     "copyFailed": "De afbeelding kon niet worden gekopieerd.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Alles is voor deze beurt opgeslagen",
     "copyRaw": "Ruw spoor kopiëren",
     "copySystemPrompt": "Systeemprompt kopiëren",
-    "latestTurn": "Laatste beurt"
+    "latestTurn": "Laatste beurt",
+    "agent": "agent",
+    "subagent": "subagent",
+    "curator": "curator"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} u {minutes} min",

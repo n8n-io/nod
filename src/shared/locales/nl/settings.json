@@ -409,7 +409,12 @@
     "talkUses": "Wanneer u met Nod praat, gebruikt het",
     "modelFor": "Model voor {title}",
     "apiRegionLabel": "API-regio",
-    "descByKey": "Modellen met een {provider} API-sleutel"
+    "descByKey": "Modellen met een {provider} API-sleutel",
+    "connected": "Gekoppeld",
+    "priceWorkLast30": "De laatste 30 dagen van dit werk",
+    "priceOwnUsd": "Prijzen die je hebt ingesteld, in USD",
+    "priceRouterUsd": "Routerprijs in USD; tarieven kunnen variëren",
+    "pricePerMillionUsd": "USD per miljoen tokens"
   },
   "sectionsAria": "Instellingenvakken",
   "needsAttention": "Aandacht nodig",

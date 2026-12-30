@@ -137,9 +137,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
   return (
     <>
       <div className="places-toolbar">
-        <span>
-          {visual.places.length} {visual.places.length === 1 ? 'place' : 'places'}
-        </span>
+        <span>{t('common:places.count', { count: visual.places.length })}</span>
         <SegmentedControl
           className="places-view"
           size="sm"
@@ -154,7 +152,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
           {map ? (
             <iframe
               key={selected}
-              title={`Map of ${place.name}`}
+              title={t('common:places.mapOf', { name: place.name })}
               src={`https://www.openstreetmap.org/export/embed.html?${query}`}
               sandbox="allow-scripts allow-same-origin"
               referrerPolicy="no-referrer"
@@ -186,7 +184,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
                             type="button"
                             className="place-pin"
                             data-place-id={item.id}
-                            aria-label={`Show ${item.name}`}
+                            aria-label={t('common:places.show', { name: item.name })}
                             aria-pressed={item.id === selected}
                             onClick={() => setSelected(item.id)}
                             onKeyDown={(event) => move(event, index)}
@@ -237,7 +235,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
               referrerPolicy="no-referrer"
             >
               {t('common:places.source')}
-              <span className="sr-only"> for {place.name}</span>
+              <span className="sr-only"> {t('common:places.forName', { name: place.name })}</span>
               <ArrowSquareOutIcon size="sm" aria-hidden="true" />
             </a>
           )}
@@ -248,7 +246,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
             referrerPolicy="no-referrer"
           >
             {t('common:places.openInMaps')}
-            <span className="sr-only"> for {place.name}</span>
+            <span className="sr-only"> {t('common:places.forName', { name: place.name })}</span>
             <ArrowSquareOutIcon size="sm" aria-hidden="true" />
           </a>
         </div>

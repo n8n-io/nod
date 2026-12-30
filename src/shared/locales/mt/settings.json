@@ -409,7 +409,12 @@
     "talkUses": "Meta titkellem ma’ Nod, dan juża",
     "modelFor": "Mudell għal {title}",
     "apiRegionLabel": "Reġjun tal-API",
-    "descByKey": "Mudelli b’ċavetta API ta’ {provider}"
+    "descByKey": "Mudelli b’ċavetta API ta’ {provider}",
+    "connected": "Konness",
+    "priceWorkLast30": "L-aħħar 30 jum ta’ dan ix-xogħol",
+    "priceOwnUsd": "Prezzijiet li għamilt, f’USD",
+    "priceRouterUsd": "Prezz tar-router f’USD; ir-rati jistgħu jinbidlu",
+    "pricePerMillionUsd": "USD kull miljun token"
   },
   "sectionsAria": "Taqsimit tas-settings",
   "needsAttention": "Jeħtieġ attenzjoni",

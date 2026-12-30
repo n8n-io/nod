@@ -72,7 +72,11 @@ function Reading({
       aria-atomic="true"
     >
       <span className="chart-reading-label">{label}</span>
-      {visual.unit && <span className="chart-reading-unit">Values in {visual.unit}</span>}
+      {visual.unit && (
+        <span className="chart-reading-unit">
+          {i18n.t('common:chart.valuesIn', { unit: visual.unit })}
+        </span>
+      )}
       <dl>
         {series.map((item) => {
           const point = item.points.find((point) => point.label === label);
@@ -232,7 +236,10 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
               viewBox={`0 0 ${width} 224`}
               tabIndex={0}
               role="group"
-              aria-label={`${visual.title}. ${[visual.xLabel, visual.yLabel].filter(Boolean).join('. ')}. Use arrow keys to inspect data points.`}
+              aria-label={t('common:chart.lineAria', {
+                title: visual.title,
+                axes: [visual.xLabel, visual.yLabel].filter(Boolean).join('. '),
+              })}
               aria-describedby={active ? readingId : undefined}
               onFocus={() => setActive(true)}
               onKeyDown={(event) => {
@@ -347,7 +354,20 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
                 className="chart-bar-row"
                 tabIndex={selected === index ? 0 : -1}
                 aria-pressed={active && selected === index}
-                aria-label={`${label}. ${visible.map((series) => `${series.label}: ${series.points.find((point) => point.label === label)?.value ?? 'not supplied'} ${visual.unit || ''}`).join('. ')}`}
+                aria-label={t('common:chart.barAria', {
+                  label,
+                  readings: visible
+                    .map((series) =>
+                      t('common:chart.seriesValue', {
+                        series: series.label,
+                        value:
+                          series.points.find((point) => point.label === label)?.value ??
+                          t('common:chart.notSupplied'),
+                        unit: visual.unit || '',
+                      }),
+                    )
+                    .join('. '),
+                })}
                 onFocus={(event) => {
                   setSelected(index);
                   setReadingTop(event.currentTarget.offsetTop);
@@ -445,7 +465,7 @@ function CartesianChart({ visual }: { visual: ChartVisual }) {
           <caption>{visual.title}</caption>
           <thead>
             <tr>
-              <th scope="col">{visual.xLabel || 'Category'}</th>
+              <th scope="col">{visual.xLabel || t('common:chart.category')}</th>
               {visual.series.map((series) => (
                 <th scope="col" key={series.id}>
                   {series.label}
@@ -521,7 +541,11 @@ function RadialChart({ visual }: { visual: ChartVisual }) {
             className={`presentation-chart chart-radial-plot${current ? ' has-selection' : ''}`}
             viewBox="12 12 216 216"
             role="img"
-            aria-label={`${visual.title}. Total: ${exact(Number(total.toPrecision(15)))} ${visual.unit || ''}. Select a category in the legend to inspect it.`}
+            aria-label={t('common:chart.radialAria', {
+              title: visual.title,
+              total: exact(Number(total.toPrecision(15))),
+              unit: visual.unit || '',
+            })}
           >
             {points.map((point, index) => {
               const start = angle;
@@ -541,7 +565,16 @@ function RadialChart({ visual }: { visual: ChartVisual }) {
                     }}
                     onClick={() => setSelected(index)}
                   >
-                    <title>{`${point.label}: ${point.value} ${visual.unit || ''}${percentages ? '' : `, ${percent(point.value)}`}`}</title>
+                    <title>
+                      {t('common:chart.sliceValue', {
+                        label: point.label,
+                        value: point.value,
+                        unit: visual.unit || '',
+                        percent: percentages
+                          ? ''
+                          : t('common:chart.slicePercent', { percent: percent(point.value) }),
+                      })}
+                    </title>
                   </path>
                 )
               );
@@ -553,7 +586,7 @@ function RadialChart({ visual }: { visual: ChartVisual }) {
                 {tick(current?.value ?? total)}
                 {percentages ? '%' : ''}
               </strong>
-              <span>{current?.label ?? 'Total'}</span>
+              <span>{current?.label ?? t('common:chart.total')}</span>
             </div>
           )}
         </div>
@@ -564,7 +597,14 @@ function RadialChart({ visual }: { visual: ChartVisual }) {
               key={point.label}
               className="chart-slice-option"
               tabIndex={index === (selected ?? 0) ? 0 : -1}
-              aria-label={`${point.label}: ${exact(point.value)} ${visual.unit || ''}${percentages ? '' : `, ${percent(point.value)}`}`}
+              aria-label={t('common:chart.sliceValue', {
+                label: point.label,
+                value: exact(point.value),
+                unit: visual.unit || '',
+                percent: percentages
+                  ? ''
+                  : t('common:chart.slicePercent', { percent: percent(point.value) }),
+              })}
               aria-pressed={selected === index}
               onFocus={() => setSelected(index)}
               onPointerEnter={(event) => {

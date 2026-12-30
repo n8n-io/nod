@@ -909,7 +909,8 @@
     "downloadName": "Stáhnout {name}",
     "open": "Otevřít",
     "saveToDownloads": "Uložit do Stažených",
-    "n8nWorkflow": "pracovní postup n8n"
+    "n8nWorkflow": "pracovní postup n8n",
+    "tsvFile": "TSV soubor"
   },
   "emoji": {
     "search": "Hledat emoji",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Uložit verzi",
     "openHost": "Otevřít {host}",
     "column": "Sloupec",
-    "notReadyToSave": "Soubor není připraven k uložení."
+    "notReadyToSave": "Soubor není připraven k uložení.",
+    "columnLimit": "Zobrazuje se prvních {shown} z {total} sloupců."
   },
   "clipboard": {
     "copyFailed": "Obrázek se nepodařilo zkopírovat.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Vše uložené pro tuto interakci",
     "copyRaw": "Kopírovat surovou stopu",
     "copySystemPrompt": "Kopírovat systémový prompt",
-    "latestTurn": "Poslední interakce"
+    "latestTurn": "Poslední interakce",
+    "agent": "agent",
+    "subagent": "podagent",
+    "curator": "kurátor"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} h {minutes} min",

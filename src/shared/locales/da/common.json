@@ -909,7 +909,8 @@
     "downloadName": "Hent {name}",
     "open": "Åbn",
     "saveToDownloads": "Gem i Downloads",
-    "n8nWorkflow": "n8n-workflow"
+    "n8nWorkflow": "n8n-workflow",
+    "tsvFile": "TSV-fil"
   },
   "emoji": {
     "search": "Søg emoji",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Gem version",
     "openHost": "Åbn {host}",
     "column": "Kolonne",
-    "notReadyToSave": "Filen er ikke klar til at blive gemt."
+    "notReadyToSave": "Filen er ikke klar til at blive gemt.",
+    "columnLimit": "Viser de første {shown} af {total} kolonner."
   },
   "clipboard": {
     "copyFailed": "Billedet kunne ikke kopieres.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Alt gemt for denne omgang",
     "copyRaw": "Kopiér råt spor",
     "copySystemPrompt": "Kopiér systemprompt",
-    "latestTurn": "Seneste omgang"
+    "latestTurn": "Seneste omgang",
+    "agent": "agent",
+    "subagent": "underagent",
+    "curator": "kurator"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} t {minutes} min",

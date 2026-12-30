@@ -37,7 +37,6 @@ import type {
 import { describeModelFailure } from '../../shared/model-quota';
 import { modelKeyError } from '../../shared/model-keys';
 import { ModelFailureInline } from './model-failure';
-import { appPages } from '../../shared/app-links';
 import {
   connectionNeedsAttention,
   modelProviderInfo,
@@ -91,7 +90,7 @@ import { Notice } from '../ui/notice';
 import { SearchField } from '../ui/search-field';
 import Select from '../ui/select';
 import './models.css';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import i18n from '../lib/i18n';
 
 const listsPrices = (provider: ModelProvider) =>
@@ -203,41 +202,61 @@ export function ModelKeyHelp({
       </p>
       {provider === 'google' && (
         <p className={className}>
-          Gemini 4 Hydrogen and Gemini 3.8 Flash include{' '}
-          <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">
-            limited free access
-          </a>{' '}
-          (with{' '}
-          <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
-            {t('common:onboarding.brain.googleFreeTierLink')}
-          </a>
-          ). Gemini 4 Carbon and Neon require paid API access. Google sign-in and AI app plans are
-          separate from API access.
+          <Trans
+            i18nKey="settings:models.googlePricing"
+            components={{
+              0: (
+                <a
+                  href="https://ai.google.dev/gemini-api/docs/pricing"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {' '}
+                </a>
+              ),
+              1: (
+                <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
+                  {' '}
+                </a>
+              ),
+            }}
+          />
         </p>
       )}
       {provider === 'cloudflare-workers-ai' && (
         <p className={className}>
-          Use a token with Workers AI Read and Edit permissions.{' '}
-          <a
-            href="https://developers.cloudflare.com/workers-ai/get-started/rest-api/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Token setup
-          </a>
+          <Trans
+            i18nKey="settings:models.workersToken"
+            components={{
+              0: (
+                <a
+                  href="https://developers.cloudflare.com/workers-ai/get-started/rest-api/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {' '}
+                </a>
+              ),
+            }}
+          />
         </p>
       )}
       {provider === 'cloudflare-ai-gateway' && (
         <p className={className}>
-          Use a token with AI Gateway Read and Run permissions. Add Read to tokens created from the
-          gateway.{' '}
-          <a
-            href="https://developers.cloudflare.com/ai-gateway/configuration/authentication/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Token setup
-          </a>
+          <Trans
+            i18nKey="settings:models.gatewayToken"
+            components={{
+              0: (
+                <a
+                  href="https://developers.cloudflare.com/ai-gateway/configuration/authentication/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {' '}
+                </a>
+              ),
+            }}
+          />
         </p>
       )}
     </>
@@ -271,13 +290,13 @@ function providerDescription(provider: ModelProvider) {
     case 'bifrost':
       return i18n.t('settings:models.descBifrost');
     default:
-      return `Models with a ${modelProviderNames[provider]} API key`;
+      return i18n.t('settings:models.descByKey', { provider: modelProviderNames[provider] });
   }
 }
 
 function connectionName(connection: ModelConnection, short = false) {
   if (!connection.keyEnding) return connection.label;
-  const key = `Key …${connection.keyEnding}`;
+  const key = i18n.t('common:voiceConnections.keyEnding', { ending: connection.keyEnding });
   return short && connection.label === modelSource(connection)
     ? key
     : `${connection.label} · ${key}`;
@@ -462,7 +481,9 @@ function AzureKeyFields({
           options={models.map((model) => ({ value: model.id, label: model.name }))}
           value={value.model}
           placeholder={
-            catalog.error ? 'Models couldn’t load' : t('settings:models.chooseModelRuns')
+            catalog.error
+              ? t('settings:models.modelsCouldNotLoad')
+              : t('settings:models.chooseModelRuns')
           }
           required
           disabled={disabled || !models.length}
@@ -633,7 +654,9 @@ function ModelChoices() {
         label={t('common:chat.title')}
         description={
           chat?.audio
-            ? `When you talk to Nod. ${chat.textModelName ? `Text support: ${chat.textModelName}` : 'Text model unavailable'}`
+            ? chat.textModelName
+              ? t('settings:models.chatWithText', { name: chat.textModelName })
+              : t('settings:models.chatNoText')
             : t('settings:models.chat')
         }
       >
@@ -661,7 +684,7 @@ function ModelChoices() {
                     ? i18n.t('common:feedback.none')
                     : choice.connectionId === data.selection?.connectionId &&
                         choice.modelId === data.selection.modelId
-                      ? `${name} (your chat model)`
+                      ? t('settings:models.yourChatModel', { name })
                       : name
                 }
               />
@@ -682,7 +705,7 @@ function ModelChoices() {
           )}
           value={
             light
-              ? `Light · ${light.name}`
+              ? t('settings:models.lightName', { name: light.name })
               : own
                 ? (modelOf(data, own)?.name ?? t('settings:models.modelUnavailable'))
                 : t('settings:models.sameAsChat')
@@ -761,7 +784,10 @@ function ModelOverrides() {
           <Button
             type="button"
             variant="ghost"
-            aria-label={`Open ${row.title}: ${modelOf(data, row.model)?.name ?? t('settings:models.modelUnavailable')}`}
+            aria-label={t('settings:models.openOverride', {
+              title: row.title,
+              model: modelOf(data, row.model)?.name ?? t('settings:models.modelUnavailable'),
+            })}
             onClick={() => openWork(row.kind, row.id, row.botId)}
           >
             {modelOf(data, row.model)?.name ?? t('settings:models.modelUnavailable')}
@@ -853,7 +879,9 @@ export function ModelSettings() {
       formDirty && keyProvider
         ? [
             {
-              label: `${modelProviderNames[keyProvider]} connection`,
+              label: t('settings:models.connectionDraftLabel', {
+                provider: modelProviderNames[keyProvider],
+              }),
               before: t('settings:models.draftNotSaved'),
               after: t('settings:models.draftEntered'),
             },
@@ -948,7 +976,7 @@ export function ModelSettings() {
                 <span>
                   {accounts.length === 1
                     ? connectionName(accounts[0]!, true)
-                    : `${accounts.length} connections`}
+                    : t('settings:models.nConnections', { count: accounts.length })}
                 </span>
                 {reasons.map(({ id, account, reason }) => {
                   const failure = describeModelFailure(reason);
@@ -966,10 +994,12 @@ export function ModelSettings() {
                 ) : (
                   <span className="model-service-dot" aria-hidden="true" />
                 )}
-                {attention ? i18n.t('settings:models.needsAttention') : 'Connected'}
+                {attention ? t('settings:models.needsAttention') : t('settings:models.connected')}
               </span>
               <ActionMenu
-                label={`Manage ${modelProviderNames[provider]}`}
+                label={t('settings:models.manageProvider', {
+                  provider: modelProviderNames[provider],
+                })}
                 trigger={
                   <Button
                     type="button"
@@ -1051,7 +1081,9 @@ export function ModelSettings() {
                     connection.managed
                       ? {
                           label: i18n.t('common:remove'),
-                          note: `Delete ${serverSetting(connection.provider)} in server settings`,
+                          note: t('settings:models.deleteServerSetting', {
+                            setting: serverSetting(connection.provider),
+                          }),
                           disabled: true,
                         }
                       : {
@@ -1285,7 +1317,7 @@ export function ModelSettings() {
               <p>
                 {flow.signIn.url
                   ? t('settings:models.finishSignInBrowser')
-                  : 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then return here.'}
+                  : t('common:onboarding.brain.waitingClaudeCode')}
               </p>
               <div className="model-service-actions">
                 {flow.signIn.url && (
@@ -1309,7 +1341,7 @@ export function ModelSettings() {
               </div>
               {flow.signIn.url && flow.signIn.provider !== 'anthropic' && (
                 <details className="model-details">
-                  <summary>Browser didn’t return to Nod?</summary>
+                  <summary>{t('settings:models.browserNotReturned')}</summary>
                   <form
                     onSubmit={(event) => {
                       event.preventDefault();
@@ -1378,7 +1410,10 @@ function tokenPrice(pricing: ModelChoice['pricing']) {
       ? i18n.t('settings:models.priceUnavailable')
       : pricing.input === 0 && pricing.output === 0 && !pricing.cacheRead && !pricing.cacheWrite
         ? i18n.t('settings:models.freeTokens')
-        : `${modelPrice.format(pricing.input)} in · ${modelPrice.format(pricing.output)} out / 1M`;
+        : i18n.t('settings:models.pricePerMillion', {
+            input: modelPrice.format(pricing.input),
+            output: modelPrice.format(pricing.output),
+          });
 }
 
 export function workPrice(usage: WorkUsage | undefined, model: ModelChoice | undefined) {
@@ -1386,7 +1421,9 @@ export function workPrice(usage: WorkUsage | undefined, model: ModelChoice | und
   if (!usage || spent <= 0 || !model) return null;
   if (canReuseWorkCost(usage, model.id, model.pricing)) return money(spent);
   const value = repriceUsd(usage, model.pricing, model.audio);
-  return value === null ? i18n.t('settings:models.noPrice') : `≈ ${money(value)}`;
+  return value === null
+    ? i18n.t('settings:models.noPrice')
+    : i18n.t('settings:models.approxPrice', { amount: money(value) });
 }
 
 type ModelInfo = {
@@ -1424,7 +1461,7 @@ function modelNotes(source: ModelConnection, item: ModelChoice) {
       i18n.t('settings:models.lowerCostLimited'),
     item.audio &&
       (item.textModelName
-        ? `Text support: ${item.textModelName}`
+        ? i18n.t('settings:models.textSupport', { name: item.textModelName })
         : i18n.t('settings:models.textModelUnavailable')),
   ].filter((note): note is string => Boolean(note));
 }
@@ -1557,7 +1594,7 @@ export function ModelPicker({
     const { model: chosen } = describe(item.model);
     info.set(item.key, {
       price: workPrice(usage, chosen),
-      priceNote: 'Last 30 days of this work',
+      priceNote: t('settings:models.priceWorkLast30'),
       capabilities: chosen ? modelCapabilities(chosen).map((capability) => capability.label) : [],
       notes: [],
     });
@@ -1570,12 +1607,12 @@ export function ModelPicker({
           ? tokenPrice(item.pricing)
           : null,
       priceNote: pricedUsage
-        ? 'Last 30 days of this work'
+        ? t('settings:models.priceWorkLast30')
         : item.ownerPricing
-          ? 'Prices you set, in USD'
+          ? t('settings:models.priceOwnUsd')
           : listsPrices(source.provider)
-            ? 'Router price in USD; rates can vary'
-            : 'USD per million tokens',
+            ? t('settings:models.priceRouterUsd')
+            : t('settings:models.pricePerMillionUsd'),
       capabilities: modelCapabilities(item).map((capability) => capability.label),
       notes: modelNotes(source, item),
     });
@@ -1685,7 +1722,7 @@ export function ModelPicker({
   const triggerLabel = [
     label && label !== model?.name ? label : undefined,
     target || shown
-      ? `${target?.title ?? 'Choose model'}: ${modelLabel}`
+      ? `${target?.title ?? t('settings:models.chooseModelTitle')}: ${modelLabel}`
       : canChoose
         ? t('settings:models.chooseAModel')
         : t('settings:models.connectAModel'),
@@ -1693,7 +1730,7 @@ export function ModelPicker({
     .filter(Boolean)
     .join(', ');
   const triggerTitle = model
-    ? `${model.name} · ${sourceDescription}${model.audio ? ` · ${model.textModelName ? `Text support: ${model.textModelName}` : t('settings:models.textModelUnavailable')}` : ''}`
+    ? `${model.name} · ${sourceDescription}${model.audio ? ` · ${model.textModelName ? t('settings:models.textSupport', { name: model.textModelName }) : t('settings:models.textModelUnavailable')}` : ''}`
     : undefined;
   const picker = (
     <Autocomplete.Root
@@ -1768,7 +1805,10 @@ export function ModelPicker({
                       </span>
                       <span className="model-option-capabilities" />
                       {price && (
-                        <span className="model-option-price" aria-label={`${price} over 30 days`}>
+                        <span
+                          className="model-option-price"
+                          aria-label={t('settings:models.priceOver30', { price })}
+                        >
                           {price}
                         </span>
                       )}
@@ -1830,7 +1870,9 @@ export function ModelPicker({
                         <span
                           className="model-option-price"
                           aria-label={
-                            pricedUsage ? `${price} over 30 days` : `${price} tokens in US dollars`
+                            pricedUsage
+                              ? t('settings:models.priceOver30', { price })
+                              : t('settings:models.priceTokensUsd', { price })
                           }
                         >
                           {price}
@@ -1909,7 +1951,7 @@ export function ModelPicker({
         connection?.status === 'reconnect' &&
         window.location.pathname !== '/settings/models' && (
           <a className="model-needs-reconnect" href="/settings/models">
-            Reconnect in {appPages['/settings/models']}
+            {t('settings:models.reconnectIn', { page: t('settings:sections.models') })}
           </a>
         )}
       {narrow ? (

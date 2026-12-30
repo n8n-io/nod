@@ -909,7 +909,8 @@
     "downloadName": "Descarcă {name}",
     "open": "Deschide",
     "saveToDownloads": "Salvează în Descărcări",
-    "n8nWorkflow": "Flux de lucru n8n"
+    "n8nWorkflow": "Flux de lucru n8n",
+    "tsvFile": "fișier TSV"
   },
   "emoji": {
     "search": "Caută emoji",
@@ -1075,7 +1076,8 @@
     "saveVersion": "Salvează versiunea",
     "openHost": "Deschide {host}",
     "column": "Coloană",
-    "notReadyToSave": "Fișierul nu este pregătit pentru salvare."
+    "notReadyToSave": "Fișierul nu este pregătit pentru salvare.",
+    "columnLimit": "Se afișează primele {shown} din {total} coloane."
   },
   "clipboard": {
     "copyFailed": "Imaginea nu a putut fi copiată.",
@@ -1621,7 +1623,10 @@
     "storedAll": "Tot ce este stocat pentru această rundă",
     "copyRaw": "Copiază urma brută",
     "copySystemPrompt": "Copiază promptul de sistem",
-    "latestTurn": "Ultima rundă"
+    "latestTurn": "Ultima rundă",
+    "agent": "agent",
+    "subagent": "subagent",
+    "curator": "curator"
   },
   "setupProgress": {
     "hoursMinutesLeft": "{hours} ore {minutes} min",

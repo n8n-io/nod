@@ -409,7 +409,12 @@
     "talkUses": "Amikor a Noddal beszél, ezt használja:",
     "modelFor": "Modell ehhez: {title}",
     "apiRegionLabel": "API-régió",
-    "descByKey": "{provider} API-kulccsal elérhető modellek"
+    "descByKey": "{provider} API-kulccsal elérhető modellek",
+    "connected": "Csatlakoztatva",
+    "priceWorkLast30": "Ennek a munkának az elmúlt 30 napja",
+    "priceOwnUsd": "Az általad beállított árak USD-ben",
+    "priceRouterUsd": "A router ára USD-ben; a díjak változhatnak",
+    "pricePerMillionUsd": "USD milliónyi tokenenként"
   },
   "sectionsAria": "Beállítási szakaszok",
   "needsAttention": "Figyelmet igényel",

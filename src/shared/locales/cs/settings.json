@@ -409,7 +409,12 @@
     "talkUses": "Když mluvíte s Nod, používá",
     "modelFor": "Model pro {title}",
     "apiRegionLabel": "Oblast API",
-    "descByKey": "Modely s API klíčem {provider}"
+    "descByKey": "Modely s API klíčem {provider}",
+    "connected": "Připojené",
+    "priceWorkLast30": "Posledních 30 dní této práce",
+    "priceOwnUsd": "Ceny, které jste nastavili, v USD",
+    "priceRouterUsd": "Cena routeru v USD; sazby se mohou lišit",
+    "pricePerMillionUsd": "USD za milion tokenů"
   },
   "sectionsAria": "Sekce nastavení",
   "needsAttention": "Vyžaduje pozornost",
