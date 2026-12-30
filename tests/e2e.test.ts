@@ -722,7 +722,8 @@ test(
           [`Starting pause-all ${seed}.`],
         );
         let open = true;
-        let answered: { approved: boolean; disrupted: boolean } | undefined;
+        let answered: { approved: boolean; disrupted: boolean; superseded: boolean } | undefined;
+        let stopped = false;
         const answer = async (approved: boolean) => {
           const { threadId } = await nod.state();
           const accepted = await nod
@@ -745,18 +746,20 @@ test(
             open,
             `${approved ? 'Yes' : 'No'} was ${accepted ? 'accepted' : 'refused'} on a card that was ${open ? 'open' : 'answered, expired or stopped'}`,
           );
-          if (accepted) answered = { approved, disrupted: false };
+          if (accepted) answered = { approved, disrupted: false, superseded: false };
           open = false;
         };
         for (const [index, step] of order.entries()) {
           if (step === 'confirm' || step === 'decline') await answer(step === 'confirm');
           if (step === 'expire') await nod.send(`not now ${seed}.${index}`, { replyTo: start!.id });
           if (step === 'stop') await nod.stopAll();
+          if (step === 'stop' && open) stopped = true;
           if (step === 'expire' || step === 'stop') open = false;
           if (step === 'crash') await nod.crash();
           if (step === 'crash' || step === 'restart') await nod.restart();
           if (answered && (step === 'stop' || step === 'crash' || step === 'restart'))
             answered.disrupted = true;
+          if (answered && step === 'expire') answered.superseded = true;
           assert.deepEqual(await nod.violations({ running: true }), [], `after ${step}`);
         }
         if (
@@ -774,20 +777,24 @@ test(
           await nod.stopTask(task.id);
         }
         assert.deepEqual(await nod.recoveredViolations(), []);
-        const [saved] = await nod.query<{ status: string }>(
-          'SELECT status FROM approvals WHERE id=$1',
+        const [saved] = await nod.query<{ status: string; turn: string }>(
+          'SELECT a.status,u.status AS turn FROM approvals a JOIN turns u ON u.id=a.turn_id WHERE a.id=$1',
           [card!.id],
         );
         const allowed = !answered
-          ? ['expired']
+          ? stopped && saved!.turn === 'cancelled'
+            ? ['expired', 'pending']
+            : ['expired']
           : !answered.approved
             ? ['declined']
-            : answered.disrupted
-              ? ['completed', 'uncertain', 'confirmed']
-              : ['completed'];
+            : [
+                'completed',
+                ...(answered.disrupted || answered.superseded ? ['uncertain', 'confirmed'] : []),
+                ...(answered.superseded ? ['expired'] : []),
+              ];
         assert.ok(
           allowed.includes(saved!.status),
-          `${answered ? `an accepted ${answered.approved ? 'Yes' : 'No'}${answered.disrupted ? ' followed by a stop, crash or restart' : ''}` : 'a card nobody answered'} ended ${saved!.status}`,
+          `${answered ? `an accepted ${answered.approved ? 'Yes' : 'No'}${answered.disrupted ? ' followed by a stop, crash or restart' : ''}${answered.superseded ? ' followed by a reply to its task' : ''}` : 'a card nobody answered'} ended ${saved!.status}`,
         );
         await nod.api('DELETE', `/api/schedules/${id}`);
       },
