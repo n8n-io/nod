@@ -247,6 +247,31 @@ test('localized replies interpolate French and Hebrew messages', async () => {
   }
 });
 
+test('browser errors resolve by stable code in every locale', async () => {
+  const { browserErrorCodes, browserErrorMessage, browserErrorMessageKey } =
+    await import('../src/shared/browser-errors.ts');
+  const { BrowserActionError } = await import('../src/ports/computer.ts');
+  const { serverTexts } = await import('../src/server/texts.ts');
+  for (const code of Object.keys(translations) as LanguageCode[]) {
+    const t = serverTexts(code);
+    for (const errorCode of browserErrorCodes) {
+      const key = `common:server.browserErrors.${errorCode}`;
+      assert.equal(browserErrorMessageKey(errorCode), key);
+      assert.equal(
+        browserErrorMessage(errorCode, t),
+        messages(code, 'common').get(`common.server.browserErrors.${errorCode}`),
+      );
+      assert.notEqual(browserErrorMessage(errorCode, t), key);
+    }
+  }
+  assert.equal(browserErrorMessage('not-a-browser-error'), undefined);
+  assert.equal(browserErrorMessageKey('not-a-browser-error'), undefined);
+  assert.equal(
+    new BrowserActionError('browser_not_open').messageKey,
+    'common:server.browserErrors.browser_not_open',
+  );
+});
+
 test('the registry canonicalizes browser languages and applies RTL direction', () => {
   assert.equal(fallbackLanguage, 'en');
   assert.equal(canonicalLanguage('fr-FR'), 'fr');

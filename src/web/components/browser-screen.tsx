@@ -77,7 +77,7 @@ export function BrowserScreen({
           imageUrl.current = '';
           const payload = response.status === 409 ? await response.json().catch(() => null) : null;
           if (stopped) return;
-          const message = browserErrorMessage(payload?.code);
+          const message = browserErrorMessage(payload?.code, t);
           if (message || response.status === 423) {
             blockedActivity = requestedActivity;
             setCapturePaused(Boolean(message));

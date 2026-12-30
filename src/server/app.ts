@@ -71,7 +71,7 @@ import {
 } from '../shared/trust.ts';
 import { askReasonVersion } from './trust.ts';
 import { BrowserActionError, type BrowserViewFrame, type Computer } from '../ports/computer.ts';
-import { browserErrorMessage } from '../shared/browser-errors.ts';
+import { browserErrorMessageKey } from '../shared/browser-errors.ts';
 import { browserHandoffInputs } from '../shared/browser-handoff.ts';
 import type {
   Activity,
@@ -1493,10 +1493,11 @@ export async function createApp(dependencies: AppDependencies = {}) {
     try {
       screen = await dependencies.computer?.screenshot(browserId);
     } catch (error) {
-      const message =
-        error instanceof BrowserActionError ? browserErrorMessage(error.code) : undefined;
-      if (message && error instanceof BrowserActionError)
-        return reply.code(409).send({ code: error.code, error: message });
+      const messageKey =
+        error instanceof BrowserActionError ? browserErrorMessageKey(error.code) : undefined;
+      const message = messageKey ? ownerText()(messageKey) : undefined;
+      if (messageKey && error instanceof BrowserActionError)
+        return reply.code(409).send({ code: error.code, error: message, messageKey });
       throw error;
     }
     const current = await activeThread(pool);
@@ -1675,8 +1676,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
       return { ok: true, ...(copiedText === undefined ? {} : { copiedText }) };
     } catch (error) {
       const code = error instanceof BrowserActionError ? error.code : undefined;
-      if (browserErrorMessage(code))
-        return reply.code(409).send({ error: browserErrorMessage(code) });
+      const messageKey = code ? browserErrorMessageKey(code) : undefined;
+      if (messageKey) return reply.code(409).send({ error: ownerText()(messageKey), messageKey });
       return localizedReply(reply, 'common:browserHandoff.notConfirmed', 409);
     }
   });
@@ -1736,8 +1737,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
       await act(browserId, { action: body.data.action });
     } catch (error) {
       const code = error instanceof BrowserActionError ? error.code : undefined;
-      if (browserErrorMessage(code))
-        return reply.code(409).send({ error: browserErrorMessage(code) });
+      const messageKey = code ? browserErrorMessageKey(code) : undefined;
+      if (messageKey) return reply.code(409).send({ error: ownerText()(messageKey), messageKey });
       return localizedReply(reply, 'common:browserHandoff.frameNotLoaded', 409);
     }
     return { ok: true };
