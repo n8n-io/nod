@@ -254,11 +254,19 @@ function releaseHistory(t) {
     clock += 3600;
     git('merge', '-q', '--no-ff', branch, ...message.flatMap((line) => ['-m', line]));
   };
-  return { root, day, git, change, merge, tag: (version) => git('tag', `nod-v${version}`) };
+  return {
+    root,
+    day,
+    git,
+    change,
+    merge,
+    now: () => clock,
+    tag: (version) => git('tag', `nod-v${version}`),
+  };
 }
 
 test('fixes count for the release that last shipped their files or names their pull request, within seven days', (t) => {
-  const { root, day, git, change, merge, tag } = releaseHistory(t);
+  const { root, day, git, change, merge, now, tag } = releaseHistory(t);
   change('feat: add a (#1)', ['a.mjs', 'pnpm-lock.yaml']);
   change('feat: add b (#2)', ['b.mjs']);
   change('chore(release): Nod desktop 0.1.0 (#3)', ['desktop/release.json']);
@@ -286,7 +294,7 @@ test('fixes count for the release that last shipped their files or names their p
   change('feat: add e (#32)', ['e.mjs'], 8 * day);
   tag('0.3.0');
   change('fix: repair e (#33)', ['e.mjs'], day);
-  const { releases } = releaseFixes(root);
+  const { releases } = releaseFixes(root, now());
   const row = (version) => {
     const found = releases.find((release) => release.version === version);
     return [found.changes, found.followUps, found.reverts, found.usual, found.flagged, found.open];
@@ -318,7 +326,7 @@ test('fixes count for the release that last shipped their files or names their p
 });
 
 test('a release is marked when its count is more than 1.5 times the median of the 10 earlier closed releases', (t) => {
-  const { root, day, change, tag } = releaseHistory(t);
+  const { root, day, change, now, tag } = releaseHistory(t);
   const counts = [0, 1, 1, 1, 1, 1, 3, 4, 5, 6, 10, 3, 5, 8, 1];
   counts.forEach((count, index) => {
     const version = `0.${index + 1}.0`;
@@ -327,7 +335,7 @@ test('a release is marked when its count is more than 1.5 times the median of th
     for (let step = 0; step < count; step++)
       change(`fix: repair r${index} step ${step}`, [`r${index}.mjs`]);
   });
-  const { releases } = releaseFixes(root);
+  const { releases } = releaseFixes(root, now());
   assert.deepEqual(
     releases.map((release) => release.followUps),
     counts,
@@ -340,6 +348,14 @@ test('a release is marked when its count is more than 1.5 times the median of th
       [3, true, false],
       [3.5, false, true],
       [3.5, false, true],
+    ],
+  );
+  const later = releaseFixes(root, now() + 8 * day).releases;
+  assert.deepEqual(
+    later.slice(13).map((release) => [release.usual, release.flagged, release.open]),
+    [
+      [3.5, true, false],
+      [4.5, false, false],
     ],
   );
 });

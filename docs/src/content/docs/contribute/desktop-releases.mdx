@@ -274,11 +274,11 @@ The script reads the commits behind the checked-out branch. To run it yourself, 
 
 ```sh title="Terminal"
 git switch main
-git pull --tags --unshallow
+git pull --tags
 node scripts/release-fixes.mjs --last=15
 ```
 
-Leave out `--unshallow` when your checkout already has the full history. A shallow checkout, missing tags, or a tag that isn't on `main` stops the script with an error that says what is missing.
+In a shallow checkout, run `git fetch --unshallow` first. A shallow checkout, missing tags, or a tag that isn't on `main` stops the script with an error that says what is missing.
 
 | Option                | What it prints                                                                     |
 | --------------------- | ---------------------------------------------------------------------------------- |
@@ -296,7 +296,7 @@ A commit on `main` counts for a release when all of these are true:
 
 Each merged pull request counts once, whether it was squashed or merged. A fix that links to two releases counts for each. Lockfiles, changelogs and `desktop/release.json` don't link a fix to a release, because they change with almost every release. The release's own `chore(release)` commit isn't a change. The first release counts all earlier history as its changes.
 
-The **Usual** column is the median count of the 10 earlier releases whose seven days are over. A release is marked **more than usual** when its count is more than 1.5 times that. It shows `-` until 10 earlier releases are over. A release whose seven days aren't over, measured to the newest commit in the checkout, shows **week not over**. Its count can still rise, and it isn't marked yet.
+The **Usual** column is the median count of the 10 earlier releases whose seven days are over. A release is marked **more than usual** when its count is more than 1.5 times that. It shows `-` until 10 earlier releases are over. A release whose seven days aren't over when the script runs shows **week not over**. Its count can still rise, and it isn't marked yet.
 
 ### What the number can't tell you
 

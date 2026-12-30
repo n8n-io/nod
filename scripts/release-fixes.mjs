@@ -95,14 +95,13 @@ function median(values) {
 const key = (commit) => (commit.pull ? `#${commit.pull}` : commit.hash.slice(0, 8));
 const date = (time) => new Date(time * 1000).toISOString();
 
-export function releaseFixes(root = repository) {
+export function releaseFixes(root = repository, now = Math.floor(Date.now() / 1000)) {
   if (git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true')
     throw new Error(
       'This checkout is shallow, so the history behind the releases is missing. Run git fetch --unshallow --tags, or check out with fetch-depth: 0.',
     );
   const history = readHistory(root);
   const releases = readReleases(root, history);
-  const until = history.at(-1).time;
   const shipped = new Map();
   const pulls = new Map();
   let pending = [];
@@ -146,10 +145,10 @@ export function releaseFixes(root = repository) {
   const closed = [];
   return {
     days,
-    until: date(until),
+    countedAt: date(now),
     releases: releases.map(({ version, commit, time, changes, followUps: entries }) => {
       const reverts = entries.filter((entry) => entry.kind === 'revert').length;
-      const open = time + week > until;
+      const open = time + week > now;
       const usual = closed.length >= sample ? median(closed.slice(-sample)) : null;
       if (!open) closed.push(entries.length);
       return {
@@ -236,7 +235,7 @@ function run(args) {
   else if (version) console.log(detail(report.releases[0]));
   else
     console.log(
-      `Fixes and reverts merged within ${report.days} days after each desktop release that change a file it shipped or name one of its pull requests. History up to ${report.until.slice(0, 16)}Z.\n\n${table(report.releases)}`,
+      `Fixes and reverts merged within ${report.days} days after each desktop release that change a file it shipped or name one of its pull requests. Counted at ${report.countedAt.slice(0, 16)}Z.\n\n${table(report.releases)}`,
     );
   return 0;
 }
