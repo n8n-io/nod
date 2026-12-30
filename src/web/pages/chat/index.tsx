@@ -707,7 +707,7 @@ export function Chat({
   const composer = useRef<ComposerHandle>(null);
   const emptyChat = Boolean(chat) && state.messages.length === 0;
   useEffect(() => {
-    if (emptyChat) requestAnimationFrame(() => composer.current?.focus());
+    if (emptyChat && !initialFocusMessageId) requestAnimationFrame(() => composer.current?.focus());
   }, [chat?.id, emptyChat]);
   useEffect(() => {
     const focus = (event: Event) => {
@@ -1251,17 +1251,22 @@ export function Chat({
   const hasShownMessages = visiblePersistedMessages.length > 0;
   const [filled, setFilled] = useState(false);
   const wasFilled = useRef(false);
-  const showAll = useDeferredValue(
-    filled || (hasShownMessages && visible && !unreadPending),
-    false,
-  );
+  const showAll = useDeferredValue(hasShownMessages && visible && !unreadPending, false);
   const [announcing, setAnnouncing] = useState(false);
   const firstShown = useMemo(() => {
     const first = Math.max(0, visiblePersistedMessages.length - firstMessages);
-    if (showAll || focusTarget || (unreadPending && readCursor)) return 0;
+    if (filled || showAll || focusTarget || (unreadPending && readCursor)) return 0;
     const unread = visiblePersistedMessages.findIndex((message) => message.id === unreadBoundary);
     return unread < 0 ? first : Math.min(first, unread);
-  }, [visiblePersistedMessages, showAll, focusTarget, unreadBoundary, unreadPending, readCursor]);
+  }, [
+    visiblePersistedMessages,
+    filled,
+    showAll,
+    focusTarget,
+    unreadBoundary,
+    unreadPending,
+    readCursor,
+  ]);
   if (hasShownMessages && !firstShown && !filled) setFilled(true);
   const visibleMessages = useMemo(
     () =>
@@ -1358,7 +1363,7 @@ export function Chat({
     if (filled && !wasFilled.current && !anchor && element) {
       if (scrollSize.current.content && !stickToBottom.current)
         element.scrollTop += element.scrollHeight - scrollSize.current.content;
-      updateAway();
+      if (!unreadVisit || unreadPositioned.current === unreadVisit) updateAway();
     }
     wasFilled.current = filled;
     if (!anchor || !element || anchor.version !== historyVersion.current) return;
