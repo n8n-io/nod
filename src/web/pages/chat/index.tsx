@@ -1249,10 +1249,17 @@ export function Chat({
   const [shownMessages, setShownMessages] = useState(firstMessages);
   const firstShown = useMemo(() => {
     const first = Math.max(0, visiblePersistedMessages.length - shownMessages);
-    if (!first || focusTarget) return 0;
+    if (!first || focusTarget || (unreadPending && readCursor)) return 0;
     const unread = visiblePersistedMessages.findIndex((message) => message.id === unreadBoundary);
     return unread < 0 ? first : Math.min(first, unread);
-  }, [visiblePersistedMessages, shownMessages, focusTarget, unreadBoundary]);
+  }, [
+    visiblePersistedMessages,
+    shownMessages,
+    focusTarget,
+    unreadBoundary,
+    unreadPending,
+    readCursor,
+  ]);
   const hasShownMessages = visiblePersistedMessages.length > 0;
   useEffect(() => {
     if (!hasShownMessages) return;
@@ -1273,7 +1280,7 @@ export function Chat({
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [firstShown, hasShownMessages]);
+  }, [firstShown, shownMessages, hasShownMessages]);
   const visibleMessages = useMemo(
     () =>
       streamingMessages.length

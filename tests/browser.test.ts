@@ -11132,7 +11132,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
       const { default: Workspace } = await import('./src/web/workspace.tsx');
-      await import('./src/web/pages/bot-chat.tsx');
+      await import('./src/web/pages/chat/index.tsx');
       const root = createRoot(document.getElementById('root'));
       const settled = [];
       const open = (route, threadId = 'thread', owner = 'owner') => act(async () => {
