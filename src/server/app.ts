@@ -141,15 +141,6 @@ const messageFields = `m.id,m.mentions,m.speaker_bot_id AS "speakerBotId",(SELEC
        k.source_message_id)
      WHERE k.owner_id=m.owner_id AND k.message_id=target.id LIMIT 1) END,
    json_build_object('id',target.id,'role',target.role,'text',COALESCE(m.reply_quote,''),'isQuote',m.reply_quote IS NOT NULL)) END AS "replyTo"`;
-function localizedReply(
-  reply: FastifyReply,
-  key: string,
-  status = 400,
-  extra: Record<string, unknown> = {},
-) {
-  return reply.code(status).send({ ...extra, error: ownerText()(key), messageKey: key });
-}
-
 const chatScopeSql = (bot: string, thread: string) =>
   `NOT ${reactionReplySql('m')} AND ${inChatSql('m', `${bot}::uuid`, thread)}
    AND (m.bot_id IS NULL OR EXISTS (SELECT 1 FROM bots b WHERE b.id=m.bot_id AND b.owner_id=m.owner_id AND b.archived_at IS NULL))`;
