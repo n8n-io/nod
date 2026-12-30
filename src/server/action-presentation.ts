@@ -308,9 +308,9 @@ export function calendarEventTarget(result: unknown, expectedId: string) {
 const fieldKeys: Array<[string, string[], string?]> = [
   ['To', ['recipient_email', 'to', 'extra_recipients'], 'common:presentation.draftTo'],
   ['Cc', ['cc'], 'common:presentation.draftCc'],
-  ['Bcc', ['bcc']],
+  ['Bcc', ['bcc'], 'common:server.approvals.fieldBcc'],
   ['Channel', ['channel']],
-  ['Subject', ['subject']],
+  ['Subject', ['subject'], 'common:server.approvals.fieldSubject'],
 ];
 const bodyKeys = ['body', 'message_body', 'text', 'markdown_text'];
 
@@ -393,9 +393,12 @@ export function approvalContent(
   )
     return {};
   const input = args as Record<string, unknown>;
-  const fields = fieldKeys.flatMap(([label, keys, translationKey]) => {
+  const fields = fieldKeys.flatMap(([fallback, keys, translationKey]) => {
     const value = listed(keys.flatMap((key) => words(input[key])));
-    return value ? [{ label: translationKey ? ownerText()(translationKey) : label, value }] : [];
+    const label = translationKey ? ownerText()(translationKey) : fallback;
+    return value
+      ? [{ label: label ? `${label[0]!.toUpperCase()}${label.slice(1)}` : label, value }]
+      : [];
   });
   if (!fields.length) return {};
   const raw = bodyKeys
@@ -501,17 +504,17 @@ const browserVerbs: Record<string, string> = {
 };
 
 const settingNames: Record<string, string> = {
-  notificationRule: 'notifications',
-  rules: 'your rules',
-  speechReply: 'voice replies',
-  speechVoice: 'voice',
-  timeZone: 'time zone',
-  locale: 'region',
-  hourCycle: 'clock',
-  quietHoursEnabled: 'quiet hours',
-  quietStart: 'quiet hours',
-  quietEnd: 'quiet hours',
-  proactivePaused: 'proactive work',
+  notificationRule: 'settings:sections.notifications',
+  rules: 'settings:tasks.rules',
+  speechReply: 'settings:voice.spokenReplies',
+  speechVoice: 'settings:voice.voice',
+  timeZone: 'settings:dateTime.timeZone',
+  locale: 'settings:dateTime.region',
+  hourCycle: 'settings:dateTime.clock',
+  quietHoursEnabled: 'settings:quietHours.label',
+  quietStart: 'settings:quietHours.label',
+  quietEnd: 'settings:quietHours.label',
+  proactivePaused: 'settings:preparation.label',
 };
 
 const host = (origin: unknown) => {
@@ -602,13 +605,23 @@ export function actionTarget(
     if (action === 'NOD_limits_update')
       return [
         'monthlyUsd' in args &&
-          dollarsOrNone(args.monthlyUsd, 'monthly limit', 'common:usage.noMonthlyLimit'),
+          dollarsOrNone(
+            args.monthlyUsd,
+            ownerText()('common:usage.monthlyLimitLabel'),
+            'common:usage.noMonthlyLimit',
+          ),
         'taskUsd' in args && dollarsOrNone(args.taskUsd, 'task check-in'),
       ]
         .filter(Boolean)
         .join(', ');
     if (action === 'NOD_notification_preferences_update')
-      return [...new Set(Object.keys(args).map((key) => settingNames[key] ?? key))].join(', ');
+      return [
+        ...new Set(
+          Object.keys(args).map((key) =>
+            settingNames[key] ? ownerText()(settingNames[key]) : key,
+          ),
+        ),
+      ].join(', ');
     if (action.startsWith('CHROME_')) {
       const host = typeof args.host === 'string' ? args.host : undefined;
       const control = args.control as { role?: unknown; label?: unknown } | undefined;
@@ -620,7 +633,9 @@ export function actionTarget(
             : typeof control?.role === 'string'
               ? control.role
               : '';
-      return [what, host && `in your Chrome (${host})`].filter(Boolean).join(' ');
+      return [what, host && ownerText()('common:server.approvals.inChrome', { host }).trim()]
+        .filter(Boolean)
+        .join(' ');
     }
     if (action.startsWith('COMPUTER_')) {
       const app = (args.app as { name?: unknown } | undefined)?.name;

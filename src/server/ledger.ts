@@ -133,7 +133,9 @@ function describe(row: Record<string, any>): Pick<TrustEntry, 'title' | 'source'
   if (row.source === 'resume')
     return {
       source: 'resume',
-      title: id.startsWith('confirmation:') ? 'Ran an action you approved' : 'Continued a task',
+      title: id.startsWith('confirmation:')
+        ? 'Ran an action you approved'
+        : ownerText()('common:server.activity.sourceResume'),
     };
   if (id.startsWith('proactivity:'))
     return {
@@ -205,7 +207,12 @@ function presentStep(row: Record<string, any>): TrustStep {
         .join(' · '),
       ...(input || output || plan
         ? {
-            detail: [input || output ? `${tokens(input)} in · ${tokens(output)} out` : '', plan]
+            detail: [
+              input || output
+                ? `${tokens(input)} ${ownerText()('common:trace.statTokensIn')} · ${tokens(output)} ${ownerText()('common:trace.statTokensOut')}`
+                : '',
+              plan,
+            ]
               .filter(Boolean)
               .join(' · '),
           }
