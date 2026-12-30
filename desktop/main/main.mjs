@@ -1064,7 +1064,7 @@ function updateReadinessNotice() {
 }
 
 function bounded(value, limit = 2000) {
-  let message = String(value || 'The operation could not be completed.');
+  let message = String(value || nativeText('desktop:native.operationFailed'));
   const mask = createLiteralMasker([
     [profileRoot, '<profile>'],
     [profileRoot.replaceAll('\\', '/'), '<profile>'],
@@ -1098,7 +1098,10 @@ function update(value) {
     delete status.details;
   for (const window of [setupWindow, engineWindow])
     if (window && !window.isDestroyed()) window.webContents.send('nod:status', status);
-  if (tray) tray.setToolTip(`Nod — ${status.phase === 'ready' ? 'Running' : status.message}`);
+  if (tray)
+    tray.setToolTip(
+      `Nod — ${status.phase === 'ready' ? nativeText('desktop:native.running') : status.message}`,
+    );
   refreshTray();
   showDownloadProgress();
   updateReadinessNotice();
@@ -1501,8 +1504,8 @@ function saveEngineDownload(event, item, sender, frame) {
         type: 'warning',
         message: nativeText('desktop:native.fileSaveFailed'),
         detail: recoveryPath
-          ? 'The downloaded file is available in a temporary folder.'
-          : 'Try downloading the file again.',
+          ? nativeText('desktop:native.downloadTemporary')
+          : nativeText('desktop:native.downloadRetry'),
         buttons: recoveryPath
           ? [nativeText('desktop:native.showFile'), nativeText('desktop:native.close')]
           : [nativeText('desktop:native.ok')],
@@ -1524,12 +1527,12 @@ function trustedAppURL(value) {
 }
 
 function allowSetup(event) {
-  if (!isSetup(event)) throw new Error('This action is unavailable.');
+  if (!isSetup(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
 }
 
 function allowLocalRuntime(event) {
   if (!isSetup(event) && !(isEngine(event) && !remoteConnection))
-    throw new Error('This action is unavailable.');
+    throw new Error(nativeText('desktop:native.actionUnavailable'));
 }
 
 async function openExternal(value) {
@@ -1538,10 +1541,10 @@ async function openExternal(value) {
   try {
     url = new URL(value);
   } catch {
-    throw new Error('This link is unavailable.');
+    throw new Error(nativeText('desktop:native.linkUnavailable'));
   }
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
-    throw new Error('This link is unavailable.');
+    throw new Error(nativeText('desktop:native.linkUnavailable'));
   const bot = /^\/([A-Za-z0-9_]{1,64})$/.exec(url.pathname)?.[1];
   const start = url.searchParams.get('start');
   if (
@@ -2184,7 +2187,7 @@ async function answerChrome(child, { id, request }) {
         (result) => ({ result }),
         (error) => ({ error: error.message }),
       )
-    : { error: 'Chrome extension bridge is unavailable.' };
+    : { error: nativeText('desktop:native.chromeBridgeUnavailable') };
   if (engine === child) child.postMessage({ type: 'nod-chrome-result', id, ...answer });
 }
 
@@ -2192,7 +2195,7 @@ async function moveToTrash(child, { id, path }) {
   if (typeof id !== 'string' || typeof path !== 'string' || !isAbsolute(path)) return;
   const error = await shell.trashItem(path).then(
     () => undefined,
-    () => 'The item could not be moved to the Trash.',
+    () => nativeText('desktop:native.trashFailed'),
   );
   if (engine === child)
     child.postMessage({ type: 'nod-trash-result', id, ...(error ? { error } : {}) });
@@ -2463,7 +2466,7 @@ function captureLocalSetup() {
 }
 
 async function engineRequest(path, options = {}) {
-  if (!engineBound) throw new Error('Nod is not ready.');
+  if (!engineBound) throw new Error(nativeText('desktop:native.notReady'));
   return fetch(`${engineOrigin}${path}`, {
     ...options,
     headers: { ...options.headers, ...authenticationHeaders() },
@@ -2562,15 +2565,16 @@ async function checkRemoteConnection(connection) {
     });
   } catch (error) {
     if (error?.name === 'TimeoutError')
-      throw serverFailure(
-        'Could not reach your server: no answer in 10 seconds. Check the address and that the server is running.',
-        { code: 'NOD_SERVER_TIMEOUT' },
-      );
+      throw serverFailure(nativeText('desktop:native.serverTimeout'), {
+        code: 'NOD_SERVER_TIMEOUT',
+      });
     const code = [error?.cause?.code, error?.code].find(
       (value) => typeof value === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value),
     );
     throw serverFailure(
-      `Could not reach your server${code ? ` (${code})` : ''}. Check its address and HTTPS certificate.`,
+      code
+        ? nativeText('desktop:native.serverUnreachableCode', { code })
+        : nativeText('desktop:native.serverUnreachable'),
       { code: code ?? 'NOD_SERVER_UNREACHABLE' },
     );
   }
@@ -2579,8 +2583,8 @@ async function checkRemoteConnection(connection) {
     const rejected = response.status === 401 || response.status === 403;
     throw serverFailure(
       rejected
-        ? 'Your server rejected this token. Check its address and authentication token.'
-        : `This address did not respond as a Nod server (HTTP ${response.status}).`,
+        ? nativeText('desktop:native.serverTokenRejected')
+        : nativeText('desktop:native.serverHttpResponse', { status: response.status }),
       {
         code: rejected ? 'NOD_SERVER_TOKEN_REJECTED' : 'NOD_SERVER_RESPONSE',
         httpStatus: response.status,
@@ -2598,7 +2602,7 @@ async function checkRemoteConnection(connection) {
     account.user.id.length > 200 ||
     typeof account.settings?.onboardingCompleted !== 'boolean'
   )
-    throw serverFailure('This address did not respond as a Nod server.', {
+    throw serverFailure(nativeText('desktop:native.serverResponseInvalid'), {
       code: 'NOD_SERVER_RESPONSE',
     });
   const revision = account.settings.usageDataRevision;
@@ -2701,7 +2705,7 @@ async function saveConnection(input) {
   if (quitting) throw new Error(nativeText('desktop:native.closing'));
   if (input !== null) {
     if (!input || typeof input !== 'object' || Array.isArray(input))
-      throw new Error('Enter your server address and authentication token.');
+      throw new Error(nativeText('desktop:native.serverConnectionRequired'));
     const connection = await checkRemoteConnection(input);
     input = { ...input, token: connection.token };
   }
@@ -2977,8 +2981,7 @@ async function stopEngine() {
         } catch {}
       }
       finalTimeout = setTimeout(
-        () =>
-          reject(new Error('The previous Nod process has not stopped. Quit and reopen the app.')),
+        () => reject(new Error(nativeText('desktop:native.previousProcessStopped'))),
         5000,
       );
     }, 20_000);
@@ -3010,12 +3013,17 @@ async function transferWelcome() {
         const failure = await response.json().catch(() => undefined);
         const reason = typeof failure?.error === 'string' ? failure.error.trim() : '';
         throw new Error(
-          `Nod could not save your choice (HTTP ${response.status})${reason ? `: ${reason.replace(/[.\s]+$/, '')}` : ''}. Try again.`,
+          reason
+            ? nativeText('desktop:native.choiceSaveFailedReason', {
+                status: response.status,
+                reason: reason.replace(/[.\s]+$/, ''),
+              })
+            : nativeText('desktop:native.choiceSaveFailed', { status: response.status }),
         );
       }
       const result = await response.json();
       if (result.settings?.usageData !== saved.welcome.usageData)
-        throw new Error('Nod could not confirm your choice. Try again.');
+        throw new Error(nativeText('desktop:native.choiceConfirmFailed'));
       await settings.acknowledgeWelcome(saved.welcome);
     }
     if (engineFailure) throw new Error(engineFailure);
@@ -3044,13 +3052,14 @@ async function transferWelcome() {
 }
 
 async function saveRendererSettings(event, value) {
-  if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
+  if (!isSetup(event) && !isEngine(event))
+    throw new Error(nativeText('desktop:native.actionUnavailable'));
   if (quitting) throw new Error(nativeText('desktop:native.closing'));
   const allowed = ['theme', 'notifications', 'notificationSound', 'launchAtLogin', 'keepAwake'];
   if (isEngine(event) && value?.onboardingCompleted === true && Object.keys(value).length === 1) {
     if (!remoteConnection) await reconcileLocalSetup(true);
     else if (!(await accountSetupComplete()))
-      throw new Error('Finish onboarding before continuing.');
+      throw new Error(nativeText('desktop:native.onboardingIncomplete'));
     for (const window of engineWindows) deliverAppLink(window);
     return readDesktopSettings();
   }
@@ -3062,7 +3071,7 @@ async function saveRendererSettings(event, value) {
     Array.isArray(value) ||
     Object.keys(value).some((field) => !allowed.includes(field))
   )
-    throw new Error('These settings are not supported.');
+    throw new Error(nativeText('desktop:native.settingsUnsupported'));
   let loginChanged = typeof value.launchAtLogin === 'boolean';
   let previousLogin;
   if (loginChanged) {
@@ -3070,9 +3079,7 @@ async function saveRendererSettings(event, value) {
       previousLogin = opensAtLogin();
       setOpenAtLogin(value.launchAtLogin);
       if (opensAtLogin() !== value.launchAtLogin)
-        throw new Error(
-          'Open at login could not be updated. Check Nod in your computer’s login items, then try again.',
-        );
+        throw new Error(nativeText('desktop:native.loginItemUpdateFailed'));
     } catch (error) {
       if (value.onboardingPreferenceStep !== 'complete' || value.launchAtLogin !== true)
         throw error;
@@ -3112,7 +3119,10 @@ async function accountSetupComplete() {
   const response = await engineRequest('/api/session');
   if (!response.ok)
     throw new Error(
-      `Nod could not read account setup: ${response.status} ${bounded(await response.text()) || response.statusText}`,
+      nativeText('desktop:native.accountSetupReadFailed', {
+        status: response.status,
+        reason: bounded(await response.text()) || response.statusText,
+      }),
     );
   return (await response.json()).settings?.onboardingCompleted === true;
 }
@@ -3124,12 +3134,12 @@ async function reconcileLocalSetup(required = false) {
   const completed = await accountSetupComplete();
   const saved = await settings.get();
   if (quitting || engine !== activeEngine || remoteConnection)
-    throw new Error(engineFailure || 'Local setup stopped before it could be checked.');
-  if (required && !completed) throw new Error('Finish onboarding before continuing.');
+    throw new Error(engineFailure || nativeText('desktop:native.localSetupStopped'));
+  if (required && !completed) throw new Error(nativeText('desktop:native.onboardingIncomplete'));
   if (completed && saved.onboardingPreferenceStep !== 'complete')
     await settings.save({ onboardingPreferenceStep: 'complete' });
   if (quitting || engine !== activeEngine || remoteConnection)
-    throw new Error(engineFailure || 'Local setup stopped before it could be checked.');
+    throw new Error(engineFailure || nativeText('desktop:native.localSetupStopped'));
   onboardingCompleted = completed;
   updateReadinessNotice();
 }
@@ -3211,7 +3221,10 @@ function updateFailureDetails(error) {
       parts.push(current.message);
       continue;
     }
-    let text = String(current.message || 'The update operation failed.').slice(0, 8000);
+    let text = String(current.message || nativeText('desktop:native.updateOperationFailed')).slice(
+      0,
+      8000,
+    );
     const start = text.indexOf('{');
     let details;
     if (start >= 0) {
@@ -3935,7 +3948,7 @@ async function folderFailure() {
   }
 }
 
-async function quit(complete, failure = 'Nod could not finish shutting down.', update = false) {
+async function quit(complete, failure = nativeText('desktop:native.quitFailed'), update = false) {
   quitting = true;
   startupFeedback.close();
   stayAwake(false);
@@ -4004,7 +4017,7 @@ async function removeAllData() {
     await removeProfile({ dataRoot: profileRoot, resourcesPath: engineRoot });
     app.relaunch();
     app.exit();
-  }, 'Nod could not remove all its data.');
+  }, nativeText('desktop:native.removeAllFailed'));
 }
 
 async function finishQuit(complete, failure, update = false) {
@@ -4080,7 +4093,7 @@ async function startEngine({ database, signal }) {
   if (engine && enginePreferencesReady) return finishEnginePreparation();
   if (engine) {
     if (!(await confirmRestart()))
-      throw Object.assign(new Error('Restart Nod when it finishes its current work.'), {
+      throw Object.assign(new Error(nativeText('desktop:native.restartAfterWork')), {
         code: 'NOD_RESTART_DEFERRED',
       });
     await stopEngine();
@@ -4541,7 +4554,7 @@ async function importRuntime(parent = setupWindow) {
     title: nativeText('desktop:native.chooseRuntimePack'),
     buttonLabel: nativeText('desktop:native.installRuntime'),
     properties: ['openFile'],
-    filters: [{ name: 'Nod Runtime pack', extensions: ['gz', 'tgz'] }],
+    filters: [{ name: nativeText('desktop:native.runtimePackName'), extensions: ['gz', 'tgz'] }],
   });
   if (chosen.canceled || !chosen.filePaths[0] || quitting) return status;
   if (lifecycle.busy) throw new Error(nativeText('desktop:native.waitSetup'));
@@ -4951,26 +4964,27 @@ else {
           : isEngine(event)
             ? [...engineWindows].find((candidate) => candidate.webContents === event.sender)
             : undefined;
-        if (!window) throw new Error('This action is unavailable.');
+        if (!window) throw new Error(nativeText('desktop:native.actionUnavailable'));
         const pending = pendingRenderers.get(window);
         pendingRenderers.delete(window);
         pending?.present();
         if (engineWindows.has(window)) remindWslOnce();
       });
       ipcMain.handle('nod:status', (event) => {
-        if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isSetup(event) && !isEngine(event))
+          throw new Error(nativeText('desktop:native.actionUnavailable'));
         return status;
       });
       ipcMain.handle('nod:updates:status', (event) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         return publicUpdateStatus();
       });
       ipcMain.handle('nod:updates:download', (event) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         return openUpdateDownload();
       });
       ipcMain.handle('nod:updates:dismiss', (event, version) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         if (typeof version === 'number' && updateFailure?.id === version) {
           updateFailure = { ...updateFailure, dismissed: true };
           publishUpdateStatus();
@@ -4981,34 +4995,35 @@ else {
         publishUpdateStatus();
       });
       ipcMain.handle('nod:updates:retry', async (event, id) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         if (!updateFailure || updateFailure.id !== id || checkingUpdates || quitting)
-          throw new Error('The update failure has changed. Check the update notice.');
+          throw new Error(nativeText('desktop:native.updateFailureChanged'));
         const restart = ['restart', 'install'].includes(updateFailure.phase);
         await checkForUpdates(true, restart, restart, false);
       });
       ipcMain.handle('nod:updates:restart', async (event) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         if ((!updates?.ready && !checkingUpdates) || quitting)
-          throw new Error('No desktop update is ready.');
+          throw new Error(nativeText('desktop:native.noUpdateReady'));
         await checkForUpdates(true, true, true, false);
       });
       ipcMain.handle('nod:settings:get', (event) => {
-        if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isSetup(event) && !isEngine(event))
+          throw new Error(nativeText('desktop:native.actionUnavailable'));
         return readDesktopSettings();
       });
       ipcMain.handle('nod:zoom:get', async (event) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         await zoomStates.get(event.sender)?.loaded;
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         return event.sender.getZoomFactor();
       });
       ipcMain.handle('nod:zoom:set', async (event, factor) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         if (!Number.isFinite(factor) || factor < 0.5 || factor > 3)
-          throw new Error('Choose a zoom level between 50% and 300%.');
+          throw new Error(nativeText('desktop:native.zoomRange'));
         await zoomStates.get(event.sender)?.loaded;
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         event.sender.setZoomFactor(factor);
         await persistZoomFactor(event.sender);
         return event.sender.getZoomFactor();
@@ -5041,7 +5056,7 @@ else {
         showEngine();
       });
       ipcMain.handle('nod:feedback:context', (event) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         return feedbackContext();
       });
       ipcMain.handle('nod:startup-feedback:open', (event) => {
@@ -5085,7 +5100,7 @@ else {
         })();
       });
       ipcMain.handle('nod:feedback:capture', (event) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         return captureFeedbackScreenshot(event).catch(() => null);
       });
       ipcMain.handle('nod:analytics:opening', async (event, consented, distinctId) => {
@@ -5094,7 +5109,7 @@ else {
           event.sender !== engineWindow?.webContents ||
           typeof consented !== 'boolean'
         )
-          throw new Error('This action is unavailable.');
+          throw new Error(nativeText('desktop:native.actionUnavailable'));
         if (!consented) {
           deferAppOpening();
           return null;
@@ -5105,7 +5120,7 @@ else {
             distinctId,
           )
         )
-          throw new Error('The analytics installation ID is invalid.');
+          throw new Error(nativeText('desktop:native.analyticsIdInvalid'));
         const consentVersion = appOpeningConsentVersion;
         await freshAppOpenCapture;
         if (consentVersion !== appOpeningConsentVersion) return null;
@@ -5129,28 +5144,29 @@ else {
         return opening;
       });
       ipcMain.handle('nod:preferences:get', (event) => {
-        if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isSetup(event) && !isEngine(event))
+          throw new Error(nativeText('desktop:native.actionUnavailable'));
         return publicPreferences();
       });
       ipcMain.handle('nod:startup-log:show', async (event) => {
-        if (!isSetup(event)) throw new Error('This action is unavailable.');
+        if (!isSetup(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         await writeDiagnostic(
           [status.error || status.runtime.message || status.message, status.details]
             .filter(Boolean)
             .join('\n'),
         );
-        if (!isSetup(event)) throw new Error('This action is unavailable.');
+        if (!isSetup(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         shell.showItemInFolder(join(profileRoot, 'logs', 'startup.log'));
       });
       ipcMain.handle('nod:preferences:theme', async (event, theme) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         if (quitting) throw new Error(nativeText('desktop:native.closing'));
         await applyPreferences(await settings.save({ theme }));
         return publicPreferences();
       });
       ipcMain.handle('nod:settings:save', saveRendererSettings);
       ipcMain.handle('nod:preferences:save', async (event, value) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         if (
           !value ||
           typeof value !== 'object' ||
@@ -5166,7 +5182,7 @@ else {
               ].includes(key),
           )
         )
-          throw new Error('These preferences are not supported.');
+          throw new Error(nativeText('desktop:native.preferencesUnsupported'));
         await saveRendererSettings(event, value);
         return publicPreferences();
       });
@@ -5193,7 +5209,8 @@ else {
         for (const window of engineWindows) deliverAppLink(window);
       });
       ipcMain.handle('nod:prepare', async (event, options) => {
-        if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isSetup(event) && !isEngine(event))
+          throw new Error(nativeText('desktop:native.actionUnavailable'));
         if (isEngine(event) && remoteConnection)
           throw new Error(nativeText('common:desktop.localSetupUnavailable'));
         if (options?.retry === true && !enginePreferencesReady) welcomeTransferError = undefined;
@@ -5251,25 +5268,25 @@ else {
         return resetComputer(BrowserWindow.fromWebContents(event.sender) ?? setupWindow);
       });
       ipcMain.handle('nod:chat-read:get', (event, ownerId, threadId) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         if (remoteConnection && ownerId !== remoteConnection.owner)
-          throw new Error('This chat does not belong to your server.');
+          throw new Error(nativeText('desktop:native.chatWrongServer'));
         return chatReadCursors.get(remoteConnection?.cursorOwner || ownerId, threadId);
       });
       ipcMain.handle('nod:chat-read:set', async (event, ownerId, threadId, cursor) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         if (quitting) throw new Error(nativeText('desktop:native.closing'));
         if (remoteConnection && ownerId !== remoteConnection.owner)
-          throw new Error('This chat does not belong to your server.');
+          throw new Error(nativeText('desktop:native.chatWrongServer'));
         await chatReadCursors.set(remoteConnection?.cursorOwner || ownerId, threadId, cursor);
         void unreadBadge?.refresh().catch(() => {});
       });
       ipcMain.handle('nod:external', (event, url) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         return openExternal(url);
       });
       ipcMain.handle('nod:data:remove', (event) => {
-        if (!isEngine(event)) throw new Error('This action is unavailable.');
+        if (!isEngine(event)) throw new Error(nativeText('desktop:native.actionUnavailable'));
         return removeAllData();
       });
       try {
