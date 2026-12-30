@@ -61,6 +61,7 @@ import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
 import { suggestedTaskStatus } from '../src/web/pages/chat/chat-messages.ts';
 import { moreIdeasLine } from '../src/shared/sender-apps.ts';
+import { proactiveIssueSchema } from '../src/shared/proactivity.ts';
 
 test(
   'one thread runs every turn in order on the same session and workspace',
@@ -13436,6 +13437,11 @@ test(
                 const result = await owned.inject({ url: path });
                 assert.equal(result.statusCode, 200);
                 assert.equal(result.json().draft, issue.draft);
+                assert.equal(
+                  proactiveIssueSchema.safeParse(result.json()).success,
+                  true,
+                  result.body,
+                );
                 assert.equal(result.json().url, `/prepared/${issue.id}`);
                 assert.deepEqual(result.json().sources, issue.sources);
                 assert.equal((await foreign.inject({ url: path })).statusCode, 404);

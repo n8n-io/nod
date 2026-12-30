@@ -26,6 +26,7 @@ import {
 } from '../src/server/vault.ts';
 import type { VaultCardEntry, VaultListEntry, VaultLoginEntry } from '../src/shared/contracts.ts';
 import { parsePasswordCsv } from '../src/shared/password-import.ts';
+import { vaultListSchema } from '../src/shared/vault-entries.ts';
 import { createPayments } from '../src/server/payments.ts';
 import type { CardEntry } from '../src/ports/computer.ts';
 import { componentProcess } from './runtime-fixtures.ts';
@@ -812,13 +813,23 @@ test(
       payload: Record<string, unknown>,
       instance: FastifyInstance = app,
     ) => instance.inject({ method: 'PATCH', url: `/api/vault/${id}`, headers, payload });
+    const listed = async () => {
+      const response = await app.inject({ url: '/api/vault', headers });
+      assert.equal(vaultListSchema.safeParse(response.json()).success, true, response.body);
+      return response.json<VaultListEntry[]>();
+    };
     try {
+      assert.deepEqual(await listed(), []);
       const first = await create();
       await create({
         ...input,
         label: 'Travel card',
         cardNumber: '378282246310005',
       });
+      assert.deepEqual(
+        (await listed()).map((entry) => entry.kind),
+        ['card', 'card'],
+      );
       await t.test('foreign records and transplanted ciphertext cannot reveal a card', async () => {
         const foreign = await create({ ...input, label: 'Foreign card' });
         await pool.query('UPDATE vault_cards SET owner_id=$2 WHERE id=$1', [
@@ -1886,6 +1897,51 @@ async function vaultPage(
     },
   };
 }
+
+test('a Vault list that does not match its schema shows the route and field but not the value, and a bad refresh keeps the last good list', async () => {
+  const login = {
+    kind: 'login',
+    id: 'synthetic-login',
+    label: 'Synthetic bank',
+    origin: 'https://bank.example.test',
+    usernameHint: 's***',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    username: 'synthetic-user@example.test',
+  };
+  const broken = { ...login, updatedAt: { at: 'private-synthetic-value' }, label: 'Hidden label' };
+  const responses = [[broken], [login], [broken]];
+  let reads = 0;
+  pageDataCache.clear();
+  const view = await vaultPage(
+    createElement(Vault),
+    async (path) => {
+      if (path !== '/api/vault') return Response.json([]);
+      reads++;
+      return Response.json(responses.shift());
+    },
+    'http://localhost:4310/vault',
+  );
+  const text = () => view.document.body.textContent ?? '';
+  const refresh = () => act(async () => pageDataCache.refresh('/api/vault', true));
+  try {
+    assert.match(text(), /GET \/api\/vault .*0\.updatedAt \(invalid_type, expected string\)/);
+    assert.doesNotMatch(text(), /private-synthetic-value|Hidden label|synthetic-user/);
+    await refresh();
+    assert.match(text(), /Synthetic bank/);
+    assert.doesNotMatch(text(), /0\.updatedAt/);
+    await refresh();
+    assert.match(text(), /Synthetic bank/);
+    assert.match(text(), /0\.updatedAt/);
+    assert.doesNotMatch(text(), /Hidden label/);
+    const snapshot = pageDataCache.getSnapshot('/api/vault', vaultListSchema);
+    assert.equal(pageDataCache.getSnapshot('/api/vault', vaultListSchema), snapshot);
+    assert.equal(snapshot.data?.[0]?.label, 'Synthetic bank');
+    assert.equal(reads, 3);
+  } finally {
+    await view.close();
+    pageDataCache.clear();
+  }
+});
 
 test('Vault does not open or prefill a login from arbitrary query data', async () => {
   for (const query of [
@@ -3753,10 +3809,13 @@ test(
       assert.notEqual(replaced.identity.userId, before.identity.userId);
       assert.ok((await readdir(directory)).some((name) => name.includes('.encrypted.damaged-')));
       assert.deepEqual((await channels()).rows, [{ enabled: false, ciphertext: null }]);
-      const list = async (app: typeof replaced) =>
-        ((await app.call('GET', '/api/vault')).json() as VaultListEntry[])
+      const list = async (app: typeof replaced) => {
+        const response = await app.call('GET', '/api/vault');
+        assert.equal(vaultListSchema.safeParse(response.json()).success, true, response.body);
+        return (response.json() as VaultListEntry[])
           .map((entry) => [entry.label, 'unreadable' in entry])
           .sort();
+      };
       assert.deepEqual(await list(replaced), [['ana', true]]);
       assert.equal((await replaced.save('new')).statusCode, 200);
 
