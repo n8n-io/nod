@@ -7104,7 +7104,7 @@ test(
         (t) =>
           playOrders(
             t,
-            "pnpm exec tsx --test --test-name-pattern='random orders of approval answers, stops' tests/approvals.test.ts",
+            "pnpm exec tsx --import ./scripts/css-imports.mjs --test --test-name-pattern='execute confirmed snapshots once' tests/approvals.test.ts",
             (random) => {
               const order: Step[] = ['confirm', 'start', random() < 0.5 ? 'finish' : 'fail'];
               for (const step of [

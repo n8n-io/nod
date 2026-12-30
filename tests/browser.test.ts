@@ -11190,7 +11190,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
     assert.equal(result.exitCode, 0, result.stdout + result.stderr);
   });
 
-  test('a bot message link opened before the bot history loads focuses the message once it arrives', async () => {
+  test('a bot message link opened before the bot history loads focuses the message once it arrives, even over a cached page', async () => {
     const result = await runProcess(process.execPath, componentProcess, {
       timeoutMs: 60_000,
       input: String.raw`
@@ -11259,6 +11259,19 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.ok(document.querySelector('[data-message-id="linked"]'));
         assert.doesNotMatch(document.body.textContent, /Could not find that message/);
         assert.deepEqual(focused, ['linked']);
+        focused.length = 0;
+        await open('/');
+        await act(async () => focusMessage('newer', bot.id));
+        await open(path);
+        assert.equal(reads.length, 2);
+        await act(async () => new Promise((done) => setTimeout(done, 50)));
+        assert.doesNotMatch(document.body.textContent, /Could not find that message/);
+        await act(async () => reads[1].resolve(Response.json({
+          messages: [message('linked', 0), message('latest', 1), message('newer', 2)], hasMore: false,
+        })));
+        await act(async () => new Promise((done) => setTimeout(done, 100)));
+        assert.doesNotMatch(document.body.textContent, /Could not find that message/);
+        assert.deepEqual(focused, ['newer']);
       } finally {
         await act(async () => root.unmount());
         window.close();
