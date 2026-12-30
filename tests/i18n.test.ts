@@ -294,6 +294,11 @@ test('literal source keys and stable navigation ids resolve in the catalogs', as
       }
     return false;
   };
+  const namespaceNames = Object.keys(translations.en);
+  const namespacedPattern = new RegExp(
+    `['"](${namespaceNames.join('|')}):([A-Za-z0-9_.-]+)['"]`,
+    'g',
+  );
   for (const file of files) {
     const source = await readFile(file, 'utf8');
     const keys = [
@@ -301,6 +306,13 @@ test('literal source keys and stable navigation ids resolve in the catalogs', as
       ...source.matchAll(/\bi18nKey=['"]([^'"]+)['"]/g),
     ].map((match) => match[1]);
     for (const key of keys) assert.ok(hasKey(key), `${file} references missing key ${key}`);
+    for (const match of source.matchAll(namespacedPattern)) {
+      const [, namespace, path] = match;
+      assert.ok(
+        messages('en', namespace).has(`${namespace}.${path}`),
+        `${file} references missing key ${namespace}:${path}`,
+      );
+    }
   }
   for (const item of sidebarItems)
     assert.ok(

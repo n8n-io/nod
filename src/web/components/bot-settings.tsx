@@ -232,7 +232,7 @@ function AvatarMenu({
       )}
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList
-          label="Avatar type"
+          label={t('settings:botPanel.avatarType')}
           className="avatar-tabs"
           size="sm"
           items={avatarTabs.map((tab) => ({ ...tab, label: t(tab.label) }))}

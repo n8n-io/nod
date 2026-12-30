@@ -90,7 +90,11 @@ export function ComputerUseSettings({ hidden, titleId }: { hidden: boolean; titl
     return (
       <div ref={container}>
         <SubpageHeading
-          title={view === 'websites' ? 'Websites' : t('settings:computerUse.keptOut')}
+          title={
+            view === 'websites'
+              ? t('settings:chromeBrowser.websites')
+              : t('settings:computerUse.keptOut')
+          }
           titleId={titleId}
           parent={t('settings:sections.computer')}
           parentPath={page}
@@ -109,14 +113,11 @@ export function ComputerUseSettings({ hidden, titleId }: { hidden: boolean; titl
       <h2 className="settings-page-title computer-use-title" id={titleId} tabIndex={-1}>
         {t('settings:sections.computer')}
       </h2>
-      <p className="computer-use-intro">
-        Nod uses your apps and Chrome only for work you start. It asks before sending, changing,
-        deleting or buying anything your instructions or rules don’t already cover.
-      </p>
+      <p className="computer-use-intro">{t('settings:computerUse.intro')}</p>
       {unavailable ? (
         <section className="account-region">
           <SettingRow
-            label="Available in the desktop app"
+            label={t('settings:computerUse.desktopApp')}
             description={t('settings:computerUse.desktopOnly')}
           >
             <ButtonLink
@@ -125,7 +126,7 @@ export function ComputerUseSettings({ hidden, titleId }: { hidden: boolean; titl
               target="_blank"
               rel="noreferrer"
             >
-              Get the desktop app
+              {t('settings:computerUse.getDesktopApp')}
             </ButtonLink>
           </SettingRow>
         </section>
@@ -166,10 +167,10 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
     <Button
       variant="secondary"
       disabled={busy}
-      aria-label={`Open settings for ${name}`}
+      aria-label={t('settings:computerUse.openSettingsFor', { name })}
       onClick={() => void save(() => post<Status>(`${path}/permission`, { which }))}
     >
-      Open settings
+      {t('settings:computerUse.openSettings')}
     </Button>
   );
   const screen = (
@@ -177,7 +178,7 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
       label={
         <>
           {t('settings:computerUse.screen')}{' '}
-          <span className="computer-use-optional">· Optional</span>
+          <span className="computer-use-optional">· {t('settings:computerUse.optional')}</span>
         </>
       }
       description={`${t('settings:computerUse.screenHint')}${t('settings:computerUse.macRestart')}`}
@@ -191,8 +192,8 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
   return (
     <section className="account-region" aria-labelledby={id}>
       <h3 id={id}>
-        {mac ? 'Mac apps' : 'Apps'}
-        <span className="computer-use-experimental">Experimental</span>
+        {mac ? t('settings:computerUse.macApps') : t('nav:apps')}
+        <span className="computer-use-experimental">{t('settings:computerUse.experimental')}</span>
       </h3>
       <SettingRow
         label={label}
@@ -221,14 +222,16 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
           {needsAccessibility && (
             <div className="computer-use-card">
               <SettingRow
-                label="Allow Nod in System Settings"
-                description="Turn on Nod for each permission, then come back here."
+                label={t('settings:computerUse.allowNodSystem')}
+                description={t('settings:computerUse.systemSettingsHint')}
               />
               <SettingRow
                 label={
                   <>
                     {t('settings:computerUse.accessibility')}{' '}
-                    <span className="computer-use-optional">· Required</span>
+                    <span className="computer-use-optional">
+                      · {t('settings:computerUse.required')}
+                    </span>
                   </>
                 }
                 description={t('settings:computerUse.accessibilityHint')}
@@ -244,8 +247,8 @@ function AppsSettings({ computer }: { computer: ReturnType<typeof useStatus> }) 
       {(data.enabled || data.keptOut.length > 0) && (
         <SubpageLink
           label={t('settings:computerUse.keptOut')}
-          description="Apps Nod never uses."
-          value={data.keptOut.length ? `${data.keptOut.length}` : 'None'}
+          description={t('settings:computerUse.keptOutDescription')}
+          value={data.keptOut.length ? `${data.keptOut.length}` : t('common:feedback.none')}
           path={viewPath('blocked-apps')}
         />
       )}
@@ -265,10 +268,14 @@ function BlockedApps({ computer }: { computer: ReturnType<typeof useStatus> }) {
       {loadError && <Notice>{loadError}</Notice>}
       {data && (
         <div className="computer-use-card">
-          {!data.keptOut.length && <SettingRow compact label="No blocked apps" />}
+          {!data.keptOut.length && (
+            <SettingRow compact label={t('settings:computerUse.noBlockedApps')} />
+          )}
           {apps.map(({ bundle, name: shownName }) => {
             const shared = apps.some((app) => app.bundle !== bundle && app.name === shownName);
-            const name = shared ? `${shownName} (${bundle})` : shownName;
+            const name = shared
+              ? t('settings:computerUse.blockedAppName', { name: shownName, bundle })
+              : shownName;
             return (
               <SettingRow key={bundle} compact label={name}>
                 <Button
