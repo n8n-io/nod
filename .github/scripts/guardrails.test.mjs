@@ -82,6 +82,16 @@ test('a new empty block is a rise, but not an empty function, a comment or a mov
     'found: {}',
     'switch (a) {\n  case 1: {}\n  default: {}\n}',
     'function j(): void {\n  {}\n}',
+    'function j() {\n  if (a) {}\n}',
+    'const g = () => {\n  try { run(); } catch {}\n  if (a) {}\n};',
+    'function parse(t: string): { ok: boolean } {\n  if (!t) {}\n  for (const x of y) {}\n}',
+    "function k(x): 'a' | 'b' {\n  if (x) {}\n}",
+    "declare module 'x' {\n  {}\n}",
+    "const S = z.enum(['a']);\nfunction f() {\n  if (x) {}\n}",
+    'const o = { class: 1 };\nobj.class = 1;\nfunction f() {\n  if (a) {}\n}',
+    'type P = { enum?: string };\nconst { interface: c } = o;\nfunction f() {\n  while (a) {}\n}',
+    'x = f(/\nif (a) {}\n);',
+    'switch (a) {\n  case b[c ? 1 : 2]: {}\n}',
   ];
   for (const block of blocks)
     assert.deepEqual(risen({ [file]: `${kept}${block}\n` }), [
@@ -93,6 +103,7 @@ test('a new empty block is a rise, but not an empty function, a comment or a mov
     'interface D {}\nconst e = {};\nconst { f } = {};\nif (a) return {};\n',
     "try {\n  run();\n} catch {\n  // fall back to the default\n}\nconst g = 'if (a) {}';\n",
     'const h = `while(true){} ${`for (;;) {}`}`;\nconst i = /if (a) {}/;\nobject.catch(() => {});\n',
+    'function r() {\n  return { headers: {} };\n}\nexport default { a: {} };\nconst s = y as { a: {} };\n',
     'const k = { l: {}, switch() {} };\nclass M {\n  with() {}\n}\ntype N = { o: string; p: {} };\n',
   ];
   for (const text of quiet) assert.deepEqual(risen({ [file]: kept + text }), [], text);

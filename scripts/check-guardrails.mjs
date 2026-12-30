@@ -347,6 +347,7 @@ const objectAfter = new Set([
   'keyof',
   'import',
   'export',
+  'default',
   'from',
 ]);
 const objectNext = new Set(['class', 'interface', 'enum']);
@@ -374,8 +375,14 @@ function startsStatement(last, inside) {
 function braceKind(last, pending) {
   if (pending) return 'object';
   if (last.type === 'word') return objectAfter.has(last.value) ? 'object' : 'statements';
-  if (last.value === '>' || last.value === ')' || last.value === ']') return 'statements';
+  if (last.type !== 'punct' || valueEnds.has(last.value) || last.value === '>') return 'statements';
   return 'object';
+}
+
+function declares(tokens, index) {
+  let next = index + 1;
+  while (tokens[next]?.type === 'comment') next++;
+  return tokens[next]?.type === 'word' || tokens[next]?.value === '{';
 }
 
 function emptyBlocks(text, path) {
@@ -392,7 +399,8 @@ function emptyBlocks(text, path) {
     const inside = braces.at(-1)?.kind;
     if (token.type === 'word') {
       token.start = before?.value !== '.' && startsStatement(last, inside);
-      if (objectNext.has(token.value) && before?.value !== '.') pending = true;
+      if (objectNext.has(token.value) && last?.value !== '.' && declares(tokens, index))
+        pending = true;
       if (token.value === 'case' && token.start) caseAt = opened.length;
     }
     if (token.value === ':') {
