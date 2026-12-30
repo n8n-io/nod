@@ -77,6 +77,11 @@ test('a new empty block is a rise, but not an empty function, a comment or a mov
     'switch (a) {}',
     'try {} finally {}',
     'try { run(); } catch {}',
+    '{}',
+    'run();\n{}',
+    'found: {}',
+    'switch (a) {\n  case 1: {}\n  default: {}\n}',
+    'function j(): void {\n  {}\n}',
   ];
   for (const block of blocks)
     assert.deepEqual(risen({ [file]: `${kept}${block}\n` }), [
@@ -88,6 +93,7 @@ test('a new empty block is a rise, but not an empty function, a comment or a mov
     'interface D {}\nconst e = {};\nconst { f } = {};\nif (a) return {};\n',
     "try {\n  run();\n} catch {\n  // fall back to the default\n}\nconst g = 'if (a) {}';\n",
     'const h = `while(true){} ${`for (;;) {}`}`;\nconst i = /if (a) {}/;\nobject.catch(() => {});\n',
+    'const k = { l: {}, switch() {} };\nclass M {\n  with() {}\n}\ntype N = { o: string; p: {} };\n',
   ];
   for (const text of quiet) assert.deepEqual(risen({ [file]: kept + text }), [], text);
   const page =
@@ -96,6 +102,17 @@ test('a new empty block is a rise, but not an empty function, a comment or a mov
   assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': `${page}if (a) {}\n` })), [
     'src/web/pages/b.tsx',
   ]);
+  const text = 'export const P = () => <p>if (a) {}</p>;\n';
+  assert.deepEqual(risen({ 'src/web/pages/b.tsx': text }), []);
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': text.replace(';', '; if (b) {}') })), [
+    'src/web/pages/b.tsx',
+  ]);
+  const astro = (frontmatter) => `---\n${frontmatter}---\n<p>if (a) {}</p>\n`;
+  assert.deepEqual(risen({ 'docs/src/pages/q.astro': astro('const r = 1;\n') }), []);
+  assert.deepEqual(
+    keysOf(risen({ 'docs/src/pages/q.astro': astro('try { run(); } catch {}\n') })),
+    ['docs/src/pages/q.astro'],
+  );
   const moved = tree(t, { 'src/server/c.ts': kept });
   const renames = renamesIn(['R100', file, 'src/server/c.ts', ''].join('\0'));
   assert.deepEqual(countRises(base, moved, renames), []);

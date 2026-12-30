@@ -190,6 +190,7 @@ function sticky(pattern, text, at) {
 
 function tokensOf(text, jsx) {
   const tokens = [];
+  const failed = new Set();
   let at = 0;
   let last;
   const push = (type, value = type) => {
@@ -219,10 +220,12 @@ function tokensOf(text, jsx) {
       if (text[at] === '\\') at++;
       else if (text[at] === '[') inClass = true;
       else if (text[at] === ']') inClass = false;
-      else if (text[at] === '/' && !inClass) break;
+      else if (text[at] === '/' && !inClass) {
+        at++;
+        at += sticky(wordPattern, text, at).length;
+        return;
+      }
     }
-    at++;
-    at += sticky(wordPattern, text, at).length;
   };
   const container = () => {
     at++;
@@ -285,6 +288,7 @@ function tokensOf(text, jsx) {
     return false;
   }
   function element() {
+    if (failed.has(at)) return false;
     const start = at;
     const kept = tokens.length;
     const before = last;
@@ -293,6 +297,7 @@ function tokensOf(text, jsx) {
     at += name.length;
     if (openTag(name)) return true;
     at = start;
+    failed.add(start);
     tokens.length = kept;
     last = before;
     return false;
@@ -333,7 +338,21 @@ function tokensOf(text, jsx) {
   return tokens;
 }
 
-function opensBlock(before, last) {
+const objectAfter = new Set([
+  ...[...regexAfter].filter((word) => word !== 'void'),
+  'extends',
+  'implements',
+  'as',
+  'satisfies',
+  'keyof',
+  'import',
+  'export',
+  'from',
+]);
+const objectNext = new Set(['class', 'interface', 'enum']);
+const statementEnds = new Set([';', '{', '}', ':']);
+
+function opensBlock(before, last, inside) {
   if (last?.type === 'word' && blockAfter.has(last.value)) return before?.value !== '.';
   if (last?.type === 'word' && last.value === 'catch') return before?.value === '}';
   if (last?.value !== ')') return false;
@@ -341,21 +360,57 @@ function opensBlock(before, last) {
   if (keyword?.type !== 'word') return false;
   if (keyword.value === 'catch') return owner?.value === '}';
   if (keyword.value === 'await') return owner?.value === 'for';
-  return blockAfterParens.has(keyword.value) && owner?.value !== '.';
+  return blockAfterParens.has(keyword.value) && owner?.value !== '.' && inside !== 'object';
+}
+
+function startsStatement(last, inside) {
+  if (!last) return true;
+  if (!statementEnds.has(last.value)) return false;
+  if (last.value === ':') return last.label;
+  if (last.value === '}') return last.closes === 'statements';
+  return inside !== 'object';
+}
+
+function braceKind(last, pending) {
+  if (pending) return 'object';
+  if (last.type === 'word') return objectAfter.has(last.value) ? 'object' : 'statements';
+  if (last.value === '>' || last.value === ')' || last.value === ']') return 'statements';
+  return 'object';
 }
 
 function emptyBlocks(text, path) {
   const tokens = tokensOf(text, !plainScript.test(path));
   const opened = [];
+  const braces = [];
   let before;
   let last;
+  let pending = false;
+  let caseAt;
   let count = 0;
   for (const [index, token] of tokens.entries()) {
     if (token.type === 'comment') continue;
-    if (token.value === '(') opened.push([before, last]);
-    if (token.value === ')') token.opener = opened.pop() ?? [];
-    if (token.value === '{' && tokens[index + 1]?.value === '}' && opensBlock(before, last))
-      count++;
+    const inside = braces.at(-1)?.kind;
+    if (token.type === 'word') {
+      token.start = before?.value !== '.' && startsStatement(last, inside);
+      if (objectNext.has(token.value) && before?.value !== '.') pending = true;
+      if (token.value === 'case' && token.start) caseAt = opened.length;
+    }
+    if (token.value === ':') {
+      token.label = (last?.type === 'word' && last.start) || caseAt === opened.length;
+      if (token.label) caseAt = undefined;
+    }
+    if (token.value === '(' || token.value === '[') opened.push([before, last]);
+    if (token.value === ')' || token.value === ']') token.opener = opened.pop() ?? [];
+    if (token.value === '{') {
+      const block = opensBlock(before, last, inside) || startsStatement(last, inside);
+      braces.push({ kind: block ? 'statements' : braceKind(last, pending), declares: pending });
+      pending = false;
+      if (block && tokens[index + 1]?.value === '}') count++;
+    }
+    if (token.value === '}') {
+      const brace = braces.pop();
+      token.closes = brace?.declares ? 'statements' : brace?.kind;
+    }
     [before, last] = [last, token];
   }
   return count;

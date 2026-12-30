@@ -2178,9 +2178,7 @@ export function createModelService(options: {
             const connected = await completeCallback(new URL(request.url, options.origin));
             provider = connected === 'openai' ? 'ChatGPT' : 'OpenRouter';
             succeeded = true;
-          } catch (error) {
-            logFailure('model_sign_in_callback_failed', error);
-          }
+          } catch {}
           const page = signInPage(succeeded, randomUUID(), provider);
           return reply
             .code(succeeded ? 200 : 400)
