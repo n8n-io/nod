@@ -18600,6 +18600,58 @@ test(
   },
 );
 
+test(
+  'canceling running and queued Claude plan requests together frees every place in the queue',
+  { skip: process.platform === 'win32' ? 'fake CLI uses a POSIX shebang' : false },
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'nod-claude-queue-'));
+    const command = join(directory, 'claude');
+    await writeFile(command, fakeClaudeCli);
+    await chmod(command, 0o755);
+    let holding = true;
+    let held = 0;
+    const upstream = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        if (holding) {
+          held += 1;
+          return;
+        }
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(claudeTextResponse);
+      });
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    const port = (upstream.address() as import('node:net').AddressInfo).port;
+    t.after(async () => {
+      upstream.closeAllConnections();
+      await new Promise((resolve) => upstream.close(resolve));
+      await rm(directory, { recursive: true, force: true });
+    });
+    const transport = createClaudeCodeFetch({ command, upstream: `http://127.0.0.1:${port}` });
+    const send = (signal: AbortSignal) =>
+      transport('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          model: 'claude-sonnet-5-5',
+          max_tokens: 64,
+          messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }],
+        }),
+        signal,
+      });
+    const stop = new AbortController();
+    const requests = Array.from({ length: 6 }, () => send(AbortSignal.any([stop.signal])));
+    const settled = Promise.allSettled(requests);
+    while (held < 3) await new Promise((resolve) => globalThis.setTimeout(resolve, 20));
+    holding = false;
+    stop.abort();
+    const response = await send(AbortSignal.timeout(20_000));
+    assert.equal(response.status, 200);
+    await response.text();
+    assert.ok((await settled).every((result) => result.status === 'rejected'));
+  },
+);
+
 test('Claude Code Windows shims resolve to the native binary or the node launcher', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'nod-claude-win-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

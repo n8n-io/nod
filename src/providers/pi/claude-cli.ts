@@ -1237,6 +1237,7 @@ export function createClaudeCodeFetch(
       if (directory) rmSync(directory, { recursive: true, force: true });
     };
     try {
+      if (signal.aborted) throw new Error('Request was aborted');
       const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
       const system = Array.isArray(body.system)
         ? (body.system as Block[]).map((block) => String(block.text ?? '')).join('\n\n')
