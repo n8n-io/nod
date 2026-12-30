@@ -156,6 +156,7 @@ export function BotChat({
             toolbarActions={tools}
             readUnavailable
             initialFocusMessageId={focusMessageId}
+            historyPending={!page}
             onReturnToMemory={onReturnToMemory}
             onFeedback={onFeedback}
             requestedMessage={requestedMessage}
