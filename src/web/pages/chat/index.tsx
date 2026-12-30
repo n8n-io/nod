@@ -4,6 +4,7 @@ import {
   memo,
   Suspense,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -97,7 +98,6 @@ const TaskChip = lazy(() =>
 );
 
 const firstMessages = 30;
-const nextMessages = 20;
 
 type ComposerReply = NonNullable<Message['replyTo']> & { answerQuestion?: true; from?: string };
 type UnreadVisit = {
@@ -1248,49 +1248,21 @@ export function Chat({
         ]
       : collapseScreenshotMessages(persistedDisplayMessages);
   }, [persistedDisplayMessages, unreadBoundary]);
-  const [shownMessages, setShownMessages] = useState(firstMessages);
-  const firstShown = useMemo(() => {
-    const first = Math.max(0, visiblePersistedMessages.length - shownMessages);
-    if (!first || focusTarget || (unreadPending && readCursor)) return 0;
-    const unread = visiblePersistedMessages.findIndex((message) => message.id === unreadBoundary);
-    return unread < 0 ? first : Math.min(first, unread);
-  }, [
-    visiblePersistedMessages,
-    shownMessages,
-    focusTarget,
-    unreadBoundary,
-    unreadPending,
-    readCursor,
-  ]);
   const hasShownMessages = visiblePersistedMessages.length > 0;
   const [filled, setFilled] = useState(false);
-  useEffect(() => {
-    if (!hasShownMessages) return;
-    if (!firstShown) {
-      setShownMessages(Infinity);
-      return;
-    }
-    if (!visible || unreadPending) return;
-    let timer = 0;
-    const frame = requestAnimationFrame(() => {
-      timer = window.setTimeout(() => {
-        if (!visibleRef.current) return;
-        flushSync(() => {
-          anchorHistory();
-          setShownMessages(visiblePersistedMessages.length - firstShown + nextMessages);
-        });
-      });
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
-  }, [firstShown, shownMessages, hasShownMessages, visible, unreadPending]);
-  useEffect(() => {
-    if (shownMessages < Infinity) return;
-    const timer = window.setTimeout(() => setFilled(true), 100);
-    return () => window.clearTimeout(timer);
-  }, [shownMessages]);
+  const wasFilled = useRef(false);
+  const showAll = useDeferredValue(
+    filled || (hasShownMessages && visible && !unreadPending),
+    false,
+  );
+  const [announcing, setAnnouncing] = useState(false);
+  const firstShown = useMemo(() => {
+    const first = Math.max(0, visiblePersistedMessages.length - firstMessages);
+    if (showAll || focusTarget || (unreadPending && readCursor)) return 0;
+    const unread = visiblePersistedMessages.findIndex((message) => message.id === unreadBoundary);
+    return unread < 0 ? first : Math.min(first, unread);
+  }, [visiblePersistedMessages, showAll, focusTarget, unreadBoundary, unreadPending, readCursor]);
+  if (hasShownMessages && !firstShown && !filled) setFilled(true);
   const visibleMessages = useMemo(
     () =>
       streamingMessages.length
@@ -1383,6 +1355,12 @@ export function Chat({
     const anchor = historyAnchor.current;
     const element = scroll.current;
     historyAnchor.current = null;
+    if (filled && !wasFilled.current && !anchor && element) {
+      if (scrollSize.current.content && !stickToBottom.current)
+        element.scrollTop += element.scrollHeight - scrollSize.current.content;
+      updateAway();
+    }
+    wasFilled.current = filled;
     if (!anchor || !element || anchor.version !== historyVersion.current) return;
     if (anchor.following || returning.current) element.scrollTop = element.scrollHeight;
     else
@@ -1392,7 +1370,7 @@ export function Chat({
       });
     scrollSize.current = { content: element.scrollHeight, viewport: element.clientHeight };
     updateAway();
-  }, [historyPage, shownMessages]);
+  }, [historyPage, filled]);
   const wasForeground = useRef(foreground);
   const readHeld = useRef<UnreadVisit | null>(null);
   const lineAnchor = useRef<ReturnType<typeof scrollPosition> | null>(null);
@@ -2193,7 +2171,7 @@ export function Chat({
       composer.current?.focus();
     });
   }, [requestedMessage, state.configuration.llmReady, welcoming]);
-  function anchorHistory() {
+  function anchorHistoryPage(update: SetStateAction<typeof historyPage>) {
     const element = scroll.current;
     historyAnchor.current = element
       ? {
@@ -2203,9 +2181,6 @@ export function Chat({
           following: stickToBottom.current,
         }
       : null;
-  }
-  function anchorHistoryPage(update: SetStateAction<typeof historyPage>) {
-    anchorHistory();
     setHistoryPage(update);
   }
   function cancelHistory() {
@@ -2609,6 +2584,7 @@ export function Chat({
       onReadLatest?.(threadId);
   }
   function updateAway() {
+    if (wasFilled.current) setAnnouncing(true);
     const element = scroll.current;
     if (!element || !visible || !element.clientHeight) return;
     if (unreadPending && unreadPositioned.current !== unreadVisit) return;
@@ -3243,7 +3219,7 @@ export function Chat({
               role="log"
               aria-label="Conversation"
               aria-live={
-                filled || visiblePersistedMessages.length <= firstMessages ? 'polite' : 'off'
+                announcing || visiblePersistedMessages.length <= firstMessages ? 'polite' : 'off'
               }
               aria-relevant="additions"
             >
