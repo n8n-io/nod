@@ -595,6 +595,7 @@ export function Chat({
   connected = true,
   refresh,
   initialFocusMessageId,
+  historyPending = false,
   toolbarActions,
   visible = true,
   covered = false,
@@ -621,6 +622,7 @@ export function Chat({
   connected?: boolean;
   refresh(): Promise<void>;
   initialFocusMessageId?: string;
+  historyPending?: boolean;
   toolbarActions?: HTMLElement | null;
   visible?: boolean;
   covered?: boolean;
@@ -1639,7 +1641,7 @@ export function Chat({
     return () => window.removeEventListener('nod:focus-message', focusMessage);
   }, []);
   useEffect(() => {
-    if (!visible || !focusTarget || loadingHistory) return;
+    if (!visible || !focusTarget || loadingHistory || historyPending) return;
     if (hiddenIds.has(focusTarget.id)) {
       setFocusTarget(null);
       setCanReturn(false);
@@ -1687,7 +1689,7 @@ export function Chat({
     }
     setFocusTarget(null);
     setError('Could not find that message in this chat.');
-  }, [focusTarget, loadingHistory, historyPage, hasEarlier, historyError, visible]);
+  }, [focusTarget, loadingHistory, historyPending, historyPage, hasEarlier, historyError, visible]);
   async function recover(selection?: ModelSelection) {
     setRecovering(true);
     try {
@@ -3359,7 +3361,6 @@ export function Chat({
               )}
             </div>
           )}
-          <div className="chat-bottom-fade" aria-hidden="true" />
           {replyNotice && (
             <Notice kind="info" onDismiss={() => setReplyNotice('')}>
               {replyNotice}

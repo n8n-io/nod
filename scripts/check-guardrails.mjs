@@ -15,6 +15,9 @@ const alwaysRead = [lintConfig, packageFile, ...checkFiles];
 const anyLintConfig = /(?:^|\/)(?:\.oxlintrc\.jsonc?|oxlint\.config\.[cm]?[jt]s)$/;
 const disableComment =
   /(?:\/\/+|\/\*+|^[ \t]*\*?)[ \t]*(?<directive>(?:oxlint|eslint)-disable[a-z-]*|@ts-(?:ignore|expect-error|nocheck))(?<rest>[^\n]*)/gm;
+const namedImport = /import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{[^}]*\}\s*from\s*['"][^'"]+['"]/g;
+const uiFolders = ['src/web/', 'desktop/ui/'];
+const effectHomes = ['src/web/hooks/', 'src/web/ui/'];
 const lintCategories = [
   'correctness',
   'suspicious',
@@ -93,6 +96,31 @@ function disabledChecks(text) {
   return found;
 }
 
+const within = (path, folders) => folders.some((folder) => path.startsWith(folder));
+const uiCode = (path) => within(path, uiFolders) && codeFile.test(path);
+const effectHome = (path) => within(path, effectHomes);
+
+function usesOf(names) {
+  const name = String.raw`(?<![\w$])(?<!typeof\s+(?:[\w$]+\.)*)(?:${names})(?![\w$])`;
+  const mention = new RegExp(name, 'g');
+  const call = new RegExp(String.raw`${name}\s*\(`, 'g');
+  const rename = new RegExp(String.raw`${name}\s+as\s`, 'g');
+  return (text) => {
+    let renamed = 0;
+    const code = text.replaceAll(namedImport, (clause) => {
+      renamed += clause.match(rename)?.length ?? 0;
+      return '';
+    });
+    const calls = code.match(call)?.length ?? 0;
+    renamed += (code.match(mention)?.length ?? 0) - calls;
+    return { calls, renamed };
+  };
+}
+
+const effects = usesOf('use(?:Layout|Insertion)?Effect');
+const timers = usesOf('set(?:Timeout|Interval)');
+const deferrals = usesOf('requestAnimationFrame|requestIdleCallback|queueMicrotask');
+
 const hashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8);
 
 function checkParts(text, path) {
@@ -110,6 +138,26 @@ export const rules = {
     fix: 'Remove the comment that switches the check off and fix what the lint rule or the type checker reports.',
     appliesTo: (path) => codeFile.test(path),
     count: disabledChecks,
+  },
+  effect: {
+    fix: 'Do not add useEffect, useLayoutEffect or useInsertionEffect to a page or component, and do not call one under another name. Work the value out while rendering, or do the work in the event handler that causes it. Read server data with usePageData. For anything else, use a hook from src/web/hooks.',
+    appliesTo: (path) => uiCode(path) && !effectHome(path),
+    count: effects,
+  },
+  'effect-shared': {
+    fix: 'Use an existing hook when one covers the case. A new effect in src/web/hooks or src/web/ui is for a shared hook or control, and a person reads it before it merges.',
+    appliesTo: (path) => uiCode(path) && effectHome(path),
+    count: effects,
+  },
+  timer: {
+    fix: 'Do not add setTimeout or setInterval to web code, and do not call one under another name. A timer with no delay hides an ordering problem: run the work in the event handler, or after the promise that finishes first. Listen with subscribeAppEvents from src/web/lib/app-events.ts instead of polling, wait for typing with useDeferredValue, and time a visual change with CSS. A timer that has to exist goes in a hook in src/web/hooks, and a person reads it before it merges.',
+    appliesTo: uiCode,
+    count: timers,
+  },
+  defer: {
+    fix: 'Do not add requestAnimationFrame, requestIdleCallback or queueMicrotask to web code, and do not call one under another name. Each can hide the same workaround as a zero-delay timer. Focus with autoFocus or a ref callback, measure with a ResizeObserver, and animate with CSS.',
+    appliesTo: uiCode,
+    count: deferrals,
   },
   check: {
     fix: 'Leave the checker, its workflow and the lint script in package.json as they are.',
