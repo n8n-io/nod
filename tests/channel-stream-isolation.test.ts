@@ -20,7 +20,7 @@ import { accessCookie, accessKey } from '../src/server/access.ts';
 test(
   'web SSE excludes external-channel and background deltas, and a deleted bot leaves nothing in the chat after /clear',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
-  async (t) => {
+  async () => {
     const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
     const schema = `test_channel_stream_${suffix}`;
     const bossSchema = `test_channel_stream_boss_${suffix}`;

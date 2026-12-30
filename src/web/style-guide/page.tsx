@@ -34,7 +34,6 @@ import '../components/task-stack.css';
 import '../components/work-dialog.css';
 import '../pages/tasks.css';
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { Button } from '../ui/button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { BrandMark } from '../components/brand';
 import { groups, pages } from './pages';

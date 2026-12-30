@@ -1651,7 +1651,6 @@ export function Memory({
   const { data: view, error: loadError, loading, update } = usePageData<MemoryView>('/api/memory');
   const format = useDateFormat();
   const [panel, panelRef] = useState<HTMLDivElement | null>(null);
-  const [restoredView] = useState(initialView);
   const [browsing, setBrowsing] = useState(Boolean(initialView));
   const [later, setLater] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);

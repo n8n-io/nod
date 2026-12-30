@@ -1,5 +1,5 @@
 import { trackResize } from '../lib/track-resize';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, errorMessage } from '../lib/api';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
@@ -381,7 +381,6 @@ function storedWidth() {
 }
 
 export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose(): void }) {
-  const id = useId();
   const [recent, setRecent] = useState<TraceTurn[]>([]);
   useEffect(() => {
     const controller = new AbortController();

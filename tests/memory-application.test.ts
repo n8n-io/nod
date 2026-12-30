@@ -1371,7 +1371,7 @@ test('repair archives expired, stale and duplicate entries, keeps distinct numbe
   assert.equal(repair(tree, now), 0);
 });
 
-test('style learning sends only the owner’s own sent text and keeps one replaceable entry', async (t) => {
+test('style learning sends only the owner’s own sent text and keeps one replaceable entry', async () => {
   const requests: Parameters<MemoryCurator['curate']>[0][] = [];
   let reply: unknown = {
     style: 'Short, warm and informal; greets with Hi and signs off with Thanks.',
