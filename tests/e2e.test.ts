@@ -706,9 +706,11 @@ test(
         await nod.until(
           async () =>
             (
-              await nod.query("SELECT 1 FROM approvals WHERE args->>'id'=$1 AND status='pending'", [
-                id,
-              ])
+              await nod.query(
+                `SELECT 1 FROM approvals a JOIN turns u ON u.id=a.turn_id
+                 WHERE a.args->>'id'=$1 AND a.status='pending' AND u.status='waiting'`,
+                [id],
+              )
             ).length === 1,
         );
         const [card] = await nod.query<{ id: string; confirmation_message_id: string }>(
@@ -719,9 +721,10 @@ test(
           "SELECT id FROM messages WHERE text=$1 AND role='assistant'",
           [`Starting pause-all ${seed}.`],
         );
+        let open = true;
         const answer = async (approved: boolean) => {
           const { threadId } = await nod.state();
-          await nod
+          const accepted = await nod
             .api('POST', '/api/messages', {
               text: approved ? 'Yes' : 'No',
               threadId,
@@ -729,12 +732,25 @@ test(
               replyToMessageId: card!.confirmation_message_id,
               approvalAnswer: { approvalId: card!.id, approved },
             })
-            .catch((error: Error) => assert.match(error.message, /failed with (400|404|409)/));
+            .then(
+              () => true,
+              (error: Error) => {
+                assert.match(error.message, /failed with 409/);
+                return false;
+              },
+            );
+          assert.equal(
+            accepted,
+            open,
+            `${approved ? 'Yes' : 'No'} was ${accepted ? 'accepted' : 'refused'} on a card that was ${open ? 'open' : 'answered, expired or stopped'}`,
+          );
+          open = false;
         };
         for (const [index, step] of order.entries()) {
           if (step === 'confirm' || step === 'decline') await answer(step === 'confirm');
           if (step === 'expire') await nod.send(`not now ${seed}.${index}`, { replyTo: start!.id });
           if (step === 'stop') await nod.stopAll();
+          if (step === 'expire' || step === 'stop') open = false;
           if (step === 'crash') await nod.crash();
           if (step === 'crash' || step === 'restart') await nod.restart();
           assert.deepEqual(await nod.violations({ running: true }), [], `after ${step}`);
