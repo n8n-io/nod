@@ -25,6 +25,7 @@ function readHistory(root) {
     '--diff-merges=first-parent',
     '--reverse',
     '--name-only',
+    '--no-renames',
     '-z',
     '--format=%x01%H%x00%ct%x00%s%x00%b%x00',
   ])
@@ -81,7 +82,7 @@ function readReleases(root, history) {
       time: history[index].time,
       index,
       changes: 0,
-      followUps: new Map(),
+      followUps: [],
     }));
 }
 
@@ -104,7 +105,7 @@ export function releaseFixes(root = repository) {
   const until = history.at(-1).time;
   const shipped = new Map();
   const pulls = new Map();
-  let pending = new Map();
+  let pending = [];
   let next = 0;
   history.forEach((commit, index) => {
     if (commit.kind) {
@@ -120,35 +121,33 @@ export function releaseFixes(root = repository) {
         if (number !== commit.pull) link(pulls.get(number), 'named');
       for (const file of commit.files) link(shipped.get(file), 'sameFiles');
       for (const [release, entry] of found)
-        if (!release.followUps.has(key(commit)))
-          release.followUps.set(key(commit), {
-            commit: commit.hash,
-            pull: commit.pull,
-            title: commit.title,
-            kind: commit.kind,
-            date: date(commit.time),
-            named: [...entry.named],
-            sameFiles: [...entry.sameFiles],
-          });
+        release.followUps.push({
+          commit: commit.hash,
+          pull: commit.pull,
+          title: commit.title,
+          kind: commit.kind,
+          date: date(commit.time),
+          named: [...entry.named],
+          sameFiles: [...entry.sameFiles],
+        });
     }
-    if (!/^chore\(release\)/.test(commit.title)) pending.set(key(commit), commit);
+    if (!/^chore\(release\)/.test(commit.title)) pending.push(commit);
     while (releases[next]?.index === index) {
       const release = releases[next++];
-      release.changes = pending.size;
-      for (const change of pending.values()) {
+      release.changes = pending.length;
+      for (const change of pending) {
         change.release = release;
         if (change.pull) pulls.set(change.pull, change);
         for (const file of change.files) shipped.set(file, change);
       }
-      pending = new Map();
+      pending = [];
     }
   });
   const closed = [];
   return {
     days,
     until: date(until),
-    releases: releases.map(({ version, commit, time, changes, followUps }) => {
-      const entries = [...followUps.values()];
+    releases: releases.map(({ version, commit, time, changes, followUps: entries }) => {
       const reverts = entries.filter((entry) => entry.kind === 'revert').length;
       const open = time + week > until;
       const usual = closed.length >= sample ? median(closed.slice(-sample)) : null;

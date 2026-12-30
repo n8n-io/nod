@@ -317,6 +317,33 @@ test('fixes count for the release that last shipped their files or names their p
   assert.deepEqual(row('0.3.0'), [2, 1, 0, 0, false, true]);
 });
 
+test('a release is marked when its count is more than 1.5 times the median of the 10 earlier closed releases', (t) => {
+  const { root, day, change, tag } = releaseHistory(t);
+  const counts = [0, 1, 1, 1, 1, 1, 3, 4, 5, 6, 10, 3, 5, 8, 1];
+  counts.forEach((count, index) => {
+    const version = `0.${index + 1}.0`;
+    change(`feat: add r${index}`, [`r${index}.mjs`], index < 14 ? 8 * day : day);
+    tag(version);
+    for (let step = 0; step < count; step++)
+      change(`fix: repair r${index} step ${step}`, [`r${index}.mjs`]);
+  });
+  const { releases } = releaseFixes(root);
+  assert.deepEqual(
+    releases.map((release) => release.followUps),
+    counts,
+  );
+  assert.deepEqual(
+    releases.slice(10).map((release) => [release.usual, release.flagged, release.open]),
+    [
+      [1, true, false],
+      [2, false, false],
+      [3, true, false],
+      [3.5, false, true],
+      [3.5, false, true],
+    ],
+  );
+});
+
 test('missing tags or history stop the release count with what is missing', (t) => {
   const { root, git, change, merge, tag } = releaseHistory(t);
   change('feat: add a (#1)', ['a.mjs']);

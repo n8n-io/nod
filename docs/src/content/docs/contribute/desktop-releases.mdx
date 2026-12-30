@@ -270,10 +270,11 @@ Nod fixes forward, so a count of reverts says little about a release. Instead, `
 
 The **Release fixes** workflow runs it every Monday and writes the newest 15 releases to its job summary. Open the latest run in the repository's Actions tab to see the table. You can also start the workflow by hand.
 
-To run it yourself, check out `main` with its full history and tags:
+The script reads the commits behind the checked-out branch. To run it yourself, switch to `main` and update it with its full history and tags:
 
 ```sh title="Terminal"
-git fetch --tags --unshallow
+git switch main
+git pull --tags --unshallow
 node scripts/release-fixes.mjs --last=15
 ```
 
