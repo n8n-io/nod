@@ -647,9 +647,11 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .object({ q: z.string().trim().min(1).max(200), botId: z.uuid().optional() })
       .parse(request.query);
     const thread = await activeThread(pool);
+    const searched = `m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND ${chatScopeSql('$4', '$2')}`;
     const { rows } = await pool.query(
       `WITH found AS MATERIALIZED (
-         SELECT id FROM messages WHERE to_tsvector('english',text) @@ websearch_to_tsquery('english',$3)),
+         SELECT m.id FROM messages m WHERE ${searched} AND to_tsvector('english',m.text) @@ websearch_to_tsquery('english',$3)
+         ORDER BY m.created_at DESC,m.id DESC LIMIT 50),
        hits AS MATERIALIZED (
          SELECT m.id FROM messages m
          LEFT JOIN LATERAL (
@@ -657,7 +659,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
              || jsonb_path_query_array(m.presentation,'strict $.** ? (@.type() == "array")[*] ? (@.type() == "string" || @.type() == "number")') AS content
            WHERE m.role='assistant' AND m.presentation->>'version'='1'
          ) visual ON true
-         WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND ${chatScopeSql('$4', '$2')} AND (
+         WHERE ${searched} AND (
            m.id IN (SELECT id FROM found) OR strpos(lower(m.text),lower($3))>0
            OR jsonb_to_tsvector('english',visual.content,'["string","numeric"]') @@ websearch_to_tsquery('english',$3)
            OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(visual.content) value WHERE strpos(lower(value),lower($3))>0)
