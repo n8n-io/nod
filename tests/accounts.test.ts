@@ -5235,6 +5235,55 @@ describe('model connections', { skip: !process.env.TEST_DATABASE_URL }, () => {
     assert.equal(managed.view().selection, null);
   });
 
+  test('a voice server stays encrypted and owned, keeps one address and never becomes a chat model', async (t) => {
+    const f = await fixture(t);
+    const { createPiModelBackend } = await import('../src/providers/pi/models.ts');
+    const secret = 'fixture-voice-server-secret';
+    const requests: string[] = [];
+    let working = true;
+    const backend = createPiModelBackend({
+      fetch: async (input, init) => {
+        const url = String(input);
+        requests.push(url);
+        assert.equal(new Headers(init?.headers).get('authorization'), `Bearer ${secret}`);
+        if (url.endsWith('/audio/voices')) return Response.json({ voices: ['fixture_voice'] });
+        return working
+          ? new Response(Buffer.from('synthetic mp3'), {
+              headers: { 'Content-Type': 'audio/mpeg' },
+            })
+          : Response.json({ error: { message: `No voice for ${secret}` } }, { status: 500 });
+      },
+    });
+    const owner = await f.create('fixture-voice-owner', backend);
+    const first = await owner.addVoiceServer('http://first.fixture.invalid:8880', secret);
+    assert.deepEqual(requests, [
+      'http://first.fixture.invalid:8880/v1/audio/voices',
+      'http://first.fixture.invalid:8880/v1/audio/speech',
+    ]);
+    assert.equal(owner.hasApiKey('voice-server'), true);
+    assert.equal(owner.configured, false);
+    assert.equal(owner.view().selection, null);
+    assert.deepEqual(owner.view().connections[0].models, []);
+    assert.deepEqual(owner.analyticsConnections(), []);
+    assert.doesNotMatch(JSON.stringify(owner.view()), /fixture-voice-server-secret/);
+    assert.doesNotMatch(
+      JSON.stringify((await f.database.query('SELECT * FROM model_connections')).rows),
+      /fixture-voice-server-secret/,
+    );
+    const other = await f.create('fixture-other-voice-owner', backend);
+    assert.equal(await other.voiceServer(), undefined);
+    working = false;
+    await assert.rejects(
+      owner.addVoiceServer('http://second.fixture.invalid/v1', secret),
+      (error: Error) => !error.message.includes(secret),
+    );
+    assert.equal((await owner.voiceServer())?.url, 'http://first.fixture.invalid:8880/v1');
+    working = true;
+    assert.equal(await owner.addVoiceServer('http://second.fixture.invalid/v1', secret), first);
+    assert.equal(owner.view().connections.length, 1);
+    assert.equal((await owner.voiceServer())?.url, 'http://second.fixture.invalid/v1');
+  });
+
   test('every environment model connection resolves only its managed credential and loses access after removal', async (t) => {
     const f = await fixture(t);
     const { modelEnvironment } = await import('../src/server/composition.ts');
@@ -10737,7 +10786,9 @@ test('startup reports never open log paths and use only current desktop events',
 test('environment secret collection covers every model key and token segment before redaction', async () => {
   const { modelProviderInfo } = await import('../src/shared/models.ts');
   const modelEnvironment = Object.fromEntries(
-    Object.values(modelProviderInfo).map(({ env }, index) => [env, `synthetic-model-key-${index}`]),
+    Object.values(modelProviderInfo).flatMap(({ env }, index) =>
+      env ? [[env, `synthetic-model-key-${index}`]] : [],
+    ),
   );
   const legacyEnvironment = Object.fromEntries(
     [

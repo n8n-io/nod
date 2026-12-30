@@ -13,6 +13,7 @@ export interface SpeechRouterInput {
     ): Promise<string>;
   };
   elevenLabsSpeech: SpeechProvider;
+  voiceServerSpeech: SpeechProvider;
   localSpeech: SpeechProvider & LocalSpeechControls;
   selectedVoice(): Promise<string | null>;
 }
@@ -22,6 +23,7 @@ export function createSpeechRouter({
   openRouterSpeech,
   openRouterTranscription,
   elevenLabsSpeech,
+  voiceServerSpeech,
   localSpeech,
   selectedVoice,
 }: SpeechRouterInput): SpeechProvider {
@@ -34,13 +36,16 @@ export function createSpeechRouter({
           ? openAISpeech.defaultVoice
           : elevenLabsSpeech.configured
             ? elevenLabsSpeech.defaultVoice
-            : localSpeech.defaultVoice;
+            : voiceServerSpeech.configured
+              ? voiceServerSpeech.defaultVoice
+              : localSpeech.defaultVoice;
     },
     get configured() {
       return (
         openRouterSpeech.configured ||
         openAISpeech.configured ||
         elevenLabsSpeech.configured ||
+        voiceServerSpeech.configured ||
         localSpeech.configured
       );
     },
@@ -57,26 +62,37 @@ export function createSpeechRouter({
         ...(elevenLabsSpeech.configured ? (elevenLabsSpeech.voices ?? []) : []),
         ...(openRouterSpeech.configured ? (openRouterSpeech.voices ?? []) : []),
         ...(openAISpeech.configured ? (openAISpeech.voices ?? []) : []),
+        ...(voiceServerSpeech.configured ? (voiceServerSpeech.voices ?? []) : []),
         ...(localSpeech.configured ? (localSpeech.voices ?? []) : []),
       ];
     },
-    refreshVoices: (signal, force) => elevenLabsSpeech.refreshVoices!(signal, force),
+    refreshVoices: async (signal, force) => {
+      const results = await Promise.allSettled(
+        [elevenLabsSpeech, voiceServerSpeech].map((speech) => speech.refreshVoices!(signal, force)),
+      );
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
+    },
     synthesize: (text, signal, report, options) => {
       const selected = options?.voice?.startsWith('local:')
         ? localSpeech
         : options?.voice?.startsWith('elevenlabs-direct:')
           ? elevenLabsSpeech
-          : options?.voice?.startsWith('openai:')
-            ? openAISpeech
-            : options?.voice
-              ? openRouterSpeech
-              : openRouterSpeech.configured
+          : options?.voice?.startsWith('voice-server:')
+            ? voiceServerSpeech
+            : options?.voice?.startsWith('openai:')
+              ? openAISpeech
+              : options?.voice
                 ? openRouterSpeech
-                : openAISpeech.configured
-                  ? openAISpeech
-                  : elevenLabsSpeech.configured
-                    ? elevenLabsSpeech
-                    : localSpeech;
+                : openRouterSpeech.configured
+                  ? openRouterSpeech
+                  : openAISpeech.configured
+                    ? openAISpeech
+                    : elevenLabsSpeech.configured
+                      ? elevenLabsSpeech
+                      : voiceServerSpeech.configured
+                        ? voiceServerSpeech
+                        : localSpeech;
       return selected.synthesize(text, signal, report, options);
     },
     transcribe: async (audio, signal, report) => {

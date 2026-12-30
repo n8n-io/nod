@@ -2,9 +2,9 @@ export interface SpeechVoice {
   id: string;
   name: string;
   description: string;
-  engine: 'ElevenLabs' | 'Kokoro' | 'OpenAI' | 'Local';
+  engine: 'ElevenLabs' | 'Kokoro' | 'OpenAI' | 'Local' | 'Server';
   language?: string;
-  source?: 'elevenlabs' | 'openrouter' | 'openai' | 'local';
+  source?: 'elevenlabs' | 'openrouter' | 'openai' | 'voice-server' | 'local';
 }
 
 const localVoices = [
@@ -110,9 +110,14 @@ export const speechVoices = builtInSpeechVoices.map(
     }) satisfies SpeechVoice,
 );
 
+export function isServerVoiceName(name: string) {
+  return /^[^\p{C}\p{Z}](?:[^\p{C}]{0,98}[^\p{C}\p{Z}])?$/u.test(name);
+}
+
 export function isSpeechVoiceId(id: string) {
   return (
     speechVoices.some((voice) => voice.id === id) ||
-    /^elevenlabs-direct:[A-Za-z0-9_-]{1,64}$/.test(id)
+    /^elevenlabs-direct:[A-Za-z0-9_-]{1,64}$/.test(id) ||
+    (id.startsWith('voice-server:') && isServerVoiceName(id.slice('voice-server:'.length)))
   );
 }

@@ -61,6 +61,7 @@ import type { SettingActor } from './analytics-settings.ts';
 import { modelSignInReasons } from './analytics-events.ts';
 import { logFailure } from './failure-log.ts';
 import { modelFailureReason } from '../shared/model-quota.ts';
+import { isServerVoiceName } from '../shared/speech.ts';
 import { createTextRedactor, redactSecretText } from './redaction.ts';
 import { afterCommit } from './transaction.ts';
 
@@ -260,6 +261,9 @@ export function modelKeyCredential(
   return { type: 'azure', url, key, model: settings.model, deployment };
 }
 
+const speechOnly = (provider: ModelProvider): provider is 'elevenlabs' | 'voice-server' =>
+  modelProviderInfo[provider].speechOnly === true;
+
 function sameAccount(
   row: ModelRecord,
   provider: ModelProvider,
@@ -267,6 +271,7 @@ function sameAccount(
   value: ModelCredential,
 ) {
   if (row.managed || row.provider !== provider || row.method !== method) return false;
+  if (provider === 'voice-server') return true;
   const saved = row.credential;
   if (value.type === 'oauth') return saved?.type === 'oauth' && saved.accountId === value.accountId;
   if (value.type === 'claude_cli')
@@ -414,7 +419,7 @@ export function createModelService(options: {
     capture = analytics,
     failure?: { reason: unknown; phase: string },
   ) {
-    if (provider === 'elevenlabs') return;
+    if (speechOnly(provider)) return;
     capture?.({
       event: 'model_connection_changed',
       properties: {
@@ -1843,6 +1848,25 @@ export function createModelService(options: {
         return save(provider, 'api_key', value, definitions);
       });
     },
+    async addVoiceServer(address: string, key?: string, model?: string, voices?: string[]) {
+      let url = endpointAddress(address);
+      if (!url)
+        throw new ConnectionError('Enter a server address such as http://localhost:8880/v1.');
+      if (new URL(url).pathname === '/') url += '/v1';
+      const value: ModelCredential = {
+        type: 'endpoint',
+        url,
+        ...(key ? { key } : {}),
+        ...(model ? { model } : {}),
+        ...(voices?.length ? { voices } : {}),
+      };
+      remember(value);
+      return tracked('voice-server', 'api_key', async () => {
+        await checkStorage();
+        await catalog('voice-server', 'api_key', value);
+        return save('voice-server', 'api_key', value, []);
+      });
+    },
     async select(input: ModelSelection, actor: SettingActor = 'owner', client?: PoolClient) {
       const value = modelSelectionInput.parse(input);
       checked = undefined;
@@ -1916,7 +1940,7 @@ export function createModelService(options: {
     analyticsConnections() {
       return rows.flatMap((row) => {
         const provider = row.provider;
-        if (provider === 'elevenlabs') return [];
+        if (speechOnly(provider)) return [];
         const selected = row.id === selection?.connectionId;
         return [
           {
@@ -1967,6 +1991,11 @@ export function createModelService(options: {
       const row = apiKeyConnection(provider);
       const value = row && (await read(row.id));
       return value?.type === 'api_key' ? value : undefined;
+    },
+    async voiceServer() {
+      const row = apiKeyConnection('voice-server');
+      const value = row && (await read(row.id));
+      return value?.type === 'endpoint' ? value : undefined;
     },
     async apiKey(provider: ModelProvider) {
       return (await service.apiCredential(provider))?.key;
@@ -2087,6 +2116,27 @@ export function createModelService(options: {
             .strict()
             .parse(request.body);
           await service.addEndpoint(input.url, input.key || undefined, input.provider);
+          return service.view();
+        });
+        routes.post('/api/models/voice-server', async (request) => {
+          const input = z
+            .object({
+              url: z.string().trim().min(1).max(2000),
+              key: z.string().trim().max(32000).optional(),
+              model: z.string().trim().max(200).optional(),
+              voices: z
+                .array(z.string().trim().refine(isServerVoiceName, 'Enter valid voice names.'))
+                .max(100)
+                .optional(),
+            })
+            .strict()
+            .parse(request.body);
+          await service.addVoiceServer(
+            input.url,
+            input.key || undefined,
+            input.model || undefined,
+            input.voices,
+          );
           return service.view();
         });
         routes.put('/api/models/selection', async (request) => {
