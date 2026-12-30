@@ -677,7 +677,7 @@ export function createDefaultAdapters(
     traces,
   });
   const decisions = createDecisionModel({
-    reserve: (maximumUsd, signal) => models.reserve(maximumUsd, signal),
+    reserve: (maximumUsd) => models.reserve(maximumUsd),
     configured: () => {
       if (env.TYPESAFE_API_KEY?.trim()) return true;
       if (!models.configured) return false;
@@ -709,7 +709,7 @@ export function createDefaultAdapters(
     .parse(env.NOD_TRUST_MODEL ?? 'selected');
   const decisionCatalog = createOpenRouterDecisionCatalog();
   const trustDecisions = createDecisionModel({
-    reserve: (maximumUsd, signal) => models.reserve(maximumUsd, signal),
+    reserve: (maximumUsd) => models.reserve(maximumUsd),
     configured: () =>
       Boolean(env.TYPESAFE_API_KEY?.trim()) ||
       models.hasApiKey('openrouter') ||
