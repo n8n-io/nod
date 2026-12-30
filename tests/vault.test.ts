@@ -2287,7 +2287,7 @@ assert.equal(document.querySelector('[role="switch"]'),null);
 assert.equal(saves,2,'a completed native step is never written again');
 await act(async()=>root.unmount());
 assert.equal(Object.hasOwn(await store.get(),'onboardingCompleted'),false);
-const {AccountSettings}=await import('./src/web/components/account-settings.tsx');
+const {AccountSettings}=await import('./src/web/pages/account-settings.tsx');
 window.nodDesktop.onPreferences=()=>()=>{};
 const account={user:session.user,theme:'system',usageData:false,saving:false,onSettings(){},async onTheme(){},async onUsageData(){},async onTraces(){}};
 root=createRoot(document.getElementById('root'));

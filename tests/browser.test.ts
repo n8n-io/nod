@@ -11655,7 +11655,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { AccountSettings } = await import('./src/web/pages/account-settings.tsx');
       const { Apps } = await import('./src/web/pages/apps.tsx');
       const { Scheduled } = await import('./src/web/pages/tasks.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
@@ -12055,7 +12055,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { AccountSettings } = await import('./src/web/pages/account-settings.tsx');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       const root = createRoot(document.getElementById('root'));
       const account = { user: { id: 'synthetic-owner', email: null, name: 'Synthetic owner', avatarUrl: null },
@@ -12206,7 +12206,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       document.head.innerHTML = '<style>.settings-scroll { overflow-y: auto; }</style>';
       const { createElement, act } = await import('react');
       const { createRoot } = await import('react-dom/client');
-      const { AccountSettings } = await import('./src/web/components/account-settings.tsx');
+      const { AccountSettings } = await import('./src/web/pages/account-settings.tsx');
       const { navigate } = await import('./src/web/lib/navigation.ts');
       const { pageDataCache } = await import('./src/web/lib/page-data-cache.ts');
       let preferences = { quietHoursEnabled: true, quietStart: '22:00', quietEnd: '08:00',
@@ -12228,6 +12228,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         if (path === '/api/speech') return Response.json({ transcription: false, synthesis: false,
           voices: [], speechVoice: null, speechReply: 'auto' });
         if (path === '/api/memory') return Response.json(memory);
+        if (path === '/api/memory/notes' && method === 'POST') {
+          const note = { ...memory.notes[0], ...body, path: 'preferences/reviewed' };
+          memory = { ...memory, notes: [...memory.notes, note] };
+          return Response.json({ ...memory, path: note.path });
+        }
         if (path.startsWith('/api/memory/notes/') && method === 'PATCH') {
           if (failMemory) {
             failMemory = false;
@@ -12386,6 +12391,25 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         assert.ok(!notes.querySelector('.memory-detail'));
         assert.ok(button('Open', notes));
         assert.ok(!JSON.stringify(localStorage).includes('Source'));
+        const archived = { area: 'preferences', path: 'preferences/legacy', text: 'Old preference',
+          archived: '2026-10-29T00:00:00Z', reason: 'superseded', recovery: 'copy', by: null, sources: [] };
+        memory = { ...memory, archive: [archived] };
+        await act(async () => pageDataCache.update('/api/memory', () => memory));
+        await click(button('Open', notes));
+        await click(document.querySelector('.memory-archive-link'));
+        await click(document.querySelector('.memory-row'));
+        const before = writes.length;
+        await click(button('Review copy'));
+        const draft = () => document.querySelector('.memory-dialog textarea');
+        assert.equal(draft().value, archived.text);
+        assert.ok(document.querySelector('.memory-dialog').textContent.includes(memory.notes[0].text));
+        await click(button('Cancel', document.querySelector('.memory-dialog')));
+        await click(button('Review copy'));
+        await input(draft(), 'Reviewed preference');
+        assert.equal(writes.length, before);
+        await click(button('Add note'));
+        assert.deepEqual(writes.slice(before), [{ path: '/api/memory/notes',
+          body: { area: archived.area, text: 'Reviewed preference' } }]);
       } finally {
         await act(async () => root.unmount());
         pageDataCache.clear();

@@ -2467,7 +2467,7 @@ async function initializeApplication(
     pool,
     ownerId,
     review: async (instructions, input, signal, question, responseSchema) => {
-      if (question) {
+      if (question && question.name !== 'readOnly') {
         const values = question.choices.map(({ value }) => JSON.stringify(value)).join(', ');
         instructions +=
           question.name === 'retiredReply' || question.name === 'repeatedAction'
@@ -3401,12 +3401,14 @@ async function initializeApplication(
         if (isLocalFilesAction(action) && localFiles.available && !(await localFiles.enabled())) {
           await localFiles.assertStartedByOwner(turn);
           const input = { localFilesEnabled: true };
-          const verdict = await trust.check(turn, 'NOD_notification_preferences_update', input);
-          return approvals.request(turn, 'NOD_notification_preferences_update', input, {
+          const update = 'NOD_notification_preferences_update';
+          const verdict = await trust.check(turn, update, input);
+          const { admit } = options;
+          return approvals.request(turn, update, input, {
             allowed: !verdict.confirm,
             ...(verdict.confirm ? {} : { basis: verdict.basis }),
             signal: options.signal,
-            admit: options.admit,
+            admit: admit && ((asks, read) => admit(asks, read, update)),
             details: {
               ...(verdict.confirm ? askedBecause(verdict) : {}),
               ...(typeof args.path === 'string' ? { requestedPath: args.path } : {}),

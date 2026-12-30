@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { Value } from '@sinclair/typebox/value';
-import { Kind, Type } from '@sinclair/typebox';
+import { Kind } from '@sinclair/typebox';
 import type {
   Agent,
   AgentEvent,
@@ -26,6 +26,7 @@ import type {
   AgentToolResult,
   BrowserStep,
   Documentation,
+  IntegrationAdmission,
   ModelFailure,
   RuntimeContext,
   RuntimeObservation,
@@ -72,7 +73,13 @@ import { untrustedBlock } from '../shared/untrusted.ts';
 import { shorten } from '../shared/text.ts';
 import { waitingNotices } from '../shared/waiting-notices.ts';
 import { currentUserTime, localResultTimes } from './time-context.ts';
-import { connectedTools, mcpToolNames, nodTools, normalizePresentationInput } from './tools.ts';
+import {
+  connectedTools,
+  mcpToolNames,
+  memoryReadActions,
+  nodTools,
+  normalizePresentationInput,
+} from './tools.ts';
 import type { ReplyDelivery, Turn } from './turn.ts';
 import type { ExecutionScope, WorkspaceCommandRecord } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
@@ -246,7 +253,6 @@ const parentTools = new Set([
   'react_to_message',
   'share_file',
   'bot',
-  'computer',
   'sign_in',
   'pay',
   'ask_user',
@@ -844,12 +850,9 @@ export function createAgentRuntime(dependencies: {
             name === 'task' ||
             (name === 'ask_user' && overBudget()) ||
             (name === 'memory' &&
-              [
-                'memory_read',
-                'memory_find',
-                'history_search',
-                'notification_preferences_get',
-              ].includes(String((params as { action?: unknown })?.action)));
+              memoryReadActions.some(
+                (action) => action === (params as { action?: unknown })?.action,
+              ));
           if (!safe)
             throw new Error(
               'This tool is unavailable in proactive work. Only supported reads and private preparation are allowed.',
@@ -1254,7 +1257,7 @@ export function createAgentRuntime(dependencies: {
           ),
       };
       let decided = Promise.resolve(false);
-      const admission = () => {
+      const admission = (researchOnly = false) => {
         const earlier = decided;
         let decide!: (asks: boolean) => void;
         const own = new Promise<boolean>((resolve) => {
@@ -1264,6 +1267,10 @@ export function createAgentRuntime(dependencies: {
         const gate = {
           asked: false,
           admit: async (asks: boolean, read = false) => {
+            if (researchOnly && (asks || !read))
+              throw new Error(
+                'Research helpers can only read connected apps. Return the requested action to the parent.',
+              );
             if (asks) {
               answerFirst();
               await readFirst();
@@ -1316,28 +1323,7 @@ export function createAgentRuntime(dependencies: {
                 )),
           )
           .map((tool): AgentTool => {
-            const { name, execute } = tool;
-            const description =
-              context.proactivity && name === 'memory'
-                ? 'Read owner context. memory_read {path}, memory_find {query,area?}, history_search {query?,from?,to?,before?,around?} with local dates or ISO timestamps with offsets, and notification_preferences_get {} are the only available actions. Memory is context, not source evidence or permission.'
-                : tool.description;
-            const parameters =
-              context.proactivity && name === 'memory'
-                ? Type.Object(
-                    {
-                      action: Type.Union(
-                        [
-                          'memory_read',
-                          'memory_find',
-                          'history_search',
-                          'notification_preferences_get',
-                        ].map((action) => Type.Literal(action)),
-                      ),
-                      args: Type.Record(Type.String(), Type.Unknown()),
-                    },
-                    { additionalProperties: false },
-                  )
-                : tool.parameters;
+            const { name, execute, description, parameters } = tool;
             const eager = Boolean(tool.eager);
             const deferred = (tool as Partial<Pick<AgentTool, 'deferred'>>).deferred;
             return {
@@ -1353,7 +1339,12 @@ export function createAgentRuntime(dependencies: {
                 assertActive();
                 if (browserTools.has(name)) await take();
                 assertActive();
-                const admitted = deferred || orderedTools.has(name) ? admission() : undefined;
+                const admitted =
+                  deferred || orderedTools.has(name)
+                    ? admission(
+                        Boolean(turn.execution.parentRunId && (name === 'apps' || deferred)),
+                      )
+                    : undefined;
                 const rejected = (card: boolean, message: string) =>
                   name === 'send_message'
                     ? new MessageRejectedError(
@@ -1463,7 +1454,7 @@ export function createAgentRuntime(dependencies: {
             action: string,
             args: Record<string, unknown>,
             callSignal?: AbortSignal,
-            admit?: (asks: boolean, read?: boolean) => Promise<void>,
+            admit?: IntegrationAdmission,
           ) => {
             const gate = admissions.getStore()?.admit;
             let ranAsRead = false;
@@ -1475,9 +1466,9 @@ export function createAgentRuntime(dependencies: {
                 action,
                 args,
                 callSignal,
-                async (asks: boolean, read?: boolean) => {
+                async (asks, read, effectiveAction) => {
                   if (read && !asks && action !== 'SEARCH_TOOLS') ranAsRead = true;
-                  await admit?.(asks, read);
+                  await admit?.(asks, read, effectiveAction);
                   await gate?.(asks, read);
                 },
                 nestedCalls.getStore(),
@@ -1584,14 +1575,14 @@ export function createAgentRuntime(dependencies: {
         },
       };
       const connections = context.proactivity ? [] : connectedTools(shared, catalog);
-      const helper = {
+      const helper = () => ({
         systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000),
-        ownerContext: owner,
+        ownerContext: ownerContext(context, catalog, true),
         compactInstructions: {
           systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000, true),
-          ownerContext: compactInstructions.ownerContext,
+          ownerContext: compactOwnerContext(context, catalog, true),
         },
-      };
+      });
       const delegate = async (title: string, instruction: string) => {
         assertActive();
         const runId = randomUUID();
@@ -1662,7 +1653,7 @@ export function createAgentRuntime(dependencies: {
             ...(context.modelChosen ? {} : { lighterEffort: true }),
             automatic: Boolean(context.automatic),
             ephemeral: true,
-            ...helper,
+            ...helper(),
             tools: bind(
               { ...shared, execution: source },
               async () => {
