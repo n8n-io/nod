@@ -739,6 +739,11 @@ test(
           if (step === 'crash' || step === 'restart') await nod.restart();
           assert.deepEqual(await nod.violations({ running: true }), [], `after ${step}`);
         }
+        if (
+          (await nod.query("SELECT 1 FROM approvals WHERE id=$1 AND status='pending'", [card!.id]))
+            .length
+        )
+          await answer(false);
         await nod.settle(60);
         const stranded = await nod.query<{ id: string }>(
           `SELECT t.id FROM tasks t JOIN turns p ON p.task_id=t.id JOIN turns r ON r.parent_turn_id=p.id
