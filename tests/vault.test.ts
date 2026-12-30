@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom';
 import { runProcess } from '../src/providers/process.ts';
 import { Vault } from '../src/web/pages/vault.tsx';
 import { Payment } from '../src/web/pages/payment.tsx';
+import { PreparedWork } from '../src/web/pages/prepared.tsx';
 import { SetupActions } from '../src/web/components/message/setup-link.tsx';
 import { messageSetupLinks } from '../src/web/lib/message-links.ts';
 import { paymentInvitation } from '../src/runtime/communication.ts';
@@ -1909,7 +1910,7 @@ test('a Vault list that does not match its schema shows the route and field but 
     username: 'synthetic-user@example.test',
   };
   const broken = { ...login, updatedAt: { at: 'private-synthetic-value' }, label: 'Hidden label' };
-  const responses = [[broken], [login], [broken]];
+  const responses = [[broken], [login], [broken], null];
   let reads = 0;
   pageDataCache.clear();
   const view = await vaultPage(
@@ -1936,7 +1937,37 @@ test('a Vault list that does not match its schema shows the route and field but 
     const snapshot = pageDataCache.getSnapshot('/api/vault', vaultListSchema);
     assert.equal(pageDataCache.getSnapshot('/api/vault', vaultListSchema), snapshot);
     assert.equal(snapshot.data?.[0]?.label, 'Synthetic bank');
-    assert.equal(reads, 3);
+    await refresh();
+    assert.match(text(), /Synthetic bank/);
+    assert.match(text(), /GET \/api\/vault .*the response \(invalid_type, expected array\)/);
+    await act(async () =>
+      pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => [
+        { ...login, id: 'synthetic-second', label: 'Synthetic shop' } as VaultListEntry,
+        ...(current ?? []),
+      ]),
+    );
+    assert.match(text(), /Synthetic shop/);
+    assert.match(text(), /Synthetic bank/);
+    assert.doesNotMatch(text(), /invalid_type/);
+    assert.equal(reads, 4);
+  } finally {
+    await view.close();
+    pageDataCache.clear();
+  }
+});
+
+test('a null prepared-work response shows the route and the mismatch instead of loading forever', async () => {
+  pageDataCache.clear();
+  const view = await vaultPage(
+    createElement(PreparedWork, { id: '00000000-0000-4000-8000-000000000705' }),
+    async () => Response.json(null),
+    'http://localhost:4310/prepared/00000000-0000-4000-8000-000000000705',
+  );
+  try {
+    assert.match(
+      view.document.body.textContent ?? '',
+      /GET \/api\/prepared\/:id .*the response \(invalid_type, expected object\)/,
+    );
   } finally {
     await view.close();
     pageDataCache.clear();

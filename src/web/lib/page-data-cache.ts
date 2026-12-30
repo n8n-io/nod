@@ -7,6 +7,7 @@ interface PageDataSnapshot<T> {
   status?: number;
   loading: boolean;
   refreshing: boolean;
+  received?: true;
 }
 
 type Entry = {
@@ -98,7 +99,7 @@ function createPageDataCache(
       .then((data) => {
         if (generation !== value.generation || signal.aborted) return;
         value.fetchedAt = Date.now();
-        publish(value, { data, error: '', loading: false, refreshing: false });
+        publish(value, { data, error: '', loading: false, refreshing: false, received: true });
       })
       .catch((cause) => {
         if (generation !== value.generation) return;
@@ -131,12 +132,11 @@ function createPageDataCache(
     const source = value.snapshot;
     const last = value.checked.get(schema);
     if (last?.source === source) return last.snapshot;
-    const mismatch =
-      source.data === null
-        ? ''
-        : last && last.source.data === source.data
-          ? last.mismatch
-          : responseMismatch('GET', path, schema, source.data);
+    const mismatch = !source.received
+      ? ''
+      : last?.source.received && last.source.data === source.data
+        ? last.mismatch
+        : responseMismatch('GET', path, schema, source.data);
     const snapshot = mismatch
       ? { ...source, data: last?.snapshot.data ?? null, error: source.error || mismatch }
       : source;
@@ -209,9 +209,12 @@ function createPageDataCache(
       clearTimeout(value.timer);
       value.timer = undefined;
       value.needsRefresh = false;
-      const data = update(value.snapshot.data as T | null);
+      const view = [...value.checked.values()].find(
+        (checked) => checked.mismatch && checked.source.data === value.snapshot.data,
+      );
+      const data = update((view ? view.snapshot.data : value.snapshot.data) as T | null);
       value.fetchedAt = Date.now();
-      publish(value, { data, error: '', loading: false, refreshing: false });
+      publish(value, { data, error: '', loading: false, refreshing: false, received: true });
     },
   };
 }
