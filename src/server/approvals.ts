@@ -1150,7 +1150,7 @@ export async function createApprovals(
           await pool.query<{ status: typeof outcome.status; result: unknown }>(
             `WITH saved AS (UPDATE approvals SET status=$2,result=$3 WHERE id=$1 AND owner_id=$4 AND status='executing' RETURNING status,result)
              SELECT status,result FROM saved
-             UNION ALL SELECT status,result FROM approvals WHERE id=$1 AND owner_id=$4 AND NOT EXISTS (SELECT 1 FROM saved)`,
+             UNION ALL SELECT CASE WHEN status='executing' THEN 'uncertain' ELSE status END,result FROM approvals WHERE id=$1 AND owner_id=$4 AND NOT EXISTS (SELECT 1 FROM saved)`,
             [
               approval.id,
               outcome.status,

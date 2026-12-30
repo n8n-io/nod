@@ -6964,7 +6964,48 @@ test(
           return undefined;
         throw error;
       };
-      const playApproval = async (order: Step[], seed: number) => {
+      type Outcome = { ran: number; saved: string; said: string[] };
+      const expectedOutcome = (order: Step[]): Outcome => {
+        let answer: Step | undefined;
+        let answeredAt = -1;
+        let stopped = false;
+        let blocked = false;
+        let runAt = -1;
+        for (const [index, step] of order.entries()) {
+          if (step === 'stop' && !answer) stopped = true;
+          else if (step === 'stop' && answer === 'confirm' && runAt < 0) blocked = true;
+          if ((step === 'confirm' || step === 'decline') && !answer && !stopped) {
+            answer = step;
+            answeredAt = index;
+          }
+          if (
+            step === 'start' &&
+            answer === 'confirm' &&
+            index > answeredAt &&
+            runAt < 0 &&
+            !blocked
+          )
+            runAt = index;
+        }
+        if (answer !== 'confirm')
+          return { ran: 0, saved: answer ? 'declined' : 'pending', said: [] };
+        if (blocked && runAt < 0) return { ran: 0, saved: 'confirmed', said: [] };
+        if (runAt < 0) runAt = order.length;
+        const released = order.findIndex((step) => step === 'finish' || step === 'fail');
+        const during = released > runAt ? order.slice(runAt + 1, released) : [];
+        const saved =
+          order.includes('fail') || during.includes('restart') ? 'uncertain' : 'completed';
+        return {
+          ran: 1,
+          saved,
+          said: during.some((step) => step === 'stop' || step === 'lease expiry') ? [] : [saved],
+        };
+      };
+      const playApproval = async (
+        order: Step[],
+        seed: number,
+        expected: Outcome = expectedOutcome(order),
+      ) => {
         const turn = await begin(`Send the synthetic order ${seed}.`);
         const id = await propose(turn, 'GMAIL_SEND_EMAIL', email(`order-${seed}@example.test`));
         await finish(turn.turnId);
@@ -7039,65 +7080,81 @@ test(
         await steps.restart();
         await start();
         const said = (await Promise.all(replies)).filter((reply) => reply !== undefined);
-        const saved = (await stored(id)).status;
-        assert.ok(ran <= 1, `ran ${ran} times`);
         assert.deepEqual(
-          said.map((reply) =>
-            /executed once/.test(reply)
-              ? 'completed'
-              : /outcome is uncertain/.test(reply)
-                ? 'uncertain'
-                : 'expired',
-          ),
-          said.map(() => saved),
+          {
+            ran,
+            saved: (await stored(id)).status,
+            said: said.map((reply) =>
+              /executed once/.test(reply)
+                ? 'completed'
+                : /outcome is uncertain/.test(reply)
+                  ? 'uncertain'
+                  : 'expired',
+            ),
+          },
+          expected,
         );
-        if (!ran) assert.ok(['pending', 'confirmed', 'declined', 'expired'].includes(saved), saved);
-        else if (failing) assert.equal(saved, 'uncertain');
-        else assert.ok(['completed', 'uncertain'].includes(saved), saved);
         await thread.stopThread();
       };
 
-      for (const [index, [name, order]] of (
+      for (const [index, [name, order, expected]] of (
         [
           [
             'a confirmed call that finishes runs once and replies completed',
             ['confirm', 'start', 'finish'],
+            { ran: 1, saved: 'completed', said: ['completed'] },
           ],
           [
             'a confirmed call that fails runs once and replies uncertain',
             ['confirm', 'start', 'fail'],
+            { ran: 1, saved: 'uncertain', said: ['uncertain'] },
           ],
           [
             'a stop during the call cannot run it again or change its saved result',
             ['confirm', 'start', 'stop', 'finish'],
+            { ran: 1, saved: 'completed', said: [] },
           ],
           [
             'a lease that expires during the call cannot run it again or change its saved result',
             ['confirm', 'start', 'lease expiry', 'finish'],
+            { ran: 1, saved: 'completed', said: [] },
           ],
           [
             'a restart between the confirmation and the call runs it once',
             ['confirm', 'restart', 'start', 'finish'],
+            { ran: 1, saved: 'completed', said: ['completed'] },
           ],
           [
             'a second process starting during the call makes the reply say what was saved',
             ['confirm', 'start', 'restart', 'finish'],
+            { ran: 1, saved: 'uncertain', said: ['uncertain'] },
           ],
           [
             'a second answer during the call is refused and the call runs once',
             ['confirm', 'start', 'decline', 'confirm', 'finish'],
+            { ran: 1, saved: 'completed', said: ['completed'] },
           ],
           [
             'a decline before a confirmation keeps the action from running',
             ['decline', 'confirm', 'start', 'finish'],
+            { ran: 0, saved: 'declined', said: [] },
           ],
           [
             'a stop before the confirmation keeps the action from running',
             ['stop', 'confirm', 'start', 'finish'],
+            { ran: 0, saved: 'pending', said: [] },
           ],
-        ] as Array<[string, Step[]]>
+          [
+            'a stop between the confirmation and the call keeps the action from running',
+            ['confirm', 'stop', 'start', 'finish'],
+            { ran: 0, saved: 'confirmed', said: [] },
+          ],
+        ] as Array<[string, Step[], Outcome]>
       ).entries())
-        await t.test(`approval ordering: ${name}`, () => playApproval(order, index + 1));
+        await t.test(`approval ordering: ${name}`, async () => {
+          assert.deepEqual(expectedOutcome(order), expected);
+          await playApproval(order, index + 1, expected);
+        });
 
       await t.test(
         'random orders of approval answers, stops, lease expiry and restarts during a call keep every rule',
