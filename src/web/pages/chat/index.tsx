@@ -1261,26 +1261,34 @@ export function Chat({
     readCursor,
   ]);
   const hasShownMessages = visiblePersistedMessages.length > 0;
+  const [filled, setFilled] = useState(false);
   useEffect(() => {
     if (!hasShownMessages) return;
     if (!firstShown) {
       setShownMessages(Infinity);
       return;
     }
+    if (!visible || unreadPending) return;
     let timer = 0;
     const frame = requestAnimationFrame(() => {
-      timer = window.setTimeout(() =>
+      timer = window.setTimeout(() => {
+        if (!visibleRef.current) return;
         flushSync(() => {
           anchorHistory();
           setShownMessages(visiblePersistedMessages.length - firstShown + nextMessages);
-        }),
-      );
+        });
+      });
     });
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [firstShown, shownMessages, hasShownMessages]);
+  }, [firstShown, shownMessages, hasShownMessages, visible, unreadPending]);
+  useEffect(() => {
+    if (shownMessages < Infinity) return;
+    const timer = window.setTimeout(() => setFilled(true), 100);
+    return () => window.clearTimeout(timer);
+  }, [shownMessages]);
   const visibleMessages = useMemo(
     () =>
       streamingMessages.length
@@ -3232,7 +3240,9 @@ export function Chat({
               className="messages"
               role="log"
               aria-label="Conversation"
-              aria-live={firstShown ? 'off' : 'polite'}
+              aria-live={
+                filled || visiblePersistedMessages.length <= firstMessages ? 'polite' : 'off'
+              }
               aria-relevant="additions"
             >
               {[
