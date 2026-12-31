@@ -77,7 +77,10 @@ export default {
       await nod('wait', notice, '--state', 'hidden');
     },
     'Load the sound and save it': async ({ nod, click, see }) => {
-      await click('Next file');
+      await click('Copy image favicon.png');
+      await see('The clipboard is blocked.');
+      await nod('press', 'ArrowRight');
+      await nod('wait', notice, '--state', 'hidden');
       await nod('wait', '--fn', "!!document.querySelector('.artifact-drawer audio[src]')");
       await click('Save voice.wav');
       await see('Saved to Downloads');

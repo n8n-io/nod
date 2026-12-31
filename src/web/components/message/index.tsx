@@ -896,7 +896,8 @@ export const MessageBubble = memo(function MessageBubble({
           },
         }
       : null;
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(0);
+  useTimeout(() => setCopied(0), copied ? 2000 : null, copied);
   const [quote, setQuote] = useState('');
   const [quotePoint, setQuotePoint] = useState({ left: 0, top: 0 });
   const quoteButton = useRef<HTMLButtonElement>(null);
@@ -947,7 +948,6 @@ export const MessageBubble = memo(function MessageBubble({
   const menuPopup = useRef<HTMLDivElement>(null);
   const switchingPanel = useRef(false);
   const reactionFocus = useRef<HTMLElement | null>(null);
-  const copyTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hold = useRef<{
     timer: ReturnType<typeof setTimeout>;
     pointerId: number;
@@ -1024,12 +1024,6 @@ export const MessageBubble = memo(function MessageBubble({
         null,
     );
   }, [message.reaction, message.reactions]);
-  useEffect(
-    () => () => {
-      clearTimeout(copyTimeout.current);
-    },
-    [],
-  );
   useEffect(() => () => cancelHold(), [cancelHold]);
   async function leave(value: string, method: ReactionAnalytics['method']) {
     if (reacting || leaving) return;
@@ -1092,9 +1086,7 @@ export const MessageBubble = memo(function MessageBubble({
             : articleElement.current?.querySelector<HTMLElement>('.message-text'),
         );
       capture('message_action', { action: 'copy', role: message.role, method });
-      setCopied(true);
-      clearTimeout(copyTimeout.current);
-      copyTimeout.current = setTimeout(() => setCopied(false), 2000);
+      setCopied((times) => times + 1);
     } catch {
       setError('The message could not be copied.');
     }
@@ -1574,7 +1566,7 @@ export const MessageBubble = memo(function MessageBubble({
             document.body,
           )}
         {error && <Notice>{error}</Notice>}
-        {copied && (
+        {copied > 0 && (
           <span className="sr-only" role="status">
             Copied
           </span>

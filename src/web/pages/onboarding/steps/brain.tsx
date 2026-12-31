@@ -23,6 +23,7 @@ import { Input } from '../../../ui/input';
 import { Notice } from '../../../ui/notice';
 import { SearchField } from '../../../ui/search-field';
 import { useResize } from '../../../hooks/use-resize';
+import { useTimeout } from '../../../hooks/use-timeout';
 import {
   CloudKeyFields,
   ModelKeyHelp,
@@ -134,11 +135,7 @@ function useConnect() {
   const verifying = Boolean(current && data?.selectionChecking && !issue);
   const [waited, setWaited] = useState('');
 
-  useEffect(() => {
-    if (!verifying) return;
-    const timer = setTimeout(() => setWaited(choice), checkWaitMs);
-    return () => clearTimeout(timer);
-  }, [verifying, choice]);
+  useTimeout(() => setWaited(choice), verifying ? checkWaitMs : null, choice);
 
   useEffect(() => {
     if (!shown || !recommendation || ready || models.busy || models.error || signingIn || checking)

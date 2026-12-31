@@ -65,29 +65,27 @@ export function FileActions({
   activeId.current = item.id;
   const [notice, setNotice] = useState<FileNotice | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  const [shownId, setShownId] = useState(item.id);
+  if (shownId !== item.id) {
+    setShownId(item.id);
     setNotice(null);
     setBusy(false);
     focusNotice.current = false;
     focusOrigin.current = null;
-  }, [item.id]);
-  useEffect(() => {
-    if (!busy || !focusNotice.current) return;
-    const cancel = () => {
-      focusNotice.current = false;
-    };
-    const moved = (event: FocusEvent) => {
-      if (event.target !== focusOrigin.current) cancel();
-    };
-    document.addEventListener('focusin', moved, true);
-    document.addEventListener('pointerdown', cancel, true);
-    document.addEventListener('keydown', cancel, true);
-    return () => {
-      document.removeEventListener('focusin', moved, true);
-      document.removeEventListener('pointerdown', cancel, true);
-      document.removeEventListener('keydown', cancel, true);
-    };
-  }, [busy]);
+  }
+  const leaveFocus = () => {
+    focusNotice.current = false;
+  };
+  const whileBusy = { when: busy, capture: true };
+  useDocumentEvent(
+    'focusin',
+    (event) => {
+      if (event.target !== focusOrigin.current) leaveFocus();
+    },
+    whileBusy,
+  );
+  useDocumentEvent('pointerdown', leaveFocus, whileBusy);
+  useDocumentEvent('keydown', leaveFocus, whileBusy);
   const image = /^image\/(png|jpeg|webp|gif|avif|bmp)$/.test(item.mimeType ?? '');
   useEffect(() => {
     const target =
