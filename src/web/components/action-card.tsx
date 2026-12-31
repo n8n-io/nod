@@ -74,6 +74,7 @@ export function ApprovalFields({
 const askTexts: Record<AskReason, string> = {
   unrequested: 'Your messages and rules don’t cover this',
   rule: 'One of your rules asks first',
+  app: 'The app asks you to confirm this',
   background: 'Your notification rule doesn’t cover this',
   schedule: 'The schedule doesn’t cover this',
   check_failed: 'The action check failed',

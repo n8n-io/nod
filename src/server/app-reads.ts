@@ -34,7 +34,12 @@ export function appTools(raw: unknown, connectionId: string): AppTool[] {
         id: string;
         kind: string;
         endpoint?: string;
-        tools?: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>;
+        tools?: Array<{
+          name: string;
+          description?: string;
+          inputSchema: Record<string, unknown>;
+          alwaysConfirm?: true;
+        }>;
       }>;
     }>;
   };
@@ -57,14 +62,16 @@ export function appTools(raw: unknown, connectionId: string): AppTool[] {
         ? []
         : account.paths.flatMap((path): AppTool[] => {
             if (path.kind === 'mcp')
-              return (path.tools ?? []).map((tool) => ({
-                name: `${path.id}:${tool.name}`,
-                action: 'CONNECTED_MCP_CALL',
-                description: tool.description ?? tool.name,
-                schema: tool.inputSchema,
-                pathId: path.id,
-                tool: tool.name,
-              }));
+              return (path.tools ?? [])
+                .filter((tool) => !tool.alwaysConfirm)
+                .map((tool) => ({
+                  name: `${path.id}:${tool.name}`,
+                  action: 'CONNECTED_MCP_CALL',
+                  description: tool.description ?? tool.name,
+                  schema: tool.inputSchema,
+                  pathId: path.id,
+                  tool: tool.name,
+                }));
             if (path.kind === 'http')
               return [
                 {

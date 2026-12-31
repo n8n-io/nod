@@ -15,6 +15,7 @@ export interface DiscoveredTool {
   description?: string;
   inputSchema: unknown;
   annotations?: Record<string, unknown>;
+  alwaysConfirm?: true;
 }
 
 export interface DiscoveredCatalog {

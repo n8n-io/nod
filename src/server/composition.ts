@@ -3483,7 +3483,13 @@ async function initializeApplication(
               ...('tool' in connectedDetails ? { mcpTool: connectedDetails.tool } : {}),
             }
           : rawTrustArgs;
-        const verdict = await trust.check(turn, action, trustArgs, options.signal);
+        const checked = await trust.check(turn, action, trustArgs, options.signal);
+        const alwaysConfirm =
+          connectedDetails && 'tool' in connectedDetails && connectedDetails.tool?.alwaysConfirm;
+        const verdict: typeof checked =
+          alwaysConfirm && !checked.confirm
+            ? { confirm: true, reason: 'app', instructionRevision: checked.instructionRevision }
+            : checked;
         const prepared = resolved ?? (await prepare());
         const confirmationSession = approvalTargets.createConfirmationSession({
           turn,
