@@ -138,7 +138,11 @@ function directRequests(text) {
       continue;
     }
     const namespace = /\*\s*as\s+([\w$]+)/.exec(groups.clause)?.[1];
-    if (namespace) names.push(String.raw`${namespace}\s*\.\s*(?:api|post)`);
+    if (namespace) {
+      const others = String.raw`\{(?:(?!\b(?:api|post)\b|\.{3})[^{}])*\}\s*=\s*${namespace}`;
+      names.push(String.raw`${namespace}\s*\.\s*(?:api|post)`);
+      names.push(String.raw`(?:\.{3}\s*)?${namespace}(?<!${others})(?!\s*\.\s*[\w$])`);
+    }
     for (const binding of /\{([^}]*)\}/.exec(groups.clause)?.[1].split(',') ?? []) {
       const [, imported, local = imported] =
         /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(binding) ?? [];

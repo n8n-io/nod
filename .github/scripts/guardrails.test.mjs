@@ -200,6 +200,27 @@ test('a new direct api or post call in web code is a rise, also untyped or under
   assert.ok(performance.now() - start < 1_000);
   const spaced = "import * as client from '../lib/api';\nclient.api('/a');\nclient.post('/b');\n";
   assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': spaced })), ['src/web/pages/b.tsx#calls']);
+  const namespace = "import * as client from '../lib/api';\n";
+  for (const taken of [
+    "const { api: load } = client;\nload('/api/a');\n",
+    'const {\n  errorMessage,\n  post,\n} = client;\n',
+    'const { errorMessage, ...rest } = client;\n',
+    'const all = client;\n',
+    'const all = { ...client };\n',
+    "client['api']('/api/a');\n",
+  ]) {
+    assert.deepEqual(
+      risen({ 'src/web/pages/g.tsx': namespace + taken }),
+      [{ rule: 'request', key: 'src/web/pages/g.tsx#renamed', was: 0, now: 1 }],
+      taken,
+    );
+  }
+  const unrelated = [
+    namespace,
+    'const { apiChecked: load, errorMessage } = client;\n',
+    "client.postChecked('/api/a', schema);\ntype Client = typeof client;\n",
+  ].join('');
+  assert.deepEqual(risen({ 'src/web/pages/g.tsx': unrelated }), []);
   const checked = [
     kept,
     "import { apiChecked, postChecked } from '../lib/api';\n",
