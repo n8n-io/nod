@@ -15,12 +15,27 @@ function referenceDirectives(text) {
   );
 }
 
+function openers(text) {
+  const positions = Array.from(text.matchAll(/\/(?=[/*])/g), (match) => match.index);
+  return (start, end) => {
+    let low = 0;
+    let high = positions.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (positions[middle] < start) low = middle + 1;
+      else high = middle;
+    }
+    return low < positions.length && positions[low] < end;
+  };
+}
+
 export function commentFailures(name, source) {
   const failures = [];
   const directives = referenceDirectives(source.text);
+  const mayHoldComment = openers(source.text);
   scanner.setText(source.text);
   const scan = (start, end) => {
-    if (start >= end) return;
+    if (!mayHoldComment(start, end)) return;
     scanner.resetTokenState(start);
     while (scanner.getTokenEnd() < end) {
       const kind = scanner.scan();
@@ -35,6 +50,7 @@ export function commentFailures(name, source) {
     }
   };
   const visit = (node) => {
+    if (!mayHoldComment(node.pos, node.end)) return;
     if (node.kind <= ts.SyntaxKind.LastToken) {
       if (node.kind !== ts.SyntaxKind.JsxText) scan(node.pos, node.getStart(source));
       return;

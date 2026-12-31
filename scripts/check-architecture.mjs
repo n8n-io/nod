@@ -364,7 +364,7 @@ for (const file of new Set([...scannedFiles, ...commentFiles])) {
   const text = await readFile(file, 'utf8');
   const commented = commentFiles.has(file) && (text.includes('//') || text.includes('/*'));
   if (!commented && !scannedFiles.has(file)) continue;
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, scannedFiles.has(file));
   if (commented)
     failures.push(...commentFailures(relative(root, file).replaceAll('\\', '/'), source));
   if (scannedFiles.has(file)) checkImports(file, source);
