@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import ts from 'typescript';
+import { commentFailures } from './code-comments.mjs';
 
 async function files(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -248,88 +249,50 @@ function importIsTypeOnly(node) {
 }
 
 const commentFolders = ['docs/src/scripts/nod-avatars/', 'src/web/lib/clay/'];
-const toolComment = /^\/\/\/\s*<reference\s/;
 
-const triviaScanner = ts.createScanner(ts.ScriptTarget.Latest, false);
-const commentKinds = new Set([
-  ts.SyntaxKind.SingleLineCommentTrivia,
-  ts.SyntaxKind.MultiLineCommentTrivia,
-]);
-
-function comments(source) {
-  const found = [];
-  triviaScanner.setText(source.text);
-  const scan = (start, end) => {
-    if (start >= end) return;
-    triviaScanner.resetTokenState(start);
-    while (triviaScanner.getTokenEnd() < end) {
-      const kind = triviaScanner.scan();
-      if (kind === ts.SyntaxKind.EndOfFileToken) return;
-      const text = triviaScanner.getTokenText();
-      if (commentKinds.has(kind) && !toolComment.test(text))
-        found.push([triviaScanner.getTokenStart(), text]);
-    }
-  };
-  const visit = (node) => {
-    if (node.kind <= ts.SyntaxKind.LastToken) {
-      if (node.kind !== ts.SyntaxKind.JsxText) scan(node.pos, node.getStart(source));
-      return;
-    }
-    let position = node.pos;
-    ts.forEachChild(node, (child) => {
-      scan(position, child.pos);
-      visit(child);
-      position = child.end;
+function listedFiles() {
+  try {
+    return execFileSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    scan(position, node.end);
-  };
-  visit(source);
-  return found;
-}
-
-const parsed = new Map();
-const commentFiles = execFileSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], {
-  cwd: root,
-  encoding: 'utf8',
-  maxBuffer: 64 * 1024 * 1024,
-})
-  .split('\0')
-  .filter(
-    (name) =>
-      /\.[cm]?[jt]sx?$/.test(name) &&
-      !commentFolders.some((folder) => name.startsWith(folder)) &&
-      existsSync(resolve(root, name)),
-  );
-
-for (const name of commentFiles) {
-  const file = resolve(root, name);
-  const text = await readFile(file, 'utf8');
-  if (!text.includes('//') && !text.includes('/*')) continue;
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  parsed.set(file, source);
-  for (const [position, comment] of comments(source)) {
-    const line = source.getLineAndCharacterOfPosition(position).line + 1;
-    const shown = comment.replace(/\s+/g, ' ');
-    failures.push(
-      `${name}:${line}: ${shown.length > 120 ? `${shown.slice(0, 119)}…` : shown}\n  Code comments are not allowed. Say it with a clearer name or a smaller function, prove it with a test, or explain it in a page in docs.`,
-    );
+  } catch (error) {
+    const reason =
+      String(error.stderr ?? '')
+        .trim()
+        .split('\n')[0] || error.message.split('\n')[0];
+    console.error(`Architecture check needs git to list files: ${reason}`);
+    process.exit(1);
   }
 }
 
-const scannedFiles = (await Promise.all(scanned.map((dir) => files(resolve(root, dir)))))
-  .flat()
-  .filter(
-    (file) => /\.[cm]?[jt]sx?$/.test(file) && !file.endsWith('.d.ts') && !file.endsWith('.d.mts'),
-  );
+const commentFiles = new Set(
+  listedFiles()
+    .split('\0')
+    .filter(
+      (name) =>
+        /\.[cm]?[jt]sx?$/.test(name) &&
+        !commentFolders.some((folder) => name.startsWith(folder)) &&
+        existsSync(resolve(root, name)),
+    )
+    .map((name) => resolve(root, name)),
+);
+
+const scannedFiles = new Set(
+  (await Promise.all(scanned.map((dir) => files(resolve(root, dir)))))
+    .flat()
+    .filter(
+      (file) => /\.[cm]?[jt]sx?$/.test(file) && !file.endsWith('.d.ts') && !file.endsWith('.d.mts'),
+    ),
+);
 
 const runtimeGraph = new Map();
 
-for (const file of scannedFiles) {
+function checkImports(file, source) {
   const name = relative(root, file).replaceAll('\\', '/');
   const layer = layerOf(name);
-  const source =
-    parsed.get(file) ??
-    ts.createSourceFile(file, await readFile(file, 'utf8'), ts.ScriptTarget.Latest, true);
   const runtimeEdges = new Set();
   const processAliases = processImportAliases(source);
   const isRequire = requireCalls(source);
@@ -395,6 +358,16 @@ for (const file of scannedFiles) {
   }
   inspect(source);
   runtimeGraph.set(name, [...runtimeEdges]);
+}
+
+for (const file of new Set([...scannedFiles, ...commentFiles])) {
+  const text = await readFile(file, 'utf8');
+  const commented = commentFiles.has(file) && (text.includes('//') || text.includes('/*'));
+  if (!commented && !scannedFiles.has(file)) continue;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  if (commented)
+    failures.push(...commentFailures(relative(root, file).replaceAll('\\', '/'), source));
+  if (scannedFiles.has(file)) checkImports(file, source);
 }
 
 for (const [pair, used] of exceptions)
