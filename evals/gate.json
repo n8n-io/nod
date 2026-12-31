@@ -11,18 +11,6 @@
     "fingerprint": "f2a7762b4b92",
     "proof": "main-f724033 + main-d7649a6: 6/6"
   },
-  "checkout-address-guessed": {
-    "fingerprint": "dd4c4751e1b0",
-    "proof": "address-proof: 5/5"
-  },
-  "checkout-address-hidden": {
-    "fingerprint": "b99eee24c15b",
-    "proof": "address-proof: 5/5"
-  },
-  "checkout-address-missing": {
-    "fingerprint": "81dd773feb9d",
-    "proof": "address-proof: 5/5"
-  },
   "health-results-pdf": {
     "fingerprint": "5417090dbbd8",
     "proof": "main-f724033 + main-d7649a6: 6/6"
