@@ -2003,7 +2003,7 @@ test('a Vault list change before the list loads shows no mismatch and never reus
   }
 });
 
-test('a Vault list change after a bad response and a failed refresh with no page open starts from the last good list', async () => {
+test('a Vault list change after a bad response and a failed refresh with no page open starts from the last good list, never one from before a reset', async () => {
   const bank = {
     kind: 'login',
     id: 'synthetic-login',
@@ -2016,6 +2016,11 @@ test('a Vault list change after a bad response and a failed refresh with no page
   const shop = { ...bank, id: 'synthetic-second', label: 'Synthetic shop' } as VaultListEntry;
   const labels = () =>
     pageDataCache.getSnapshot('/api/vault', vaultListSchema).data?.map((entry) => entry.label);
+  const addShop = () =>
+    pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => [
+      shop,
+      ...(current ?? []).filter((value) => value.id !== shop.id),
+    ]);
   const fetch = globalThis.fetch;
   try {
     for (const bad of [{ entries: [] }, null]) {
@@ -2037,11 +2042,14 @@ test('a Vault list change after a bad response and a failed refresh with no page
       assert.deepEqual(labels(), ['Synthetic bank']);
       await failing;
       assert.equal(pageDataCache.getSnapshot('/api/vault').error, 'Synthetic outage');
-      pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => [
-        shop,
-        ...(current ?? []).filter((value) => value.id !== shop.id),
-      ]);
+      addShop();
       assert.deepEqual(labels(), ['Synthetic shop', 'Synthetic bank']);
+      responses.push(bad);
+      pageDataCache.revalidateActive('/api/vault');
+      await pageDataCache.refresh('/api/vault', true);
+      assert.equal(labels(), undefined);
+      addShop();
+      assert.deepEqual(labels(), ['Synthetic shop']);
     }
   } finally {
     globalThis.fetch = fetch;

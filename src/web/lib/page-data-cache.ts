@@ -192,6 +192,7 @@ function createPageDataCache(
             value.controller = undefined;
             value.pending = undefined;
             value.fetchedAt = undefined;
+            value.checked.clear();
             publish(value, { data: null, error: '', loading: true, refreshing: false });
           }
           continue;
@@ -210,7 +211,10 @@ function createPageDataCache(
       value.timer = undefined;
       value.needsRefresh = false;
       const view = [...value.checked.values()].find(
-        (checked) => checked.mismatch && checked.source === value.snapshot,
+        (checked) =>
+          checked.mismatch &&
+          value.snapshot.received &&
+          checked.source.data === value.snapshot.data,
       );
       const data = update((view ? view.snapshot.data : value.snapshot.data) as T | null);
       value.fetchedAt = Date.now();
