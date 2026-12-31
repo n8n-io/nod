@@ -138,6 +138,7 @@ function pageOrigin(url?: string) {
 const holdMs = 30 * 60_000;
 const snapshotChars = 40_000;
 const actionChars = 10_000;
+const maxDelayMs = 10_000;
 
 const withoutPasskeys = `(() => {
   const container = window.CredentialsContainer && CredentialsContainer.prototype;
@@ -1555,7 +1556,7 @@ export function createAgentBrowserComputer(options: {
           )
             throw new BrowserActionError('browser_wait_condition_required');
           if (conditions === 0) {
-            await delay(Math.min(input.waitMs!, 10_000), undefined, { signal });
+            await delay(Math.min(input.waitMs!, maxDelayMs), undefined, { signal });
           } else {
             try {
               await command(
@@ -1686,7 +1687,8 @@ export function createAgentBrowserComputer(options: {
           };
         }
       }
-      if (input.waitMs && input.action !== 'wait') await delay(input.waitMs, undefined, { signal });
+      if (input.waitMs && input.action !== 'wait')
+        await delay(Math.min(input.waitMs, maxDelayMs), undefined, { signal });
       if (input.observe === false) {
         if (state.injecting || (await privateDocumentOpen(state, signal)))
           throw new BrowserLockedError();
