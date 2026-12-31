@@ -13444,6 +13444,22 @@ test(
                 );
                 assert.equal(result.json().url, `/prepared/${issue.id}`);
                 assert.deepEqual(result.json().sources, issue.sources);
+                await db.pool.query(
+                  `UPDATE proactive_issues SET state='dismissed',feedback='not_useful',next_check=NULL,snoozed_until=now(),notified_at=now(),
+                  proposal=proposal||'{"category":"older-category","deadline":"2026-01-01T09:00:00.000Z"}'::jsonb,
+                  sources=(SELECT jsonb_agg(s||'{"url":"https://source.example.test/thread1"}'::jsonb) FROM jsonb_array_elements(sources) s)
+                  WHERE id=$1`,
+                  [issue.id],
+                );
+                const older = await owned.inject({ url: path });
+                assert.equal(older.statusCode, 200);
+                assert.equal(
+                  proactiveIssueSchema.safeParse(older.json()).success,
+                  true,
+                  older.body,
+                );
+                assert.equal(older.json().feedback, 'not_useful');
+                assert.equal(older.json().sources[0].url, 'https://source.example.test/thread1');
                 assert.equal((await foreign.inject({ url: path })).statusCode, 404);
                 revision = 'account-two';
                 assert.equal((await owned.inject({ url: path })).statusCode, 404);
