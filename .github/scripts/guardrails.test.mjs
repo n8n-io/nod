@@ -92,6 +92,7 @@ test('a new empty block is a rise, but not an empty function, a comment or a mov
     'type P = { enum?: string };\nconst { interface: c } = o;\nfunction f() {\n  while (a) {}\n}',
     'x = f(/\nif (a) {}\n);',
     'switch (a) {\n  case b[c ? 1 : 2]: {}\n}',
+    'const v = obj.enum as X;\nfunction f() {\n  if (a) {}\n}',
   ];
   for (const block of blocks)
     assert.deepEqual(risen({ [file]: `${kept}${block}\n` }), [
@@ -105,6 +106,7 @@ test('a new empty block is a rise, but not an empty function, a comment or a mov
     'const h = `while(true){} ${`for (;;) {}`}`;\nconst i = /if (a) {}/;\nobject.catch(() => {});\n',
     'function r() {\n  return { headers: {} };\n}\nexport default { a: {} };\nconst s = y as { a: {} };\n',
     'const k = { l: {}, switch() {} };\nclass M {\n  with() {}\n}\ntype N = { o: string; p: {} };\n',
+    'const Handler = class<T> {\n  opts: {} = {};\n  switch() {}\n};\n',
   ];
   for (const text of quiet) assert.deepEqual(risen({ [file]: kept + text }), [], text);
   const page =
@@ -118,6 +120,10 @@ test('a new empty block is a rise, but not an empty function, a comment or a mov
   assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': text.replace(';', '; if (b) {}') })), [
     'src/web/pages/b.tsx',
   ]);
+  const generic = 'type Identity = <T>(value: T) => T;\ntry { run(); } catch {}\n';
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': generic })), ['src/web/pages/b.tsx']);
+  const broken = `export const Q = () => ${'<a>'.repeat(200)};\ntry { run(); } catch {}\n`;
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': broken })), ['src/web/pages/b.tsx']);
   const astro = (frontmatter) => `---\n${frontmatter}---\n<p>if (a) {}</p>\n`;
   assert.deepEqual(risen({ 'docs/src/pages/q.astro': astro('const r = 1;\n') }), []);
   assert.deepEqual(

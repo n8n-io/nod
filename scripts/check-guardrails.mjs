@@ -251,11 +251,15 @@ function tokensOf(text, jsx) {
       at += inner.length;
     }
     while (at < text.length) {
-      if (text.startsWith('</', at)) return skipPast('>', at);
+      if (text.startsWith('</', at)) {
+        skipPast('>', at);
+        return true;
+      }
       if (text[at] === '<' && element()) push('jsx');
       else if (text[at] === '{') container();
       else at++;
     }
+    return false;
   }
   function openTag(name) {
     if (!name && text[at] !== '>') return false;
@@ -269,8 +273,7 @@ function tokensOf(text, jsx) {
       }
       if (text[at] === '>') {
         at++;
-        children(name);
-        return true;
+        return children(name);
       }
       if (text[at] === '{') container();
       else if (!attribute) return false;
@@ -382,7 +385,7 @@ function braceKind(last, pending) {
 function declares(tokens, index) {
   let next = index + 1;
   while (tokens[next]?.type === 'comment') next++;
-  return tokens[next]?.type === 'word' || tokens[next]?.value === '{';
+  return tokens[next]?.type === 'word' || ['{', '<'].includes(tokens[next]?.value);
 }
 
 function emptyBlocks(text, path) {
