@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { FileText, Minus, Plus } from '../ui/icons';
+import { FileTextIcon, MinusIcon, PlusIcon } from '../ui/icons';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { localPreviewUrl, ownedArtifactUrl } from '../lib/attachment-url';
-import { Button, Toggle, ToggleGroup } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { PreviewLoading } from './attachment-status';
 import './artifact-drawer.css';
 
@@ -174,11 +176,9 @@ export function PdfPage({
 
 export default function PdfPreview({
   url,
-  onDetail,
   loadDocument = loadPreviewPdf,
 }: {
   url: string;
-  onDetail(detail: string): void;
   loadDocument?: LoadPdf;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
@@ -209,7 +209,6 @@ export default function PdfPreview({
         const pdf = await loading.promise;
         if (controller.signal.aborted) return;
         setDocument(pdf);
-        onDetail(`${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'}`);
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       }
@@ -218,7 +217,7 @@ export default function PdfPreview({
       controller.abort();
       void task?.destroy().catch(() => {});
     };
-  }, [url, safe, attempt, loadDocument, onDetail]);
+  }, [url, safe, attempt, loadDocument]);
   useEffect(() => {
     const element = scroll.current;
     if (!element) return;
@@ -255,9 +254,9 @@ export default function PdfPreview({
     <div className="attachment-pdf-preview">
       {failed ? (
         <div className="artifact-empty" role="status">
-          <FileText size={32} aria-hidden="true" />
+          <FileTextIcon size="xl" aria-hidden="true" />
           <span>PDF preview unavailable</span>
-          <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>
+          <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
             Try again
           </Button>
         </div>
@@ -293,32 +292,32 @@ export default function PdfPreview({
               value={zoom === 1 ? [fit] : []}
               onValueChange={([value]) => fitTo(value ?? fit)}
             >
-              <Toggle value="page" render={<Button variant="ghost" size="sm" />}>
+              <Toggle value="page" render={<Button variant="ghost" />}>
                 Fit page
               </Toggle>
-              <Toggle value="width" render={<Button variant="ghost" size="sm" />}>
+              <Toggle value="width" render={<Button variant="ghost" />}>
                 Fit width
               </Toggle>
             </ToggleGroup>
             <span className="artifact-zoom-divider" aria-hidden="true" />
             <Button
               variant="ghost"
-              size="icon"
+              square
               aria-label="Zoom out"
               disabled={zoom <= 0.25}
               onClick={() => setZoom((value) => Math.max(0.25, value - 0.25))}
             >
-              <Minus size={16} aria-hidden="true" />
+              <MinusIcon aria-hidden="true" />
             </Button>
             <span className="artifact-zoom-value">{Math.round(zoom * 100)}%</span>
             <Button
               variant="ghost"
-              size="icon"
+              square
               aria-label="Zoom in"
               disabled={zoom >= 4}
               onClick={() => setZoom((value) => Math.min(4, value + 0.25))}
             >
-              <Plus size={16} aria-hidden="true" />
+              <PlusIcon aria-hidden="true" />
             </Button>
           </div>
         </>

@@ -1,23 +1,18 @@
 import { Tooltip } from '../ui/tooltip';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ExternalLink } from '../ui/icons';
+import { ArrowSquareOutIcon } from '../ui/icons';
 import { ServiceLogo } from './service-logo';
 import { AppConnectionDialog, type AppSignIn } from './app-connection-dialog';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { connectionUrl } from '../lib/connection-url';
 import { appConnectionAnalytics, takeAppConnectionAnalytics } from '../lib/analytics';
 import { desktopLinksAvailable, desktopRuntimeAvailable, openConnection } from '../lib/desktop';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Field,
-  Input,
-  Loading,
-  Notice,
-} from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
+import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import './app-discovery-dialog.css';
 
 type Discovery = {
@@ -548,14 +543,15 @@ export function AppDiscoveryDialog({
               </div>
             ))}
             {discovery.setupUrl && (
-              <Button
+              <ButtonLink
                 variant="ghost"
-                size="sm"
                 className="app-discovery-setup"
-                render={<a href={discovery.setupUrl} target="_blank" rel="noopener noreferrer" />}
+                href={discovery.setupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
               >
-                Open setup guide <ExternalLink size={16} aria-hidden="true" />
-              </Button>
+                Open setup guide <ArrowSquareOutIcon aria-hidden="true" />
+              </ButtonLink>
             )}
           </details>
         )}
@@ -614,16 +610,20 @@ export function AppDiscoveryDialog({
                   />
                 </Field>
               </details>
-              <Button type="submit" disabled={saving}>
-                {saving ? 'Connecting…' : `Connect ${discovery.name}`}
-              </Button>
+              <DialogActions>
+                <Button type="submit" disabled={saving}>
+                  {saving ? 'Connecting…' : `Connect ${discovery.name}`}
+                </Button>
+              </DialogActions>
             </form>
           ) : oauth ? (
             <form onSubmit={(event) => void authorize(event)} autoComplete="off">
               {registration}
-              <Button type="submit" disabled={saving}>
-                {saving ? 'Opening sign-in…' : `Continue to ${discovery.name}`}
-              </Button>
+              <DialogActions>
+                <Button type="submit" disabled={saving}>
+                  {saving ? 'Opening sign-in…' : `Continue to ${discovery.name}`}
+                </Button>
+              </DialogActions>
             </form>
           ) : (
             <form onSubmit={(event) => void save(event)} autoComplete="off">
@@ -661,18 +661,21 @@ export function AppDiscoveryDialog({
                   </Field>
                 );
               })}
-              <Button
-                type="submit"
-                disabled={
-                  saving || paths.some((path) => path.kind === 'http' && !readCheckUrl(path))
-                }
-              >
-                {saving
-                  ? paths.length > 0 && paths.every((path) => path.kind === 'cli' && !path.testArgv)
-                    ? 'Saving…'
-                    : 'Checking…'
-                  : 'Connect account'}
-              </Button>
+              <DialogActions>
+                <Button
+                  type="submit"
+                  disabled={
+                    saving || paths.some((path) => path.kind === 'http' && !readCheckUrl(path))
+                  }
+                >
+                  {saving
+                    ? paths.length > 0 &&
+                      paths.every((path) => path.kind === 'cli' && !path.testArgv)
+                      ? 'Saving…'
+                      : 'Checking…'
+                    : 'Connect account'}
+                </Button>
+              </DialogActions>
             </form>
           ))}
       </DialogContent>

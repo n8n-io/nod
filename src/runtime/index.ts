@@ -2,14 +2,19 @@ import type { FlightSearch } from '../ports/flights.ts';
 import { presentationInputSchema, type Presentation } from '../shared/presentation.ts';
 import { proactiveUpdateSchema, sourceReadSchema } from '../shared/proactivity.ts';
 import { appPages } from '../shared/app-links.ts';
-import { isQuietReply } from '../shared/quiet-reply.ts';
+import {
+  endsWithNoReplyLine,
+  isNoReplyMarker,
+  isQuietReply,
+  mixesNoReply,
+} from '../shared/quiet-reply.ts';
 import { splitQuestion } from '../shared/answer-choices.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import { Value } from '@sinclair/typebox/value';
-import { Kind, Type } from '@sinclair/typebox';
+import { Kind } from '@sinclair/typebox';
 import type {
   Agent,
   AgentEvent,
@@ -21,6 +26,7 @@ import type {
   AgentToolResult,
   BrowserStep,
   Documentation,
+  IntegrationAdmission,
   ModelFailure,
   RuntimeContext,
   RuntimeObservation,
@@ -39,7 +45,12 @@ import {
 } from '../ports/agent.ts';
 import type { Computer, Workspace, WorkspaceSession } from '../ports/computer.ts';
 import { BrowserActionError } from '../ports/computer.ts';
-import { integrationResultSucceeded, ScheduledAppReadError } from '../ports/integrations.ts';
+import {
+  integrationResultSucceeded,
+  ScheduledAppReadError,
+  ScheduledEmailError,
+  sendsEmail,
+} from '../ports/integrations.ts';
 import { threadIdentity } from '../ports/thread-identity.ts';
 import {
   compactHistory,
@@ -58,11 +69,18 @@ import {
   systemPrompt,
   type SentMemoryStore,
 } from './prompt.ts';
+import { historyPage } from './report.ts';
 import { untrustedBlock } from '../shared/untrusted.ts';
 import { shorten } from '../shared/text.ts';
 import { waitingNotices } from '../shared/waiting-notices.ts';
 import { currentUserTime, localResultTimes } from './time-context.ts';
-import { connectedTools, mcpToolNames, nodTools, normalizePresentationInput } from './tools.ts';
+import {
+  connectedTools,
+  mcpToolNames,
+  memoryReadActions,
+  nodTools,
+  normalizePresentationInput,
+} from './tools.ts';
 import type { ReplyDelivery, Turn } from './turn.ts';
 import type { ExecutionScope, WorkspaceCommandRecord } from '../shared/execution.ts';
 import type { MemoryBrief } from '../ports/memory-recall.ts';
@@ -184,9 +202,7 @@ function toolProgress() {
         ? new InvalidToolCallsError(message)
         : new ToolFailureError(message);
     },
-    record(result: AgentToolOutcome) {
-      track(result);
-    },
+    record: track,
     stopped(results: AgentToolOutcome[] = []) {
       for (const result of results) track(result);
       return failed() !== undefined;
@@ -238,7 +254,6 @@ const parentTools = new Set([
   'react_to_message',
   'share_file',
   'bot',
-  'computer',
   'sign_in',
   'pay',
   'ask_user',
@@ -276,6 +291,23 @@ const admissions = new AsyncLocalStorage<{
 const nestedCalls = new AsyncLocalStorage<boolean>();
 const browserTools = new Set(['browser', 'browser_run', 'sign_in', 'pay']);
 const confirmationNotice = waitingNotices.confirmation;
+const fallbackTools = new Set([
+  'bash',
+  'browser',
+  'browser_run',
+  'fetch_content',
+  'flights',
+  'get_search_content',
+  'read',
+  'read_source',
+  'source_check',
+  'web_search',
+]);
+const emailRemedies = {
+  correct: 'Correct the call before you send it again.',
+  later: 'Nod already waited and tried again, so do not send it again now.',
+  owner: 'The owner has to fix this first, so do not send it again in this run.',
+};
 const reportingTools = new Set(['ask_user', 'send_message', 'share_file']);
 const reportingTaskActions = new Set(['finish', 'list', 'stop', 'update']);
 const limitActions = new Set(['usage_get', 'limits_update']);
@@ -497,9 +529,11 @@ export function createAgentRuntime(dependencies: {
     let appReadSucceeded = false;
     let appActed = false;
     const appOutages = new Map<string, string>();
+    const failedEmails = new Map<string, { unsent: boolean; reason: string }>();
     const scheduleBlocked = () =>
       scheduledReadFailure ?? (appReadSucceeded ? undefined : (appReadFailure ?? appSearchFailure));
-    let otherToolSucceeded = false;
+    let fallbackSucceeded = false;
+    let actedOutside = false;
     let scheduleCompleted = false;
     const progress = toolProgress();
     let completed = false;
@@ -587,8 +621,16 @@ export function createAgentRuntime(dependencies: {
     const speaks = !context.proactivity && (!context.background || Boolean(context.taskContext));
     const isPlaceholder = (value: string) =>
       Boolean(context.scheduledRun) && !/[\p{L}\p{N}]/u.test(stripToolMarkup(value));
+    let silenced = false;
+    let quietSends = 0;
+    let heldMarker = false;
+    let heldText = '';
+    let acknowledged = false;
+    const mixesMarker = (value: string) =>
+      Boolean(context.scheduledRun) && mixesNoReply(stripToolMarkup(value));
+    const isSilent = (value: string) => isNoReplyMarker(value) || mixesMarker(value);
     const isQuietNudgeReply = (value: string) => {
-      if (isQuietReply(value)) return true;
+      if (isQuietReply(value) || endsWithNoReplyLine(value)) return true;
       const trimmed = value.trim();
       return (
         trimmed.length <= 160 &&
@@ -630,6 +672,11 @@ export function createAgentRuntime(dependencies: {
       const sameTarget = !replyToMessageId || !lastReplyTo || replyToMessageId === lastReplyTo;
       if (trimmed && !visual && isPlaceholder(trimmed))
         return { delivered: false, presentation: outcome, withheld: true };
+      if (!visual && isNoReplyMarker(trimmed)) {
+        silenced = true;
+        quietSends++;
+        return { delivered: false, presentation: outcome, quiet: true };
+      }
       if (
         (!trimmed && !visual) ||
         (sameTarget && restates(trimmed, lastReply) && (!visual || visual === lastPresentation))
@@ -643,7 +690,6 @@ export function createAgentRuntime(dependencies: {
       lastReply = trimmed;
       return { delivered: true, presentation: outcome };
     };
-    const reply = deliverReply;
     const answerFirst = (question = false) => {
       if (!owed.length || owedRefused || !speaks) return;
       owedRefused = true;
@@ -681,7 +727,6 @@ export function createAgentRuntime(dependencies: {
       if (reason === 'browser') handoffBrowserId = browserId;
       stopped = true;
       abortSession();
-      return true;
     };
     const confirm = async (result: unknown) => {
       if (!(result && typeof result === 'object' && appConfirmation in result)) return result;
@@ -691,9 +736,15 @@ export function createAgentRuntime(dependencies: {
       return confirmationNotice;
     };
 
-    const flushText = () => {
+    const flushText = (holdMarker = false) => {
       if (bufferedText && !stopped && speaks) {
-        if ((speakNext || owed.length) && (taskStartRevision !== requestRevision || owed.length))
+        const marker = isSilent(streamedText + bufferedText);
+        if (marker && holdMarker) return;
+        if (
+          !marker &&
+          (speakNext || owed.length) &&
+          (taskStartRevision !== requestRevision || owed.length)
+        )
           context.delta(bufferedText, (streamId ??= randomUUID()));
         streamedText += bufferedText;
       }
@@ -706,7 +757,8 @@ export function createAgentRuntime(dependencies: {
       }
       pendingReplies = pendingReplies
         .then(async () => {
-          await reply(text, id);
+          if (mixesMarker(text)) heldText = text;
+          else await deliverReply(text, id);
         })
         .finally(() => {
           if (!persistedStreams.delete(id)) context.delta('', id, true);
@@ -799,12 +851,9 @@ export function createAgentRuntime(dependencies: {
             name === 'task' ||
             (name === 'ask_user' && overBudget()) ||
             (name === 'memory' &&
-              [
-                'memory_read',
-                'memory_find',
-                'history_search',
-                'notification_preferences_get',
-              ].includes(String((params as { action?: unknown })?.action)));
+              memoryReadActions.some(
+                (action) => action === (params as { action?: unknown })?.action,
+              ));
           if (!safe)
             throw new Error(
               'This tool is unavailable in proactive work. Only supported reads and private preparation are allowed.',
@@ -938,9 +987,13 @@ export function createAgentRuntime(dependencies: {
             name === 'send_message'
               ? (params as { intent?: unknown; scheduleCompleted?: unknown } | null)
               : null;
-          if (reply?.scheduleCompleted && (!otherToolSucceeded || reply.intent !== 'final'))
+          if (reply?.scheduleCompleted && failedEmails.size && !actedOutside)
             throw new Error(
-              'scheduleCompleted is only for a final result after another tool in this run fulfilled the schedule despite a failed app read.',
+              'scheduleCompleted was refused: an email in this run failed, and nothing after it could have delivered it. Reading a page, saving a draft or labelling mail does not replace the email. Send the final result without scheduleCompleted and do not say the email was sent.',
+            );
+          if (reply?.scheduleCompleted && (!fallbackSucceeded || reply.intent !== 'final'))
+            throw new Error(
+              'scheduleCompleted is only for a final result after an app, browser, web or workspace tool in this run fulfilled the schedule despite a failed app read or email.',
             );
           if (scheduleBlocked() && reply?.intent === 'final' && !reply.scheduleCompleted)
             throw new Error(
@@ -952,7 +1005,8 @@ export function createAgentRuntime(dependencies: {
               ? await context.holdProgress(runNested)
               : await runNested();
           signal.throwIfAborted();
-          if (name !== 'send_message') otherToolSucceeded = true;
+          if (fallbackTools.has(name) && !(output as AgentToolResult | undefined)?.exitCode)
+            fallbackSucceeded = true;
           if (name === 'computer') learnComputerApps(params, output);
           if (reply?.intent === 'final' && revision === requestRevision) {
             if ((output as ReplyDelivery).delivered) {
@@ -971,11 +1025,17 @@ export function createAgentRuntime(dependencies: {
           )
             taskRecorded = true;
           if (
-            (name === 'send_message' && !(output as ReplyDelivery).withheld) ||
-            name === 'create_audio'
+            name === 'share_file' ||
+            (name === 'react_to_message' &&
+              (params as { reaction?: unknown } | null)?.reaction &&
+              (output as { status?: unknown } | undefined)?.status !== 'skipped')
           )
-            reported = true;
-          if (name === 'send_message' && (output as ReplyDelivery).withheld) lastNote = '';
+            acknowledged = true;
+          const unsent =
+            name === 'send_message' &&
+            ((output as ReplyDelivery).withheld || (output as ReplyDelivery).quiet);
+          if ((name === 'send_message' && !unsent) || name === 'create_audio') reported = true;
+          if (unsent) lastNote = '';
           if (taskAction === 'start' || taskAction === 'reply') {
             if (taskAction === 'reply' || !context.scheduledRun) reported = true;
             taskStartRevision = revision;
@@ -1046,7 +1106,15 @@ export function createAgentRuntime(dependencies: {
                 ? context.timeZone
                 : undefined,
             );
-          else if (!nested && !notice) {
+          else if (
+            !nested &&
+            !notice &&
+            !(
+              name === 'memory' &&
+              action === 'history_search' &&
+              (params as { args?: { offset?: unknown } }).args?.offset !== undefined
+            )
+          ) {
             const times = localResultTimes(
               result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])),
               context.timeZone,
@@ -1093,7 +1161,7 @@ export function createAgentRuntime(dependencies: {
           ) {
             if (error.refused) {
               scheduledReadFailure = failure;
-              otherToolSucceeded = false;
+              fallbackSucceeded = false;
               scheduleCompleted = false;
             } else if ((params as { action?: unknown } | null)?.action === 'SEARCH_TOOLS') {
               appSearchFailure = failure;
@@ -1102,6 +1170,14 @@ export function createAgentRuntime(dependencies: {
             }
             throw new Error(
               `${failure}\n${error.refused ? 'Continue with any available fallback.' : 'Correct the call or read another source; the run fails if no app read succeeds, or if an app that is down stays unread and the owner gets no message.'} If you fulfill the schedule another way, use send_message with intent "final" and scheduleCompleted true. Use empty text if no reply is needed. If this failure still prevents completion, end without a final reply: Nod marks the run failed, tells the owner why, and does not retry it.`,
+            );
+          }
+          if (!signal.aborted && error instanceof ScheduledEmailError) {
+            fallbackSucceeded = false;
+            actedOutside = false;
+            scheduleCompleted = false;
+            throw new Error(
+              `${failure}\n${error.unsent ? emailRemedies[error.remedy] : 'Do not send it again.'} Unless this email is sent in this run, Nod marks the run failed and tells the owner why. Tell the owner what you prepared, and do not say the email was sent. If another tool then does what the schedule asks for, use send_message with intent "final" and scheduleCompleted true.`,
             );
           }
           if (
@@ -1190,7 +1266,7 @@ export function createAgentRuntime(dependencies: {
           ),
       };
       let decided = Promise.resolve(false);
-      const admission = () => {
+      const admission = (researchOnly = false) => {
         const earlier = decided;
         let decide!: (asks: boolean) => void;
         const own = new Promise<boolean>((resolve) => {
@@ -1200,6 +1276,10 @@ export function createAgentRuntime(dependencies: {
         const gate = {
           asked: false,
           admit: async (asks: boolean, read = false) => {
+            if (researchOnly && (asks || !read))
+              throw new Error(
+                'Research helpers can only read connected apps. Return the requested action to the parent.',
+              );
             if (asks) {
               answerFirst();
               await readFirst();
@@ -1252,28 +1332,7 @@ export function createAgentRuntime(dependencies: {
                 )),
           )
           .map((tool): AgentTool => {
-            const { name, execute } = tool;
-            const description =
-              context.proactivity && name === 'memory'
-                ? 'Read owner context. memory_read {path}, memory_find {query,area?}, history_search {query?,from?,to?,before?,around?} with local dates or ISO timestamps with offsets, and notification_preferences_get {} are the only available actions. Memory is context, not source evidence or permission.'
-                : tool.description;
-            const parameters =
-              context.proactivity && name === 'memory'
-                ? Type.Object(
-                    {
-                      action: Type.Union(
-                        [
-                          'memory_read',
-                          'memory_find',
-                          'history_search',
-                          'notification_preferences_get',
-                        ].map((action) => Type.Literal(action)),
-                      ),
-                      args: Type.Record(Type.String(), Type.Unknown()),
-                    },
-                    { additionalProperties: false },
-                  )
-                : tool.parameters;
+            const { name, execute, description, parameters } = tool;
             const eager = Boolean(tool.eager);
             const deferred = (tool as Partial<Pick<AgentTool, 'deferred'>>).deferred;
             return {
@@ -1283,13 +1342,19 @@ export function createAgentRuntime(dependencies: {
               ...(eager ? { eager: true } : {}),
               ...(tool.companions ? { companions: tool.companions } : {}),
               ...(deferred ? { deferred } : {}),
+              ...(name === 'send_message' ? { shared: true } : {}),
               parallel: Boolean(deferred) || parallelTools.has(name),
               ...(name === 'send_message' || name === 'react_to_message' ? { early: true } : {}),
               execute: async (params, options) => {
                 assertActive();
                 if (browserTools.has(name)) await take();
                 assertActive();
-                const admitted = deferred || orderedTools.has(name) ? admission() : undefined;
+                const admitted =
+                  deferred || orderedTools.has(name)
+                    ? admission(
+                        Boolean(turn.execution.parentRunId && (name === 'apps' || deferred)),
+                      )
+                    : undefined;
                 const rejected = (card: boolean, message: string) =>
                   name === 'send_message'
                     ? new MessageRejectedError(
@@ -1352,6 +1417,15 @@ export function createAgentRuntime(dependencies: {
                           `Invalid ${name} arguments${error ? ` at ${error.path || '/'}: ${error.message}` : ''}.`,
                         );
                       }
+                      if (!deferred && name === 'memory' && params.action === 'history_search') {
+                        const args = params.args as Record<string, unknown>;
+                        if (args.offset !== undefined)
+                          return historyPage(
+                            (action, args) => execute({ action, args }),
+                            args,
+                            options?.fitsOutput,
+                          );
+                      }
                       return execute(params);
                     },
                     { execution: turn.execution, nested: Boolean(options?.nested), tracker },
@@ -1399,20 +1473,21 @@ export function createAgentRuntime(dependencies: {
             action: string,
             args: Record<string, unknown>,
             callSignal?: AbortSignal,
-            admit?: (asks: boolean, read?: boolean) => Promise<void>,
+            admit?: IntegrationAdmission,
           ) => {
             const gate = admissions.getStore()?.admit;
             let ranAsRead = false;
             let reportedReadResult: boolean | undefined;
             const source = JSON.stringify([action, args.connectionId, args.tool]);
+            const email = JSON.stringify(args);
             const result = await context
               .integration(
                 action,
                 args,
                 callSignal,
-                async (asks: boolean, read?: boolean) => {
+                async (asks, read, effectiveAction) => {
                   if (read && !asks && action !== 'SEARCH_TOOLS') ranAsRead = true;
-                  await admit?.(asks, read);
+                  await admit?.(asks, read, effectiveAction);
                   await gate?.(asks, read);
                 },
                 nestedCalls.getStore(),
@@ -1423,13 +1498,26 @@ export function createAgentRuntime(dependencies: {
               .catch((error: unknown) => {
                 if (error instanceof ScheduledAppReadError && error.outage)
                   appOutages.set(source, (dependencies.redactError ?? String)(error.message));
+                if (error instanceof ScheduledEmailError)
+                  failedEmails.set(email, {
+                    unsent: error.unsent,
+                    reason: (dependencies.redactError ?? String)(error.message),
+                  });
                 throw error;
               });
             if (reportedReadResult ?? integrationResultSucceeded(action, result)) {
               appOutages.delete(source);
+              if (sendsEmail(action)) failedEmails.delete(email);
               if (action === 'SEARCH_TOOLS') appSearchFailure = undefined;
-              else if (ranAsRead) appReadSucceeded = true;
-              else appActed = true;
+              else {
+                fallbackSucceeded = true;
+                if (ranAsRead) appReadSucceeded = true;
+                else {
+                  appActed = true;
+                  if (sendsEmail(action) || !/^(?:GMAIL|OUTLOOK)_/.test(action))
+                    actedOutside = true;
+                }
+              }
             }
             return result;
           },
@@ -1443,7 +1531,16 @@ export function createAgentRuntime(dependencies: {
           },
           ...(context.browserStep
             ? {
-                browserStep: (request: BrowserStep) => context.browserStep!(request, ownerGate()),
+                browserStep: async (request: BrowserStep) => {
+                  const step = await context.browserStep!(request, ownerGate());
+                  if (typeof step !== 'object' || !('record' in step)) return step;
+                  return {
+                    record: async () => {
+                      await step.record();
+                      actedOutside = true;
+                    },
+                  };
+                },
               }
             : {}),
         },
@@ -1457,7 +1554,20 @@ export function createAgentRuntime(dependencies: {
           partial?: boolean,
         ) => {
           const chat = !context.taskContext && !handoff;
-          const delivery = await reply(text, id, replyToMessageId, presentation, handoff);
+          const shown = stripToolMarkup(text);
+          if (
+            context.scheduledRun &&
+            !presentation &&
+            !heldMarker &&
+            (isQuietReply(shown) || endsWithNoReplyLine(shown)) &&
+            !isNoReplyMarker(shown)
+          ) {
+            heldMarker = true;
+            silenced = true;
+            quietSends++;
+            return { delivered: false, presentation: 'none', quiet: true, held: true } as const;
+          }
+          const delivery = await deliverReply(text, id, replyToMessageId, presentation, handoff);
           if (delivery.delivered && chat && !partial) {
             spoke = true;
           }
@@ -1484,14 +1594,14 @@ export function createAgentRuntime(dependencies: {
         },
       };
       const connections = context.proactivity ? [] : connectedTools(shared, catalog);
-      const helper = {
+      const helper = () => ({
         systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000),
-        ownerContext: owner,
+        ownerContext: ownerContext(context, catalog, true),
         compactInstructions: {
           systemPrompt: helperPrompt(workspace, maxChildSteps, childTimeoutMs / 1000, true),
-          ownerContext: compactInstructions.ownerContext,
+          ownerContext: compactOwnerContext(context, catalog, true),
         },
-      };
+      });
       const delegate = async (title: string, instruction: string) => {
         assertActive();
         const runId = randomUUID();
@@ -1562,7 +1672,7 @@ export function createAgentRuntime(dependencies: {
             ...(context.modelChosen ? {} : { lighterEffort: true }),
             automatic: Boolean(context.automatic),
             ephemeral: true,
-            ...helper,
+            ...helper(),
             tools: bind(
               { ...shared, execution: source },
               async () => {
@@ -1939,13 +2049,14 @@ export function createAgentRuntime(dependencies: {
             modelError = undefined;
             modelIncomplete = undefined;
             finalText = context.taskContext ? stripToolMarkup(event.text) : event.text.trim();
-            answered ||= Boolean(finalText);
+            answered ||= Boolean(finalText) && !isSilent(finalText);
+            if ((context.scheduledRun || context.automatic) && isSilent(finalText)) lastNote = '';
           }
           if (stopped || !speaks) return;
           if (event.type === 'text_delta') {
             streamId ??= randomUUID();
             bufferedText += event.text;
-            if (/[.!?\n]\s*$/.test(bufferedText)) flushText();
+            if (/[.!?\n]\s*$/.test(bufferedText)) flushText(true);
           }
           if (event.type === 'final') {
             pendingReplies = pendingReplies.then(() =>
@@ -1983,7 +2094,7 @@ export function createAgentRuntime(dependencies: {
             ...context,
             history: compactHistory(context.history),
             relatedConversation: undefined,
-            tasks: [],
+            tasks: context.background || context.taskContext ? [] : context.tasks,
             memoryBrief: context.memoryBrief && compactMemory(context.memoryBrief),
           }
         : preparedMemory
@@ -2013,7 +2124,7 @@ export function createAgentRuntime(dependencies: {
       const fallback =
         observer?.text ??
         scheduled?.text ??
-        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis));
+        instruct(firstInstruction(requestContext, resumed && !compact, omitted, analysis, compact));
       const audio = nativeAudio(context.attachments, fallback);
       const nativeContext = audio
         ? {
@@ -2053,7 +2164,9 @@ export function createAgentRuntime(dependencies: {
       };
       await session!.prompt(
         audio
-          ? instruct(firstInstruction(nativeContext, resumed && !compact, omitted, analysis))
+          ? instruct(
+              firstInstruction(nativeContext, resumed && !compact, omitted, analysis, compact),
+            )
           : fallback,
         images,
         audio,
@@ -2073,15 +2186,16 @@ export function createAgentRuntime(dependencies: {
         !scheduleObserved
       ) {
         const undelivered = stripToolMarkup(finalText);
-        const quietEnding = Boolean(undelivered) && isQuietReply(undelivered);
+        const quietEnding = undelivered ? isQuietReply(undelivered) : silenced;
         if (!quietEnding && (undelivered || (!taskRecorded && !scheduleBlocked()))) {
           finalText = '';
           answered = false;
           let nudgeSucceeded = false;
+          const quietSendsBefore = quietSends;
           try {
             await session!.prompt(
               instruct(
-                'You ended this scheduled run without calling send_message, so nothing was sent to the owner.\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.',
+                `${silenced ? 'You ended this scheduled run with text after a send_message that said NO_REPLY, so nothing was sent to the owner.' : 'You ended this scheduled run without calling send_message, so nothing was sent to the owner.'}\nIf this schedule asks for a delivery in every run (such as a briefing, digest, reminder or report) or found an alert, useful result or blocker the owner asked for, call send_message now with the complete message for the owner, or ask_user when blocked on a necessary question. Otherwise—when this is a watch, check-in or background action with nothing to send—record the observation with nod schedule_record_observation if the schedule asks for one, then reply with NO_REPLY. If recording it shows a change the owner asked to hear about, call send_message with that change instead. Do not repeat any action you already took in this run.`,
               ),
               [],
               undefined,
@@ -2108,12 +2222,62 @@ export function createAgentRuntime(dependencies: {
             !scheduleBlocked()
           ) {
             const retryText = nudgeSucceeded ? stripToolMarkup(finalText) : '';
-            const text = (retryText && !isPlaceholder(retryText) ? retryText : '') || undelivered;
-            const declined = nudgeSucceeded && text && isQuietNudgeReply(text);
-            if (!declined && !(text && (await deliverReply(text)).delivered) && !lastReply)
-              silentSchedule = !taskRecorded;
+            const quietSend = quietSends > quietSendsBefore;
+            const text =
+              (retryText && !isPlaceholder(retryText) ? retryText : '') ||
+              (quietSend ? '' : undelivered);
+            const declined = nudgeSucceeded && (text ? isQuietNudgeReply(text) : silenced);
+            const sent =
+              !declined &&
+              text &&
+              !endsWithNoReplyLine(text) &&
+              (await deliverReply(text)).delivered;
+            if (!declined && !sent && !lastReply) silentSchedule = !taskRecorded;
           }
         }
+      }
+      const ownerUnanswered = () => !reported && !acknowledged && !lastReply && !lastPresentation;
+      let askedAgain = false;
+      if (
+        coordinator &&
+        !context.automatic &&
+        silenced &&
+        status === 'succeeded' &&
+        !stopped &&
+        ownerUnanswered()
+      ) {
+        askedAgain = true;
+        speakNext = true;
+        await session!.prompt(
+          instruct(
+            'You answered NO_REPLY, which Nod never shows, so the owner has no answer. Answer the owner now: reply in words, or use ask_user when blocked on a necessary question. Do not repeat any action you already took in this turn.',
+          ),
+          [],
+          undefined,
+        );
+        await settlePrompt();
+      }
+      const unsentText = heldText || finalText || (answered || reported ? '' : lastNote);
+      if (
+        speaks &&
+        status === 'succeeded' &&
+        !stopped &&
+        mixesMarker(unsentText) &&
+        !restates(unsentText, lastReply)
+      ) {
+        finalText = '';
+        finalDelivered = false;
+        heldMarker = true;
+        await session!.prompt(
+          instruct(
+            'Your text was not sent to the owner: it contains NO_REPLY, the signal for nothing to send. If nothing needs sending, reply with only NO_REPLY. If the owner needs that text, call send_message with it now: text that contains NO_REPLY reaches the owner only that way. Keep NO_REPLY only where it names something real, such as a sender: the next message is sent as written. Do not repeat any action you already took in this run.',
+          ),
+          [],
+          undefined,
+          scheduled?.stable,
+        );
+        await settlePrompt();
+        lastNote = '';
       }
       if (
         context.taskContext &&
@@ -2125,7 +2289,7 @@ export function createAgentRuntime(dependencies: {
         !taskRecorded &&
         !scheduleObserved &&
         !lastNote &&
-        !finalText
+        (!finalText || isNoReplyMarker(finalText))
       ) {
         try {
           await session!.prompt(
@@ -2157,7 +2321,8 @@ export function createAgentRuntime(dependencies: {
         finalText &&
         !finalDelivered &&
         finalText !== lastReply &&
-        !isPlaceholder(finalText)
+        !isPlaceholder(finalText) &&
+        !isSilent(finalText)
           ? finalText
           : undefined;
       const spokenReply = result || lastReply;
@@ -2165,7 +2330,9 @@ export function createAgentRuntime(dependencies: {
         context.taskContext && status === 'succeeded'
           ? finalDelivered
             ? lastReply
-            : finalText
+            : isSilent(finalText)
+              ? ''
+              : finalText
           : '';
       waitingForUser = status !== 'succeeded';
       completed = true;
@@ -2179,12 +2346,22 @@ export function createAgentRuntime(dependencies: {
         !appActed
           ? appOutages.values().next().value
           : undefined;
-      const blocked = scheduleBlocked() ?? unread;
+      const emailReasons = [...failedEmails.values()]
+        .sort((a, b) => Number(a.unsent) - Number(b.unsent))
+        .map((email) => email.reason);
+      const blocked = [...new Set([...emailReasons, scheduleBlocked() ?? unread])]
+        .filter(Boolean)
+        .join('\n');
       if (status === 'succeeded' && blocked && !scheduleCompleted)
         return {
           status: 'failed',
           error: blocked,
           failure: scheduledReadFailure ? 'connection_service' : 'unknown',
+        };
+      if (status === 'succeeded' && askedAgain && ownerUnanswered())
+        return {
+          status: 'failed',
+          error: 'The model gave no answer to the owner, even after Nod asked it again.',
         };
       if (status === 'succeeded' && silentSchedule)
         return {
@@ -2199,6 +2376,11 @@ export function createAgentRuntime(dependencies: {
       else preparedMemory?.commit();
       return {
         status,
+        ...(status === 'succeeded' && blocked
+          ? {
+              error: `Nod says it finished another way after this failed: ${blocked.slice(0, 2000)}`,
+            }
+          : {}),
         ...(result ? { result } : {}),
         ...(spokenReply ? { spokenReply } : {}),
         ...(answer ? { completed: answer } : {}),

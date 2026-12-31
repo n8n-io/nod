@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { AlertCircle, ListFilter, MessageCircle, Plus, Users, X } from '../ui/icons';
+import { WarningCircleIcon, FilterIcon, ChatCircleIcon, PlusIcon, XIcon } from '../ui/icons';
 import type { Configuration, Connection } from '../../shared/contracts';
 import { SetupNotice } from '../components/setup-notice';
 import { ServiceLogo } from '../components/service-logo';
@@ -8,8 +8,8 @@ import { AppConnectionDialog, type AppSignIn } from '../components/app-connectio
 import { AppDiscoveryDialog } from '../components/app-discovery-dialog';
 import { ManualMcpDialog } from '../components/manual-mcp-dialog';
 import { IntegrationCard } from '../components/integration-card';
-import { SearchPicker } from '../ui/search-picker';
-import { Tabs } from '../ui/tabs';
+import Select from '../ui/select';
+import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
 import { Tooltip } from '../ui/tooltip';
 import { PageHeader } from '../components/page-title';
 import { AppAccountManager } from '../components/app-account-manager';
@@ -30,16 +30,11 @@ import {
   appConnectionAnalytics,
   captureAnalytics,
 } from '../lib/analytics';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Loading,
-  Notice,
-  SearchField,
-} from '../ui/ui';
+import { Button, buttonVariants } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
 import './apps.css';
 import '../components/app-connection-dialog.css';
 
@@ -92,7 +87,6 @@ export function Apps({
     refreshing: catalogRefreshing,
     refresh: refreshCatalog,
   } = usePageData<Connection[]>('/api/apps/catalog');
-  const tabsId = useId();
   const [view, setView] = useState<'all' | 'connected'>('all');
   const seen = useRef(false);
   useEffect(() => {
@@ -158,6 +152,7 @@ export function Apps({
   const dialogService = useRef('');
   const actionRequest = useRef<AbortController | null>(null);
   const locked = Boolean(busy);
+  const unavailable = connections?.find((connection) => connection.unavailable)?.unavailable;
   const groups = connectionGroups(connections ?? [], catalog ?? []).map((group) => ({
     ...group,
     name: group.service.name,
@@ -565,7 +560,7 @@ export function Apps({
                 service.status === 'not_configured' && (
                   <Tooltip content="Sign-in unavailable">
                     <span className="app-card-attention">
-                      <AlertCircle size={14} aria-label="Sign-in unavailable" />
+                      <WarningCircleIcon size="sm" aria-label="Sign-in unavailable" />
                     </span>
                   </Tooltip>
                 )
@@ -574,7 +569,6 @@ export function Apps({
                 accounts.length ? (
                   <Button
                     variant="ghost"
-                    size="icon"
                     className="app-manage"
                     data-manage-service={key}
                     data-pointer-restored={pointerRestoredService === key || undefined}
@@ -590,16 +584,12 @@ export function Apps({
                       setManageService(key);
                     }}
                   >
-                    <Users size={16} aria-hidden="true" />
-                    <span className="app-account-count" aria-hidden="true">
-                      {accounts.length > 99 ? '99+' : accounts.length}
-                    </span>
+                    {accounts.length} {accounts.length === 1 ? 'account' : 'accounts'}
                     {issue && <span className="app-account-attention" aria-hidden="true" />}
                   </Button>
                 ) : (
                   <Button
-                    variant="outline"
-                    size="sm"
+                    variant="secondary"
                     className="app-connect"
                     data-connect-service={key}
                     aria-label={`Connect ${service.name}`}
@@ -626,7 +616,7 @@ export function Apps({
       <PageHeader path="/apps" large>
         <SearchField
           className="page-header-search"
-          inputRef={appSearch}
+          ref={appSearch}
           type="search"
           aria-label="Search apps"
           placeholder="Search apps"
@@ -642,11 +632,10 @@ export function Apps({
         />
         <Button
           ref={manualMcpTrigger}
-          variant="outline"
-          size="sm"
+          variant="secondary"
           onClick={(event) => openManualMcp(event.currentTarget)}
         >
-          <Plus size={16} aria-hidden="true" />
+          <PlusIcon aria-hidden="true" />
           Connect MCP
         </Button>
       </PageHeader>
@@ -660,8 +649,7 @@ export function Apps({
             {connectedApp} connected.
             <div className="notice-actions">
               <Button
-                variant="outline"
-                size="sm"
+                variant="secondary"
                 onClick={() => {
                   captureAnalytics('app_connection_chat_requested');
                   navigate('/');
@@ -684,11 +672,12 @@ export function Apps({
           </Notice>
         ))}
         {error && <Notice onDismiss={() => setError('')}>{error}</Notice>}
+        {unavailable && <Notice>{unavailable}</Notice>}
         {loadError && (
           <Notice>
             {loadError}{' '}
             {!connections && (
-              <Button variant="ghost" size="sm" disabled={loading} onClick={() => void refresh()}>
+              <Button variant="ghost" disabled={loading} onClick={() => void refresh()}>
                 Retry
               </Button>
             )}
@@ -699,39 +688,33 @@ export function Apps({
             <Loading label="Checking apps…" />
           ) : null
         ) : (
-          <>
+          <Tabs
+            value={view}
+            onValueChange={(value) => {
+              selectView(value);
+              setVisibleCount(24);
+            }}
+          >
             <div className="apps-toolbar">
-              <Tabs
-                id={tabsId}
-                panelId={`${tabsId}-panel`}
+              <TabsList
                 className="apps-views"
                 label="App views"
-                value={view}
                 items={[
                   { value: 'all', label: 'All', count: groups.length },
                   { value: 'connected', label: 'Connected', count: connectedCount },
                 ]}
-                onValueChange={(value) => {
-                  selectView(value);
-                  setVisibleCount(24);
-                }}
               />
-              <SearchPicker
+              <Select
                 multiple
-                triggerLabel="Categories"
-                icon={<ListFilter size={16} aria-hidden="true" />}
-                className="app-category-trigger"
+                plain
+                className={buttonVariants({ variant: 'ghost' })}
+                aria-label="Categories"
+                placeholder="Categories"
+                icon={<FilterIcon aria-hidden="true" />}
                 value={selectedCategories}
                 options={categories.map((value) => ({ value, label: categoryLabel(value) }))}
-                labels={{
-                  choose: 'Filter by categories',
-                  search: 'Search categories',
-                  placeholder: 'Search categories',
-                  clear: 'Clear category search',
-                  list: 'App categories',
-                  empty: 'No matching categories.',
-                }}
-                onChange={(values) => {
+                filter="categories"
+                onValueChange={(values) => {
                   setSelectedCategories(values);
                   setVisibleCount(24);
                 }}
@@ -743,33 +726,25 @@ export function Apps({
                   <Button
                     key={name}
                     variant="secondary"
-                    size="sm"
                     className="app-category-chip"
                     aria-label={`Remove ${categoryLabel(name)} filter`}
                     onClick={() => toggleCategory(name)}
                   >
                     <span>{categoryLabel(name)}</span>
-                    <X size={14} aria-hidden="true" />
+                    <XIcon size="sm" aria-hidden="true" />
                   </Button>
                 ))}
-                <Button variant="ghost" size="sm" onClick={clearCategories}>
+                <Button variant="ghost" onClick={clearCategories}>
                   Clear all
                 </Button>
               </div>
             )}
-            <div
-              className="apps-results"
-              role="tabpanel"
-              id={`${tabsId}-panel`}
-              aria-labelledby={`${tabsId}-${view}`}
-              tabIndex={0}
-            >
+            <TabsPanel value={view} className="apps-results">
               {view === 'all' && catalogError && (
                 <Notice>
                   More apps could not be loaded. {catalogError}{' '}
                   <Button
                     variant="ghost"
-                    size="sm"
                     disabled={catalogLoading || catalogRefreshing}
                     onClick={() => void refreshCatalog()}
                   >
@@ -808,7 +783,7 @@ export function Apps({
                         : 'Reload the catalog to check for available apps.'}
                   </p>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     disabled={view === 'all' && !hasFilters && catalogRefreshing}
                     onClick={() => {
                       if (hasFilters) {
@@ -818,7 +793,7 @@ export function Apps({
                       } else if (view === 'connected') {
                         setView('all');
                         setVisibleCount(24);
-                        document.getElementById(`${tabsId}-all`)?.focus();
+                        page.current?.querySelector<HTMLElement>('[role="tab"]')?.focus();
                       } else {
                         void refreshCatalog();
                         appSearch.current?.focus();
@@ -842,12 +817,11 @@ export function Apps({
                   id="app-connection-help"
                   className="app-connection-help"
                   name="Connect another tool"
-                  logo={<MessageCircle aria-hidden="true" />}
+                  logo={<ChatCircleIcon aria-hidden="true" />}
                   description="Tell Nod what you use and get help setting it up."
                   actions={
                     <Button
-                      variant="outline"
-                      size="sm"
+                      variant="secondary"
                       onClick={() =>
                         onAsk(
                           query.trim()
@@ -861,8 +835,8 @@ export function Apps({
                   }
                 />
               )}
-            </div>
-          </>
+            </TabsPanel>
+          </Tabs>
         )}
         <Dialog
           open={Boolean(channelChoice)}
@@ -882,7 +856,7 @@ export function Apps({
             </div>
             <div className="app-connect-actions">
               <Button
-                variant="outline"
+                variant="secondary"
                 onClick={() => {
                   const connection = channelChoice;
                   setChannelChoice(null);

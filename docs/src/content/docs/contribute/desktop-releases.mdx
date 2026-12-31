@@ -233,7 +233,7 @@ Merges to `main` run the native update fixtures on both Mac architectures and th
 
 Each night, and when you start **CI** by hand on a branch, a Windows runner also checks a real first setup, update and next start. It turns on real-time virus scanning, installs the latest published release, opens it and waits for the private computer and background service, trying again up to twice if that release fails to start. It then installs the current build over it, opens Nod again and checks a later start too. The job reuses the published Windows runtime that matches the source, or the latest published one. **Build desktop release** runs the same check on the installer it built.
 
-The release build's Windows check also stops the WSL service to confirm that Nod reports the Windows error in readable text with the code that offers **Install WSL**, plants a half-installed WSL distribution to confirm that setup replaces it, and installs the private computer in a chosen folder.
+The release build's Windows check also turns off the WSL service to confirm that Nod reports the Windows error in readable text, plants a half-installed WSL distribution to confirm that setup replaces it, installs the private computer in a chosen folder, and damages Nod's record of that computer to confirm that its files stay.
 
 Pull requests that change Linux build inputs also run **Build Linux desktop**. It builds and installs the Flatpak preview, checks its engine and bundle, and uploads the files. **Build desktop release** packages all desktop apps and verifies their release assets before publication.
 
@@ -264,6 +264,49 @@ Developer ID builds submit the signed app to Apple and attach its ticket before 
 
 The Mac build logs show separate times for signing, notarization, ZIP creation, and disk image creation. Use these times and the Actions step times to compare releases. Compare runtime rebuilds with other rebuilds, and runtime reuse with other reuse runs.
 
+## Count the fixes after a release
+
+Nod fixes forward, so a count of reverts says little about a release. Instead, `scripts/release-fixes.mjs` counts the fixes and reverts that followed each desktop release. It reads Git history only: the `nod-v*` tags and the first-parent commits on `main`.
+
+The **Release fixes** workflow runs it every Monday and writes the newest 15 releases to its job summary. Open the latest run in the repository's Actions tab to see the table. You can also start the workflow by hand.
+
+The script reads the commits behind the checked-out branch. To run it yourself, switch to `main` and update it with its full history and tags:
+
+```sh title="Terminal"
+git switch main
+git pull --tags
+node scripts/release-fixes.mjs --last=15
+```
+
+In a shallow checkout, run `git fetch --unshallow` first. A shallow checkout, missing tags, or a tag that isn't on `main` stops the script with an error that says what is missing.
+
+| Option                | What it prints                                                                     |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| `--last=<count>`      | Only the newest releases                                                           |
+| `--release=<version>` | Each follow-up for one release, with the pull requests it follows                  |
+| `--json`              | The same data as JSON, with every follow-up commit and the pull request it follows |
+
+### What counts as a follow-up fix
+
+A commit on `main` counts for a release when all of these are true:
+
+- Its title starts with `fix` or `revert`. For an older `Merge pull request` commit, the title is the first line of its message.
+- It merged within seven days after the release's tagged commit.
+- It names a pull request that the release shipped, or it changes a file that this release was the latest to change.
+
+Each merged pull request counts once, whether it was squashed or merged. A fix that links to two releases counts for each. Lockfiles, changelogs and `desktop/release.json` don't link a fix to a release, because they change with almost every release. The release's own `chore(release)` commit isn't a change. The first release counts all earlier history as its changes.
+
+The **Usual** column is the median count of the 10 earlier releases whose seven days are over. A release is marked **more than usual** when its count is more than 1.5 times that. It shows `-` until 10 earlier releases are over. A release whose seven days aren't over when the script runs shows **week not over**. Its count can still rise, and it isn't marked yet.
+
+### What the number can't tell you
+
+The count shows how often the files a release shipped changed again. It doesn't show how bad the release was.
+
+- **It follows the size of the release.** A release with many changes touches many files, so more fixes link to it. Read the **Changes** column next to the count. A small release that broke something important can score low. For example, 0.10.13 and 0.10.14 shipped 1 and 4 changes and caused trouble. They got 5 and 10 follow-ups against a usual 20.5, so neither was marked.
+- **Shared files link unrelated fixes.** A large server file or a shared component links a fix to a release that didn't cause the bug.
+- **Few fixes name the pull request they repair.** Most links come from shared files.
+- **Titles decide what a fix is.** A fix for a long-standing bug counts the same as a fix for last week's change. A fix merged under another type isn't counted.
+
 ## How installed apps update
 
 Drafts are never offered to the installer or the updater.
@@ -272,7 +315,7 @@ Drafts are never offered to the installer or the updater.
 - After a failed automatic check, Nod retries after one minute, doubling up to 15 minutes, and the menu shows **Update Failed. Try Again…**. Waking the computer retries a failed check at once.
 - Existing private-service builds try up to three newer releases and offer the first complete one. Public GitHub builds use the latest regular release and fail closed if its platform files are incomplete. The publisher checks all four bundles before publication and returns a release to draft if public asset delivery fails.
 - A Mac app outside Applications offers to move itself there at startup, because it can update itself only from Applications.
-- Updates download in the background. While a runtime pack or Windows installer downloads, the update menu item shows its percentage. On a Mac with a running local VM, Nod tries to load the new runtime's images before restart; a deferred or failed preload leaves that work for startup. Windows applies a changed WSL runtime after restart.
+- Updates download in the background. While a runtime pack or Windows installer downloads, the update menu item shows its percentage. On a Mac with a running local VM, Nod tries to load the new runtime's images before restart, if both your drive and the VM's disk have room; a skipped, deferred or failed preload leaves that work for startup. Windows applies a changed WSL runtime after restart.
 - Newer builds show a ready update in the app with its version and **Restart to update** and **Later** actions. Older builds may show only the menu action. Later dismisses the notice for that version during the current app session; the menu still offers **Restart to update**. An automatic check also announces it with a system notification when Nod is in the background, notifications are on and quiet hours allow it. Background checks never open a dialog.
 - If a reply, schedule or background check is running, or Nod can't tell, it asks before restarting. While Nod shuts down to install, its window shows **Updating Nod…**, and an unsent feedback draft or unsaved setting can't hold the install back.
 - If the runtime hasn't changed, Nod reuses it and downloads only the app or installer.
@@ -288,12 +331,12 @@ Mac users need an Intel or Apple silicon Mac, and a supported provider API key o
 
 Windows users can run the [PowerShell installer](/get-started/install-desktop/) or download and run `nod-Setup-x64.exe` from the latest release. The first start downloads the runtime, unless `nod-Runtime-win32-x64.tar.gz` sits next to the installer. After that, Nod updates itself.
 
-| Situation             | What to know                                                                                                                                                                                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Not enough storage    | On a Mac, Nod needs the runtime's extracted size plus 512 MiB, and the error says how much to free. On Windows, it needs room for two copies of the expanded computer, its images, the rest of the download and 2 GiB. Free space and retry. Existing data is kept. |
-| Setup was interrupted | Retry it. A stopped download continues where it stopped, unless a Mac had no room to keep the downloaded part.                                                                                                                                                      |
-| It still fails        | Open **Report bug** in Chat, review the selected diagnostic report, and send. If Chat can't open, select **Report bug** on the setup error screen; if Nod can't restart, select **Show startup log** and describe the visible setup error.                          |
-| Starting over         | Select **Remove all data…** in the **Nod** menu. It deletes the profile and private computer, keeps the runtime, then restarts and opens setup.                                                                                                                     |
+| Situation             | What to know                                                                                                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Not enough storage    | On a Mac, Nod needs the runtime's extracted size plus 512 MiB, and the error says how much to free. On Windows, it needs room for the expanded computer, its images, the rest of the download and 2 GiB, and the error names the drive. Free space and retry. Existing data is kept. |
+| Setup was interrupted | Retry it. A stopped download continues where it stopped, unless a Mac had no room to keep the downloaded part.                                                                                                                                                                       |
+| It still fails        | Open **Report bug** in Chat, review the selected diagnostic report, and send. If Chat can't open, select **Report bug** on the setup error screen; if Nod can't restart, select **Show startup log** and describe the visible setup error.                                           |
+| Starting over         | Select **Remove all data…** in the **Nod** menu. It deletes the profile and private computer, keeps the runtime, then restarts and opens setup.                                                                                                                                      |
 
 The report includes recent messages, tool inputs and results, errors, and app activity after best-effort redaction. Review it for personal details before sending, or untick **Include diagnostic report**. It excludes screenshots, binary data, system prompts, and model thinking. Database and journal sections mark unavailable sources and omitted entries. See [Report contents and limits](/deploy/troubleshooting/#report-contents-and-limits). If preparation fails, select **Continue without report**, then **Send feedback**. Your text and selected attachments stay in the draft; check these for personal information.
 
@@ -304,7 +347,7 @@ Never delete the profile, VM, database or runtime cache as a routine recovery st
 In development, **Copy report** copies the same report without sending it. `NOD_FEEDBACK_URL` changes where feedback goes, and an empty value turns sending off.
 
 :::caution[Hardware needs aren't measured yet]
-The storage check covers installing the runtime only. The VM reserves 3 to 6 GiB of RAM and a 24 GiB virtual disk that grows as it's used.
+The storage check covers installing the runtime only. The VM reserves 3 to 6 GiB of RAM and a 64 GiB virtual disk that uses space only as it fills.
 :::
 
 ## Test a local Mac build

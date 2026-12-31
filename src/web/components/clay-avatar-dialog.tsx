@@ -15,9 +15,14 @@ import {
   useClayFinish,
 } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
-import { Pencil } from '../ui/icons';
-import { Button, Dialog, DialogContent, DialogTitle, Notice } from '../ui/ui';
+import { PencilSimpleIcon } from '../ui/icons';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Notice } from '../ui/notice';
+import { SegmentedControl } from '../ui/segmented-control';
 import './clay-avatar-dialog.css';
+
+const finishOptions = clayFinishes.map(({ id, label }) => ({ value: id, label }));
 
 function pickRandom<T>(list: readonly T[]): T {
   return list[Math.floor(Math.random() * list.length)]!;
@@ -30,14 +35,11 @@ function toClayDraft(avatar: string, fallback: ClayAvatarConfig): ClayAvatarConf
 export function ClayAvatarDialog({
   open,
   mode,
-  title,
   initialName,
-  canEditName = true,
   avatar,
   fallbackAvatar,
   busy = false,
   error = '',
-  submitLabel,
   onClearError,
   onSubmit,
   onOpenChange,
@@ -45,14 +47,11 @@ export function ClayAvatarDialog({
 }: {
   open: boolean;
   mode: 'create' | 'edit';
-  title?: string;
   initialName: string;
-  canEditName?: boolean;
   avatar: string;
   fallbackAvatar: ClayAvatarConfig;
   busy?: boolean;
   error?: string;
-  submitLabel?: string;
   onClearError?(): void;
   onSubmit(next: { name: string; avatar: string }): Promise<void> | void;
   onOpenChange(open: boolean): void;
@@ -86,15 +85,20 @@ export function ClayAvatarDialog({
   };
 
   const trimmedName = name.trim();
-  const canSubmit = !busy && (!canEditName || trimmedName.length > 0);
-  const heading = title ?? (mode === 'create' ? 'Style your Nod' : `Edit ${initialName}`);
-  const primaryLabel =
-    submitLabel ??
-    (busy ? (mode === 'create' ? 'Creating…' : 'Saving…') : mode === 'create' ? 'Create' : 'Save');
+  const canSubmit = !busy && trimmedName.length > 0;
+  const heading = mode === 'create' ? 'Style your Nod' : `Edit ${initialName}`;
+  const primaryLabel = busy
+    ? mode === 'create'
+      ? 'Creating…'
+      : 'Saving…'
+    : mode === 'create'
+      ? 'Create'
+      : 'Save';
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent
+        bare
         className="clay-dialog"
         aria-describedby={undefined}
         finalFocus={finalFocus}
@@ -111,7 +115,7 @@ export function ClayAvatarDialog({
             event.preventDefault();
             if (!canSubmit) return;
             void onSubmit({
-              name: canEditName ? trimmedName : initialName,
+              name: trimmedName,
               avatar: formatClayAvatar(draft),
             });
           }}
@@ -131,31 +135,27 @@ export function ClayAvatarDialog({
                 pokeable
                 title="Click to poke"
               />
-              {canEditName ? (
-                <div className="clay-dialog-name-field">
-                  <label className="clay-dialog-name-box">
-                    <input
-                      ref={nameInput}
-                      className="clay-dialog-name-input"
-                      type="text"
-                      value={name}
-                      placeholder="Give it a name"
-                      spellCheck={false}
-                      maxLength={botNameLimit}
-                      disabled={busy}
-                      autoFocus={mode === 'create'}
-                      aria-label="Name"
-                      onChange={(event) => {
-                        setName(event.target.value);
-                        onClearError?.();
-                      }}
-                    />
-                    <Pencil className="clay-dialog-name-icon" size={16} aria-hidden="true" />
-                  </label>
-                </div>
-              ) : (
-                <span className="clay-dialog-name">{initialName}</span>
-              )}
+              <div className="clay-dialog-name-field">
+                <label className="clay-dialog-name-box">
+                  <input
+                    ref={nameInput}
+                    className="clay-dialog-name-input"
+                    type="text"
+                    value={name}
+                    placeholder="Give it a name"
+                    spellCheck={false}
+                    maxLength={botNameLimit}
+                    disabled={busy}
+                    autoFocus={mode === 'create'}
+                    aria-label="Name"
+                    onChange={(event) => {
+                      setName(event.target.value);
+                      onClearError?.();
+                    }}
+                  />
+                  <PencilSimpleIcon className="clay-dialog-name-icon" aria-hidden="true" />
+                </label>
+              </div>
               {error && <Notice kind="error">{error}</Notice>}
             </div>
 
@@ -211,25 +211,14 @@ export function ClayAvatarDialog({
 
               <fieldset className="clay-group">
                 <legend className="clay-group-label">Style</legend>
-                <div
-                  className="clay-segmented"
-                  role="radiogroup"
+                <SegmentedControl
+                  className="clay-finishes"
                   aria-label="Style"
                   aria-describedby="clay-style-hint"
-                >
-                  {clayFinishes.map((entry) => (
-                    <label key={entry.id} className="clay-segment">
-                      <input
-                        type="radio"
-                        name="clay-finish"
-                        value={entry.id}
-                        checked={finish === entry.id}
-                        onChange={() => setClayFinish(entry.id)}
-                      />
-                      <span>{entry.label}</span>
-                    </label>
-                  ))}
-                </div>
+                  value={finish}
+                  options={finishOptions}
+                  onValueChange={setClayFinish}
+                />
                 <span id="clay-style-hint" className="clay-group-hint">
                   Applies to every Nod on this computer.
                 </span>

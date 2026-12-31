@@ -1,6 +1,13 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
-import { ChevronRight, CreditCard, Globe, Import, Plus, Vault as VaultIcon } from '../ui/icons';
+import {
+  CaretRightIcon,
+  CreditCardIcon,
+  GlobeIcon,
+  TrayArrowDownIcon,
+  PlusIcon,
+  VaultIcon,
+} from '../ui/icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { usePageData } from '../hooks/use-page-data';
 import { VaultDetails } from '../components/vault-details';
@@ -11,9 +18,18 @@ import { VaultCardPayments } from '../components/vault-card';
 import { VaultImportDialog } from '../components/vault-import-dialog';
 import { originLabel } from '../lib/vault-name';
 import { clsx as cn } from 'clsx';
-import { Loading, Notice, SearchField, Toggle, ToggleGroup } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
+import { FilterChips } from '../ui/filter-chips';
 import './usage.css';
 import '../components/vault-details.css';
+
+const kinds = [
+  { value: 'login', label: 'Logins' },
+  { value: 'card', label: 'Payments' },
+] as const;
 
 function subtitle(item: VaultListEntry) {
   if (item.kind === 'card')
@@ -42,7 +58,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const [request] = useState(requested);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<VaultListEntry['kind'] | null>(null);
-  const [menu, setMenu] = useState(false);
   const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState<'login' | 'card' | null>(request.add);
   const [selectedId, setSelectedId] = useState<string | null | undefined>(request.item);
@@ -51,8 +66,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const [chosen, setChosen] = useState(Boolean(request.add || request.item));
   const returnTo = useRef<string | null>(null);
   const newTrigger = useRef<HTMLButtonElement>(null);
-  const openingDialog = useRef(false);
-  const returnFromImportMenu = useRef(false);
   const items = entries ?? [];
   const empty = Boolean(entries) && !items.length;
   const deferredQuery = useDeferredValue(query);
@@ -86,12 +99,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const selected = items.find((item) => item.id === selectedId);
   const pageMode = Boolean(adding || selected);
   const backToUsage = Boolean(fromUsage) && selected?.id === fromUsage;
-
-  useEffect(() => {
-    if (importing || !returnFromImportMenu.current) return;
-    returnFromImportMenu.current = false;
-    newTrigger.current?.focus({ preventScroll: true });
-  }, [importing]);
 
   useEffect(() => {
     if (hidden || !window.location.search) return;
@@ -145,7 +152,6 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   }
 
   function start(kind: 'login' | 'card') {
-    setMenu(false);
     setChosen(true);
     setAdding(kind);
   }
@@ -175,22 +181,23 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
 
   function row(item: VaultListEntry) {
     return (
-      <button
+      <Button
         key={item.id}
         type="button"
-        className="button button-ghost vault-item"
+        variant="ghost"
+        className="vault-item"
         data-vault-item={item.id}
         onClick={() => open(item)}
       >
         <span className="vault-item-icon" aria-hidden="true">
-          <VaultEntryIcon entry={item} size={24} />
+          <VaultEntryIcon entry={item} size="lg" />
         </span>
         <span className="vault-item-text">
           <strong>{item.label}</strong>
           <span>{subtitle(item)}</span>
         </span>
-        <ChevronRight className="vault-item-chevron" size={16} aria-hidden="true" />
-      </button>
+        <CaretRightIcon className="vault-item-chevron" aria-hidden="true" />
+      </Button>
     );
   }
 
@@ -246,37 +253,23 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
           <div className="secondary-heading-actions">
             <ActionMenu
               label="Add to Vault"
-              open={menu}
-              onOpenChange={(next) => {
-                if (next) openingDialog.current = false;
-                setMenu(next);
-              }}
-              contentClassName="vault-new-menu"
-              finalFocus={() => !openingDialog.current}
               trigger={
-                <button ref={newTrigger} type="button" className="button button-primary button-sm">
-                  <Plus size={16} aria-hidden="true" />
+                <Button ref={newTrigger} type="button">
+                  <PlusIcon aria-hidden="true" />
                   Add
-                </button>
+                </Button>
               }
             >
               <ActionMenuItem onClick={() => start('login')}>
-                <Globe size={16} aria-hidden="true" />
+                <GlobeIcon size="nav" aria-hidden="true" />
                 Login
               </ActionMenuItem>
               <ActionMenuItem onClick={() => start('card')}>
-                <CreditCard size={16} aria-hidden="true" />
+                <CreditCardIcon size="nav" aria-hidden="true" />
                 Payment card
               </ActionMenuItem>
-              <ActionMenuItem
-                onClick={() => {
-                  openingDialog.current = true;
-                  returnFromImportMenu.current = true;
-                  setMenu(false);
-                  setImporting(true);
-                }}
-              >
-                <Import size={16} aria-hidden="true" />
+              <ActionMenuItem onClick={() => setImporting(true)}>
+                <TrayArrowDownIcon size="nav" aria-hidden="true" />
                 Import passwords
               </ActionMenuItem>
             </ActionMenu>
@@ -287,7 +280,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
       <div className="vault-layout">
         {!pageMode && empty && (
           <div className="vault-empty">
-            <VaultIcon size={32} aria-hidden="true" />
+            <VaultIcon size="xl" aria-hidden="true" />
             <p>No logins or cards yet. Add one so Nod can sign in or pay when a task needs it.</p>
           </div>
         )}
@@ -300,26 +293,15 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               placeholder="Search"
               aria-label="Search logins and cards"
               onChange={(event) => setQuery(event.target.value)}
+              onClear={() => setQuery('')}
             />
-            <ToggleGroup
-              className="filter-chips vault-kinds"
-              aria-label="Show one type"
-              value={[kind ?? 'all']}
-              onValueChange={([value]) => {
-                if (value) setKind(value === 'all' ? null : (value as VaultListEntry['kind']));
-              }}
-            >
-              <Toggle value="all" className="filter-chip">
-                All
-              </Toggle>
-              <span className="filter-chips-divider" aria-hidden="true" />
-              <Toggle value="login" className="filter-chip">
-                Logins
-              </Toggle>
-              <Toggle value="card" className="filter-chip">
-                Payments
-              </Toggle>
-            </ToggleGroup>
+            <FilterChips
+              className="vault-kinds"
+              label="Show one type"
+              value={kind}
+              options={kinds}
+              onValueChange={setKind}
+            />
             {!entries ? (
               loading && <Loading label="Opening logins and cards…" />
             ) : visible.length ? (

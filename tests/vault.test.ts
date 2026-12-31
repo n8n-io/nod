@@ -6,7 +6,7 @@ import { JSDOM } from 'jsdom';
 import { runProcess } from '../src/providers/process.ts';
 import { Vault } from '../src/web/pages/vault.tsx';
 import { Payment } from '../src/web/pages/payment.tsx';
-import { SetupActions } from '../src/web/components/setup-link.tsx';
+import { SetupActions } from '../src/web/components/message/setup-link.tsx';
 import { messageSetupLinks } from '../src/web/lib/message-links.ts';
 import { paymentInvitation } from '../src/runtime/communication.ts';
 import { VaultItemForm } from '../src/web/components/vault-item-form.tsx';
@@ -24,7 +24,7 @@ import {
   credentialOrigin,
   sealCredential,
 } from '../src/server/vault.ts';
-import type { VaultCardEntry, VaultLoginEntry } from '../src/shared/contracts.ts';
+import type { VaultCardEntry, VaultListEntry, VaultLoginEntry } from '../src/shared/contracts.ts';
 import { parsePasswordCsv } from '../src/shared/password-import.ts';
 import { createPayments } from '../src/server/payments.ts';
 import type { CardEntry } from '../src/ports/computer.ts';
@@ -125,7 +125,7 @@ async function vaultFixture() {
     },
   });
   const vault = await createVault(database, {
-    keyStore: { id: 'fixture', configured: true, getKey: async () => randomBytes(32) },
+    keyStore: { configured: true, getKey: async () => randomBytes(32) },
     page: async (_id, step) => ({
       ...(await inspecting()),
       ...(step?.selector && step.selector === absent ? { controls: [] } : {}),
@@ -560,7 +560,7 @@ test(
     const injections: CredentialInput[] = [];
     let observedOrigin = 'https://example.com';
     const vault = await createVault(pool, {
-      keyStore: { id: 'fixture', configured: true, getKey: async () => key },
+      keyStore: { configured: true, getKey: async () => key },
       page: async () => ({ origin: observedOrigin, url: `${observedOrigin}/login` }),
       inject: async (input) => {
         injections.push(input);
@@ -793,7 +793,7 @@ test(
       const app = Fastify({ logger: false });
       registerLocalAccess(app, 4310, { key: 'synthetic-local-access' });
       const vault = await createVault(pool, {
-        keyStore: { id: 'synthetic', configured: true, getKey: async () => key },
+        keyStore: { configured: true, getKey: async () => key },
         inject: async () => assert.fail('Cards must never enter a website login.'),
       });
       vault.registerRoutes(app);
@@ -892,7 +892,7 @@ test(
       const instance = Fastify({ logger: false });
       registerLocalAccess(instance, 4310, { key: 'synthetic-local-access' });
       const vault = await createVault(pool, {
-        keyStore: checkedKeyStore(pool, { id: 'fixture', configured: true, getKey }),
+        keyStore: checkedKeyStore(pool, { configured: true, getKey }),
         inject: async () => assert.fail('Viewing or editing a login must not fill a browser.'),
       });
       vault.registerRoutes(instance);
@@ -1156,7 +1156,7 @@ test(
       let observedOrigin = origin;
       const injections: CredentialInput[] = [];
       const vault = await createVault(pool, {
-        keyStore: { id: 'fixture', configured: true, getKey: async () => Buffer.alloc(32, 9) },
+        keyStore: { configured: true, getKey: async () => Buffer.alloc(32, 9) },
         page: async () => ({ origin: observedOrigin, url: `${observedOrigin}/verify` }),
         inject: async (input) => {
           injections.push(input);
@@ -1232,7 +1232,6 @@ test(
       `);
       const vault = await createVault(pool, {
         keyStore: checkedKeyStore(pool, {
-          id: 'synthetic',
           configured: true,
           getKey: async () => key,
         }),
@@ -1945,7 +1944,6 @@ test(
           const privateFailure = 'Synthetic private key-store detail';
           const vault = await createVault(pool, {
             keyStore: {
-              id: 'fixture',
               configured: true,
               getKey: async () => {
                 if (unavailable) throw new Error(privateFailure);
@@ -2172,7 +2170,7 @@ import {mock} from 'node:test';
 import {JSDOM} from 'jsdom';
 import {createSettingsStore} from './desktop/main/settings.mjs';
 const directory=await mkdtemp(join(tmpdir(),'nod-native-preferences-'));
-const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:'http://127.0.0.1:51000/onboarding?preferences=required',pretendToBeVisual:true});
+const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:'http://127.0.0.1:51000/onboarding',pretendToBeVisual:true});
 for(const name of ['window','document','Node','Element','HTMLElement','HTMLInputElement','HTMLButtonElement','Event','CustomEvent','KeyboardEvent','MouseEvent','MutationObserver','getComputedStyle','sessionStorage']) Object.defineProperty(globalThis,name,{configurable:true,value:name==='window'?dom.window:name==='document'?dom.window.document:typeof dom.window[name]==='function'&&name[0]===name[0].toLowerCase()?dom.window[name].bind(dom.window):dom.window[name]});
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:dom.window.navigator});
 globalThis.requestAnimationFrame=dom.window.requestAnimationFrame.bind(dom.window);
@@ -2257,8 +2255,9 @@ const waitFor=async condition=>{for(let at=0;at<100&&!(await condition());at++)a
 const button=text=>[...document.querySelectorAll('button')].find(value=>value.textContent.trim()===text);
 const changed=()=>act(async()=>stream.onmessage(new dom.window.MessageEvent('message',{data:JSON.stringify({type:'refresh'})})));
 const waitForModel=async condition=>{for(let at=0;at<200&&!condition();at++)await act(async()=>{mock.timers.tick(20);await new Promise(resolve=>setImmediate(resolve))});assert.ok(condition())};
+const resumePreferences=()=>writeStep({owner:session.user.id,step:'preferences',version:onboardingVersion});
+resumePreferences();
 await render();
-assert.equal(window.location.search,'');
 await waitFor(()=>button('Try again'));
 assert.equal(reads,1);
 assert.equal(saves,0);
@@ -2279,7 +2278,7 @@ await waitFor(()=>completions===1);
 await act(async()=>root.unmount());
 store=createSettingsStore(join(directory,'settings.json'),{});
 const completedReads=reads;
-window.history.replaceState(null,'','/onboarding?preferences=required');
+resumePreferences();
 root=createRoot(document.getElementById('root'));
 await render();
 await waitFor(()=>reads>completedReads);
@@ -2288,7 +2287,7 @@ assert.equal(document.querySelector('[role="switch"]'),null);
 assert.equal(saves,2,'a completed native step is never written again');
 await act(async()=>root.unmount());
 assert.equal(Object.hasOwn(await store.get(),'onboardingCompleted'),false);
-const {AccountSettings}=await import('./src/web/components/account-settings.tsx');
+const {AccountSettings}=await import('./src/web/pages/account-settings.tsx');
 window.nodDesktop.onPreferences=()=>()=>{};
 const account={user:session.user,theme:'system',usageData:false,saving:false,onSettings(){},async onTheme(){},async onUsageData(){},async onTraces(){}};
 root=createRoot(document.getElementById('root'));
@@ -2299,15 +2298,15 @@ await waitFor(()=>login()&&notices()&&!login().disabled&&!notices().disabled);
 assert.equal(login().getAttribute('aria-checked'),'true');
 assert.equal(notices().getAttribute('aria-checked'),'false');
 await act(async()=>login().click());
-await waitFor(()=>!login().disabled);
+await waitFor(()=>!login().hasAttribute('aria-readonly'));
 await act(async()=>notices().click());
-await waitFor(()=>!notices().disabled);
+await waitFor(()=>!notices().hasAttribute('aria-readonly'));
 assert.equal((await store.get()).launchAtLogin,false);
 assert.equal((await store.get()).notifications,true);
 assert.equal((await store.get()).onboardingPreferenceStep,'complete');
 failSave=true;
 await act(async()=>login().click());
-await waitFor(()=>!login().disabled);
+await waitFor(()=>!login().hasAttribute('aria-readonly'));
 assert.equal(login().getAttribute('aria-checked'),'false');
 assert.equal((await store.get()).launchAtLogin,false);
 failSave=false;
@@ -2316,7 +2315,7 @@ const blockedPath=join(directory,'blocked-settings.json');
 store=createSettingsStore(blockedPath,{});
 failLogin=true;
 const beforeBlocked=saves;
-window.history.replaceState(null,'','/onboarding?preferences=required');
+resumePreferences();
 root=createRoot(document.getElementById('root'));
 await render();
 await waitFor(async()=>(await store.get()).onboardingPreferenceStep==='complete');
@@ -2327,7 +2326,7 @@ assert.equal((await store.get()).onboardingPreferenceStep,'complete');
 await act(async()=>root.unmount());
 store=createSettingsStore(blockedPath,{});
 const blockedReads=reads;
-window.history.replaceState(null,'','/onboarding?preferences=required');
+resumePreferences();
 root=createRoot(document.getElementById('root'));
 await render();
 await waitFor(()=>reads>blockedReads);
@@ -2685,7 +2684,7 @@ const { createElement, act, useState, StrictMode } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { useAppSignIn } = await import('./src/web/hooks/use-app-sign-in.ts');
 const { AppDiscoveryDialog } = await import('./src/web/components/app-discovery-dialog.tsx');
-const { SetupActions } = await import('./src/web/components/setup-link.tsx');
+const { SetupActions } = await import('./src/web/components/message/setup-link.tsx');
 const { setAnalyticsClient, configureAnalytics, appConnectionAnalytics } = await import('./src/web/lib/analytics.ts');
 const { setRequestAccount } = await import('./src/web/lib/api.ts');
 const captured = [];
@@ -2892,7 +2891,7 @@ globalThis.fetch = (path, options) => path === '/api/feedback/' + discardedId
 root = createRoot(document.getElementById('root'));
 await act(async () => root.render(createElement(Fixture)));
 const footerDiscard = () => document.querySelector('.feedback-footer-actions button');
-const statusButton = () => document.querySelector('.feedback-form > .feedback-send-notice[role="alert"] > button.feedback-text-action');
+const statusButton = () => document.querySelector('.feedback-form > .feedback-send-notice[role="alert"] > button.text-link');
 const confirmDiscard = () => document.querySelector('.feedback-draft-actions button:last-child');
 const closeButton = () => document.querySelector('.feedback-dialog > .dialog-close');
 await settle(() => statusButton());
@@ -3014,24 +3013,24 @@ await remount(createElement(Notifications,{ownerId:owner,arrived:'back',onNext()
 await click(button('Not now'));check('BN1-dismissed',count('local_setting_changed')===startNotifications+3);
 await remount(createElement(BrowserNotificationSettings,{ownerId:owner}));
 permission='default';await click(notice());await waitFor(()=>releasePermission);
-check('BN2-denied-trigger',permissionRequests===1&&notice().disabled);
+check('BN2-denied-trigger',permissionRequests===1&&notice().getAttribute('aria-readonly')==='true');
 await act(async()=>releasePermission('denied'));
 check('BN2-denied',permission==='denied'&&notice().disabled&&count('local_setting_changed')===startNotifications+3);
 permission='default';await remount(createElement(BrowserNotificationSettings,{ownerId:owner}));
 assert.equal(notice().disabled,false);
 releasePermission=undefined;await click(notice());await waitFor(()=>releasePermission);
-check('BN2-consent-trigger',permissionRequests===2&&permission==='default'&&notice().disabled);
+check('BN2-consent-trigger',permissionRequests===2&&permission==='default'&&notice().getAttribute('aria-readonly')==='true');
 configureAnalytics(undefined);configureAnalytics(config,'web');await act(async()=>releasePermission('granted'));
 check('BN2-consent-fence',permission==='granted'&&window.localStorage.getItem('nod.browser-notifications.'+owner)==='enabled'&&count('local_setting_changed')===startNotifications+3);
 permission='default';window.localStorage.removeItem('nod.browser-notifications.'+owner);
 await remount(createElement(BrowserNotificationSettings,{ownerId:owner}));
 assert.equal(notice().disabled,false);
 releasePermission=undefined;await click(notice());await waitFor(()=>releasePermission);
-check('BN2-owner-trigger',permissionRequests===3&&permission==='default'&&notice().disabled);
+check('BN2-owner-trigger',permissionRequests===3&&permission==='default'&&notice().getAttribute('aria-readonly')==='true');
 owner='synthetic-another-owner';await act(async()=>sessionStore.refresh());await act(async()=>releasePermission('granted'));
 check('BN2-owner-fence',permission==='granted'&&window.localStorage.getItem('nod.browser-notifications.synthetic-settings-owner')===null&&count('local_setting_changed')===startNotifications+3);
 owner='synthetic-settings-owner';await act(async()=>sessionStore.refresh());restore();
-const {MessageBubble}=await import('./src/web/components/message.tsx');
+const {MessageBubble}=await import('./src/web/components/message/index.tsx');
 const message={id:'00000000-0000-4000-8000-000000000711',role:'assistant',text:'SYNTHETIC_PRIVATE_COPY_89271',createdAt:new Date().toISOString(),attachments:[],reactions:[]};
 let copyMode='fail',releaseCopy;
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{if(copyMode==='fail')throw new Error('Synthetic clipboard failure');if(copyMode==='hold')await new Promise(resolve=>releaseCopy=resolve)}}});
@@ -3047,7 +3046,7 @@ await click(copy());configureAnalytics(undefined);configureAnalytics(config,'web
 check('CP2-consent-fence',count('message_action')===copyStart+1);
 await click(copy());setRequestAccount('synthetic-another-owner');await act(async()=>releaseCopy());
 check('CP2-owner-fence',count('message_action')===copyStart+1);restore();
-const {BrowserHandoff}=await import('./src/web/components/browser-handoff.tsx');
+const {BrowserHandoff}=await import('./src/web/components/message/browser-handoff.tsx');
 const handoff=()=>createElement(BrowserHandoff,{turnId:'00000000-0000-4000-8000-000000000712'});
 await remount(handoff());
 const startHandoff=count('browser_handoff_action');
@@ -3094,29 +3093,37 @@ check('FA2-native-reuse-once',reused.length===2&&reuseEvents().length===buttonRe
 const invalidStart=reuseEvents().length;
 check('FA2-unowned-rejected',reuseFile({...artifact,url:'https://private.example.test/file'},'drawer')===false&&reused.length===2&&reuseEvents().length===invalidStart);
 delete window.nodDesktop;
-const {ChatTools}=await import('./src/web/components/chat-tools.tsx');
+const {ChatTools}=await import('./src/web/pages/chat/chat-tools.tsx');
+const reuseCommand=()=>[...document.querySelectorAll('[role="option"]')].find(item=>item.textContent.startsWith('Use selected file in message '));
 const {ArtifactDrawerContext}=await import('./src/web/components/artifact-context.tsx');
 await remount(createElement(ArtifactDrawerContext.Provider,{value:{selectedId:artifact.id,open(){},setDrafts(){}}},createElement(ChatTools,{files:[artifact]})));
 await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true})));
-await waitFor(()=>button('Use selected file in message'));
+await waitFor(()=>reuseCommand());
 const commandStart=reuseEvents().length;
-await click(button('Use selected file in message'));
+const commandKey=(key,which)=>act(async()=>{
+ const field=document.querySelector('[aria-label="Search commands"]');
+ field.focus();
+ field.dispatchEvent(new KeyboardEvent('keydown',{key,which,keyCode:which,bubbles:true,cancelable:true}));
+});
+await commandKey(' ',32);await settle();
+check('FA3-space-runs-nothing',reused.length===2&&!!reuseCommand());
+await commandKey('Enter',13);
 await waitFor(()=>reused.length===3);
 check('FA3-command-reuse',reused.length===3&&reuseEvents().length===commandStart+1&&reuseEvents().at(-1).properties.location==='commands');
 const openReuseCommand=async()=>{
  await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true})));
- await waitFor(()=>button('Use selected file in message'));
+ await waitFor(()=>reuseCommand());
 };
 await openReuseCommand();
 await act(async()=>{
- button('Use selected file in message').click();
+ reuseCommand().click();
  configureAnalytics(undefined);configureAnalytics(config,'web');
 });
 await waitFor(()=>reused.length===4);
 check('FA3-command-consent-fence',reuseEvents().length===commandStart+1);
 await openReuseCommand();
 await act(async()=>{
- button('Use selected file in message').click();
+ reuseCommand().click();
  setRequestAccount('synthetic-another-owner');
 });
 await waitFor(()=>!document.querySelector('[role="dialog"]'));
@@ -3142,7 +3149,7 @@ process.exit(0);
 `,
   });
   assert.equal(result.exitCode, 0, result.stderr || result.stdout);
-  assert.equal(JSON.parse(result.stdout).checks.length, 41);
+  assert.equal(JSON.parse(result.stdout).checks.length, 42);
 });
 
 test('internal file drops record reuse intent without changing attachment acceptance', async () => {
@@ -3197,7 +3204,7 @@ window.fetch=globalThis.fetch=async(url,options={})=>{
  throw new Error('Unexpected fixture route '+url);
 };
 window.addEventListener('nod:attach-artifact',event=>dispatches.push(event.detail));
-const {Chat}=await import('./src/web/pages/chat.tsx');
+const {Chat}=await import('./src/web/pages/chat/index.tsx');
 const root=createRoot(document.getElementById('root'));
 const state={threadId:'drop-thread',turns:[],activity:[],tasks:[],verificationRequests:[],configuration:{llmReady:true},messages:[{id:'drop-message',role:'assistant',text:'Synthetic message',turnId:null,createdAt:'2026-10-31T12:00:00Z',attachments:[]}]};
 const keepAlive=setInterval(()=>{},1000);
@@ -3641,7 +3648,6 @@ test(
       assert.deepEqual(openedIdentity, identityPlaintext);
 
       const checked = checkedKeyStore(pool, {
-        id: 'test',
         configured: true,
         async getKey() {
           return newKey;
@@ -3653,6 +3659,120 @@ test(
       await pool.end();
       await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
       await admin.end();
+    }
+  },
+);
+
+test(
+  'a Vault key that the owner replaced lists the old logins as unreadable and lets everything else connect again',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 30_000 },
+  async (t) => {
+    const { mkdir, mkdtemp, readdir, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { createComposioProxy } = await import('../src/providers/composio/proxy.ts');
+    const { createIntegrationIdentityCheckpoint } =
+      await import('../src/server/integration-identity.ts');
+    const owner = 'local-development';
+    const schema = `test_replaced_key_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    const dataRoot = await mkdtemp(join(tmpdir(), 'nod-replaced-key-'));
+    const headers = {
+      host: 'localhost:4310',
+      origin: 'http://localhost:4310',
+      cookie: 'nod-access-4310=synthetic-local-access',
+    };
+    const apps: FastifyInstance[] = [];
+    const start = async (key: Buffer, replaced = false) => {
+      const keyStore = checkedKeyStore(pool, {
+        configured: true,
+        replaced,
+        getKey: async () => key,
+      });
+      const app = Fastify({ logger: false });
+      apps.push(app);
+      registerLocalAccess(app, 4310, { key: 'synthetic-local-access' });
+      const vault = await createVault(pool, {
+        keyStore,
+        inject: async () => assert.fail('No browser is needed.'),
+      });
+      vault.registerRoutes(app);
+      const identity = createComposioProxy({
+        dataRoot,
+        ownerId: owner,
+        keyStore,
+        checkpoint: createIntegrationIdentityCheckpoint(pool, owner),
+        request: async () => assert.fail('Identity setup must not make a request.'),
+      });
+      const call = async (method: 'GET' | 'POST', url: string, payload?: object) =>
+        app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
+      const save = (username: string) =>
+        call('POST', '/api/vault', {
+          label: username,
+          origin: 'https://accounts.example.test',
+          username,
+          password: `${username}-synthetic-secret`,
+        });
+      return { keyStore, identity, call, save };
+    };
+    const lost = randomBytes(32);
+    const key = randomBytes(32);
+    try {
+      await pool.query(
+        "CREATE TABLE threads(id uuid PRIMARY KEY,owner_id text NOT NULL,archived_at timestamptz); CREATE TABLE turns(id uuid PRIMARY KEY,parent_turn_id uuid,owner_id text NOT NULL,thread_id uuid NOT NULL REFERENCES threads(id),source text NOT NULL DEFAULT 'user',source_id text,status text NOT NULL DEFAULT 'running')",
+      );
+      const before = await start(lost);
+      assert.equal((await before.save('ana')).statusCode, 200);
+      await before.identity.initialize();
+      await pool.query(
+        "CREATE TABLE channel_settings(enabled boolean NOT NULL,ciphertext text); INSERT INTO channel_settings VALUES(true,'sealed-by-the-lost-key')",
+      );
+      const channels = () => pool.query('SELECT enabled,ciphertext FROM channel_settings');
+      await assert.rejects((await start(key)).keyStore.getKey(), /does not match/);
+      assert.equal((await channels()).rows[0].enabled, true);
+
+      const directory = join(dataRoot, 'integration-identity');
+      for (const extension of ['public', 'encrypted']) {
+        const file = (await readdir(directory)).find((name) => name.endsWith(`.${extension}`))!;
+        const obstacle = join(directory, `${file}.damaged-1`);
+        await mkdir(obstacle);
+        const { identity } = await start(key, true);
+        const clock = t.mock.method(Date, 'now', () => 1);
+        await assert.rejects(identity.initialize(), { syscall: 'rename' });
+        clock.mock.restore();
+        await rm(obstacle, { recursive: true });
+      }
+
+      const replaced = await start(key, true);
+      await replaced.identity.initialize();
+      assert.notEqual(replaced.identity.userId, before.identity.userId);
+      assert.ok((await readdir(directory)).some((name) => name.includes('.encrypted.damaged-')));
+      assert.deepEqual((await channels()).rows, [{ enabled: false, ciphertext: null }]);
+      const list = async (app: typeof replaced) =>
+        ((await app.call('GET', '/api/vault')).json() as VaultListEntry[])
+          .map((entry) => [entry.label, 'unreadable' in entry])
+          .sort();
+      assert.deepEqual(await list(replaced), [['ana', true]]);
+      assert.equal((await replaced.save('new')).statusCode, 200);
+
+      const restarted = await start(key, true);
+      await restarted.identity.initialize();
+      assert.equal(restarted.identity.userId, replaced.identity.userId);
+      assert.deepEqual(await list(restarted), [
+        ['ana', true],
+        ['new', false],
+      ]);
+    } finally {
+      for (const app of apps) await app.close();
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+      await rm(dataRoot, { recursive: true, force: true });
     }
   },
 );

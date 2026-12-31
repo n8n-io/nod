@@ -128,20 +128,14 @@ export const slug = (value: string) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
 
-export async function mergeRuns(options: {
-  root: string;
-  labels: string[];
-  label: string;
-  overwrite?: boolean;
-}) {
+export async function mergeRuns(options: { root: string; labels: string[]; label: string }) {
   const { root, labels, label } = options;
   if (!labels.length) throw new Error('Give at least one run label to merge.');
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(label))
     throw new Error('Labels must be simple file names.');
   const directory = join(root, label);
   const existing = await readdir(join(directory, 'attempts')).catch(() => [] as string[]);
-  if (existing.length && !options.overwrite)
-    throw new Error(`Run ${label} already exists. Choose another --label.`);
+  if (existing.length) throw new Error(`Run ${label} already exists. Choose another --label.`);
   const runs = await Promise.all(
     labels.map(async (name) => {
       const dir = join(root, name);
@@ -196,7 +190,7 @@ export async function mergeRuns(options: {
     shard: undefined,
     label,
     startedAt,
-    dirty: runs.some((run) => run.manifest.dirty),
+    dirty: runs.some((run) => run.manifest.dirty !== false),
     scenarioIds,
     provenance: {
       ...Object.fromEntries(
@@ -428,6 +422,36 @@ async function checkHarness(
   );
 }
 
+function revision(refCommit?: string, previous?: Partial<RunManifest>) {
+  const harnessCommit = git('rev-parse', 'HEAD');
+  const commit = refCommit ?? harnessCommit;
+  const dirty =
+    git('status', '--porcelain', '--', 'src', 'evals').length > 0 ||
+    Boolean(
+      previous &&
+      (previous.dirty !== false ||
+        previous.commit !== commit ||
+        previous.provenance?.harnessCommit !== harnessCommit),
+    );
+  return { commit, harnessCommit, dirty };
+}
+
+export function mergeScenarioAttempts(attempts: AttemptResult[]): AttemptResult {
+  const result = mergeAttemptCosts(attempts);
+  if (result.metrics)
+    result.metrics = {
+      ...result.metrics,
+      modelUsage: attempts.flatMap((attempt) => attempt.metrics?.modelUsage ?? []),
+    };
+  if (result.costUsd !== null) {
+    result.budgetCostUsd ??= result.costUsd;
+    result.costUsd = attempts.some((attempt) => attempt.costUsd === null && !attempt.metrics)
+      ? null
+      : attempts.reduce((sum, attempt) => sum + (attempt.costUsd ?? 0), 0);
+  }
+  return result;
+}
+
 export async function runSuite(options: RunOptions) {
   const environment = await prepare(options.root);
   const model = options.model ?? defaultModel(environment);
@@ -454,11 +478,12 @@ export async function runSuite(options: RunOptions) {
   const optionalProductRate = options.optionalProductRate ?? 1;
   if (existing.length && !options.resume)
     throw new Error(`Run ${label} already exists. Choose another --label or pass --resume.`);
+  let previous: Partial<RunManifest> | undefined;
   if (existing.length) {
-    const saved = JSON.parse(
+    previous = JSON.parse(
       await readFile(join(directory, 'manifest.json'), 'utf8'),
     ) as Partial<RunManifest>;
-    ({ effort } = validateResumeManifest(label, saved, {
+    ({ effort } = validateResumeManifest(label, previous, {
       model,
       backgroundModel: options.backgroundModel,
       effort,
@@ -479,6 +504,7 @@ export async function runSuite(options: RunOptions) {
   }
   const refSource = options.ref ? source : undefined;
   try {
+    const { commit, harnessCommit, dirty } = revision(refCommit, previous);
     if (options.canary !== false && selected.some((item) => item.tier !== 'canary'))
       await checkHarness(model, judge, options.backgroundModel, effort, refSource);
     const digest = async (image: string) =>
@@ -491,8 +517,8 @@ export async function runSuite(options: RunOptions) {
     const manifest: RunManifest = {
       label,
       startedAt: new Date().toISOString(),
-      commit: refCommit ?? git('rev-parse', 'HEAD'),
-      dirty: options.ref ? false : git('status', '--porcelain', '--', 'src', 'evals').length > 0,
+      commit,
+      dirty,
       ...(options.ref ? { ref: options.ref } : {}),
       model,
       ...(options.backgroundModel ? { backgroundModel: options.backgroundModel } : {}),
@@ -506,6 +532,7 @@ export async function runSuite(options: RunOptions) {
       k,
       optionalProductRate,
       provenance: {
+        harnessCommit,
         workspaceImage: await digest(environment.NOD_EVAL_WORKSPACE_IMAGE!),
         browserImage: await digest(environment.NOD_EVAL_BROWSER_IMAGE!),
         pi: pkg.dependencies['@earendil-works/pi-coding-agent'] ?? '',
@@ -519,7 +546,6 @@ export async function runSuite(options: RunOptions) {
     const tasks = selected.flatMap((item) =>
       Array.from({ length: options.repeat }, (_, index) => ({ item, attempt: index + 1 })),
     );
-    const results: AttemptResult[] = [];
     let next = 0;
     let stopped = false;
     const accounting = createSpend();
@@ -603,10 +629,9 @@ export async function runSuite(options: RunOptions) {
           await saveRun(directory, manifest, []);
         }
         if (discarded.length && attempted) {
-          result = mergeAttemptCosts([...discarded, ...(result ? [result] : [])]);
+          result = mergeScenarioAttempts([...discarded, ...(result ? [result] : [])]);
           await writeFile(file, JSON.stringify(result, null, 2));
         }
-        results.push(result!);
         const mark = result!.status === 'pass' ? '✓' : result!.status === 'fail' ? '✗' : '~';
         const failed = result!.checks
           .filter((check) => !check.pass && check.required)
@@ -628,7 +653,7 @@ export async function runSuite(options: RunOptions) {
       directory,
       tasks.map((task) => `${task.item.id}.${task.attempt}`),
     );
-    results.splice(0, results.length, ...(await readAttempts(directory)));
+    const results = await readAttempts(directory);
 
     if (options.diagnose && results.some((item) => item.status === 'fail')) {
       console.log('Diagnosing failures...');
@@ -638,6 +663,7 @@ export async function runSuite(options: RunOptions) {
       });
       if (outcome) await saveRun(directory, manifest, results);
     }
+    manifest.dirty = revision(refCommit, manifest).dirty;
     const summary = summarize(manifest, results);
     await saveRun(directory, manifest, [], summary);
     await writeFile(join(directory, 'report.html'), html(summary, results));

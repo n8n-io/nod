@@ -17,7 +17,6 @@ export type ModelCredential =
       type: 'claude_cli';
       accountId: string;
       email?: string;
-      plan?: string;
       configDir?: string;
       checkedAt?: number;
     }
@@ -85,6 +84,7 @@ export interface ModelAccess {
   read(): Promise<ModelCredential | undefined>;
   reserve?(
     maximumUsd: number | null | (() => number | null),
+    signal?: AbortSignal,
   ): Promise<(spentUsd: number | null) => Promise<void>>;
   prepareRequest?(
     modelId: string,

@@ -10,6 +10,7 @@ import {
   type TaskSuggestions,
 } from '../shared/onboarding.ts';
 import { senderApps as knownSenders, moreIdeasLine } from '../shared/sender-apps.ts';
+import { abortable } from '../shared/abortable.ts';
 import { localTimestamp } from '../shared/date-locale.ts';
 import { loadConversationLanguage, ownerLanguage } from './communication.ts';
 import { conversationLanguage } from '../shared/conversation-style.ts';
@@ -71,22 +72,6 @@ Return only JSON {"reads":[{"tool":"exact name from tools","args":{}}]}. Supply 
 
 function currentTime(timeZone: string | null) {
   return { now: localTimestamp(timeZone ?? 'UTC', new Date()), timeZone };
-}
-
-async function abortable<T>(operation: Promise<T>, signal: AbortSignal) {
-  let aborted: (() => void) | undefined;
-  try {
-    return await Promise.race([
-      operation,
-      new Promise<never>((_, reject) => {
-        aborted = () => reject(signal.reason);
-        signal.addEventListener('abort', aborted, { once: true });
-        if (signal.aborted) aborted();
-      }),
-    ]);
-  } finally {
-    if (aborted) signal.removeEventListener('abort', aborted);
-  }
 }
 
 const plain = (text: string) =>
@@ -479,6 +464,7 @@ export function createOnboardingSuggestions(options: {
   let followed: string | undefined;
   let retried: string | undefined;
   let preparingController: AbortController | undefined;
+  const cancelled = new DOMException('The owner no longer needs these ideas.', 'AbortError');
   let step: string | undefined;
   const reading = new Map<DiscoveryAccount, string>();
   const show = (next: string | undefined) => {
@@ -849,7 +835,9 @@ export function createOnboardingSuggestions(options: {
         );
       }, pool);
     })()
-      .catch((error) => logFailure('first_tasks_delivery_failed', error))
+      .catch((error) => {
+        if (error !== cancelled) logFailure('first_tasks_delivery_failed', error);
+      })
       .finally(() => {
         delivering = undefined;
         reading.clear();
@@ -1306,7 +1294,7 @@ export function createOnboardingSuggestions(options: {
     offer,
     delivered: () => delivering ?? Promise.resolve(),
     planning: () => (delivering === undefined ? undefined : (step ?? '')),
-    cancel: () => preparingController?.abort(),
+    cancel: () => preparingController?.abort(cancelled),
     registerRoutes,
   };
 }

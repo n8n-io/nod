@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CreditCard, Globe } from '../ui/icons';
+import { CreditCardIcon, GlobeIcon } from '../ui/icons';
 import type { VaultEntry, VaultEntryDetails, VaultListEntry } from '../../shared/contracts';
 import { api, ApiError } from '../lib/api';
-import { Checkbox } from '../ui/check-controls';
-import { Button, Field, Input, Notice } from '../ui/ui';
+import { Checkbox } from '../ui/checkbox';
+import { Button } from '../ui/button';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import { suggestLoginName } from '../lib/vault-name';
 import { VaultTitle } from './vault-surface';
 import { useSettingsDraft } from './settings-drafts';
@@ -335,7 +338,7 @@ export function VaultItemForm({
     <>
       <div className="vault-hero vault-add-heading">
         <span className="vault-hero-icon" aria-hidden="true">
-          {kind === 'card' ? <CreditCard size={48} /> : <Globe size={48} />}
+          {kind === 'card' ? <CreditCardIcon size="xl" /> : <GlobeIcon size="xl" />}
         </span>
         <VaultTitle>{kind === 'card' ? 'New payment card' : 'New login'}</VaultTitle>
       </div>

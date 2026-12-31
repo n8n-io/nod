@@ -1,13 +1,16 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { AccountPreferences, AccountTheme } from '../../shared/account';
 import type { ModelsResponse } from '../../shared/models';
 import type { HourCycle } from '../../shared/contracts';
 import type { AccountControls } from './account-menu';
 import type { useDesktopSettings } from './desktop-settings';
-import { Minus, Monitor, Moon, Plus, Sun } from '../ui/icons';
-import { Switch } from '../ui/check-controls';
-import { Button, Loading, Notice, Toggle, ToggleGroup } from '../ui/ui';
-import { SearchPicker } from '../ui/search-picker';
+import { MinusIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
+import { Switch } from '../ui/switch';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SegmentedControl } from '../ui/segmented-control';
+import Select from '../ui/select';
 import { TimeZonePicker } from '../ui/time-zone-picker';
 import { TimePicker } from '../ui/time-picker';
 import { useSettingsDraft } from './settings-drafts';
@@ -32,7 +35,6 @@ import {
   regionLocale,
   regions,
   useBrowserRegion,
-  usesTwelveHourClock,
 } from '../lib/date-format';
 
 const clocks: Array<{ value: HourCycle; label: string }> = [
@@ -40,14 +42,11 @@ const clocks: Array<{ value: HourCycle; label: string }> = [
   { value: 'h12', label: '12-hour' },
   { value: 'h23', label: '24-hour' },
 ];
-const regionLabels = {
-  choose: 'Choose region',
-  search: 'Search regions',
-  placeholder: 'Search country or region',
-  clear: 'Clear region search',
-  list: 'Regions',
-  empty: 'No regions found.',
-};
+const themes: Array<{ value: AccountTheme; label: string; icon: ReactNode }> = [
+  { value: 'light', label: 'Light', icon: <SunIcon size="sm" aria-hidden="true" /> },
+  { value: 'dark', label: 'Dark', icon: <MoonIcon size="sm" aria-hidden="true" /> },
+  { value: 'system', label: 'System', icon: <MonitorIcon size="sm" aria-hidden="true" /> },
+];
 const fontSizeSteps = [0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 function FontSizeControls() {
@@ -121,10 +120,10 @@ function FontSizeControls() {
     <>
       <SettingRow className="account-font-size" label="Font size" labelId={id}>
         <div className="account-font-size-actions" role="group" aria-labelledby={id}>
-          <div className="settings-segmented account-font-size-stepper">
+          <div className="segmented-control account-font-size-stepper">
             <Button
               type="button"
-              size="icon"
+              square
               variant="ghost"
               aria-label="Decrease font size"
               disabled={busy || smaller === undefined}
@@ -132,12 +131,12 @@ function FontSizeControls() {
                 if (smaller !== undefined) void change(smaller);
               }}
             >
-              <Minus size={16} aria-hidden="true" />
+              <MinusIcon aria-hidden="true" />
             </Button>
             <output aria-live="polite">{percent === null ? '—' : `${percent}%`}</output>
             <Button
               type="button"
-              size="icon"
+              square
               variant="ghost"
               aria-label="Increase font size"
               disabled={busy || larger === undefined}
@@ -145,12 +144,11 @@ function FontSizeControls() {
                 if (larger !== undefined) void change(larger);
               }}
             >
-              <Plus size={16} aria-hidden="true" />
+              <PlusIcon aria-hidden="true" />
             </Button>
           </div>
           <Button
             type="button"
-            size="sm"
             variant="ghost"
             aria-label="Reset font size to 100%"
             disabled={busy || factor === null || Math.abs(factor - 1) < 0.001}
@@ -169,10 +167,14 @@ export function GeneralPreferences({
   account,
   native,
   desktop,
+  versionLabel,
+  onReplayOnboarding,
 }: {
   account: AccountControls;
   native: ReturnType<typeof useDesktopSettings>;
   desktop: boolean;
+  versionLabel: string;
+  onReplayOnboarding?(): void;
 }) {
   const {
     data,
@@ -180,6 +182,7 @@ export function GeneralPreferences({
     error: loadError,
     refresh,
   } = usePageData<AccountPreferences>('/api/preferences');
+  const unpriced = usePageData<ModelsResponse>('/api/models').data?.unpricedPreparationModel;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const controller = useRef<AbortController | null>(null);
@@ -230,6 +233,27 @@ export function GeneralPreferences({
   const format = data ? dateFormatFrom(data) : null;
   return (
     <>
+      <section className="account-region">
+        <SettingRow
+          label="Proactive work"
+          labelId={`${id}-proactive`}
+          description="Nod watches your email and apps, prepares useful work, and messages you when something needs attention. Uses up to $5 a month by default, which you can change in Usage."
+        >
+          <Switch
+            checked={data ? !data.proactivePaused : false}
+            disabled={!data}
+            readOnly={busy}
+            aria-labelledby={`${id}-proactive`}
+            onCheckedChange={(enabled) => void save({ proactivePaused: !enabled })}
+          />
+        </SettingRow>
+        {data && !data.proactivePaused && unpriced && (
+          <Notice kind="info">
+            {unpriced} has no price, so proactive work can't stay within its limit and doesn't run.
+            In Models, choose a priced model or set a price for an OpenAI-compatible connection.
+          </Notice>
+        )}
+      </section>
       <section className="account-region" aria-labelledby={`${id}-appearance`}>
         <h3 id={`${id}-appearance`}>Appearance</h3>
         <SettingRow
@@ -237,13 +261,13 @@ export function GeneralPreferences({
           labelId={`${id}-theme`}
           description="Use light or dark colors, or follow your system setting."
         >
-          <ToggleGroup
-            className="settings-segmented"
+          <SegmentedControl
             aria-labelledby={`${id}-theme`}
-            value={theme ? [theme] : ([] as AccountTheme[])}
+            value={theme ?? null}
+            options={themes}
             aria-busy={themeBusy || undefined}
-            onValueChange={([value]) => {
-              if (!value || themeBusy) return;
+            onValueChange={(value) => {
+              if (themeBusy) return;
               setError('');
               void (desktop ? native.save({ theme: value }) : account.onTheme(value)).catch(
                 (cause) => {
@@ -251,73 +275,51 @@ export function GeneralPreferences({
                 },
               );
             }}
-          >
-            {(['light', 'dark', 'system'] as AccountTheme[]).map((value) => {
-              const Icon = value === 'system' ? Monitor : value === 'light' ? Sun : Moon;
-              return (
-                <Toggle key={value} value={value} render={<Button size="sm" variant="ghost" />}>
-                  <Icon size={14} aria-hidden="true" />
-                  {value[0].toUpperCase() + value.slice(1)}
-                </Toggle>
-              );
-            })}
-          </ToggleGroup>
+          />
         </SettingRow>
         {desktop && desktopZoomAvailable() && <FontSizeControls />}
       </section>
       <section className="account-region" aria-labelledby={`${id}-date`}>
-        <header className="settings-subheading">
-          <h3 id={`${id}-date`}>Date & time</h3>
-          {format && (
-            <time
-              className="settings-date-example"
-              dateTime={example.toISOString()}
-              aria-label="Date and time example"
-            >
-              <span>{formatCalendarDate(dayKey(example, format), format)}</span>
-              <span>{formatTime(example, format)}</span>
-            </time>
-          )}
-        </header>
+        <h3 id={`${id}-date`}>Date & time</h3>
         {data && format ? (
           <>
             <SettingRow
               label="Region"
               labelId={`${id}-region`}
-              description="Date and number formatting."
+              description={
+                <>
+                  Date and number formatting.
+                  <time
+                    className="settings-date-example"
+                    dateTime={example.toISOString()}
+                    aria-label="Date and time example"
+                  >
+                    <span>{formatCalendarDate(dayKey(example, format), format)}</span>
+                    <span>{formatTime(example, format)}</span>
+                  </time>
+                </>
+              }
             >
-              <SearchPicker
+              <Select
                 value={region}
                 options={regionOptions}
-                labels={regionLabels}
-                labelledBy={`${id}-region`}
-                disabled={busy}
-                onChange={(value) => {
+                filter="regions"
+                aria-labelledby={`${id}-region`}
+                readOnly={busy}
+                onValueChange={(value) => {
                   if (value !== region)
                     void save({ locale: value === 'auto' ? null : regionLocale(value) });
                 }}
               />
             </SettingRow>
             <SettingRow label="Clock" labelId={`${id}-clock`}>
-              <ToggleGroup
-                className="settings-segmented"
+              <Select
+                value={data.hourCycle}
+                options={clocks}
                 aria-labelledby={`${id}-clock`}
-                value={[data.hourCycle]}
-                disabled={busy}
-                onValueChange={([value]) => {
-                  if (value) void save({ hourCycle: value });
-                }}
-              >
-                {clocks.map((option) => (
-                  <Toggle
-                    key={option.value}
-                    value={option.value}
-                    render={<Button size="sm" variant="ghost" />}
-                  >
-                    {option.label}
-                  </Toggle>
-                ))}
-              </ToggleGroup>
+                readOnly={busy}
+                onValueChange={(hourCycle) => void save({ hourCycle })}
+              />
             </SettingRow>
             <SettingRow
               label="Time zone"
@@ -326,9 +328,9 @@ export function GeneralPreferences({
             >
               <TimeZonePicker
                 value={format.timeZone}
-                labelledBy={`${id}-zone`}
-                disabled={busy}
-                onChange={(timeZone) => {
+                aria-labelledby={`${id}-zone`}
+                readOnly={busy}
+                onValueChange={(timeZone) => {
                   if (timeZone !== data.timeZone) void save({ timeZone });
                 }}
               />
@@ -339,7 +341,7 @@ export function GeneralPreferences({
         ) : (
           <Notice>
             {loadError || 'Date and time settings could not be loaded.'}
-            <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+            <Button variant="ghost" onClick={() => void refresh()}>
               Try again
             </Button>
           </Notice>
@@ -354,7 +356,7 @@ export function GeneralPreferences({
           >
             <Switch
               checked={native.settings.launchAtLogin}
-              disabled={native.busy}
+              readOnly={native.busy}
               aria-label="Open at login"
               onCheckedChange={(launchAtLogin) =>
                 void native.save({ launchAtLogin }).catch(() => {})
@@ -368,7 +370,7 @@ export function GeneralPreferences({
             >
               <Switch
                 checked={native.settings.keepAwake}
-                disabled={native.busy}
+                readOnly={native.busy}
                 aria-label="Keep this computer awake when plugged in"
                 onCheckedChange={(keepAwake) => void native.save({ keepAwake }).catch(() => {})}
               />
@@ -377,20 +379,18 @@ export function GeneralPreferences({
         </section>
       )}
       <section className="account-region" aria-labelledby={`${id}-about`}>
-        <h3 id={`${id}-about`}>About</h3>
+        <h3 id={`${id}-about`}>Help & about</h3>
         <SettingRow
           label="Community"
           description={
             <>
-              Talk with other Nod users on{' '}
               <a href={communityLinks.discord} target="_blank" rel="noreferrer">
                 Discord
-              </a>{' '}
-              or share ideas in the{' '}
+              </a>
+              {' · '}
               <a href={communityLinks.forum} target="_blank" rel="noreferrer">
                 n8n Labs forum
               </a>
-              .
             </>
           }
         />
@@ -408,6 +408,23 @@ export function GeneralPreferences({
             </>
           }
         />
+        {account.appVersion && (
+          <SettingRow
+            label={versionLabel}
+            description={
+              /^[a-f0-9]{7,64}$/.test(account.appVersion)
+                ? account.appVersion.slice(0, 12)
+                : account.appVersion
+            }
+          />
+        )}
+        {onReplayOnboarding && (
+          <SettingRow label="Onboarding">
+            <Button variant="secondary" aria-label="Replay onboarding" onClick={onReplayOnboarding}>
+              Replay
+            </Button>
+          </SettingRow>
+        )}
       </section>
       {error && <Notice>{error}</Notice>}
     </>
@@ -421,7 +438,6 @@ export function QuietHours() {
     error: loadError,
     refresh,
   } = usePageData<AccountPreferences>('/api/preferences');
-  const unpriced = usePageData<ModelsResponse>('/api/models').data?.unpricedPreparationModel;
   const [pending, setPending] = useState<Partial<AccountPreferences>>({});
   const [errors, setErrors] = useState<Partial<Record<keyof AccountPreferences, string>>>({});
   const active = useRef(true);
@@ -495,67 +511,41 @@ export function QuietHours() {
     ) : (
       <Notice>
         {loadError || 'Quiet hours could not be loaded.'}
-        <Button variant="ghost" size="sm" onClick={() => void refresh()}>
+        <Button variant="ghost" onClick={() => void refresh()}>
           Try again
         </Button>
       </Notice>
     );
   return (
-    <>
-      <section className="account-region">
-        <SettingRow
-          label="Proactive work"
-          labelId={`${id}-proactive`}
-          description="Nod checks your email and apps for changes and prepares useful work before you ask. It has its own monthly limit, $5 by default, which you can change in Usage. Turning this off also pauses automatic email checks."
-        >
-          <Switch
-            checked={!draft.proactivePaused}
-            aria-labelledby={`${id}-proactive`}
-            onCheckedChange={(enabled) => change({ proactivePaused: !enabled })}
+    <section className="account-region account-quiet-hours">
+      <SettingRow
+        label="Quiet hours"
+        labelId={`${id}-heading`}
+        description="Pause routine proactive work and notifications during these hours."
+      >
+        <Switch
+          checked={draft.quietHoursEnabled}
+          aria-labelledby={`${id}-heading`}
+          onCheckedChange={(quietHoursEnabled) => change({ quietHoursEnabled })}
+        />
+      </SettingRow>
+      {draft.quietHoursEnabled && (
+        <div className="account-quiet-times">
+          <TimePicker
+            label="From"
+            format={format}
+            value={draft.quietStart}
+            onChange={(quietStart) => change({ quietStart }, 600)}
           />
-        </SettingRow>
-        {!draft.proactivePaused && unpriced && (
-          <Notice kind="info">
-            {unpriced} has no price, so proactive work can't stay within its limit and doesn't run.
-            In Models, choose a priced model or set a price for an OpenAI-compatible connection.
-          </Notice>
-        )}
-      </section>
-      <section className="account-region account-quiet-hours">
-        <SettingRow
-          label="Quiet hours"
-          labelId={`${id}-heading`}
-          description="Pause routine proactive work and notifications during these hours."
-        >
-          <Switch
-            checked={draft.quietHoursEnabled}
-            aria-labelledby={`${id}-heading`}
-            onCheckedChange={(quietHoursEnabled) => change({ quietHoursEnabled })}
+          <TimePicker
+            label="Until"
+            format={format}
+            value={draft.quietEnd}
+            onChange={(quietEnd) => change({ quietEnd }, 600)}
           />
-        </SettingRow>
-        {draft.quietHoursEnabled && (
-          <div
-            className="account-quiet-times"
-            data-cycle={usesTwelveHourClock(format) ? 'h12' : 'h23'}
-          >
-            <TimePicker
-              id={`${id}-start`}
-              label="From"
-              format={format}
-              value={draft.quietStart}
-              onChange={(quietStart) => change({ quietStart }, 600)}
-            />
-            <TimePicker
-              id={`${id}-end`}
-              label="Until"
-              format={format}
-              value={draft.quietEnd}
-              onChange={(quietEnd) => change({ quietEnd }, 600)}
-            />
-          </div>
-        )}
-        {error && <Notice>{error}</Notice>}
-      </section>
-    </>
+        </div>
+      )}
+      {error && <Notice>{error}</Notice>}
+    </section>
   );
 }

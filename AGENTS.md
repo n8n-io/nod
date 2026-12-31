@@ -9,6 +9,7 @@ How Nod works is in the docs site, whose pages live in `docs/src/content/docs` (
 - No code comments or JSDoc.
 - Errors state what failed and keep the service's specific reason, status and useful details. Never replace a specific cause with a generic warning or infer a billing problem from a quota or rate limit. Remove secrets before an error is shown or stored.
 - Redact diagnostic reports and the logs behind them before they leave the owner's runtime. Send bounded technical values (fixed choices, counts, versions, error classes, status codes) in place of names, identifiers, paths, URLs and message content, and test that a private value stays out. Redaction is best effort, so the owner reviews a report before it is sent.
+- Never add the `guardrail-rise` label or a `Guardrail reason:` line to a pull request. Fix the violation; only a person accepts a rise. See [Keep counts from rising](docs/src/content/docs/contribute/checks-and-tests.md#keep-counts-from-rising).
 - Prefer deleting to patching ceremony. Fix a class of problem once where it is shared, not one case at a time. Breaking changes are fine; keep the code small.
 - Keep prototypes, internal research, plans, review notes and validation artifacts outside the repository.
 - Use synthetic data and disposable database schemas. Never reset the normal local database, and never call a live model, connected account or real recipient from a test.
@@ -20,7 +21,7 @@ How Nod works is in the docs site, whose pages live in `docs/src/content/docs` (
 ## Architecture
 
 - `src/server/composition.ts` is the only place that selects providers and runtime implementations, apart from the startup feedback exception in [architecture](docs/src/content/docs/how-it-works/architecture.mdx). Capabilities are ports in `src/ports`; vendor SDKs stay in `src/providers`; product policy stays in `src/server`; `src/web` imports only web and shared code.
-- Every write from a turn goes through `withTurnLock` (fenced by a turn lease and monotonic `fence_token`), so a Stop or expired lease refuses it. Turns and tool calls are never retried automatically after any side effect, approval, or reply has started; a single bounded auto-retry is allowed only on provably read-only, pre-commit transient model/transport failures.
+- Every write from a turn goes through `withTurnLock` (fenced by a turn lease and monotonic `fence_token`), so a Stop or expired lease refuses it. Turns and tool calls are never retried automatically after any side effect, approval, or reply has started; a single bounded auto-retry is allowed only on provably read-only, pre-commit transient model/transport failures, and on a scheduled email the service provably refused before sending it.
 - `model_usage` is the only cost ledger. Keep execution IDs internal.
 
 ## Safety invariants
@@ -41,7 +42,7 @@ How Nod works is in the docs site, whose pages live in `docs/src/content/docs` (
 
 Run only the checks needed for the files and behaviour changed. Documentation and media changes need formatting, link and visual checks, not application lint, tests or builds. Build the docs site when its pages, configuration or code change.
 
-For application changes, start with focused tests and run broader checks only when the change affects shared behaviour. For web UI changes (`src/web/**`), run `pnpm run check:ui`. For capability eval changes, run `pnpm --dir evals run check` and `pnpm --dir evals test`; the evals themselves call live models, so run them manually (see [evals](docs/src/content/docs/contribute/evals.mdx)). Report fixtures, UI checks and live checks separately.
+For application changes, start with focused tests and run broader checks only when the change affects shared behaviour. Use [test Nod](.agents/skills/test-nod/SKILL.md) to run the app (`pnpm test-nod start`). Never test on the owner's own Nod. For web UI changes (`src/web/**`), run `pnpm run check:ui`. For capability eval changes, run `pnpm --dir evals run check` and `pnpm --dir evals test`; the evals themselves call live models, so run them manually (see [evals](docs/src/content/docs/contribute/evals.mdx)). Report fixtures, UI checks and live checks separately.
 
 ## Tests
 

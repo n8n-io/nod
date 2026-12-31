@@ -403,9 +403,9 @@ export function createModelService(options: {
   let analytics: CaptureAnalytics | undefined;
   let requestBudget: ModelAccess['reserve'];
   let onModelChoiceChanged: (() => void) | undefined;
-  const reserve: NonNullable<ModelAccess['reserve']> = async (maximumUsd) => {
+  const reserve: NonNullable<ModelAccess['reserve']> = async (maximumUsd, signal) => {
     if (!requestBudget) throw new Error('The model request budget is not configured.');
-    return requestBudget(maximumUsd);
+    return requestBudget(maximumUsd, signal);
   };
   function connectionChanged(
     provider: ModelProvider,
@@ -1590,10 +1590,6 @@ export function createModelService(options: {
       return {
         provider: row?.provider ?? 'unconfigured',
         name: choice.modelId,
-        label:
-          row?.models.find((model) => model.choice.id === choice.modelId)?.choice.name ??
-          choice.modelId,
-        configured: usable(rows, choice),
       };
     },
     validateChoice(value: ModelSelection) {

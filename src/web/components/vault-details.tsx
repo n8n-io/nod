@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Copy, Eye, EyeOff } from '../ui/icons';
+import { CopyIcon, EyeIcon, EyeSlashIcon } from '../ui/icons';
 import type {
   VaultEntry,
   VaultEntryDetails,
@@ -18,15 +18,16 @@ import {
 } from './vault-item-form';
 import { useSettingsDraft } from './settings-drafts';
 import { VaultBackButton, VaultEntryIcon, VaultSurface, VaultTitle } from './vault-surface';
+import { Button } from '../ui/button';
 import {
   AlertDialog,
-  Button,
+  DialogActions,
   DialogContent,
   DialogDescription,
   DialogTitle,
-  Loading,
-  Notice,
-} from '../ui/ui';
+} from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import './vault-details.css';
 
 function hasChanges(form: HTMLFormElement, details: VaultEntryDetails) {
@@ -419,7 +420,7 @@ export function VaultDetails({
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            square
             aria-label={`${value === undefined ? 'Show' : 'Hide'} ${label.toLowerCase()}`}
             aria-pressed={value !== undefined}
             disabled={saving || (value === undefined && busy !== null)}
@@ -427,17 +428,17 @@ export function VaultDetails({
               value === undefined ? void performAction('show', name) : hideRevealed()
             }
           >
-            {value === undefined ? <Eye size={16} /> : <EyeOff size={16} />}
+            {value === undefined ? <EyeIcon /> : <EyeSlashIcon />}
           </Button>
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            square
             aria-label={`Copy ${label.toLowerCase()}`}
             disabled={saving || busy !== null}
             onClick={() => void performAction('copy', name)}
           >
-            <Copy size={16} aria-hidden="true" />
+            <CopyIcon aria-hidden="true" />
           </Button>
         </div>
       </>
@@ -466,12 +467,12 @@ export function VaultDetails({
     <Button
       type="button"
       variant="ghost"
-      size="icon"
+      square
       aria-label={`Copy ${label.toLowerCase()}`}
       disabled={saving || busy !== null}
       onClick={onClick}
     >
-      <Copy size={16} aria-hidden="true" />
+      <CopyIcon aria-hidden="true" />
     </Button>
   );
   const field = (label: string, value: React.ReactNode, actions?: React.ReactNode) => (
@@ -491,16 +492,10 @@ export function VaultDetails({
         <div className="vault-bar-actions">
           {editing ? (
             <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={saving}
-                onClick={discardChanges}
-              >
+              <Button type="button" variant="ghost" disabled={saving} onClick={discardChanges}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" form={formId} disabled={saving || !dirty}>
+              <Button type="submit" form={formId} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
               </Button>
             </>
@@ -510,8 +505,7 @@ export function VaultDetails({
                 <Button
                   ref={deleteTrigger}
                   type="button"
-                  variant="outline"
-                  size="sm"
+                  variant="secondary"
                   className="vault-delete"
                   disabled={saving}
                   onClick={() => {
@@ -524,8 +518,7 @@ export function VaultDetails({
               )}
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
+                variant="secondary"
                 data-vault-edit
                 disabled={!details || saving}
                 onClick={startEditing}
@@ -538,7 +531,7 @@ export function VaultDetails({
       </div>
       <div className="vault-hero">
         <span className="vault-hero-icon" aria-hidden="true">
-          <VaultEntryIcon entry={entry} size={56} />
+          <VaultEntryIcon entry={entry} size="xl" />
         </span>
         <VaultTitle>{name}</VaultTitle>
         <p>
@@ -560,7 +553,7 @@ export function VaultDetails({
                 : `This ${item} could not be opened. Try again.`}
             </Notice>
             {!unreadable && (
-              <Button variant="outline" onClick={() => void loadDetails()}>
+              <Button variant="secondary" onClick={() => void loadDetails()}>
                 Try again
               </Button>
             )}
@@ -646,9 +639,9 @@ export function VaultDetails({
           <DialogTitle>Delete this {item}?</DialogTitle>
           <DialogDescription>{removal}</DialogDescription>
           {error && <Notice>{error}</Notice>}
-          <div ref={footer} className="vault-confirm-actions">
+          <DialogActions ref={footer}>
             <Button
-              variant="outline"
+              variant="secondary"
               disabled={saving}
               onClick={() => {
                 setError('');
@@ -660,7 +653,7 @@ export function VaultDetails({
             <Button variant="destructive" disabled={saving} onClick={() => void remove()}>
               {saving ? 'Deleting…' : `Delete ${item}`}
             </Button>
-          </div>
+          </DialogActions>
         </DialogContent>
       </AlertDialog>
     </VaultSurface>

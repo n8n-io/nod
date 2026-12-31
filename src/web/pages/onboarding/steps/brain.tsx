@@ -6,7 +6,14 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle } from '../../../ui/icons';
+import {
+  CheckIcon,
+  CaretDownIcon,
+  CaretLeftIcon,
+  CaretRightIcon,
+  CircleNotchIcon,
+} from '../../../ui/icons';
+import type { IconSize } from '../../../ui/core-icons';
 import type { ModelConnection, ModelProvider, ModelsResponse } from '../../../../shared/models';
 import { describeModelFailure } from '../../../../shared/model-quota';
 import { modelKeyError } from '../../../../shared/model-keys';
@@ -17,7 +24,10 @@ import {
   modelSource,
   usesServerAddress,
 } from '../../../../shared/models';
-import { Button, Input, Notice, SearchField } from '../../../ui/ui';
+import { Button } from '../../../ui/button';
+import { Input } from '../../../ui/input';
+import { Notice } from '../../../ui/notice';
+import { SearchField } from '../../../ui/search-field';
 import {
   CloudKeyFields,
   ModelKeyHelp,
@@ -229,7 +239,7 @@ function useConnect() {
 
 type Connect = ReturnType<typeof useConnect>;
 
-function Logo({ provider, size = 20 }: { provider: ModelProvider; size?: number }) {
+function Logo({ provider, size = 'md' }: { provider: ModelProvider; size?: IconSize }) {
   return <ModelProviderLogo provider={provider} size={size} />;
 }
 
@@ -244,7 +254,7 @@ function Problem({ children }: { children?: string }) {
 function Spinner() {
   return (
     <span className="ob-brain-icon">
-      <LoaderCircle size={18} className="spin" aria-hidden="true" />
+      <CircleNotchIcon className="spin" aria-hidden="true" />
     </span>
   );
 }
@@ -259,8 +269,7 @@ function ConnectButton({
   disabled?: boolean;
 }) {
   return (
-    <Button type="submit" variant="outline" disabled={checking || disabled}>
-      {checking && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
+    <Button type="submit" variant="secondary" disabled={checking || disabled}>
       {checking ? (saved ? 'Saving' : 'Connecting') : saved ? 'Save key' : 'Connect'}
     </Button>
   );
@@ -278,7 +287,6 @@ function Waiting({ c }: { c: Connect }) {
       </p>
       <Button
         variant="ghost"
-        size="sm"
         disabled={c.locked}
         onClick={() => void c.flow.cancel().then((done) => done && setCallback(''))}
       >
@@ -288,7 +296,7 @@ function Waiting({ c }: { c: Connect }) {
         <details className="ob-brain-fallback">
           <summary>Sign-in page didn’t open?</summary>
           <p>
-            <button type="button" className="ob-link" onClick={c.flow.reopen}>
+            <button type="button" className="text-link" onClick={c.flow.reopen}>
               Open it again
             </button>{' '}
             or paste the address your browser ended up on.
@@ -313,7 +321,7 @@ function Waiting({ c }: { c: Connect }) {
               data-analytics-private
               onChange={(event) => setCallback(event.target.value)}
             />
-            <Button type="submit" variant="outline" disabled={c.locked}>
+            <Button type="submit" variant="secondary" disabled={c.locked}>
               Finish
             </Button>
           </form>
@@ -448,7 +456,7 @@ function ServerForm({ c, provider }: { c: Connect; provider: 'compatible' | 'bif
           c.clearError();
         }}
       />
-      <p className="ob-brain-note ob-brain-server-hint" id="ob-brain-url-hint">
+      <p className="ob-brain-note" id="ob-brain-url-hint">
         {provider === 'compatible'
           ? 'Ollama, LM Studio, vLLM or any OpenAI-compatible server.'
           : 'The address of your Bifrost gateway. I use its public price list to track spending.'}
@@ -487,7 +495,7 @@ function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) 
     <div className="ob-brain-signin">
       <div className="ob-brain-oauth">
         <Button disabled={c.locked} autoFocus onClick={() => c.signIn(provider)}>
-          <Logo provider={provider} size={18} />
+          <Logo provider={provider} />
           {provider === 'openai'
             ? 'Sign in with ChatGPT'
             : provider === 'anthropic'
@@ -510,7 +518,7 @@ function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) 
       ) : (
         <button
           type="button"
-          className="ob-link ob-brain-quiet"
+          className="text-link ob-brain-quiet"
           onClick={() => {
             c.clearError();
             setKey(true);
@@ -585,7 +593,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
     <div className="ob-brain-connected">
       <div className="ob-brain-status">
         <span className="ob-brain-icon ob-brain-done" aria-hidden="true">
-          <Check size={18} strokeWidth={2.5} />
+          <CheckIcon />
         </span>
         <div className="ob-brain-status-text">
           <p className="ob-brain-title">
@@ -614,7 +622,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
       {source.status === 'connected' && (c.ready || choosing) && (
         <div className="ob-brain-model" data-analytics-private>
           <span className="ob-brain-model-label">{choosing ? 'Model' : 'Using'}</span>
-          <ModelPicker manageConnections={false} surface="onboarding" />
+          <ModelPicker surface="onboarding" />
           {c.data?.selection?.connectionId === source.id &&
             c.data.selection.modelId === c.recommendation?.id && (
               <span className="model-option-recommended">Recommended</span>
@@ -623,13 +631,13 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
       )}
       {(source.status === 'loading' || missing || c.models.error) && (
         <Button
-          variant="outline"
+          variant="secondary"
           disabled={c.models.busy}
           onClick={() =>
             void c.models.change(`/api/models/connections/${source.id}/refresh`, 'POST')
           }
         >
-          {c.models.busy && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
+          {c.models.busy && <CircleNotchIcon className="spin" aria-hidden="true" />}
           Load models
         </Button>
       )}
@@ -662,7 +670,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
         );
       })()}
       <Alternative c={c} source={source} />
-      <button type="button" className="ob-link ob-brain-another" onClick={c.addAnother}>
+      <button type="button" className="text-link ob-brain-another" onClick={c.addAnother}>
         Use a different provider
       </button>
     </div>
@@ -748,7 +756,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
     <>
       {expanded && (
         <SearchField
-          inputRef={searchInput}
+          ref={searchInput}
           placeholder="Search providers"
           aria-label="Search providers"
           value={search}
@@ -792,10 +800,10 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                         : 'Connected'
                     }
                   >
-                    <Check size={12} aria-hidden="true" />
+                    <CheckIcon size="xs" aria-hidden="true" />
                   </span>
                 )}
-                <ChevronRight size={12} aria-hidden="true" />
+                <CaretRightIcon size="xs" aria-hidden="true" />
               </button>
             </li>
           );
@@ -810,18 +818,18 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
               onClick={() => setExpanded(true)}
             >
               <span className="ob-brain-lead" aria-hidden="true">
-                <ChevronDown size={12} />
+                <CaretDownIcon size="xs" />
               </span>
               <span className="ob-brain-provider-name">More providers</span>
               <span className="ob-brain-more-logos" aria-hidden="true">
-                <Logo provider="deepseek" size={16} />
-                <Logo provider="mistral" size={16} />
-                <Logo provider="groq" size={16} />
-                <Logo provider="huggingface" size={16} />
-                <Logo provider="cloudflare-workers-ai" size={16} />
-                <Logo provider="qwen-token-plan" size={16} />
-                <Logo provider="xai" size={16} />
-                <Logo provider="kimi-coding" size={16} />
+                <Logo provider="deepseek" />
+                <Logo provider="mistral" />
+                <Logo provider="groq" />
+                <Logo provider="huggingface" />
+                <Logo provider="cloudflare-workers-ai" />
+                <Logo provider="qwen-token-plan" />
+                <Logo provider="xai" />
+                <Logo provider="kimi-coding" />
               </span>
             </button>
           </li>
@@ -835,7 +843,6 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
       <Messages
         revealed={revealed}
         typing={typing}
-        className="ob-brain-messages"
         items={[
           <Bubble>
             I work with most AI providers. Which one do you want me to use? You can change it later.
@@ -848,7 +855,6 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
             <span data-analytics-private>{c.models.error}</span>{' '}
             <Button
               variant="ghost"
-              size="sm"
               disabled={c.models.refreshing}
               onClick={() => {
                 c.models.setError('');
@@ -903,7 +909,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                         disabled={c.locked}
                         onClick={back}
                       >
-                        <ChevronLeft size={16} aria-hidden="true" />
+                        <CaretLeftIcon aria-hidden="true" />
                       </button>
                       <h3>
                         <Logo provider={entry!.provider} />

@@ -27,8 +27,9 @@ const enabled = (paths) =>
 test('text and media changes do not select application tests or native checks', () => {
   assert.deepEqual(enabled(['README.md', 'AGENTS.md', 'docs/src/content/docs/use/chat.md']), []);
   assert.deepEqual(enabled(['public/logos/nod.svg', 'src/web/styles.css']), ['build', 'types']);
-  assert.deepEqual(enabled(['src/web/components/message.tsx']), ['build', 'integration', 'types']);
-  assert.equal(selectChecks(['src/web/components/message.tsx']).testMode, 'all');
+  const message = 'src/web/components/message/index.tsx';
+  assert.deepEqual(enabled([message]), ['build', 'integration', 'types']);
+  assert.equal(selectChecks([message]).testMode, 'all');
 });
 
 test('test-only changes select those files without image or platform checks', () => {
@@ -51,9 +52,12 @@ test('container and native checks follow their inputs', () => {
   assert.equal(selectChecks(['src/providers/agent-browser/index.ts']).images, true);
   assert.equal(selectChecks(['src/providers/composio/identity.ts']).macos, true);
   assert.equal(selectChecks(['src/server/vault-crypto.ts']).windows, true);
+  assert.equal(selectChecks(['src/shared/failures.mjs']).windows, true);
   assert.equal(selectChecks(['desktop/main/settings.mjs']).macos, true);
+  assert.equal(selectChecks(['desktop/runtime/files.mjs']).macos, true);
   assert.equal(selectChecks(['desktop/main/settings.mjs']).windows, true);
   assert.equal(selectChecks(['desktop/runtime/database.mjs']).windows, true);
+  assert.equal(selectChecks(['desktop/runtime/computer-facts.mjs']).windows, true);
   assert.equal(selectChecks(['desktop/ui/setup.tsx']).macos, false);
   assert.equal(selectChecks(['desktop/runtime/index.mjs']).network, true);
   assert.equal(selectChecks(['desktop/runtime/index.mjs']).desktop, true);
@@ -371,6 +375,10 @@ test('Git diffs handle renamed files, removed tests, release metadata and missin
   await writeFile(join(root, 'pnpm-lock.yaml'), 'synthetic: true\n');
   commit();
   assert.ok(JSON.parse(run(beforeLock).quality_checks).includes('lint'));
+  const beforeStyles = git('rev-parse', 'HEAD');
+  await writeFile(join(root, 'src/web/app.css'), '.synthetic {}\n');
+  commit();
+  assert.ok(JSON.parse(run(beforeStyles).quality_checks).includes('lint'));
 });
 
 test('slow test files start first and every selected file stays in the queue', async () => {

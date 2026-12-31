@@ -1,93 +1,152 @@
-import * as React from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { clsx as cn } from 'clsx';
-import { Check, ChevronDown } from './icons';
-import { useUnmountOnClose } from './unmount-on-close';
+import { CheckIcon, CaretDownIcon, MagnifyingGlassIcon, XIcon } from './common-icons';
+import { Button, type Size } from './button';
 import { Tooltip } from './tooltip';
-
-const popoverCollisionAvoidance = { fallbackAxisSide: 'none' } as const;
+import './select.css';
 
 export interface SelectOption<Value extends string = string> {
   value: Value;
   label: string;
+  keywords?: string;
 }
+
+type SelectProps<Value extends string> = Omit<
+  SelectPrimitive.Root.Props<Value>,
+  'items' | 'value' | 'defaultValue' | 'onValueChange' | 'multiple' | 'children'
+> & {
+  options: readonly SelectOption<Value>[];
+  filter?: string;
+  icon?: ReactNode;
+  placeholder?: string;
+  className?: string;
+  size?: Size;
+  plain?: boolean;
+  title?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+} & (
+    | { multiple?: false; value: Value | ''; onValueChange(value: NoInfer<Value>): void }
+    | { multiple: true; value: Value[]; onValueChange(value: NoInfer<Value>[]): void }
+  );
 
 export default function Select<Value extends string>({
   options,
+  filter,
+  icon,
+  multiple,
   value,
   onValueChange,
   placeholder,
   className,
+  size,
+  plain,
   title,
-  id,
   'aria-label': ariaLabel,
+  'aria-labelledby': labelledBy,
+  onOpenChange,
   ...props
-}: Omit<
-  SelectPrimitive.Root.Props<Value>,
-  'items' | 'value' | 'onValueChange' | 'multiple' | 'children' | 'open' | 'onOpenChange'
-> & {
-  options: readonly SelectOption<Value>[];
-  value: Value | '';
-  onValueChange(value: NoInfer<Value>): void;
-  placeholder?: string;
-  className?: string;
-  title?: string;
-  'aria-label'?: string;
-}) {
-  const [open, setOpen] = React.useState(false);
-  const actions = useUnmountOnClose(open);
-  return (
-    <SelectPrimitive.Root
+}: SelectProps<Value>) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [align, setAlign] = useState<'start' | 'end'>('start');
+  const { contains } = SelectPrimitive.useFilter();
+  const search = `Search ${filter}`;
+  const known = value || options.some((option) => option.value === '');
+  const selectedLabel = options.find((option) => option.value === value)?.label;
+  const count = multiple ? value.length : 0;
+  const select = (
+    <SelectPrimitive.Root<Value, boolean>
       {...props}
       items={options}
-      value={value === '' ? null : value}
+      onOpenChange={(open, details) => {
+        if (open && trigger.current) {
+          const { left, right } = trigger.current.getBoundingClientRect();
+          setAlign(left + right > window.innerWidth ? 'end' : 'start');
+        }
+        onOpenChange?.(open, details);
+      }}
+      multiple={multiple}
+      value={known ? (value as Value) : null}
       onValueChange={(next) => {
-        if (next !== null) onValueChange(next);
+        if (next !== null) (onValueChange as (value: Value | Value[]) => void)(next);
       }}
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) actions.current?.unmount();
-      }}
-      actionsRef={actions}
     >
-      <Tooltip content={title}>
+      <Tooltip content={title ?? selectedLabel}>
         <SelectPrimitive.Trigger
-          className={cn('select-trigger', className)}
-          id={id}
-          aria-label={ariaLabel}
+          ref={trigger}
+          data-size={size}
+          className={cn(
+            'select-trigger',
+            !plain && 'input',
+            multiple && 'select-multiple',
+            className,
+          )}
+          aria-label={ariaLabel && count > 0 ? `${ariaLabel} (${count})` : ariaLabel}
+          aria-labelledby={labelledBy}
         >
-          <SelectPrimitive.Value placeholder={placeholder} />
-          <ChevronDown size={12} aria-hidden="true" />
+          {icon}
+          {multiple ? (
+            <>
+              <span>{placeholder}</span>
+              {count > 0 && <span className="select-count">{count}</span>}
+            </>
+          ) : (
+            <SelectPrimitive.Value placeholder={placeholder} />
+          )}
+          <CaretDownIcon size="xs" />
         </SelectPrimitive.Trigger>
       </Tooltip>
       <SelectPrimitive.Portal>
         <SelectPrimitive.Positioner
-          className="action-menu-positioner"
           alignItemWithTrigger={false}
-          align="start"
+          align={align}
           sideOffset={6}
           collisionPadding={12}
-          collisionAvoidance={popoverCollisionAvoidance}
         >
-          <SelectPrimitive.Popup className="menu action-menu-surface select-popup">
-            {options.map((option) => (
-              <SelectPrimitive.Item
-                key={option.value}
-                value={option.value}
-                className="menu-item action-menu-item select-option"
-              >
-                <SelectPrimitive.ItemText className="select-option-label">
-                  {option.label}
-                </SelectPrimitive.ItemText>
-                <SelectPrimitive.ItemIndicator className="select-option-check">
-                  <Check size={16} aria-hidden="true" />
-                </SelectPrimitive.ItemIndicator>
-              </SelectPrimitive.Item>
-            ))}
+          <SelectPrimitive.Popup data-size={size} className="menu select-popup">
+            {filter && (
+              <>
+                <div className="select-filter">
+                  <MagnifyingGlassIcon size="sm" />
+                  <SelectPrimitive.Input aria-label={search} placeholder={search} />
+                  <SelectPrimitive.Clear render={<Button variant="ghost" square size="sm" />}>
+                    <XIcon size="sm" />
+                  </SelectPrimitive.Clear>
+                </div>
+                <SelectPrimitive.Empty className="select-empty">
+                  No {filter} found.
+                </SelectPrimitive.Empty>
+              </>
+            )}
+            <SelectPrimitive.List className="select-list">
+              {options.map(({ value, label, keywords }) => (
+                <SelectPrimitive.Item
+                  key={value}
+                  value={value}
+                  label={keywords ? `${label} ${keywords}` : label}
+                  className="menu-item select-item"
+                >
+                  <SelectPrimitive.ItemText>{label}</SelectPrimitive.ItemText>
+                  <SelectPrimitive.ItemIndicator className="select-check">
+                    <CheckIcon size="sm" />
+                  </SelectPrimitive.ItemIndicator>
+                </SelectPrimitive.Item>
+              ))}
+            </SelectPrimitive.List>
           </SelectPrimitive.Popup>
         </SelectPrimitive.Positioner>
       </SelectPrimitive.Portal>
     </SelectPrimitive.Root>
+  );
+  return filter ? (
+    <SelectPrimitive.FilterProvider
+      autoHighlight
+      filter={(text, query) => query.split(/\s+/).every((word) => contains(text, word))}
+    >
+      {select}
+    </SelectPrimitive.FilterProvider>
+  ) : (
+    select
   );
 }

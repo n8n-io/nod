@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { DataSharing } from '../../../components/data-sharing';
 import { Rise } from '../../../ui/motion';
-import { Button } from '../../../ui/ui';
+import { Button } from '../../../ui/button';
 import { errorMessage } from '../../../lib/api';
 import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
@@ -56,7 +56,7 @@ export function Privacy({ arrived, onNext, onBack, nextLabel, traces, usageShare
       <Messages revealed={revealed} typing={typing} items={items} />
       <Rise show={done} className="ob-choices">
         <DataSharing
-          className="ob-link ob-data-sharing"
+          className="text-link ob-data-sharing"
           usage={Boolean(usageShared)}
           traces={traces?.enabled}
         />
@@ -71,6 +71,7 @@ export function Privacy({ arrived, onNext, onBack, nextLabel, traces, usageShare
               Not now
             </Button>
             <Button
+              variant="brand"
               disabled={saving !== null}
               aria-busy={saving === true}
               onClick={() => void choose(true)}
@@ -79,7 +80,9 @@ export function Privacy({ arrived, onNext, onBack, nextLabel, traces, usageShare
             </Button>
           </>
         ) : (
-          <Button onClick={onNext}>{nextLabel ?? 'Continue'}</Button>
+          <Button variant="brand" onClick={onNext}>
+            {nextLabel ?? 'Continue'}
+          </Button>
         )}
         {error && (
           <p className="ob-choices-error" role="alert" data-analytics-private>

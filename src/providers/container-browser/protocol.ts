@@ -233,7 +233,6 @@ export const browserRequest = z.discriminatedUnion('method', [
   z.object({ ...identity, method: z.literal('clear'), threadId: thread }).strict(),
   z.object({ ...identity, method: z.literal('discard'), threadId: thread }).strict(),
   z.object({ ...identity, method: z.literal('dispose') }).strict(),
-  z.object({ ...identity, method: z.literal('quiesce') }).strict(),
 ]);
 
 export type BrowserRequest = z.infer<typeof browserRequest>;
@@ -244,6 +243,7 @@ export type BrowserCall = BrowserRequest extends infer R
   : never;
 export const browserFrame = z.discriminatedUnion('type', [
   z.object({ type: z.literal('multiplex') }).strict(),
+  z.object({ type: z.literal('restart') }).strict(),
   z.object({ type: z.literal('request'), request: browserRequest }).strict(),
   z.object({ type: z.literal('cancel'), id: z.uuid() }).strict(),
   z

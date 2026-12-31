@@ -1,20 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Toast } from '@base-ui/react/toast';
-import { LoaderCircle, Pencil, Plus } from '../ui/icons';
+import { CircleNotchIcon, PencilSimpleIcon, PlusIcon } from '../ui/icons';
 import type { PhoneOffer, Schedule } from '../../shared/contracts';
-import { Checkbox, Switch } from '../ui/check-controls';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-  Field,
-  Input,
-  Notice,
-} from '../ui/ui';
+import { Checkbox } from '../ui/checkbox';
+import { Switch } from '../ui/switch';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input, Textarea } from '../ui/input';
+import { Notice } from '../ui/notice';
 import { PhoneOfferCard } from './phone-offer';
-import { SearchPicker, type PickerOption } from '../ui/search-picker';
+import Select from '../ui/select';
 import { TimeZonePicker } from '../ui/time-zone-picker';
 import { api, ApiError, errorMessage, requestAccountVersion } from '../lib/api';
 import { pageDataCache } from '../lib/page-data-cache';
@@ -80,7 +76,6 @@ function PlanToasts() {
         {toast.data?.undo && (
           <Button
             variant="ghost"
-            size="sm"
             onClick={() => {
               showToast(null);
               toast.data?.undo?.();
@@ -106,9 +101,11 @@ export function PlanToast() {
   useEffect(() => () => showToast(null), []);
   return (
     <Toast.Provider toastManager={planToasts}>
-      <Toast.Viewport className="plan-toast">
-        <PlanToasts />
-      </Toast.Viewport>
+      <Toast.Portal>
+        <Toast.Viewport className="plan-toast">
+          <PlanToasts />
+        </Toast.Viewport>
+      </Toast.Portal>
     </Toast.Provider>
   );
 }
@@ -242,59 +239,47 @@ const frequencies = [
   { value: 'monthly', label: 'Every month' },
 ];
 
-function SchedulePicker({
-  label,
+const weekDays = [1, 2, 3, 4, 5, 6, 0].map((day) => ({
+  value: String(day),
+  label: scheduleWeekDays[day],
+}));
+
+const monthDays = Array.from({ length: 31 }, (_, index) => ({
+  value: String(index + 1),
+  label: String(index + 1),
+}));
+
+function DaySelect({
+  frequency,
   ...props
 }: {
-  label: string;
+  frequency: 'weekly' | 'monthly';
   value: string;
-  options: PickerOption[];
   disabled: boolean;
-  onChange(value: string): void;
+  onValueChange(value: string): void;
 }) {
-  const id = useId();
-  return (
-    <div className="schedule-timing-field">
-      <span className="field-label" id={id}>
-        {label}
-      </span>
-      <SearchPicker
-        {...props}
-        labelledBy={id}
-        labels={{
-          choose: `Choose ${label.toLowerCase()}`,
-          search: `Search ${label.toLowerCase()}`,
-          placeholder: 'Search options',
-          clear: 'Clear search',
-          list: label,
-          empty: 'No options found.',
-        }}
-      />
-    </div>
+  return frequency === 'weekly' ? (
+    <Field label="Day">
+      <Select {...props} options={weekDays} />
+    </Field>
+  ) : (
+    <Field label="Day of month">
+      <Select {...props} options={monthDays} filter="days" />
+    </Field>
   );
 }
 
 export function PauseSwitch({ schedule, change }: { schedule: Schedule; change: ScheduleChange }) {
   return (
     <>
-      {change.busy && <LoaderCircle size={16} className="spin" aria-label="Saving" />}
+      {change.busy && <CircleNotchIcon className="spin" aria-label="Saving" />}
       {change.uncertain && (
         <>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={change.busy}
-            onClick={() => void change.check()}
-          >
+          <Button variant="ghost" disabled={change.busy} onClick={() => void change.check()}>
             Check status
           </Button>
           {change.retryable && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={change.busy}
-              onClick={() => void change.retry()}
-            >
+            <Button variant="secondary" disabled={change.busy} onClick={() => void change.retry()}>
               Try again
             </Button>
           )}
@@ -303,9 +288,8 @@ export function PauseSwitch({ schedule, change }: { schedule: Schedule; change: 
       <Switch
         checked={schedule.enabled}
         aria-label={`${schedule.title} active`}
-        disabled={
-          change.busy || change.uncertain || (!schedule.enabled && schedule.needsInstruction)
-        }
+        disabled={change.uncertain || (!schedule.enabled && schedule.needsInstruction)}
+        readOnly={change.busy}
         onCheckedChange={() =>
           void change.apply(
             { enabled: !schedule.enabled, expectedRevision: schedule.revision },
@@ -337,18 +321,17 @@ export function ScheduleEditor({
         render={
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="secondary"
             disabled={change.busy}
             aria-label={`Edit schedule ${schedule.title}`}
           />
         }
       >
-        <Pencil size={16} aria-hidden="true" />
+        <PencilSimpleIcon size="nav" aria-hidden="true" />
         Edit schedule
       </DialogTrigger>
       {editing && (
-        <DialogContent className="schedule-editor-dialog" aria-busy={change.busy}>
+        <DialogContent bare className="schedule-editor-dialog" aria-busy={change.busy}>
           <DialogTitle>Edit schedule</DialogTitle>
           <ScheduleEditorForm schedule={editing} change={change} onClose={() => setEditing(null)} />
         </DialogContent>
@@ -502,8 +485,7 @@ function ScheduleEditorForm({
           />
         </Field>
         <Field label="What Nod should do">
-          <textarea
-            className="input"
+          <Textarea
             rows={4}
             value={draft.prompt}
             required
@@ -540,47 +522,33 @@ function ScheduleEditorForm({
                 />
               </Field>
             ) : (
-              <SchedulePicker
-                label="Repeat"
-                value={draft.frequency}
-                options={
-                  initial.frequency === 'custom'
-                    ? [...frequencies, { value: 'custom', label: 'Custom schedule' }]
-                    : frequencies
-                }
-                disabled={locked}
-                onChange={(frequency) =>
-                  update({
-                    frequency: frequency as ScheduleFrequency,
-                    day: initial.frequency === frequency ? initial.day : '1',
-                  })
-                }
-              />
+              <Field label="Repeat">
+                <Select
+                  value={draft.frequency}
+                  options={
+                    initial.frequency === 'custom'
+                      ? [...frequencies, { value: 'custom', label: 'Custom schedule' }]
+                      : frequencies
+                  }
+                  disabled={locked}
+                  onValueChange={(frequency) =>
+                    update({
+                      frequency: frequency as ScheduleFrequency,
+                      day: initial.frequency === frequency ? initial.day : '1',
+                    })
+                  }
+                />
+              </Field>
             )}
-            {schedule.kind === 'recurring' && draft.frequency === 'weekly' && (
-              <SchedulePicker
-                label="Day"
-                value={draft.day}
-                options={[1, 2, 3, 4, 5, 6, 0].map((day) => ({
-                  value: String(day),
-                  label: scheduleWeekDays[day],
-                }))}
-                disabled={locked}
-                onChange={(day) => update({ day })}
-              />
-            )}
-            {schedule.kind === 'recurring' && draft.frequency === 'monthly' && (
-              <SchedulePicker
-                label="Day of month"
-                value={draft.day}
-                options={Array.from({ length: 31 }, (_, index) => ({
-                  value: String(index + 1),
-                  label: String(index + 1),
-                }))}
-                disabled={locked}
-                onChange={(day) => update({ day })}
-              />
-            )}
+            {schedule.kind === 'recurring' &&
+              (draft.frequency === 'weekly' || draft.frequency === 'monthly') && (
+                <DaySelect
+                  frequency={draft.frequency}
+                  value={draft.day}
+                  disabled={locked}
+                  onValueChange={(day) => update({ day })}
+                />
+              )}
             {(schedule.kind === 'once' || draft.frequency !== 'custom') && (
               <Field label="Time">
                 <Input
@@ -600,8 +568,8 @@ function ScheduleEditorForm({
                 value={draft.timeZone}
                 savedZone={schedule.timeZone}
                 disabled={locked}
-                labelledBy={timeZoneLabel}
-                onChange={(timeZone) => update({ timeZone })}
+                aria-labelledby={timeZoneLabel}
+                onValueChange={(timeZone) => update({ timeZone })}
               />
             </div>
           </div>
@@ -643,7 +611,6 @@ function ScheduleEditorForm({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   disabled={change.busy}
                   onClick={() =>
                     void change.check().then((result) => {
@@ -657,8 +624,7 @@ function ScheduleEditorForm({
                 {change.retryable && (
                   <Button
                     type="button"
-                    variant="outline"
-                    size="sm"
+                    variant="secondary"
                     disabled={change.busy}
                     onClick={() =>
                       void change.retry().then((result) => {
@@ -804,8 +770,7 @@ function TaskScheduleForm({
             />
           </Field>
           <Field label="Instructions for each run">
-            <textarea
-              className="input"
+            <Textarea
               rows={5}
               value={draft.prompt}
               disabled={busy}
@@ -826,34 +791,20 @@ function TaskScheduleForm({
             </Notice>
           )}
           <div className="schedule-timing-fields">
-            <SchedulePicker
-              label="Repeat"
-              value={frequency}
-              options={[{ value: '', label: 'Choose frequency' }, ...frequencies]}
-              disabled={busy}
-              onChange={(value) => {
-                setFrequency(value as ScheduleFrequency);
-                setDay('1');
-              }}
-            />
-            {(frequency === 'weekly' || frequency === 'monthly') && (
-              <SchedulePicker
-                label={frequency === 'weekly' ? 'Day' : 'Day of month'}
-                value={day}
-                options={
-                  frequency === 'weekly'
-                    ? [1, 2, 3, 4, 5, 6, 0].map((day) => ({
-                        value: String(day),
-                        label: scheduleWeekDays[day],
-                      }))
-                    : Array.from({ length: 31 }, (_, index) => ({
-                        value: String(index + 1),
-                        label: String(index + 1),
-                      }))
-                }
+            <Field label="Repeat">
+              <Select
+                value={frequency}
+                placeholder="Choose frequency"
+                options={frequencies}
                 disabled={busy}
-                onChange={setDay}
+                onValueChange={(value) => {
+                  setFrequency(value as ScheduleFrequency);
+                  setDay('1');
+                }}
               />
+            </Field>
+            {(frequency === 'weekly' || frequency === 'monthly') && (
+              <DaySelect frequency={frequency} value={day} disabled={busy} onValueChange={setDay} />
             )}
             <Field label="Time">
               <Input
@@ -872,8 +823,8 @@ function TaskScheduleForm({
                 value={timeZone}
                 savedZone={format.timeZone}
                 disabled={busy}
-                labelledBy={zoneLabel}
-                onChange={setTimeZone}
+                aria-labelledby={zoneLabel}
+                onValueChange={setTimeZone}
               />
             </div>
           </div>
@@ -888,26 +839,20 @@ function TaskScheduleForm({
         <Notice>
           {error}
           {!draft && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setAttempt((value) => value + 1)}
-            >
+            <Button type="button" variant="ghost" onClick={() => setAttempt((value) => value + 1)}>
               Try again
             </Button>
           )}
         </Notice>
       )}
       <div className="schedule-timing-actions">
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+        <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
           Cancel
         </Button>
         {uncertain && (
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="secondary"
             onClick={() => {
               void pageDataCache.refresh('/api/schedules', true);
               onClose();
@@ -918,7 +863,7 @@ function TaskScheduleForm({
           </Button>
         )}
         {draft && (
-          <Button type="submit" size="sm" disabled={busy || !valid}>
+          <Button type="submit" disabled={busy || !valid}>
             {busy ? 'Creating…' : 'Create schedule'}
           </Button>
         )}
@@ -941,7 +886,7 @@ export function ScheduleTask({ taskId, onCreated }: { taskId: string; onCreated?
     />
   ) : (
     <div className="saved-plan-footer">
-      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
         Schedule task
       </Button>
     </div>
@@ -950,8 +895,8 @@ export function ScheduleTask({ taskId, onCreated }: { taskId: string; onCreated?
 
 export function NewPlan({ onAsk }: { onAsk(text: string): void }) {
   return (
-    <Button size="sm" onClick={() => onAsk(newPlanPrompt)}>
-      <Plus size={16} aria-hidden="true" />
+    <Button onClick={() => onAsk(newPlanPrompt)}>
+      <PlusIcon aria-hidden="true" />
       New schedule
     </Button>
   );

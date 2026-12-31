@@ -33,18 +33,20 @@ stateDiagram-v2
 
 ## Confirmed app actions work the same way
 
-When you say yes to an app action, the server runs that saved action once, and the task continues from the result. If the action can no longer run, for example because the account was disconnected after Nod asked, nothing is sent and the task continues knowing that. If it fails or is interrupted, it becomes uncertain, and Nod asks you to check the app before trying again. It never runs again on its own.
+When you say yes to an app action, the server runs that saved action once, and the task continues from the result. A broken character in the result or error, such as half of an emoji cut off with a page's text, or a NUL character, is saved as the replacement character � so the outcome is kept. If the action can no longer run, for example because the account was disconnected after Nod asked, nothing is sent and the task continues knowing that. If it fails or is interrupted, it becomes uncertain, and Nod asks you to check the app before trying again. It never runs again on its own.
 
 ## Tasks and actions aren't retried
 
 | What                                   | If it fails                                                                                                                       |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | A task                                 | It ends with a message asking you to check what happened, or say continue                                                         |
-| A tool call                            | It isn't repeated                                                                                                                 |
+| A tool call                            | It isn't repeated, except one app read or a refused scheduled email, once                                                         |
 | A confirmed app action                 | It becomes uncertain                                                                                                              |
 | A private entry or payment             | It becomes uncertain                                                                                                              |
 | A saved login that doesn't get through | Nod checks the page and doesn't enter that login again in the task. The next try shows you the website's page to sign in yourself |
 | A model request                        | A temporary provider error is retried up to three times                                                                           |
+
+A scheduled email is sent once more only when the service's answer proves it never went out: the connection service refused it before passing it on, or answered HTTP 429. Any other failure may have come after the email was sent, so Nod doesn't repeat it, marks the run **Could not finish** and asks you to check. See [Schedules](/use/schedules/).
 
 ## Stop and restarts
 

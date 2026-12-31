@@ -2,15 +2,13 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Collapsible } from '@base-ui/react/collapsible';
 import {
-  ArrowLeft,
-  ArrowRight,
-  Bot,
-  CircleCheck,
-  ExternalLink,
-  Settings,
-  Unlink,
-  UserRound,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowSquareOutIcon,
+  GearIcon,
+  LinkBreakIcon,
 } from '../ui/icons';
+import { NodAvatar } from '../components/bot-avatar';
 import { IntegrationCard } from '../components/integration-card';
 import { TelegramLink, TelegramSetup } from '../components/telegram-setup';
 import {
@@ -23,20 +21,21 @@ import { telegramState, useChannelSettings } from '../hooks/use-channel-settings
 import { channelSetupBody, telegramBotUrl } from '../lib/secondary-pages';
 import { formatDateTime } from '../lib/date-format';
 import { PageHeader } from '../components/page-title';
-import { Checkbox } from '../ui/check-controls';
+import { Checkbox } from '../ui/checkbox';
+import { Button, ButtonLink } from '../ui/button';
 import {
   AlertDialog,
-  Button,
   Dialog,
+  DialogActions,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-  Field,
-  Input,
-  Loading,
-  Notice,
-} from '../ui/ui';
+} from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import './channels.css';
 import '../components/app-account-manager.css';
 
@@ -54,7 +53,6 @@ const providers = [
 ];
 const channelStatus = {
   'needs-setup': 'Needs setup',
-  'coming-soon': 'Coming soon',
   'connection-failed': 'Connection failed',
   connecting: 'Connecting',
 };
@@ -67,9 +65,14 @@ const whatsappSteps = [
 
 function ExternalLinkText({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <a className="channel-external-link" href={href} target="_blank" rel="noopener noreferrer">
+    <a
+      className="text-link channel-external-link"
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
       {children}
-      <ExternalLink size={16} />
+      <ArrowSquareOutIcon />
     </a>
   );
 }
@@ -80,11 +83,11 @@ function TelegramChat({ url }: { url: string }) {
     <Collapsible.Root className="channel-chat" render={<section aria-labelledby={`${id}-title`} />}>
       <h3 id={`${id}-title`}>Chat from Telegram</h3>
       <div className="channel-chat-actions">
-        <Button render={<a href={url} target="_blank" rel="noopener noreferrer" />}>
+        <ButtonLink href={url} target="_blank" rel="noopener noreferrer">
           Open on this computer
-          <ExternalLink size={16} aria-hidden="true" />
-        </Button>
-        <Collapsible.Trigger render={<Button variant="outline" />}>
+          <ArrowSquareOutIcon aria-hidden="true" />
+        </ButtonLink>
+        <Collapsible.Trigger render={<Button variant="secondary" />}>
           Scan on phone
         </Collapsible.Trigger>
       </div>
@@ -252,7 +255,6 @@ function ChannelCard({
   error?: string;
   lastMessageAt?: string | null;
 }) {
-  const comingSoon = 'comingSoon' in provider;
   const needsDelivery = Boolean(
     setup?.enabled &&
     (setup.webhookStatus === 'registration_pending' ||
@@ -276,13 +278,10 @@ function ChannelCard({
           : needsDelivery || needsPairing || !configured
             ? 'needs-setup'
             : null
-    : comingSoon
-      ? 'coming-soon'
-      : null;
+    : null;
   const reconnect = setup?.enabled ? (
     <Button
-      variant="outline"
-      size="sm"
+      variant="secondary"
       aria-label={`Reconnect ${provider.name}`}
       disabled={busy}
       onClick={onReconnect}
@@ -324,15 +323,15 @@ function ChannelCard({
           <div className="channel-account-actions">
             {reconnect}
             {provider.id === 'telegram' && (needsDelivery || needsPairing) ? (
-              <Button variant="outline" size="sm" disabled={busy} onClick={onPair}>
+              <Button variant="secondary" disabled={busy} onClick={onPair}>
                 {needsDelivery ? 'Retry connection' : 'Finish setup'}
-                <ArrowRight size={16} />
+                <ArrowRightIcon />
               </Button>
             ) : needsDelivery ? (
               <Dialog>
-                <DialogTrigger render={<Button variant="outline" size="sm" disabled={busy} />}>
+                <DialogTrigger render={<Button variant="secondary" disabled={busy} />}>
                   Finish setup
-                  <ArrowRight size={16} />
+                  <ArrowRightIcon />
                 </DialogTrigger>
                 <DialogContent>
                   <DialogTitle>Finish {provider.name} setup</DialogTitle>
@@ -355,30 +354,26 @@ function ChannelCard({
             ) : null}
             <Button
               variant="ghost"
-              size="icon"
+              square
               data-manage-channel={provider.id}
               title={`Manage ${provider.name}`}
               aria-label={`Manage ${provider.name}`}
               disabled={busy}
               onClick={onConnect}
             >
-              <Settings size={16} aria-hidden="true" />
+              <GearIcon aria-hidden="true" />
             </Button>
           </div>
         ) : (
-          !comingSoon && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="channel-connect"
-              aria-label={`Connect ${provider.name}`}
-              data-connect-channel={provider.id}
-              disabled={busy}
-              onClick={onConnect}
-            >
-              Connect
-            </Button>
-          )
+          <Button
+            variant="secondary"
+            aria-label={`Connect ${provider.name}`}
+            data-connect-channel={provider.id}
+            disabled={busy}
+            onClick={onConnect}
+          >
+            Connect
+          </Button>
         )
       }
     />
@@ -585,12 +580,7 @@ export function Channels() {
         </p>
         {(error || loadError) && !editing && <Notice>{error || loadError}</Notice>}
         {loadError && !editing && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={loading || busy}
-            onClick={() => void load()}
-          >
+          <Button variant="secondary" disabled={loading || busy} onClick={() => void load()}>
             {loading ? 'Retrying…' : 'Retry loading'}
           </Button>
         )}
@@ -639,10 +629,10 @@ export function Channels() {
               Nod will stop receiving messages here. You can connect again later.
             </DialogDescription>
             {removeError && <Notice>{removeError}</Notice>}
-            <div className="channel-remove-actions">
+            <DialogActions>
               <Button
                 data-keep-channel
-                variant="outline"
+                variant="secondary"
                 disabled={busy}
                 onClick={() => setRemoving(null)}
               >
@@ -651,7 +641,7 @@ export function Channels() {
               <Button variant="destructive" disabled={busy} onClick={() => void disconnect()}>
                 {busy ? 'Disconnecting…' : 'Disconnect'}
               </Button>
-            </div>
+            </DialogActions>
           </DialogContent>
         </AlertDialog>
         <Dialog
@@ -672,9 +662,7 @@ export function Channels() {
           }}
         >
           <DialogContent
-            className={
-              managing ? 'channel-wizard app-manage-dialog channel-manage-dialog' : 'channel-wizard'
-            }
+            className={managing ? 'channel-wizard app-manage-dialog' : 'channel-wizard'}
             initialFocus={() => {
               const back = returnToDisconnect.current;
               returnToDisconnect.current = false;
@@ -694,9 +682,11 @@ export function Channels() {
                   </DialogTitle>
                 </div>
                 <div className="compact-account" data-analytics-private>
-                  <span className="app-account-avatar" aria-hidden="true">
-                    {editing === 'telegram' ? <Bot size={18} /> : <UserRound size={18} />}
-                  </span>
+                  {editing === 'telegram' && (
+                    <span className="app-account-avatar" aria-hidden="true">
+                      <NodAvatar size="sm" paused />
+                    </span>
+                  )}
                   <div className="compact-account-details">
                     <span className="compact-account-name">
                       {selected?.setup?.accountName ||
@@ -706,15 +696,12 @@ export function Channels() {
                     {selected?.setup?.accountName && selected.setup.accountHandle && (
                       <span className="compact-account-email">{selected.setup.accountHandle}</span>
                     )}
-                    <span className="app-account-status">
-                      <CircleCheck size={12} aria-hidden="true" />
-                      Connected
-                    </span>
+                    <span className="app-account-status">Connected</span>
                   </div>
                   <div className="app-account-actions">
                     <Button
                       variant="ghost"
-                      size="icon"
+                      square
                       className="account-disconnect"
                       data-channel-disconnect
                       aria-label={`Disconnect ${selected?.provider.name}`}
@@ -722,26 +709,21 @@ export function Channels() {
                       disabled={busy}
                       onClick={() => confirmDisconnect(editing!)}
                     >
-                      <Unlink size={16} aria-hidden="true" />
+                      <LinkBreakIcon aria-hidden="true" />
                     </Button>
                   </div>
                 </div>
                 {editing === 'telegram' && (
                   <div className="channel-authorized-account" data-analytics-private>
-                    <span className="app-account-avatar" aria-hidden="true">
-                      <UserRound size={18} />
+                    <span className="channel-identity-label">Allowed account</span>
+                    <span className="compact-account-name">
+                      {telegramSetup?.pairedUser || 'Your Telegram account'}
                     </span>
-                    <div className="compact-account-details">
-                      <span className="channel-identity-label">Allowed account</span>
-                      <span className="compact-account-name">
-                        {telegramSetup?.pairedUser || 'Your Telegram account'}
+                    {telegramSetup?.pairedUsername && (
+                      <span className="compact-account-email">
+                        @{telegramSetup.pairedUsername.replace(/^@/, '')}
                       </span>
-                      {telegramSetup?.pairedUsername && (
-                        <span className="compact-account-email">
-                          @{telegramSetup.pairedUsername.replace(/^@/, '')}
-                        </span>
-                      )}
-                    </div>
+                    )}
                   </div>
                 )}
                 {editing === 'telegram' &&
@@ -754,7 +736,6 @@ export function Channels() {
                   ) : (
                     <Button
                       variant="ghost"
-                      size="sm"
                       disabled={busy}
                       onClick={() => void pairingLink('telegram')}
                     >
@@ -764,9 +745,9 @@ export function Channels() {
                 {editing === 'telegram' && telegramUrl ? (
                   <TelegramChat key={telegramUrl} url={telegramUrl} />
                 ) : editing === 'whatsapp' ? (
-                  <div className="dialog-actions app-manage-actions">
+                  <DialogActions className="app-manage-actions">
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       disabled={busy}
                       onClick={() => {
                         setFields({ connection: 'cloud' });
@@ -776,7 +757,7 @@ export function Channels() {
                     >
                       Update connection
                     </Button>
-                  </div>
+                  </DialogActions>
                 ) : null}
               </>
             ) : editing === 'telegram' ? (
@@ -799,11 +780,10 @@ export function Channels() {
                   onVerify={(event) => void submit(event)}
                   onNewLink={() => void newTelegramLink()}
                 />
-                <div className="channel-wizard-actions">
+                <DialogActions>
                   {telegramSetup?.enabled && (
                     <Button
                       variant="ghost"
-                      size="sm"
                       disabled={busy || resuming}
                       onClick={() => confirmDisconnect('telegram')}
                     >
@@ -812,15 +792,14 @@ export function Channels() {
                   )}
                   {loadError && (
                     <Button
-                      variant="outline"
-                      size="sm"
+                      variant="secondary"
                       disabled={loading || busy || resuming}
                       onClick={() => void load()}
                     >
                       {loading ? 'Retrying…' : 'Retry loading'}
                     </Button>
                   )}
-                </div>
+                </DialogActions>
               </>
             ) : !whatsappCloud ? (
               <>
@@ -882,15 +861,14 @@ export function Channels() {
                       onPolicy={setPolicy}
                     />
                   </div>
-                  <div className="channel-wizard-actions">
+                  <DialogActions>
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       disabled={busy}
                       onClick={() => (step ? setStep((value) => value - 1) : close())}
                     >
-                      {step ? <ArrowLeft size={16} /> : null}
+                      {step ? <ArrowLeftIcon /> : null}
                       {step ? 'Back' : 'Cancel'}
                     </Button>
                     <Button type="submit" disabled={busy}>
@@ -899,9 +877,9 @@ export function Channels() {
                         : step === whatsappSteps.length - 1
                           ? 'Verify and save'
                           : 'Continue'}
-                      {!busy && step < whatsappSteps.length - 1 && <ArrowRight size={16} />}
+                      {!busy && step < whatsappSteps.length - 1 && <ArrowRightIcon />}
                     </Button>
-                  </div>
+                  </DialogActions>
                 </form>
               </>
             )}

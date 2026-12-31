@@ -2,12 +2,14 @@ import { browserErrorMessage, type BrowserErrorCode } from '../../shared/browser
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { BrowserActionError, type BrowserViewFrame, type Computer } from '../../ports/computer.ts';
 import { logFailure, logRepeatedFailure } from '../../ports/failure-log.ts';
+import { abortable } from '../../shared/abortable.ts';
 import { fileBytes } from '../../shared/files.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
-import type { CommandProcess } from '../command-process.ts';
+import { excerpt, type CommandProcess } from '../command-process.ts';
 import { browserUrl } from '../agent-browser/network.ts';
 import {
   browserFrame,
@@ -58,10 +60,12 @@ export function createBridgeComputer(options: {
   launchPersistent?(): CommandProcess;
   available?(input: BrowserCall): boolean;
   ready?(signal?: AbortSignal): Promise<void>;
+  lost?(): void;
   timeoutMs?: number;
   drainTimeoutMs?: number;
   readyTimeoutMs?: number;
-}): Computer & { quiesce(): Promise<boolean> } {
+  recoveryTimeoutMs?: number;
+}): Computer {
   let disposed = false;
   let uncertain = false;
   const uncertainBrowsers = new Set<string>();
@@ -81,7 +85,6 @@ export function createBridgeComputer(options: {
   const reopenNotice =
     'Explicitly reopen the website to start a new page. The previous action may have completed; do not repeat it.';
   type MultiplexEntry = {
-    order: number;
     chunks?: Buffer[];
     received: number;
     onResponse(response: BrowserResponse): void;
@@ -90,6 +93,16 @@ export function createBridgeComputer(options: {
       error?: unknown,
       exit?: { exitCode: number | null; signal: string | null },
     ): void;
+  };
+  const unfinished = (text: string) => {
+    const detail = excerpt(text, true);
+    return new Error(
+      `The workspace browser did not finish safely${detail && ` (${detail})`}. ${reopenNotice}`,
+    );
+  };
+  const disconnected = (reason?: string) => {
+    if (['launch', 'exit', 'stream_error', 'ready_timeout'].includes(reason ?? ''))
+      options.lost?.();
   };
   let persistentDisabled = false;
   let persistent:
@@ -115,6 +128,7 @@ export function createBridgeComputer(options: {
     const channel = persistent;
     if (!channel || channel.closed) return;
     channel.closed = true;
+    disconnected(reason);
     clearTimeout(channel.readyTimer);
     persistent = undefined;
     if (!channel.isReady) {
@@ -179,6 +193,10 @@ export function createBridgeComputer(options: {
           dropPersistent('oversized_response');
           return;
         }
+        if (!channel.isReady && !line.startsWith('{')) {
+          channel.stderr = (channel.stderr + line).slice(-2000);
+          continue;
+        }
         try {
           const value = JSON.parse(line);
           if (value && typeof value === 'object' && value.type === 'ready') {
@@ -219,8 +237,41 @@ export function createBridgeComputer(options: {
     return channel;
   }
 
+  function killWorker() {
+    return new Promise<void>((resolve, reject) => {
+      const child = options.launch({ method: 'dispose' });
+      const timer = setTimeout(() => finish(), 10_000);
+      const finish = (error?: unknown) => {
+        clearTimeout(timer);
+        child.kill('SIGKILL');
+        if (error) reject(error);
+        else resolve();
+      };
+      child.on('error', finish);
+      child.on('close', () => finish());
+      child.stdin.on('error', () => {});
+      child.stdout.resume();
+      child.stderr.resume();
+      child.stdin.write('{"type":"restart"}\n');
+    });
+  }
+
+  async function restartWorker(limit: number) {
+    await killWorker();
+    options.lost?.();
+    for (const until = Date.now() + limit; ; await delay(500))
+      try {
+        const signal = AbortSignal.timeout(5000);
+        await options.ready?.(signal);
+        return await call({ method: 'dispose' }, signal, {}, true);
+      } catch (error) {
+        if (disposed || Date.now() > until) throw error;
+      }
+  }
+
   function recover(browserId?: string) {
-    const scope = uncertain ? undefined : browserId;
+    let scope = uncertain ? undefined : browserId;
+    const limit = options.recoveryTimeoutMs ?? 45_000;
     const key = scope ?? '';
     let recovery = recovering.get(key);
     if (!recovery) {
@@ -231,10 +282,15 @@ export function createBridgeComputer(options: {
         );
         await call(
           scope ? { method: 'clear', threadId: scope } : { method: 'dispose' },
-          undefined,
+          AbortSignal.timeout(limit),
           {},
           true,
-        );
+        ).catch(async (error) => {
+          if (disposed) throw error;
+          logFailure('browser_worker_restarted', error);
+          scope = undefined;
+          await restartWorker(limit);
+        });
         if (disposed) return;
         if (scope) {
           uncertainBrowsers.delete(scope);
@@ -273,7 +329,7 @@ export function createBridgeComputer(options: {
     if (!options.ready || input.method === 'dispose')
       return dispatch(input, signal, transfer, recovery, forceOneShot);
     return options
-      .ready(signal)
+      .ready(signal ?? AbortSignal.timeout(options.timeoutMs ?? 60_000))
       .then(() => dispatch(input, signal, transfer, recovery, forceOneShot));
   }
 
@@ -308,7 +364,7 @@ export function createBridgeComputer(options: {
         input.input.action === 'open'
       ) {
         browserUrl(input.input.url ?? '');
-        return recover(browserId).then(() => call(input, signal, transfer));
+        return abortable(recover(browserId), signal).then(() => call(input, signal, transfer));
       }
       return Promise.reject(
         new Error(
@@ -437,7 +493,7 @@ export function createBridgeComputer(options: {
           stderr = channel.stderr;
           failed(reason, error, exit);
           cleanup();
-          reject(new Error(`The workspace browser did not finish safely. ${reopenNotice}`));
+          reject(unfinished(stderr));
         };
         function cancel() {
           if (settled || cancelling) return;
@@ -475,7 +531,6 @@ export function createBridgeComputer(options: {
         cancellations.set(cancel, browserId);
         const runInContext = AsyncLocalStorage.snapshot();
         channel.entries.set(request.id, {
-          order,
           chunks: transfer.chunks,
           received: 0,
           onResponse: (response) =>
@@ -520,6 +575,7 @@ export function createBridgeComputer(options: {
         child = options.launch(input);
       } catch (error) {
         failed('launch', error);
+        disconnected('launch');
         uncertain = true;
         return reject(
           new Error(`The workspace browser is unavailable. Start its container. ${reopenNotice}`),
@@ -563,11 +619,12 @@ export function createBridgeComputer(options: {
         if (settled) return;
         settled = true;
         uncertain = true;
+        disconnected(reason);
         failed(reason, error, exit);
         cleanup();
         child.stdin.destroy();
         child.kill('SIGKILL');
-        reject(new Error(`The workspace browser did not finish safely. ${reopenNotice}`));
+        reject(unfinished(stderr));
       };
       function cancel() {
         if (settled || cancelling) return;
@@ -595,6 +652,10 @@ export function createBridgeComputer(options: {
           const line = output.slice(0, end);
           output = output.slice(end + 1);
           if (Buffer.byteLength(line) > responseBytes) return unavailable('oversized_response');
+          if (!received && !response && !line.startsWith('{')) {
+            stderr = (stderr + line).slice(-2000);
+            continue;
+          }
           try {
             if (response) throw new Error();
             const value = JSON.parse(line);
@@ -787,13 +848,6 @@ export function createBridgeComputer(options: {
   }
 
   return {
-    async quiesce() {
-      const result = await call({ method: 'quiesce' });
-      if (typeof result !== 'boolean')
-        throw new Error('The workspace browser could not pause safely.');
-      if (result) screens.clear();
-      return result;
-    },
     screenStatus: (id) => screens.get(threadIdentity(id))?.value ?? { state: 'unavailable' },
     act: async (id, input, signal) =>
       observationSchema.parse(

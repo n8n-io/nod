@@ -1,19 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import {
-  CalendarClock,
-  ChevronDown,
-  Circle,
-  CircleAlert,
-  CircleCheck,
-  CircleSlash,
-  Clock,
-  Globe2,
-  Hourglass,
-  LoaderCircle,
-  LockKeyhole,
-  MessageCircle,
-  MessageSquare,
+  CalendarDotsIcon,
+  CaretDownIcon,
+  CircleIcon,
+  WarningCircleIcon,
+  CheckCircleIcon,
+  GlobeIcon,
+  CircleNotchIcon,
+  LockKeyIcon,
+  ChatCircleIcon,
 } from '../ui/icons';
 import type {
   Activity,
@@ -29,7 +25,9 @@ import { pageDataCache } from '../lib/page-data-cache';
 import { api } from '../lib/api';
 import { NewPlan, PlanToast, ScheduleTask } from '../components/plan-controls';
 import { TaskNeedsYou } from '../components/task-reply';
-import { Button, Loading, Notice } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import { MessageText } from '../components/message';
 import { focusMessage, botPath } from '../lib/bots';
 import { usePageData } from '../hooks/use-page-data';
@@ -43,14 +41,14 @@ import { WorkModel } from '../components/model-choices';
 import './tasks.css';
 
 const icons = {
-  queued: Clock,
-  failed: CircleAlert,
-  working: LoaderCircle,
-  needs_you: MessageCircle,
-  waiting: Hourglass,
-  scheduled: CalendarClock,
-  done: CircleCheck,
-  cancelled: CircleSlash,
+  queued: null,
+  failed: WarningCircleIcon,
+  working: null,
+  needs_you: ChatCircleIcon,
+  waiting: null,
+  scheduled: CalendarDotsIcon,
+  done: null,
+  cancelled: null,
 };
 const closed = (task: Task) => task.status === 'done' || task.status === 'cancelled';
 
@@ -87,7 +85,7 @@ function TaskActivity({ id }: { id: string }) {
           ) : (
             <span>
               {event.type === 'tool_failed' && (
-                <CircleAlert size={14} aria-label="Failed" className="task-activity-failed" />
+                <WarningCircleIcon size="sm" aria-label="Failed" className="task-activity-failed" />
               )}
               {event.parentRunId ? 'Helper · ' : ''}
               {event.summary}
@@ -108,7 +106,7 @@ function TaskCommands({ id }: { id: string }) {
   return (
     <section className="task-commands" aria-label="Workspace commands">
       <p className="task-commands-where">
-        <LockKeyhole size={14} aria-hidden="true" />
+        <LockKeyIcon size="sm" aria-hidden="true" />
         Nod runs these in its isolated workspace. You can view them here.
       </p>
       {data.error ? (
@@ -167,7 +165,7 @@ export function TaskCard({
       : !closed(task) && index === (task.stepIndex ?? 0)
         ? 'current'
         : 'todo';
-  const chevron = <ChevronDown size={16} aria-hidden="true" className="task-preview-chevron" />;
+  const chevron = <CaretDownIcon aria-hidden="true" className="task-preview-chevron" />;
   const handoffMessage = task.browserHandoff ? task.questionMessageId : null;
   const startMessage =
     task.status === 'done'
@@ -196,11 +194,7 @@ export function TaskCard({
               {task.title}
             </span>
             <span className="task-status" data-status={task.status}>
-              <Icon
-                size={16}
-                aria-hidden="true"
-                className={task.status === 'working' ? 'spin' : undefined}
-              />
+              {Icon && <Icon aria-hidden="true" />}
               {taskLabels[task.status]}
             </span>
             {!open && chevron}
@@ -254,7 +248,13 @@ export function TaskCard({
                 {steps.map((step, index) => {
                   const progress = state(index);
                   const StepIcon =
-                    progress === 'done' ? CircleCheck : progress === 'current' ? Icon : Circle;
+                    progress === 'done'
+                      ? CheckCircleIcon
+                      : progress !== 'current'
+                        ? CircleIcon
+                        : task.status === 'working'
+                          ? CircleNotchIcon
+                          : (Icon ?? CircleIcon);
                   return (
                     <li
                       key={index}
@@ -262,7 +262,6 @@ export function TaskCard({
                       aria-current={progress === 'current' ? 'step' : undefined}
                     >
                       <StepIcon
-                        size={16}
                         aria-hidden="true"
                         className={
                           progress === 'current' && task.status === 'working' ? 'spin' : undefined
@@ -275,12 +274,9 @@ export function TaskCard({
               </ol>
             )}
             <p className="task-preview-meta">
-              <Clock size={16} aria-hidden="true" />
-              <span>
-                {task.closedAt
-                  ? `${task.status === 'cancelled' ? 'Stopped' : 'Finished'} ${formatDateTime(task.closedAt, format)}${task.result && task.cancelReason ? ` · ${taskCancelReasons[task.cancelReason]}` : ''}`
-                  : `Started ${formatDateTime(task.createdAt, format)}`}
-              </span>
+              {task.closedAt
+                ? `${task.status === 'cancelled' ? 'Stopped' : 'Finished'} ${formatDateTime(task.closedAt, format)}${task.result && task.cancelReason ? ` · ${taskCancelReasons[task.cancelReason]}` : ''}`
+                : `Started ${formatDateTime(task.createdAt, format)}`}
             </p>
             {!closed(task) && (task.waitingFor.length > 0 || task.nextCheck || task.doneWhen) && (
               <ul className="task-facts">
@@ -310,27 +306,25 @@ export function TaskCard({
             )}
             <div className="task-preview-actions">
               {task.delegation && task.botId && (
-                <Button variant="ghost" size="sm" render={<a href={botPath(task.botId)} />}>
+                <ButtonLink variant="ghost" href={botPath(task.botId)}>
                   Open {task.delegation.name} →
-                </Button>
+                </ButtonLink>
               )}
               {handoffMessage ? (
                 <Button
                   variant="ghost"
-                  size="sm"
                   onClick={() => {
                     captureAnalytics('task_action', { action: 'open_browser' });
                     focusMessage(handoffMessage, task.botId ?? undefined);
                   }}
                 >
-                  <Globe2 size={16} aria-hidden="true" />
+                  <GlobeIcon aria-hidden="true" />
                   Open browser
                 </Button>
               ) : (
                 startMessage && (
                   <Button
                     variant="ghost"
-                    size="sm"
                     onClick={() => {
                       captureAnalytics('task_action', { action: 'show_in_chat' });
                       focusMessage(
@@ -341,14 +335,13 @@ export function TaskCard({
                       );
                     }}
                   >
-                    <MessageSquare size={16} aria-hidden="true" />
+                    <ChatCircleIcon aria-hidden="true" />
                     Show in chat
                   </Button>
                 )
               )}
               <Button
                 variant="ghost"
-                size="sm"
                 aria-expanded={showActivity}
                 onClick={() => {
                   if (!showActivity) captureAnalytics('task_action', { action: 'show_activity' });
@@ -359,7 +352,6 @@ export function TaskCard({
               </Button>
               <Button
                 variant="ghost"
-                size="sm"
                 aria-expanded={showCommands}
                 onClick={() => {
                   if (!showCommands) captureAnalytics('task_action', { action: 'show_commands' });
@@ -371,7 +363,6 @@ export function TaskCard({
               {!closed(task) && (
                 <Button
                   variant="ghost"
-                  size="sm"
                   disabled={stopping}
                   onClick={async () => {
                     captureAnalytics('task_action', { action: 'stop' });
@@ -415,7 +406,7 @@ function LoadError({
   return (
     <Notice>
       Could not load {what}. {error}{' '}
-      <Button variant="ghost" size="sm" disabled={refreshing} onClick={() => void retry()}>
+      <Button variant="ghost" disabled={refreshing} onClick={() => void retry()}>
         {refreshing ? 'Retrying…' : 'Try again'}
       </Button>
     </Notice>
@@ -467,7 +458,7 @@ export function Scheduled({
       <PlanToast />
       <header className="page-heading secondary-heading">
         <div className="secondary-heading-actions">
-          <Button variant="ghost" size="sm" onClick={() => onAsk('Show my rules')}>
+          <Button variant="ghost" onClick={() => onAsk('Show my rules')}>
             Rules
           </Button>
           {!empty && <NewPlan onAsk={onAsk} />}
@@ -512,7 +503,7 @@ export function Scheduled({
           ) : empty ? (
             <section className="schedule-empty" aria-labelledby="schedule-empty-title">
               <span className="schedule-empty-icon" aria-hidden="true">
-                <CalendarClock size={18} />
+                <CalendarDotsIcon />
               </span>
               <div className="schedule-empty-text">
                 <h2 id="schedule-empty-title">Create your first schedule</h2>
@@ -530,7 +521,7 @@ export function Scheduled({
             <details className="schedule-inactive" ref={inactiveGroup} open={showInactiveByDefault}>
               <summary>
                 Inactive <span>{inactive.length}</span>
-                <ChevronDown size={16} aria-hidden="true" />
+                <CaretDownIcon aria-hidden="true" />
               </summary>
               <div className="schedule-list">
                 {inactive.map((schedule) => (
@@ -557,7 +548,7 @@ export function Scheduled({
         <details className="schedule-inactive">
           <summary>
             Finished <span>{finished.length}</span>
-            <ChevronDown size={16} aria-hidden="true" />
+            <CaretDownIcon aria-hidden="true" />
           </summary>
           <div className="saved-plan-list">
             {finished.map((task) => (

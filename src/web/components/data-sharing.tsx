@@ -1,46 +1,26 @@
 import type { ReactNode } from 'react';
+import { Button } from '../ui/button';
 import {
-  ArrowUpRight,
-  ChartColumn,
-  Globe2,
-  LockKeyhole,
-  MessageSquareText,
-  type IconComponent,
-} from '../ui/icons';
-import {
-  Button,
   Dialog,
+  DialogActions,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-} from '../ui/ui';
+} from '../ui/dialog';
 import './data-sharing.css';
 
 export const dataSharingDetailsUrl = 'https://nod.n8n.io/docs/trust/privacy/';
 
-function Item({
-  icon: Icon,
-  title,
-  state,
-  children,
-}: {
-  icon: IconComponent;
-  title: string;
-  state?: string;
-  children: ReactNode;
-}) {
+function Item({ title, state, children }: { title: string; state?: string; children: ReactNode }) {
   return (
     <li>
-      <Icon size={20} aria-hidden="true" />
-      <div>
-        <p className="data-sharing-title">
-          <strong>{title}</strong>
-          {state && <span>{state}</span>}
-        </p>
-        <p>{children}</p>
-      </div>
+      <p className="data-sharing-title">
+        <strong>{title}</strong>
+        {state && <span>{state}</span>}
+      </p>
+      <p>{children}</p>
     </li>
   );
 }
@@ -69,7 +49,7 @@ export function DataSharing({
         </DialogDescription>
         <ul>
           {usage !== undefined && (
-            <Item icon={ChartColumn} title="Usage data" state={state(usage)}>
+            <Item title="Usage data" state={state(usage)}>
               On by default for new owners. Your saved choice stays unchanged. Feature use, task
               types, failures, fixed About you choices and survey answers. Survey answers are sent
               as entered and may contain personal details. Chat messages and memory stay out. Usage
@@ -79,7 +59,7 @@ export function DataSharing({
             </Item>
           )}
           {traces !== undefined && (
-            <Item icon={MessageSquareText} title="Conversation traces" state={state(traces)}>
+            <Item title="Conversation traces" state={state(traces)}>
               Off by default for new owners. With n8n&apos;s default trace service, the Nod team can
               review conversations and app results. A custom trace service sends them to its
               operator. Nod removes personal details it recognizes. Traces can still identify you.
@@ -90,12 +70,12 @@ export function DataSharing({
               models.
             </Item>
           )}
-          <Item icon={Globe2} title="Your models and connected apps">
+          <Item title="Your models and connected apps">
             Your model services receive your conversation and what Nod reads. By default, managed
             app calls pass through n8n&apos;s connection service and Composio, including email
             content.
           </Item>
-          <Item icon={LockKeyhole} title="Saved passwords and cards">
+          <Item title="Saved passwords and cards">
             Encrypted in Vault on your Nod computer or server. Nod fills secret values on websites
             for sign-ins and payments you allow. Tools that fill saved values do not return them to
             the model. Private content visible in screenshots can still reach your model services.
@@ -125,12 +105,12 @@ export function DataSharing({
           from Settings → Privacy &amp; data (and your email, if used) when you write to
           privacy@n8n.io. For a custom trace service, contact its operator.
         </p>
-        <div className="data-sharing-actions">
+        <DialogActions className="data-sharing-actions">
           <a href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
-            Full details <ArrowUpRight size={14} aria-hidden="true" />
+            Full details
           </a>
           <DialogClose render={<Button />}>Got it</DialogClose>
-        </div>
+        </DialogActions>
       </DialogContent>
     </Dialog>
   );
