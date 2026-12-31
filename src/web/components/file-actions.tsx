@@ -42,6 +42,10 @@ export function prepareFile(item: ImagePreview) {
     void desktopFileAction(artifact.id, 'prepare').catch(() => {});
 }
 
+type FileNotice = { kind: 'done' | 'saved' | 'problem'; text: string };
+
+const problem = (cause: unknown): FileNotice => ({ kind: 'problem', text: errorMessage(cause) });
+
 export function FileActions({
   item,
   location = 'message',
@@ -59,10 +63,10 @@ export function FileActions({
   const returnFocus = useRef(true);
   const activeId = useRef(item.id);
   activeId.current = item.id;
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<FileNotice | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    setNotice('');
+    setNotice(null);
     setBusy(false);
     focusNotice.current = false;
     focusOrigin.current = null;
@@ -104,7 +108,7 @@ export function FileActions({
     target.addEventListener('contextmenu', open);
     return () => target.removeEventListener('contextmenu', open);
   }, [item.id, item.url, item.downloadUrl, image]);
-  useTimeout(() => setNotice(''), notice && notice !== 'Saved to Downloads' ? 5000 : null, notice);
+  useTimeout(() => setNotice(null), notice?.kind === 'done' ? 5000 : null, notice);
   useDocumentEvent(
     'keydown',
     (event) => {
@@ -156,7 +160,7 @@ export function FileActions({
           kind,
           converted.format,
         );
-        if (note && activeId.current === id) setNotice(note);
+        if (activeId.current === id) setNotice(note ? { kind: 'problem', text: note } : null);
         capture('artifact_action', {
           kind,
           location,
@@ -165,7 +169,7 @@ export function FileActions({
       } else if (action === 'copy') {
         await copyImage(artifact.url);
         capture('artifact_action', { kind, location, action: 'copy' });
-        if (activeId.current === id) setNotice('Image copied');
+        if (activeId.current === id) setNotice({ kind: 'done', text: 'Image copied' });
       } else {
         await desktopFileAction(artifact.id, action as 'save' | 'open' | 'show' | 'prepare');
         if (action === 'save') capture('artifact_action', { kind, location, action: 'download' });
@@ -175,10 +179,11 @@ export function FileActions({
             location,
             action: action === 'open' ? 'open' : 'reveal',
           });
-        if (activeId.current === id) setNotice(action === 'save' ? 'Saved to Downloads' : '');
+        if (activeId.current === id)
+          setNotice(action === 'save' ? { kind: 'saved', text: 'Saved to Downloads' } : null);
       }
     } catch (cause) {
-      if (activeId.current === id) setNotice(errorMessage(cause));
+      if (activeId.current === id) setNotice(problem(cause));
     } finally {
       if (activeId.current === id) setBusy(false);
     }
@@ -189,7 +194,7 @@ export function FileActions({
       const action = await nativeFileMenu(artifact.id, image);
       if (action) await run(action, undefined, capture);
     } catch (cause) {
-      setNotice(errorMessage(cause));
+      setNotice(problem(cause));
     }
   }
   return (
@@ -199,7 +204,7 @@ export function FileActions({
         if (open) return;
         if (details.reason === 'outside-press' || details.reason === 'focus-out')
           returnFocus.current = false;
-        setNotice('');
+        setNotice(null);
       }}
     >
       <span className="file-actions" ref={actions}>
@@ -345,8 +350,8 @@ export function FileActions({
               );
             }}
           >
-            {notice}
-            {notice === 'Saved to Downloads' && (
+            {notice?.text}
+            {notice?.kind === 'saved' && (
               <>
                 <Button type="button" variant="ghost" onClick={() => void run('open')}>
                   Open

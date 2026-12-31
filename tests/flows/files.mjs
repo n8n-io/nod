@@ -63,6 +63,19 @@ export default {
       await see('Image copied');
       await nod('wait', notice, '--state', 'hidden');
     },
+    'Keep a failed copy on screen': async ({ nod, click, see }) => {
+      const blocked = 'The clipboard is blocked.';
+      await nod(
+        'eval',
+        `navigator.clipboard.write = () => Promise.reject(new Error('${blocked}'))`,
+      );
+      await click('Copy image favicon.png');
+      await see(blocked);
+      await nod('wait', '6000');
+      await nod('wait', '--text', blocked, '--timeout', '1000');
+      await nod('press', 'Escape');
+      await nod('wait', notice, '--state', 'hidden');
+    },
     'Load the sound and save it': async ({ nod, click, see }) => {
       await click('Next file');
       await nod('wait', '--fn', "!!document.querySelector('.artifact-drawer audio[src]')");
