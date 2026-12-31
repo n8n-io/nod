@@ -2003,6 +2003,52 @@ test('a Vault list change before the list loads shows no mismatch and never reus
   }
 });
 
+test('a Vault list change after a bad response and a failed refresh with no page open starts from the last good list', async () => {
+  const bank = {
+    kind: 'login',
+    id: 'synthetic-login',
+    label: 'Synthetic bank',
+    origin: 'https://bank.example.test',
+    usernameHint: 's***',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    username: 'synthetic-user@example.test',
+  } as VaultListEntry;
+  const shop = { ...bank, id: 'synthetic-second', label: 'Synthetic shop' } as VaultListEntry;
+  const labels = () =>
+    pageDataCache.getSnapshot('/api/vault', vaultListSchema).data?.map((entry) => entry.label);
+  const fetch = globalThis.fetch;
+  try {
+    for (const bad of [{ entries: [] }, null]) {
+      const responses = [[bank], bad];
+      globalThis.fetch = async () =>
+        responses.length
+          ? Response.json(responses.shift())
+          : Response.json({ error: 'Synthetic outage' }, { status: 503 });
+      pageDataCache.clear();
+      await pageDataCache.refresh('/api/vault', true);
+      assert.deepEqual(labels(), ['Synthetic bank']);
+      await pageDataCache.refresh('/api/vault', true);
+      assert.deepEqual(labels(), ['Synthetic bank']);
+      assert.match(
+        pageDataCache.getSnapshot('/api/vault', vaultListSchema).error,
+        /GET \/api\/vault /,
+      );
+      const failing = pageDataCache.refresh('/api/vault', true);
+      assert.deepEqual(labels(), ['Synthetic bank']);
+      await failing;
+      assert.equal(pageDataCache.getSnapshot('/api/vault').error, 'Synthetic outage');
+      pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => [
+        shop,
+        ...(current ?? []).filter((value) => value.id !== shop.id),
+      ]);
+      assert.deepEqual(labels(), ['Synthetic shop', 'Synthetic bank']);
+    }
+  } finally {
+    globalThis.fetch = fetch;
+    pageDataCache.clear();
+  }
+});
+
 test('Vault does not open or prefill a login from arbitrary query data', async () => {
   for (const query of [
     '',
