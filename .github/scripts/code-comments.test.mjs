@@ -133,6 +133,7 @@ function write(root, files) {
 function check(root) {
   return spawnSync(process.execPath, [join(root, 'scripts/check-architecture.mjs')], {
     encoding: 'utf8',
+    env: { ...process.env, LC_ALL: 'C' },
   });
 }
 
