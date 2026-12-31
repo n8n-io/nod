@@ -12,6 +12,7 @@ import { reportPage } from './verify-report.mjs';
 const root = resolve(import.meta.dirname, '..');
 const folder = join(root, 'tests', 'flows');
 const run = promisify(execFile);
+const interrupted = new AbortController();
 const sqliteBusy = 5;
 
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -28,6 +29,7 @@ async function testNod(copy, ...args) {
       cwd: root,
       env: { ...process.env, TEST_NOD_COPY: copy },
       maxBuffer: 64 * 1024 * 1024,
+      signal: args[0] === 'stop' ? undefined : interrupted.signal,
     });
     return stdout.trim();
   } catch (error) {
@@ -144,6 +146,7 @@ async function verify(ids, record) {
   const output = mkdtempSync(join('/tmp', `nod-verify-${commit}-`));
   for (const signal of ['SIGINT', 'SIGTERM'])
     process.once(signal, async () => {
+      interrupted.abort();
       console.error('Stopping the test Nods.');
       await Promise.allSettled(ids.map((id) => testNod(id, 'stop')));
       process.exit(1);
