@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import ts from 'typescript';
@@ -275,7 +275,7 @@ const commentFiles = new Set(
       (name) =>
         /\.[cm]?[jt]sx?$/.test(name) &&
         !commentFolders.some((folder) => name.startsWith(folder)) &&
-        existsSync(resolve(root, name)),
+        lstatSync(resolve(root, name), { throwIfNoEntry: false })?.isFile(),
     )
     .map((name) => resolve(root, name)),
 );

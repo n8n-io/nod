@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -58,13 +66,18 @@ test('every kind of code comment is reported with its file and line', () => {
       'src/web/sample.tsx:17',
     ],
   );
+  assert.deepEqual(reported('src/edge.ts', '// x', 'f(a,/*x*/b);', '1;/* x */'), [
+    'src/edge.ts:1',
+    'src/edge.ts:2',
+    'src/edge.ts:3',
+  ]);
 });
 
 test('comment-like text in strings, templates, regular expressions and JSX text is accepted', () => {
   assert.deepEqual(
     reported(
       'scripts/sample.tsx',
-      '#!/usr/bin/env node',
+      '#!/usr/bin//env node',
       'const site = "https://example.com";',
       'const pattern = /https?:\\/\\/[^/]+\\/*/g;',
       'const block = `/* ${site} // */`;',
@@ -93,43 +106,83 @@ test('an incomplete or misplaced reference directive is reported', () => {
     reported(
       'src/sample.ts',
       '/// <reference this needs fixing',
+      '/// <reference note="retry three times because the API flakes" />',
+      '/// <reference lib="es2023" note="retry three times" />',
       'export const tries = 3;',
       '/// <reference types="node" />',
     ),
-    ['src/sample.ts:1', 'src/sample.ts:3'],
+    ['src/sample.ts:1', 'src/sample.ts:2', 'src/sample.ts:3', 'src/sample.ts:5'],
   );
 });
 
-test('the architecture check reports comments in files git would add, outside the exempt folders', (t) => {
+function checkerRepository(t) {
   const root = mkdtempSync(join(tmpdir(), 'code-comments-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  execFileSync('git', ['init', '--quiet', root]);
   for (const folder of [...scannedFolders, 'scripts'])
     mkdirSync(join(root, folder), { recursive: true });
-  for (const script of ['check-architecture.mjs', 'code-comments.mjs'])
-    copyFileSync(join(repository, 'scripts', script), join(root, 'scripts', script));
+  copyFileSync(
+    join(repository, 'scripts/code-comments.mjs'),
+    join(root, 'scripts/code-comments.mjs'),
+  );
+  writeFileSync(
+    join(root, 'scripts/check-architecture.mjs'),
+    readFileSync(checker, 'utf8').replace(
+      /const exceptions = new Map\(\s*\[[^\]]*\]/,
+      'const exceptions = new Map([]',
+    ),
+  );
   symlinkSync(join(repository, 'node_modules'), join(root, 'node_modules'));
-  const files = {
-    '.gitignore': 'node_modules\nignored/\n',
-    'tests/new.test.ts': 'const site = "https://example.com";\n// a new comment\n',
-    'src/shared/value.ts': 'export const value = 1; /* a block comment */\n',
-    'src/web/lib/clay/shader.ts': '// exempt\n',
-    'docs/src/scripts/nod-avatars/rig.mjs': '// exempt\n',
-    'ignored/output.js': '// ignored\n',
-  };
+  return root;
+}
+
+function write(root, files) {
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   }
-  execFileSync('git', ['add', 'src/shared/value.ts'], { cwd: root });
-  const result = spawnSync(process.execPath, [join(root, 'scripts/check-architecture.mjs')], {
+}
+
+function check(root) {
+  return spawnSync(process.execPath, [join(root, 'scripts/check-architecture.mjs')], {
     encoding: 'utf8',
   });
-  assert.equal(result.status, 1);
-  assert.deepEqual(result.stderr.match(/^\S+:\d+: (?=\/[/*])/gm)?.toSorted(), [
+}
+
+test('the architecture check reports comments in files git would add, outside the exempt folders', (t) => {
+  const root = checkerRepository(t);
+  execFileSync('git', ['init', '--quiet', root]);
+  write(root, {
+    '.gitignore': 'node_modules\nignored/\n',
+    'tests/new.test.ts': 'const site = "https://example.com";\n',
+    'src/shared/value.ts': 'export const value = 1;\n',
+    'src/shared/gone.ts': 'export const gone = 1;\n',
+    'src/web/lib/clay/shader.ts': '// exempt\n',
+    'docs/src/scripts/nod-avatars/rig.mjs': '// exempt\n',
+    'ignored/output.js': '// ignored\n',
+  });
+  execFileSync('git', ['add', 'src/shared/value.ts', 'src/shared/gone.ts'], { cwd: root });
+  rmSync(join(root, 'src/shared/gone.ts'));
+  symlinkSync(join(root, 'src'), join(root, 'tests/linked.js'));
+  const clean = check(root);
+  assert.equal(clean.status, 0, clean.stderr);
+  write(root, {
+    'tests/new.test.ts': 'const site = "https://example.com";\n// a new comment\n',
+    'src/shared/value.ts': 'export const value = 1; /* a block comment */\n',
+  });
+  const commented = check(root);
+  assert.equal(commented.status, 1);
+  assert.deepEqual(commented.stderr.match(/^\S+:\d+: /gm)?.toSorted(), [
     'src/shared/value.ts:1: ',
     'tests/new.test.ts:2: ',
   ]);
+});
+
+test('the architecture check stops with one line outside a git repository', (t) => {
+  const result = check(checkerRepository(t));
+  assert.equal(result.status, 1);
+  const lines = result.stderr.trim().split('\n');
+  assert.equal(lines.length, 1, result.stderr);
+  assert.match(lines[0], /git/);
 });
 
 test('the architecture check stops with one line when git cannot run', (t) => {

@@ -1,6 +1,7 @@
 import ts from 'typescript';
 
-const referenceDirective = /^\/\/\/\s*<reference(?:\s+[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'))+\s*\/>\s*$/;
+const referenceDirective =
+  /^\/\/\/\s*<reference(?:\s+(?:path|types|lib|no-default-lib|resolution-mode|preserve)\s*=\s*(?:"[^"]*"|'[^']*'))+\s*\/>\s*$/;
 const commentKinds = new Set([
   ts.SyntaxKind.SingleLineCommentTrivia,
   ts.SyntaxKind.MultiLineCommentTrivia,
