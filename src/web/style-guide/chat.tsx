@@ -11,6 +11,7 @@ import { ChatBots, type Bot } from '../lib/bots';
 import { Button } from '../ui/button';
 import { Cell, Grid, Section } from './parts';
 import { heldUpload, refusedUpload, sampleFile, samplePicture, sampleSound } from './sample-server';
+import { useTranslation } from 'react-i18next';
 
 export const bot: Bot = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -90,9 +91,11 @@ const minutes = 115;
 | IC 949 | 10:20 | €14 |`;
 
 export function MessagePage() {
+  const { t } = useTranslation('common');
+
   return (
     <>
-      <Section title="Conversation">
+      <Section title={t('common:chat.conversationAria')}>
         <Grid columns={2}>
           <Cell label="Yours, Nod’s and a grouped follow-up (hover for actions)" wide>
             <Thread>
@@ -279,6 +282,8 @@ function RecorderExample({ phase }: { phase: 'requesting' | 'recording' | 'finis
 }
 
 export function ComposerPage() {
+  const { t } = useTranslation('common');
+
   const [requesting, setRequesting] = useState(false);
   return (
     <>
@@ -295,7 +300,7 @@ export function ComposerPage() {
           </Cell>
         </Grid>
       </Section>
-      <Section title="Files">
+      <Section title={t('settings:artifacts.typeFiles')}>
         <Grid columns={2}>
           <Cell label="Ready" wide>
             <ComposerExample files={readyFiles} />
@@ -307,7 +312,7 @@ export function ComposerPage() {
       </Section>
       <Section title="States">
         <Grid columns={2}>
-          <Cell label="Nod is working" wide>
+          <Cell label={t('desktop:native.menu.working')} wide>
             <ComposerExample busy onStop={() => {}} />
           </Cell>
           <Cell label="Stopping" wide>
@@ -326,7 +331,7 @@ export function ComposerPage() {
             ) : (
               <div>
                 <Button variant="secondary" onClick={() => setRequesting(true)}>
-                  Show
+                  {t('common:show')}
                 </Button>
               </div>
             )}
@@ -334,7 +339,7 @@ export function ComposerPage() {
           <Cell label="Recording" wide>
             <RecorderExample phase="recording" />
           </Cell>
-          <Cell label="Finishing" wide>
+          <Cell label={t('common:taskCard.finishing')} wide>
             <RecorderExample phase="finishing" />
           </Cell>
         </Grid>
@@ -364,7 +369,7 @@ const pictures = [
 
 const attachments: { title: string; examples: { label: string; files: Artifact[] }[] }[] = [
   {
-    title: 'Images',
+    title: 'settings:artifacts.typeImages',
     examples: [
       { label: 'One', files: pictures.slice(0, 1) },
       { label: 'Two', files: pictures.slice(0, 2) },
@@ -372,7 +377,7 @@ const attachments: { title: string; examples: { label: string; files: Artifact[]
     ],
   },
   {
-    title: 'Files',
+    title: 'settings:artifacts.typeFiles',
     examples: [
       {
         label: 'PDF, table and text',
@@ -458,8 +463,9 @@ const attachments: { title: string; examples: { label: string; files: Artifact[]
 ];
 
 export function AttachmentsPage() {
+  const { t } = useTranslation('common');
   return attachments.map(({ title, examples }) => (
-    <Section key={title} title={title}>
+    <Section key={title} title={t(title)}>
       <Grid columns={2}>
         {examples.map(({ label, files }) => (
           <Cell key={label} label={label} wide>

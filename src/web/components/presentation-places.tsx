@@ -5,15 +5,18 @@ import { Button } from '../ui/button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Tooltip } from '../ui/tooltip';
 import './presentation-places.css';
+import { useTranslation } from 'react-i18next';
 
 type PlacesVisual = Extract<Presentation, { type: 'map' }>;
 
 const placeViews = [
-  { value: 'overview', label: 'Overview' },
-  { value: 'map', label: 'Map' },
+  { value: 'overview', label: 'common:places.overview' },
+  { value: 'map', label: 'common:places.map' },
 ] as const;
 
 export function Places({ visual }: { visual: PlacesVisual }) {
+  const { t } = useTranslation('common');
+
   const [selected, setSelected] = useState(visual.places[0]!.id);
   const [map, setMap] = useState(false);
   const plot = useRef<HTMLDivElement>(null);
@@ -134,15 +137,13 @@ export function Places({ visual }: { visual: PlacesVisual }) {
   return (
     <>
       <div className="places-toolbar">
-        <span>
-          {visual.places.length} {visual.places.length === 1 ? 'place' : 'places'}
-        </span>
+        <span>{t('common:places.count', { count: visual.places.length })}</span>
         <SegmentedControl
           className="places-view"
           size="sm"
-          aria-label="Location view"
+          aria-label={t('common:places.viewAria')}
           value={map ? 'map' : 'overview'}
-          options={placeViews}
+          options={placeViews.map((view) => ({ ...view, label: t(view.label) }))}
           onValueChange={(value) => setMap(value === 'map')}
         />
       </div>
@@ -151,7 +152,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
           {map ? (
             <iframe
               key={selected}
-              title={`Map of ${place.name}`}
+              title={t('common:places.mapOf', { name: place.name })}
               src={`https://www.openstreetmap.org/export/embed.html?${query}`}
               sandbox="allow-scripts allow-same-origin"
               referrerPolicy="no-referrer"
@@ -162,7 +163,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
               <div
                 ref={plot}
                 className="places-plot"
-                aria-label="Relative location overview"
+                aria-label={t('common:places.relativeAria')}
                 data-place-options
               >
                 {groups.map((group) => {
@@ -183,7 +184,7 @@ export function Places({ visual }: { visual: PlacesVisual }) {
                             type="button"
                             className="place-pin"
                             data-place-id={item.id}
-                            aria-label={`Show ${item.name}`}
+                            aria-label={t('common:places.show', { name: item.name })}
                             aria-pressed={item.id === selected}
                             onClick={() => setSelected(item.id)}
                             onKeyDown={(event) => move(event, index)}
@@ -196,11 +197,11 @@ export function Places({ visual }: { visual: PlacesVisual }) {
                   );
                 })}
               </div>
-              <span className="places-map-label">Relative locations</span>
+              <span className="places-map-label">{t('common:presentation.relativeLocations')}</span>
             </>
           )}
         </div>
-        <ol className="places-list" aria-label="Places" data-place-options>
+        <ol className="places-list" aria-label={t('common:places.listAria')} data-place-options>
           {visual.places.map((item, index) => (
             <li key={item.id}>
               <button
@@ -233,7 +234,8 @@ export function Places({ visual }: { visual: PlacesVisual }) {
               rel="noopener noreferrer"
               referrerPolicy="no-referrer"
             >
-              Source<span className="sr-only"> for {place.name}</span>
+              {t('common:places.source')}
+              <span className="sr-only"> {t('common:places.forName', { name: place.name })}</span>
               <ArrowSquareOutIcon size="sm" aria-hidden="true" />
             </a>
           )}
@@ -243,7 +245,8 @@ export function Places({ visual }: { visual: PlacesVisual }) {
             rel="noopener noreferrer"
             referrerPolicy="no-referrer"
           >
-            Open in Maps<span className="sr-only"> for {place.name}</span>
+            {t('common:places.openInMaps')}
+            <span className="sr-only"> {t('common:places.forName', { name: place.name })}</span>
             <ArrowSquareOutIcon size="sm" aria-hidden="true" />
           </a>
         </div>

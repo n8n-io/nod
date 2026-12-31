@@ -12,6 +12,7 @@ import { loadAudioWaveform } from '../lib/audio-waveform';
 import type { ImagePreview } from './attachment-images';
 import { ButtonLink } from '../ui/button';
 import './audio-player.css';
+import { useTranslation } from 'react-i18next';
 
 function audioTime(seconds: number) {
   const value = Math.max(0, Math.floor(seconds));
@@ -25,6 +26,8 @@ export function AudioControls({
   item: ImagePreview;
   container: RefObject<HTMLDivElement | null>;
 }) {
+  const { t } = useTranslation('common');
+
   const audio = useRef<HTMLAudioElement>(null);
   const frame = useRef(0);
   const clip = useId();
@@ -94,7 +97,11 @@ export function AudioControls({
     setCurrent(element.currentTime);
   };
   const progress = duration ? Math.min(1, current / duration) : 0;
-  const playLabel = failed ? 'Retry audio' : playing ? 'Pause audio' : 'Play audio';
+  const playLabel = failed
+    ? t('common:audioPlayer.retryAudio')
+    : playing
+      ? t('common:audioPlayer.pauseAudio')
+      : t('common:audioPlayer.playAudio');
   const bars = peaks ? (
     peaks.map((peak, index) => (
       <rect key={index} x={index * 5} y={24 - peak * 16} width="3" height={peak * 32} rx="1.5" />
@@ -191,8 +198,13 @@ export function AudioControls({
           </svg>
           <Slider.Thumb
             className="audio-player-position"
-            aria-label="Seek audio"
-            getAriaValueText={() => `${audioTime(current)} of ${audioTime(duration)}`}
+            aria-label={t('common:audioPlayer.seekAudio')}
+            getAriaValueText={() =>
+              t('common:voiceRecorder.timeOf', {
+                current: audioTime(current),
+                total: audioTime(duration),
+              })
+            }
             onKeyDown={(event) => {
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
@@ -204,18 +216,21 @@ export function AudioControls({
       <div className="audio-player-info">
         <span
           className="audio-player-time"
-          aria-label={`${audioTime(current)} of ${audioTime(duration)}`}
+          aria-label={t('common:voiceRecorder.timeOf', {
+            current: audioTime(current),
+            total: audioTime(duration),
+          })}
         >
           <span className="audio-player-current">{audioTime(current)}</span>
           <span className="audio-player-separator"> / </span>
           <span className="audio-player-total">{duration ? audioTime(duration) : '–:––'}</span>
         </span>
-        <Tooltip content="Change playback speed">
+        <Tooltip content={t('common:audioPlayer.changeSpeed')}>
           <button
             type="button"
             className="audio-player-rate"
             disabled={failed}
-            aria-label={`Playback speed ${rate}×. Change speed`}
+            aria-label={t('common:audioPlayer.speedAria', { rate })}
             onClick={() => {
               const speeds = [1, 1.25, 1.5, 2, 0.75];
               if (audio.current)
@@ -229,17 +244,17 @@ export function AudioControls({
           variant="ghost"
           square
           className="audio-player-download"
-          title="Download audio"
+          title={t('common:audioPlayer.downloadAudio')}
           href={item.url}
           download={item.name}
-          aria-label={`Download ${item.name}`}
+          aria-label={t('common:audioPlayer.downloadName', { name: item.name })}
         >
           <DownloadSimpleIcon aria-hidden="true" />
         </ButtonLink>
       </div>
       {failed && (
         <p className="audio-player-error" role="status">
-          Audio unavailable. Retry or download the file.
+          {t('common:audioPlayer.unavailable')}
         </p>
       )}
     </>

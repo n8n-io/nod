@@ -15,3 +15,7 @@
   margin: 40vh auto 0;
   text-align: center;
 }
+
+select.input {
+  padding-right: 40px;
+}

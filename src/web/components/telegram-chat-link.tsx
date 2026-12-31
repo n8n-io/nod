@@ -5,6 +5,7 @@ import { telegramBotUrl, type ChannelSettings } from '../lib/secondary-pages';
 import { ServiceLogo } from './service-logo';
 import { ButtonLink } from '../ui/button';
 import './telegram-chat-link.css';
+import { useTranslation } from 'react-i18next';
 
 function createTelegramLinks(version: number) {
   let url: string | null = null;
@@ -66,6 +67,8 @@ export function useTelegramChatUrl(text: string) {
 }
 
 export function TelegramChatLink({ href }: { href: string }) {
+  const { t } = useTranslation('common');
+
   return (
     <ButtonLink
       variant="secondary"
@@ -74,12 +77,12 @@ export function TelegramChatLink({ href }: { href: string }) {
       target="_blank"
       rel="noopener noreferrer"
       referrerPolicy="no-referrer"
-      aria-label="Open Telegram"
+      aria-label={t('common:telegram.openApp')}
       data-setup="telegram"
     >
       <ServiceLogo slug="telegram" logoUrl="/logos/telegram.svg" size="lg" />
       <span className="telegram-chat-name">Telegram</span>
-      <span className="telegram-chat-open">Open</span>
+      <span className="telegram-chat-open">{t('common:fileActions.open')}</span>
     </ButtonLink>
   );
 }

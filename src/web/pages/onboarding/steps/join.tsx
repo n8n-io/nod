@@ -16,8 +16,12 @@ import type { StepProps } from '..';
 import { Bubble, Footer, Messages } from '../motion';
 import { readStored } from '../storage';
 import './join.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../lib/i18n';
 
 export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: StepProps) {
+  const { t } = useTranslation('common');
+
   const [email, setEmail] = useState('');
   const [consent, setConsent] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -33,11 +37,11 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
     if (submitting.current) return;
     if (!canSubscribe || !address || (error?.field === 'server' && !retry)) return onNext();
     if (address.length > 254 || !regexes.email.test(address)) {
-      setError({ field: 'email', message: 'Enter a valid email address.' });
+      setError({ field: 'email', message: i18n.t('common:onboarding.join.invalidEmail') });
       return;
     }
     if (!consent) {
-      setError({ field: 'consent', message: 'Tick the box to sign up for updates.' });
+      setError({ field: 'consent', message: i18n.t('common:onboarding.join.consentRequired') });
       return;
     }
     submitting.current = true;
@@ -82,16 +86,14 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
           <Bubble>
             {canSubscribe ? (
               <>
-                <strong>Stay up to date (optional).</strong> Nod doesn’t require an account. Leave
-                your email only if you want updates about Nod and other n8n products.
+                <strong>{t('common:onboarding.join.title')}</strong>{' '}
+                {t('common:onboarding.join.body')}
               </>
             ) : (
-              <>Join the Nod community on Discord or the forum.</>
+              <>{t('common:onboarding.join.communityIntro')}</>
             )}
           </Bubble>,
-          <Bubble>
-            Use Report bug at the top of the chat for problems, ideas and feature requests.
-          </Bubble>,
+          <Bubble>{t('common:onboarding.join.reportBug')}</Bubble>,
         ]}
       />
       {canSubscribe && (
@@ -115,13 +117,14 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
           >
             <div className="ob-join-field">
               <label className="field-label" htmlFor="ob-join-email">
-                Email address <span className="ob-join-optional">optional</span>
+                {t('common:onboarding.join.emailLabel')}{' '}
+                <span className="ob-join-optional">{t('common:onboarding.join.optional')}</span>
               </label>
               <Input
                 id="ob-join-email"
                 type="email"
                 autoComplete="email"
-                placeholder="you@example.com"
+                placeholder={t('common:onboarding.join.emailPlaceholder')}
                 value={email}
                 disabled={saving}
                 aria-invalid={error?.field === 'email'}
@@ -146,7 +149,7 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
               <span>
                 {updatesEmailConsent.text}{' '}
                 <a href={updatesEmailConsent.privacyUrl} target="_blank" rel="noreferrer">
-                  Privacy policy
+                  {t('common:onboarding.welcome.privacyPolicy')}
                 </a>
               </span>
             </label>
@@ -159,7 +162,7 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
                     className="text-link ob-join-retry"
                     onClick={() => void advance(true)}
                   >
-                    Try again
+                    {t('common:tryAgain')}
                   </button>
                 )}
               </p>
@@ -168,10 +171,7 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
         </div>
       )}
       {canSubscribe && (
-        <p className="ob-join-consent-note">
-          Unsubscribe via the link in every email. Unlink your email from usage data at
-          privacy@n8n.io.
-        </p>
+        <p className="ob-join-consent-note">{t('common:onboarding.join.unsubscribeNote')}</p>
       )}
       <div className="ob-join-community" data-analytics-public>
         <div className="ob-join-links">
@@ -182,7 +182,7 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
             onClick={() => captureAnalytics('onboarding_community_opened', { channel: 'discord' })}
           >
             <ServiceLogo slug="discord" logoUrl="/logos/discord.svg" size="md" />
-            <span>Chat with the Nod team and community on Discord</span>
+            <span>{t('common:onboarding.join.discord')}</span>
             <ArrowUpRightIcon aria-hidden="true" />
           </a>
           <a
@@ -192,7 +192,7 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
             onClick={() => captureAnalytics('onboarding_community_opened', { channel: 'forum' })}
           >
             <ServiceLogo slug="n8n" logoUrl="/logos/n8n.svg" size="md" />
-            <span>Share ideas and help shape Nod on the forum</span>
+            <span>{t('common:onboarding.join.forum')}</span>
             <ArrowUpRightIcon aria-hidden="true" />
           </a>
         </div>
@@ -200,10 +200,12 @@ export function Join({ onNext, onBack, nextLabel, updatesEmail, usageShared }: S
       <Footer
         onBack={onBack}
         onSkip={canSubscribe && address && error?.field !== 'server' ? onNext : undefined}
-        skipLabel="Skip"
+        skipLabel={t('common:onboarding.join.skip')}
         onNext={() => void advance()}
         nextLabel={
-          error?.field === 'server' ? 'Continue without subscribing' : (nextLabel ?? 'Continue')
+          error?.field === 'server'
+            ? t('common:onboarding.join.continueWithoutSubscribing')
+            : (nextLabel ?? t('common:onboarding.continue'))
         }
         busy={saving}
       />

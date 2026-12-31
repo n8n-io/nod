@@ -7,11 +7,12 @@ import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
 import Select from '../ui/select';
 import './app-discovery-dialog.css';
+import { useTranslation } from 'react-i18next';
 
 const authOptions = [
-  { value: 'oauth', label: 'Sign in through your browser' },
-  { value: 'bearer', label: 'Access token' },
-  { value: 'x-api-key', label: 'API key' },
+  { value: 'oauth', label: 'settings:apps.mcpAuthBrowser' },
+  { value: 'bearer', label: 'settings:apps.mcpAuthToken' },
+  { value: 'x-api-key', label: 'settings:apps.mcpAuthApiKey' },
 ];
 
 export function ManualMcpDialog({
@@ -23,6 +24,8 @@ export function ManualMcpDialog({
   onCreated(id: string): void;
   returnFocus(): HTMLElement | null;
 }) {
+  const { t } = useTranslation('common');
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [auth, setAuth] = useState('oauth');
@@ -62,19 +65,19 @@ export function ManualMcpDialog({
         aria-busy={saving}
         finalFocus={() => (continuing.current ? false : (returnFocus() ?? false))}
       >
-        <DialogTitle>Connect an MCP server</DialogTitle>
-        <DialogDescription>Add a server to use its tools in Nod.</DialogDescription>
+        <DialogTitle>{t('settings:apps.mcpTitle')}</DialogTitle>
+        <DialogDescription>{t('settings:apps.mcpDescription')}</DialogDescription>
         <form onSubmit={(event) => void submit(event)} autoComplete="off">
-          <Field label="Name">
+          <Field label={t('settings:apps.mcpName')}>
             <Input
               name="name"
-              placeholder="My workspace"
+              placeholder={t('settings:apps.mcpNamePlaceholder')}
               required
               maxLength={80}
               disabled={saving}
             />
           </Field>
-          <Field label="Server URL">
+          <Field label={t('settings:apps.mcpServerUrl')}>
             <Input
               name="endpoint"
               placeholder="https://example.com/mcp"
@@ -84,10 +87,10 @@ export function ManualMcpDialog({
               disabled={saving}
             />
           </Field>
-          <Field label="Authentication">
+          <Field label={t('settings:apps.mcpAuthentication')}>
             <Select
               name="auth"
-              options={authOptions}
+              options={authOptions.map((option) => ({ ...option, label: t(option.label) }))}
               value={auth}
               onValueChange={setAuth}
               disabled={saving}
@@ -96,7 +99,7 @@ export function ManualMcpDialog({
           {error && <Notice>{error}</Notice>}
           <DialogActions>
             <Button type="submit" disabled={saving}>
-              {saving ? 'Checking server…' : 'Continue'}
+              {saving ? t('settings:apps.mcpChecking') : t('settings:apps.mcpContinue')}
             </Button>
           </DialogActions>
         </form>

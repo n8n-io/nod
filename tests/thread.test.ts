@@ -19,7 +19,7 @@ import { z } from 'zod';
 import type { FeedbackEnvelope } from '../src/ports/feedback.ts';
 import { createN8nFeedback } from '../src/providers/n8n/feedback.ts';
 import { registerFeedback } from '../src/server/feedback.ts';
-import { spendingLimitReached, spendingLimitText } from '../src/server/ledger.ts';
+import { limitReachedText, spendingLimitError, spendingLimitText } from '../src/server/ledger.ts';
 import {
   feedbackLimits,
   type FeedbackReceipt,
@@ -61,6 +61,7 @@ import { createAnalytics, snapshotAnalytics } from '../src/server/analytics.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
 import { suggestedTaskStatus } from '../src/web/pages/chat/chat-messages.ts';
 import { moreIdeasLine } from '../src/shared/sender-apps.ts';
+import { serverTexts } from '../src/server/texts.ts';
 
 test(
   'one thread runs every turn in order on the same session and workspace',
@@ -733,7 +734,7 @@ test(
           });
           return { status: 'succeeded' };
         }
-        if (context.prompt === 'limit race fixture') throw new Error(spendingLimitReached);
+        if (context.prompt === 'limit race fixture') throw spendingLimitError();
         if (context.prompt === 'unexpected failure fixture')
           throw new Error('Synthetic runtime failure.');
         if (context.prompt === 'output limit fixture')
@@ -4222,7 +4223,7 @@ test(
         assert.equal(
           (await db.pool.query('SELECT error FROM turns WHERE id=$1', [raced.turnId])).rows[0]
             .error,
-          spendingLimitReached,
+          limitReachedText(),
         );
         t.after(() => {
           limitReached = false;
@@ -4567,8 +4568,7 @@ test(
                           });
                           return;
                         }
-                        if (turnPrompt.includes('follow-up limit'))
-                          throw new Error(spendingLimitReached);
+                        if (turnPrompt.includes('follow-up limit')) throw spendingLimitError();
                       }
                       input.onEvent({ type: 'message_start' });
                       input.onEvent({ type: 'final', text: '' });
@@ -10381,7 +10381,10 @@ test(
               assert.doesNotMatch(JSON.stringify(posted), /binding-|connectionId|observations/);
               const offered = mode === 'unavailable' ? undefined : ['linear'];
               assert.deepEqual(posted[0]!.suggestions.apps, offered);
-              assert.equal(posted[0]!.text.split('\n').at(-1), moreIdeasLine(offered ?? []));
+              assert.equal(
+                posted[0]!.text.split('\n').at(-1),
+                moreIdeasLine(offered ?? [], serverTexts('en')),
+              );
               assert.match(posted[0]!.suggestions.intro, /slack.*fixture-mcp|fixture-mcp.*slack/);
               assert.doesNotMatch(
                 JSON.stringify(posted),

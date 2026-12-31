@@ -1,4 +1,5 @@
 import { presentationSchema, presentationText } from '../shared/presentation.ts';
+import { localizedError, localizedReply, ownerText } from './texts.ts';
 import {
   answerChoicesSchema,
   choiceAnswerText,
@@ -16,7 +17,7 @@ import type { PoolClient } from 'pg';
 import type { createAccountSession } from './account.ts';
 import type { SpeechService } from './speech.ts';
 import { messageInput, registerAudioMessages } from './audio-messages.ts';
-import { messageTooLongError } from '../shared/message-limits.ts';
+import { messageTextLimit } from '../shared/message-limits.ts';
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { cancellationTransaction, pool } from './db.ts';
@@ -58,7 +59,7 @@ import { inChatSql, laterSupersedingTurnSql, reactionReplySql } from './turn-cha
 import { VaultError } from './vault.ts';
 import { loopbackHost } from '../shared/loopback.ts';
 import { isMessageReaction } from '../shared/emoji.ts';
-import { accessKey, registerLocalAccess } from './access.ts';
+import { accessKey, registerLocalAccess, type SaveAccessLanguage } from './access.ts';
 import { registerAuditLog, type AuditLogSink } from './audit-log.ts';
 import { logFailure, withFailureLog, type FailureLogSink } from './failure-log.ts';
 import { fileBytes } from '../shared/files.ts';
@@ -70,7 +71,7 @@ import {
 } from '../shared/trust.ts';
 import { askReasonVersion } from './trust.ts';
 import { BrowserActionError, type BrowserViewFrame, type Computer } from '../ports/computer.ts';
-import { browserErrorMessage } from '../shared/browser-errors.ts';
+import { browserErrorMessageKey } from '../shared/browser-errors.ts';
 import { browserHandoffInputs } from '../shared/browser-handoff.ts';
 import type {
   Activity,
@@ -328,6 +329,7 @@ function messageView(row: MessageRow): Message {
 
 export interface AppDependencies {
   accountSession?: ReturnType<typeof createAccountSession>;
+  saveLanguage?: SaveAccessLanguage;
   auditLog?: AuditLogSink;
   failureLog?: FailureLogSink;
   analytics?: CaptureAnalytics;
@@ -437,6 +439,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
           key: authToken ?? (await accessKey(dataRoot)),
           origin: accessOrigin,
           bearer: authToken !== undefined,
+          saveLanguage: dependencies.saveLanguage,
         },
   );
   app.addHook('preValidation', async (request) => {
@@ -446,7 +449,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
   app.setErrorHandler((error, request, reply) => {
     const known =
       error instanceof Error
-        ? (error as Error & { statusCode?: number; retryable?: boolean; code?: string })
+        ? (error as Error & {
+            statusCode?: number;
+            retryable?: boolean;
+            code?: string;
+            messageKey?: string;
+          })
         : undefined;
     const status = error instanceof z.ZodError ? 400 : known?.statusCode || 500;
     const messageTooLong =
@@ -470,13 +478,14 @@ export async function createApp(dependencies: AppDependencies = {}) {
         ? { code: 'question_unavailable' }
         : {}),
       ...(messageTooLong ? { code: 'message_too_long' } : {}),
+      ...(status < 500 && known?.messageKey ? { messageKey: known.messageKey } : {}),
       error: messageTooLong
-        ? messageTooLongError
+        ? ownerText()('chat.messageTooLong', { limit: messageTextLimit })
         : error instanceof z.ZodError
-          ? 'Check the supplied values.'
+          ? ownerText()('server.validation.checkSuppliedValues')
           : status < 500
             ? known?.message
-            : 'This request could not be completed. Check the local service and try again.',
+            : ownerText()('server.validation.requestFailed'),
     });
   });
   await app.register(rateLimit, {
@@ -707,7 +716,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL WHERE m.id=$1 AND m.owner_id=$2 AND m.thread_id=$3 AND m.hidden_at IS NULL AND ${chatScopeSql('$4', '$3')}`,
         [id, ownerId, thread.id, botId ?? null],
       );
-      if (!rows.length) throw Object.assign(new Error('Message not found.'), { statusCode: 404 });
+      if (!rows.length) throw localizedError('common:server.errors.messageNotFound', 404);
       return messageViews(rows);
     }
     const hit = (
@@ -716,7 +725,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         [id, ownerId, thread.id, botId ?? null],
       )
     ).rows[0];
-    if (!hit) throw Object.assign(new Error('Message not found.'), { statusCode: 404 });
+    if (!hit) throw localizedError('common:server.errors.messageNotFound', 404);
     const { rows } = await pool.query(
       `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.hidden_at IS NULL AND ${chatScopeSql('$5', '$2')} AND m.created_at BETWEEN $3::timestamptz-interval '1 day' AND $3::timestamptz+interval '1 day' ORDER BY (m.id=$4) DESC,abs(extract(epoch FROM m.created_at-$3::timestamptz)),m.id LIMIT $6`,
       [ownerId, thread.id, hit.created_at, id, botId ?? null, limit ?? 60],
@@ -733,10 +742,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .parse(request.query);
     const thread = await activeThread(pool);
     if (query.threadId !== undefined && query.threadId !== thread.id)
-      throw Object.assign(
-        new Error('This conversation has been reset. Reload it before continuing.'),
-        { statusCode: 409 },
-      );
+      throw localizedError('common:server.errors.conversationReset', 409);
     const rows = await pool.query(
       `SELECT ${messageFields} FROM messages m LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL
       WHERE m.owner_id=$1 AND m.thread_id=$4 AND m.hidden_at IS NULL AND m.created_at>=COALESCE((SELECT chat_cleared_at FROM threads WHERE id=$4 AND owner_id=$1),'-infinity') AND ${chatMessageSql}
@@ -769,7 +775,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         ])
       ).rowCount
     )
-      throw Object.assign(new Error('This bot was removed.'), { statusCode: 404 });
+      throw localizedError('common:server.errors.botRemoved', 404);
     const rows = await pool.query(
       `SELECT ${messageFields} FROM messages m
       LEFT JOIN messages target ON target.id=m.reply_to_message_id AND target.owner_id=m.owner_id AND target.hidden_at IS NULL
@@ -805,12 +811,13 @@ export async function createApp(dependencies: AppDependencies = {}) {
   app.post('/api/conversation/reset', async (request, reply) => {
     const capture = snapshotAnalytics(dependencies.analytics);
     if (!configuration().conversationResetEnabled)
-      return reply.code(404).send({ error: 'Not found.' });
+      return localizedReply(reply, 'common:server.errors.notFound', 404);
     const { threadId, forget } = z
       .object({ threadId: z.uuid(), forget: z.boolean().default(false) })
       .strict()
       .parse(request.body);
-    if (forget && !dependencies.forgetLearned) return reply.code(404).send({ error: 'Not found.' });
+    if (forget && !dependencies.forgetLearned)
+      return localizedReply(reply, 'common:server.errors.notFound', 404);
     return audioMessages.pause(async () => {
       if (forget) await dependencies.forgetLearned!();
       const { previousThreadId, browsers, ...reset } = await resetThread(threadId, capture);
@@ -827,8 +834,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .strict()
       .parse(request.body);
     if (!publicConfiguration().llmReady)
-      return reply.code(503).send({
-        error: 'Choose a model in Models before sending a message.',
+      return localizedReply(reply, 'common:server.errors.chooseModelBeforeMessage', 503, {
         code: 'model_required',
       });
     const result = await transaction(async (client) => {
@@ -849,16 +855,16 @@ export async function createApp(dependencies: AppDependencies = {}) {
     if (!result.ok) {
       const status =
         result.code === 'not_found' ? 404 : result.code === 'invalid_option' ? 400 : 409;
-      return reply.code(status).send({
-        error:
-          result.code === 'closed'
-            ? 'This card is no longer open for selection.'
-            : result.code === 'invalid_option'
-              ? 'Choose an available option.'
-              : 'Interaction not found.',
-        code: `interaction_${result.code}`,
-        status: result.status,
-      });
+      return localizedReply(
+        reply,
+        result.code === 'closed'
+          ? 'common:server.errors.cardClosed'
+          : result.code === 'invalid_option'
+            ? 'common:server.errors.optionUnavailable'
+            : 'common:server.errors.notFound',
+        status,
+        { code: `interaction_${result.code}`, status: result.status },
+      );
     }
     refresh();
     return {
@@ -928,13 +934,14 @@ export async function createApp(dependencies: AppDependencies = {}) {
     }, pool);
     if (!result.ok) {
       const status = result.code === 'not_found' ? 404 : 409;
-      return reply.code(status).send({
-        error:
-          result.code === 'unavailable'
-            ? 'This question is no longer open.'
-            : 'Question not found.',
-        code: result.code === 'unavailable' ? 'question_unavailable' : 'question_not_found',
-      });
+      return localizedReply(
+        reply,
+        result.code === 'unavailable'
+          ? 'common:server.errors.questionClosed'
+          : 'common:server.errors.notFound',
+        status,
+        { code: result.code === 'unavailable' ? 'question_unavailable' : 'question_not_found' },
+      );
     }
     abortTurns(result.cancelled.ids);
     await Promise.allSettled(
@@ -946,8 +953,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
   app.post('/api/messages/:id/pass', async (request, reply) => {
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
     if (!publicConfiguration().llmReady)
-      return reply.code(503).send({
-        error: 'Choose a model in Models before sending a message.',
+      return localizedReply(reply, 'common:server.errors.chooseModelBeforeMessage', 503, {
         code: 'model_required',
       });
     const sourceId = `pass:${id}`;
@@ -1045,13 +1051,22 @@ export async function createApp(dependencies: AppDependencies = {}) {
     }, pool);
     if (!result.ok) {
       if (result.code === 'not_found')
-        return reply.code(404).send({ error: 'Message not found.', code: 'pass_not_found' });
+        return localizedReply(reply, 'common:server.errors.messageNotFound', 404, {
+          code: 'pass_not_found',
+        });
       if (result.code === 'bot_removed')
-        return reply.code(404).send({ error: 'This bot was removed.', code: 'bot_removed' });
-      return reply.code(409).send({
-        error: `${result.botName} is waiting for your answer in its chat.`,
-        code: 'bot_waiting',
-      });
+        return localizedReply(reply, 'common:server.errors.botRemoved', 404, {
+          code: 'bot_removed',
+        });
+      return localizedReply(
+        reply,
+        'common:server.errors.botWaiting',
+        409,
+        { code: 'bot_waiting' },
+        {
+          name: result.botName,
+        },
+      );
     }
     refresh();
     return {
@@ -1088,14 +1103,17 @@ export async function createApp(dependencies: AppDependencies = {}) {
     }, pool);
     if (!result.cancelledInteraction.ok) {
       const status = result.cancelledInteraction.code === 'not_found' ? 404 : 409;
-      return reply.code(status).send({
-        error:
-          result.cancelledInteraction.code === 'closed'
-            ? 'This card is no longer open.'
-            : 'Interaction not found.',
-        code: `interaction_${result.cancelledInteraction.code}`,
-        status: result.cancelledInteraction.status,
-      });
+      return localizedReply(
+        reply,
+        result.cancelledInteraction.code === 'closed'
+          ? 'common:server.errors.cardClosed'
+          : 'common:server.errors.notFound',
+        status,
+        {
+          code: `interaction_${result.cancelledInteraction.code}`,
+          status: result.cancelledInteraction.status,
+        },
+      );
     }
     if (result.cancelled) {
       abortTurns(result.cancelled.ids);
@@ -1150,12 +1168,8 @@ export async function createApp(dependencies: AppDependencies = {}) {
       !input.approvalAnswer &&
       !input.verificationRequestId
     ) {
-      if (input.botId)
-        throw Object.assign(new Error('/clear works in Nod’s chat only.'), { statusCode: 400 });
-      if (input.attachmentIds.length)
-        throw Object.assign(new Error('Send /clear as a text message without attachments.'), {
-          statusCode: 400,
-        });
+      if (input.botId) throw localizedError('common:chat.clearNeedsText', 400);
+      if (input.attachmentIds.length) throw localizedError('common:chat.clearNeedsText', 400);
       return clearChatContext(input.threadId, clientMessageId);
     }
     const signal = await messageIntakeSignal(arrival, input);
@@ -1169,21 +1183,15 @@ export async function createApp(dependencies: AppDependencies = {}) {
             signal,
           });
     if (verification) return verification;
-    if (input.verificationRequestId)
-      throw Object.assign(new Error('This verification request is no longer available.'), {
-        statusCode: 409,
-      });
+    if (input.verificationRequestId) throw localizedError('common:server.errors.linkInvalid', 409);
     if (!publicConfiguration().llmReady)
-      throw Object.assign(
-        new Error('Configure an agent provider before starting a conversation.'),
-        { statusCode: 503 },
-      );
+      throw localizedError('common:server.errors.connectProviderFirst', 503);
     const result = await pool.query(
       'SELECT * FROM artifacts WHERE id=ANY($1::uuid[]) AND owner_id=$2 AND deleting_at IS NULL',
       [input.attachmentIds, ownerId],
     );
     if (result.rowCount !== input.attachmentIds.length)
-      throw Object.assign(new Error('An attachment is unavailable.'), { statusCode: 400 });
+      throw localizedError('common:composer.attachmentUnavailable', 400);
     const submitted = await (dependencies.submitMessage ?? submitUserMessage)(
       input.text,
       input.attachmentIds.map((id) =>
@@ -1310,7 +1318,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
   });
   app.post('/api/uploads', async (request) => {
     const file = await request.file();
-    if (!file) throw Object.assign(new Error('Choose a file to upload.'), { statusCode: 400 });
+    if (!file) throw localizedError('common:server.errors.chooseFileUpload', 400);
     return artifacts.storeUpload(await file.toBuffer(), file.filename, file.mimetype);
   });
   app.post('/api/uploads/renew', async (request) => {
@@ -1347,19 +1355,20 @@ export async function createApp(dependencies: AppDependencies = {}) {
   );
   app.get<{ Params: { id: string } }>('/api/artifacts/:id/versions', async (request, reply) => {
     const versions = await artifacts.readArtifactVersions(request.params.id);
-    if (!versions.length) return reply.code(404).send({ error: 'Artifact not found.' });
+    if (!versions.length)
+      return localizedReply(reply, 'common:server.errors.artifactNotFound', 404);
     return { versions };
   });
   app.put<{ Params: { id: string } }>('/api/artifacts/:id', async (request) => {
     const file = await request.file();
-    if (!file) throw Object.assign(new Error('Choose a file to save.'), { statusCode: 400 });
+    if (!file) throw localizedError('common:server.errors.chooseFileSave', 400);
     const saved = await artifacts.saveArtifactVersion(request.params.id, await file.toBuffer());
     refresh();
     return saved;
   });
   app.delete<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
     if (!(await artifacts.deleteArtifact(request.params.id)))
-      return reply.code(404).send({ error: 'Artifact not found.' });
+      return localizedReply(reply, 'common:server.errors.artifactNotFound', 404);
     refresh();
     return { ok: true };
   });
@@ -1368,7 +1377,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       'SELECT * FROM artifacts WHERE id=$1 AND owner_id=$2 AND deleting_at IS NULL',
       [z.uuid().parse(request.params.id), ownerId],
     );
-    if (!rows[0]) return reply.code(404).send({ error: 'File not found.' });
+    if (!rows[0]) return localizedReply(reply, 'common:server.errors.fileNotFound', 404);
     return artifactView(rows[0]);
   });
   app.get<{ Params: { id: string } }>('/api/artifacts/:id', async (request, reply) => {
@@ -1377,7 +1386,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
       [z.uuid().parse(request.params.id), ownerId],
     );
     const file = result.rows[0];
-    if (!file) return reply.code(404).send({ error: 'File not found.' });
+    if (!file) return localizedReply(reply, 'common:server.errors.fileNotFound', 404);
     const inline =
       /^(image\/(png|jpeg|webp|gif|avif|bmp|svg\+xml)|audio\/(mpeg|wav|x-wav|webm|ogg|mp4|aac|flac)|video\/(mp4|webm|ogg)|application\/pdf)$/.test(
         file.mime_type,
@@ -1453,7 +1462,6 @@ export async function createApp(dependencies: AppDependencies = {}) {
     );
     return latest.rows[0]?.handoff_browser_id as string | undefined;
   }
-  const handoffClosed = 'The browser opens here when Nod hands it to you.';
   const savableLogins = new Map<string, { origin: string; username: string; password: string }>();
   async function typedHandoffLogin(turnId: string) {
     const typedLogin = dependencies.computer?.typedLogin;
@@ -1471,23 +1479,23 @@ export async function createApp(dependencies: AppDependencies = {}) {
     const thread = await activeThread(pool);
     const browserId = (await readCurrentBrowser())?.browserId ?? thread.id;
     const blocked = () => credentialEntryOpen(thread.id, browserId);
-    const paused = 'Browser observations are paused during credential entry.';
-    if (await blocked()) return reply.code(423).send({ error: paused });
+    if (await blocked()) return localizedReply(reply, 'common:browserHandoff.pausedWhileUse', 423);
     let screen: Buffer | null | undefined;
     try {
       screen = await dependencies.computer?.screenshot(browserId);
     } catch (error) {
-      const message =
-        error instanceof BrowserActionError ? browserErrorMessage(error.code) : undefined;
-      if (message && error instanceof BrowserActionError)
-        return reply.code(409).send({ code: error.code, error: message });
+      const messageKey =
+        error instanceof BrowserActionError ? browserErrorMessageKey(error.code) : undefined;
+      const message = messageKey ? ownerText()(messageKey) : undefined;
+      if (messageKey && error instanceof BrowserActionError)
+        return reply.code(409).send({ code: error.code, error: message, messageKey });
       throw error;
     }
     const current = await activeThread(pool);
     if (current.id !== thread.id)
-      return reply.code(409).send({ error: 'The browser session changed. Request a new view.' });
-    if (await blocked()) return reply.code(423).send({ error: paused });
-    if (!screen) return reply.code(404).send({ error: 'There is no browser screen yet.' });
+      return localizedReply(reply, 'common:server.errors.browserSessionChanged', 409);
+    if (await blocked()) return localizedReply(reply, 'common:browserHandoff.pausedWhileUse', 423);
+    if (!screen) return localizedReply(reply, 'common:server.errors.noBrowserScreen', 404);
     const screenStatus = dependencies.computer?.screenStatus(browserId);
     if (screenStatus?.capturedAt) reply.header('X-Screen-Captured-At', screenStatus.capturedAt);
     return reply.type('image/png').send(screen);
@@ -1495,12 +1503,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
   app.get('/api/browser/screen', (_request, reply) => readBrowserScreen(reply));
   app.get('/api/browser-handoff/stream', async (request, reply) => {
     const view = dependencies.computer?.view;
-    if (!view) return reply.code(404).send({ error: 'The browser is unavailable.' });
+    if (!view) return localizedReply(reply, 'common:server.errors.browserUnavailable', 404);
     const { turnId, view: viewId } = z
       .object({ turnId: z.uuid(), view: z.string().min(1).max(120).optional() })
       .parse(request.query);
     const browserId = await handoffBrowser(turnId);
-    if (!browserId) return reply.code(423).send({ error: handoffClosed });
+    if (!browserId) return localizedReply(reply, 'common:browserHandoff.ended', 423);
     const controller = new AbortController();
     reply.raw.on('close', () => controller.abort());
     const open = () => view(browserId, controller.signal)[Symbol.asyncIterator]();
@@ -1541,15 +1549,17 @@ export async function createApp(dependencies: AppDependencies = {}) {
     }
     try {
       let next = await firstFrame();
-      if (closed) return reply.code(423).send({ error: handoffClosed });
+      if (closed) return localizedReply(reply, 'common:browserHandoff.ended', 423);
       if (next.done)
-        return reply.code(409).send({
-          error: timedOut
-            ? 'The browser view did not start. Try opening it again.'
-            : "Nod's browser is not showing a page.",
-        });
+        return localizedReply(
+          reply,
+          timedOut
+            ? 'common:browserHandoff.couldNotConnect'
+            : 'common:browserHandoff.frameNotLoaded',
+          409,
+        );
       if ((await handoffBrowser(turnId)) !== browserId)
-        return reply.code(423).send({ error: handoffClosed });
+        return localizedReply(reply, 'common:browserHandoff.ended', 423);
       if (controller.signal.aborted) return;
       reply.hijack();
       streams.add(reply.raw);
@@ -1627,9 +1637,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .parse(request.body);
     const pending = browserFrameAcks.get(view);
     if (!pending || pending.turnId !== turnId)
-      return reply.code(409).send({ error: 'The browser frame is no longer waiting.' });
+      return localizedReply(reply, 'common:server.errors.browserFrameWaiting', 409);
     if ((await handoffBrowser(turnId)) !== pending.browserId)
-      return reply.code(423).send({ error: handoffClosed });
+      return localizedReply(reply, 'common:browserHandoff.ended', 423);
     pending.acknowledge();
     return { ok: true, ...(pending.origin ? { origin: pending.origin } : {}) };
   });
@@ -1639,34 +1649,33 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .strict()
       .safeParse(request.body);
     if (!body.success)
-      return reply.code(400).send({ error: 'Send pointer, wheel, key, text or copy input.' });
+      return localizedReply(reply, 'common:server.errors.browserInputRequired', 400);
     const control = dependencies.computer?.control;
-    if (!control) return reply.code(404).send({ error: 'The browser is unavailable.' });
+    if (!control) return localizedReply(reply, 'common:server.errors.browserUnavailable', 404);
     const browserId = await handoffBrowser(body.data.turnId);
-    if (!browserId) return reply.code(423).send({ error: handoffClosed });
+    if (!browserId) return localizedReply(reply, 'common:browserHandoff.ended', 423);
     try {
       let copiedText: string | undefined;
       for (const input of body.data.inputs) {
         if ((await handoffBrowser(body.data.turnId)) !== browserId)
-          return reply.code(423).send({ error: handoffClosed });
+          return localizedReply(reply, 'common:browserHandoff.ended', 423);
         const result = await control(browserId, input);
         if (input.type === 'copy') copiedText = typeof result === 'string' ? result : undefined;
       }
       if ((await handoffBrowser(body.data.turnId)) !== browserId)
-        return reply.code(423).send({ error: handoffClosed });
+        return localizedReply(reply, 'common:browserHandoff.ended', 423);
       return { ok: true, ...(copiedText === undefined ? {} : { copiedText }) };
     } catch (error) {
       const code = error instanceof BrowserActionError ? error.code : undefined;
-      return reply.code(409).send({
-        error:
-          browserErrorMessage(code) ??
-          'The browser did not finish that input. Check the page before trying again.',
-      });
+      const messageKey = code ? browserErrorMessageKey(code) : undefined;
+      if (messageKey) return reply.code(409).send({ error: ownerText()(messageKey), messageKey });
+      return localizedReply(reply, 'common:browserHandoff.notConfirmed', 409);
     }
   });
   app.post('/api/browser-handoff/done', async (request, reply) => {
     const body = z.object({ turnId: z.uuid() }).strict().safeParse(request.body);
-    if (!body.success) return reply.code(400).send({ error: 'Choose a browser handoff.' });
+    if (!body.success)
+      return localizedReply(reply, 'common:server.errors.chooseBrowserHandoff', 400);
     const typed = dependencies.saveLogin
       ? await typedHandoffLogin(body.data.turnId).catch(() => undefined)
       : undefined;
@@ -1676,7 +1685,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         ? typed
         : undefined;
     if (!(await resumeAfterHandoff(body.data.turnId)))
-      return reply.code(423).send({ error: handoffClosed });
+      return localizedReply(reply, 'common:browserHandoff.ended', 423);
     if (!login) return { ok: true };
     savableLogins.set(body.data.turnId, login);
     setTimeout(() => savableLogins.delete(body.data.turnId), 10 * 60_000).unref();
@@ -1684,14 +1693,12 @@ export async function createApp(dependencies: AppDependencies = {}) {
   });
   app.post('/api/browser-handoff/save-login', async (request, reply) => {
     const body = z.object({ turnId: z.uuid() }).strict().safeParse(request.body);
-    if (!body.success) return reply.code(400).send({ error: 'Choose a browser handoff.' });
-    if (!dependencies.saveLogin) return reply.code(404).send({ error: 'Vault is unavailable.' });
+    if (!body.success)
+      return localizedReply(reply, 'common:server.errors.chooseBrowserHandoff', 400);
+    if (!dependencies.saveLogin)
+      return localizedReply(reply, 'common:server.errors.vaultUnavailable', 404);
     const login = savableLogins.get(body.data.turnId);
-    if (!login)
-      return reply.code(409).send({
-        error:
-          'This login is no longer available to save. Sign in again and save it right after you return.',
-      });
+    if (!login) return localizedReply(reply, 'common:server.errors.saveLoginUnavailable', 409);
     try {
       await dependencies.saveLogin({
         origin: login.origin,
@@ -1712,18 +1719,18 @@ export async function createApp(dependencies: AppDependencies = {}) {
       .object({ turnId: z.uuid(), action: z.enum(['back', 'reload']) })
       .strict()
       .safeParse(request.body);
-    if (!body.success) return reply.code(400).send({ error: 'Choose back or reload.' });
+    if (!body.success) return localizedReply(reply, 'common:server.errors.chooseBackReload', 400);
     const act = dependencies.computer?.act;
-    if (!act) return reply.code(404).send({ error: 'The browser is unavailable.' });
+    if (!act) return localizedReply(reply, 'common:server.errors.browserUnavailable', 404);
     const browserId = await handoffBrowser(body.data.turnId);
-    if (!browserId) return reply.code(423).send({ error: handoffClosed });
+    if (!browserId) return localizedReply(reply, 'common:browserHandoff.ended', 423);
     try {
       await act(browserId, { action: body.data.action });
     } catch (error) {
       const code = error instanceof BrowserActionError ? error.code : undefined;
-      return reply
-        .code(409)
-        .send({ error: browserErrorMessage(code) ?? 'The page did not finish loading.' });
+      const messageKey = code ? browserErrorMessageKey(code) : undefined;
+      if (messageKey) return reply.code(409).send({ error: ownerText()(messageKey), messageKey });
+      return localizedReply(reply, 'common:browserHandoff.frameNotLoaded', 409);
     }
     return { ok: true };
   });

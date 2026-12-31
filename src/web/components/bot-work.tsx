@@ -6,12 +6,14 @@ import type { Activity, Schedule, Task } from '../../shared/contracts';
 import { taskHeadline, taskLabels } from '../../shared/task-status';
 import { usePageData } from '../hooks/use-page-data';
 import { useDateFormat } from '../lib/date-format';
-import { newPlanPrompt, scheduleDate, scheduleLabel } from '../lib/schedules';
+import { scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import { CalendarDotsIcon, CheckIcon, CaretRightIcon, ListChecksIcon } from '../ui/common-icons';
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import './bot-work.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 export type WorkView =
   | { kind: 'tasks' }
@@ -122,9 +124,13 @@ function scheduleTiming(schedule: Schedule, dateFormat: ReturnType<typeof useDat
     schedule.kind === 'once'
       ? schedule.runAt
         ? scheduleDate(schedule.runAt, schedule.timeZone, dateFormat)
-        : 'One time'
+        : i18n.t('settings:schedules.oneTime')
       : scheduleLabel(schedule.cron ?? '', dateFormat);
-  return [!schedule.enabled && 'Paused', schedule.needsInstruction && 'Review instruction', timing]
+  return [
+    !schedule.enabled && 'Paused',
+    schedule.needsInstruction && i18n.t('settings:schedules.reviewInstruction'),
+    timing,
+  ]
     .filter(Boolean)
     .join(' · ');
 }
@@ -173,6 +179,8 @@ export function PanelWork({
   onOpen(view: WorkView): void;
   onAsk(text: string): void;
 }) {
+  const { t } = useTranslation('common');
+
   const dateFormat = useDateFormat();
   const schedules = usePageData<Schedule[]>(schedulesPath);
   const work = sortWork(tasks, botId);
@@ -181,16 +189,16 @@ export function PanelWork({
   const more = work.open.length - shown;
   return (
     <>
-      <section className="work-section" aria-label="Tasks">
+      <section className="work-section" aria-label={t('settings:tasks.heading')}>
         <div className="work-section-head">
-          <h3>Tasks</h3>
+          <h3>{t('settings:tasks.heading')}</h3>
           {(work.open.length > 0 || work.done.length > 0) && (
             <button
               type="button"
               className="work-section-link"
               onClick={() => onOpen({ kind: 'tasks' })}
             >
-              See all
+              {t('settings:tasks.seeAll')}
             </button>
           )}
         </div>
@@ -210,7 +218,7 @@ export function PanelWork({
             ))}
             {more > 0 && (
               <button type="button" className="work-more" onClick={() => onOpen({ kind: 'tasks' })}>
-                {more} more open
+                {t('settings:tasks.moreOpen', { count: more })}
                 <CaretRightIcon size="sm" aria-hidden="true" />
               </button>
             )}
@@ -218,32 +226,36 @@ export function PanelWork({
         ) : (
           <EmptyCard
             icon={<ListChecksIcon />}
-            title={work.done.length ? 'Nothing running' : 'No tasks yet'}
-            text={`Bigger jobs like research or a booking run here while you chat. ${name} asks when it needs you.`}
+            title={
+              work.done.length
+                ? t('settings:tasks.nothingRunning')
+                : t('settings:tasks.emptyPanelTitle')
+            }
+            text={t('settings:tasks.emptyPanelText', { name })}
           />
         )}
         {work.doneToday.length > 0 && (
           <button type="button" className="work-done" onClick={() => onOpen({ kind: 'tasks' })}>
             <CheckIcon size="sm" aria-hidden="true" />
-            {work.doneToday.length} done today
+            {t('settings:tasks.doneToday', { count: work.doneToday.length })}
           </button>
         )}
       </section>
-      <section className="work-section" aria-label="Scheduled">
+      <section className="work-section" aria-label={t('nav:scheduled')}>
         <div className="work-section-head">
-          <h3>Scheduled</h3>
+          <h3>{t('nav:scheduled')}</h3>
           <button
             type="button"
             className="work-section-link"
             onClick={() => onOpen({ kind: 'schedules' })}
           >
-            Manage
+            {t('settings:schedules.manage')}
           </button>
         </div>
         {schedules.error && !schedules.data ? (
           <Notice kind="error">{schedules.error}</Notice>
         ) : schedules.loading && !schedules.data ? (
-          <Loading label="Loading scheduled tasks…" />
+          <Loading label={t('settings:tasks.schedulesLoading')} />
         ) : allPlans.length > 0 ? (
           <div className="work-card">
             {allPlans.slice(0, shown).map((item) => (
@@ -260,7 +272,7 @@ export function PanelWork({
                 className="work-more"
                 onClick={() => onOpen({ kind: 'schedules' })}
               >
-                Show all {allPlans.length}
+                {t('common:showAll', { count: allPlans.length })}
                 <CaretRightIcon size="sm" aria-hidden="true" />
               </button>
             )}
@@ -268,9 +280,9 @@ export function PanelWork({
         ) : (
           <EmptyCard
             icon={<CalendarDotsIcon />}
-            title="Create your first schedule"
-            text={`${name} can do something for you every day or week.`}
-            onClick={() => onAsk(newPlanPrompt)}
+            title={t('settings:tasks.emptyTitle')}
+            text={t('settings:schedules.emptyPanelText', { name })}
+            onClick={() => onAsk(t('settings:schedules.newPlanPrompt'))}
           />
         )}
       </section>

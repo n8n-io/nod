@@ -8,6 +8,7 @@ import {
   randomUUID,
   X509Certificate,
 } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   appendFile,
   chmod,
@@ -47,6 +48,7 @@ import { createAppPreferencesStore } from '../main/app-preferences.mjs';
 import { createChatReadCursorStore } from '../main/chat-read-cursors.mjs';
 import { createComputerHelper } from '../main/computer-helper.mjs';
 import { createReadinessNotice, createUnreadBadge, isQuietTime } from '../main/notifications.mjs';
+import { desktopText } from '../main/texts.mjs';
 import { saveArtifactDownload } from '../main/downloads.mjs';
 import { createArtifactFiles, openArtifactFile } from '../main/artifact-files.mjs';
 import { createDesktopLifecycle, startupErrorDetails } from '../main/lifecycle.mjs';
@@ -79,6 +81,7 @@ test('setup resources cannot read other origins or local files', () => {
   assert.equal(setupResource('nod-setup://app/index.html?firstSetup=true'), 'index.html');
   assert.equal(setupResource('nod-setup://app/setup.js'), 'setup.js');
   assert.equal(setupResource('nod-setup://app/nod-logo.png'), 'nod-logo.png');
+  assert.equal(setupResource('nod-setup://app/locales/fr/common.json'), 'locales/fr/common.json');
   for (const value of [
     undefined,
     'file:///etc/passwd',
@@ -91,6 +94,9 @@ test('setup resources cannot read other origins or local files', () => {
     'nod-setup://app/index.html/extra',
     'nod-setup://app/package.json',
     'nod-setup://app/other.png',
+    'nod-setup://app/locales/fr/unknown.json',
+    'nod-setup://app/locales/fr/common.json/extra',
+    'nod-setup://app/locales/fr/../common.json',
   ])
     assert.equal(setupResource(value), undefined);
 });
@@ -1105,6 +1111,9 @@ async function runningDesktop(
     nativeAnalyticsResponse = () => Response.json({ status: 'Ok' }),
     startupFeedbackAction = async () => null,
     trustCertificates = () => {},
+    initDesktopTexts: initializeDesktopTexts = async () => {},
+    setDesktopTextLanguage: setDesktopLanguage = async () => {},
+    systemLocale = 'en-US',
     version = '0.0.0-test',
     argv = [],
     onBattery = () => false,
@@ -1196,12 +1205,24 @@ async function runningDesktop(
     return appSessions.get(partition);
   };
   const context = {
-    readFileSync: (path) =>
-      JSON.stringify(path.endsWith('posthog-host.json') ? posthogHost : appPages),
+    readFileSync: (path, options) => {
+      const value = String(path);
+      if (value.includes('/src/shared/locales/')) {
+        const relative = value.split('/src/shared/locales/')[1];
+        return readFileSync(
+          join(fileURLToPath(new URL('../../src/shared/locales/', import.meta.url)), relative),
+          options,
+        );
+      }
+      return JSON.stringify(path.endsWith('posthog-host.json') ? posthogHost : appPages);
+    },
     appOpenPath,
     appWindowPath,
     Buffer,
     trustSystemCertificates: trustCertificates,
+    nodDesktopText: desktopText,
+    initDesktopTexts: initializeDesktopTexts,
+    setDesktopTextLanguage: setDesktopLanguage,
     createStartupFeedbackClient,
     environmentSecrets,
     createLiteralMasker,
@@ -1231,6 +1252,7 @@ async function runningDesktop(
       setPath: (name, path) => paths.set(name, path),
       getPath: (name) => paths.get(name) || dirname(storage.path),
       getVersion: () => version,
+      getLocale: () => systemLocale,
       requestSingleInstanceLock: () => singleInstance,
       whenReady: () => new Promise(() => {}),
       getLoginItemSettings: () => {
@@ -1379,7 +1401,10 @@ async function runningDesktop(
     createDesktopAnalytics,
     observeMainRenderer,
     createAppPreferencesStore: () => ({
-      sync: async () => {},
+      sync: async () => ({
+        preferences: typeof webPreferences === 'function' ? await webPreferences() : webPreferences,
+        pending: false,
+      }),
       get: async () => ({
         preferences: typeof webPreferences === 'function' ? await webPreferences() : webPreferences,
       }),
@@ -9656,6 +9681,7 @@ async function preferencesFixture(t) {
     server: {
       notificationRule: 'synthetic-notification-rule',
       locale: 'pt-PT',
+      language: 'fr',
       timeZone: 'Europe/Lisbon',
       hourCycle: 'h23',
       quietHoursEnabled: false,
@@ -9704,7 +9730,9 @@ test('offline native preferences retain explicit clears and synchronize only edi
   const result = await reopened.sync();
   assert.equal(result.pending, false);
   assert.equal(result.preferences.locale, null);
+  assert.equal(result.preferences.language, 'fr');
   assert.equal(result.preferences.timeZone, null);
+  assert.equal(f.state.server.language, 'fr');
   assert.equal(f.state.server.notificationRule, 'synthetic-notification-rule');
   assert.deepEqual(
     JSON.parse(f.state.calls.find(({ method }) => method === 'PATCH').body),
@@ -9713,6 +9741,56 @@ test('offline native preferences retain explicit clears and synchronize only edi
   assert.ok(!JSON.stringify(result).includes('synthetic-notification-rule'));
   assert.ok(!(await readFile(f.path, 'utf8')).includes('synthetic-notification-rule'));
   assert.deepEqual(JSON.parse(await readFile(f.path, 'utf8')).pending, {});
+});
+
+test('native preferences migrate older files and synchronize explicit language clears', async (t) => {
+  const f = await preferencesFixture(t);
+  const cached = {
+    locale: 'pt-PT',
+    timeZone: 'Europe/Lisbon',
+    hourCycle: 'h23',
+    quietHoursEnabled: false,
+    quietStart: '23:30',
+    quietEnd: '06:45',
+  };
+  await mkdir(dirname(f.path), { recursive: true });
+  await writeFile(f.path, JSON.stringify({ version: 1, cached, pending: {} }));
+  const offline = await f.store.get();
+  assert.equal(offline.preferences.language, null);
+  assert.equal(offline.preferences.locale, 'pt-PT');
+  assert.equal(offline.pending, false);
+  await f.store.save({ language: null });
+  const stored = JSON.parse(await readFile(f.path, 'utf8'));
+  assert.equal(stored.cached.language, null);
+  assert.deepEqual(stored.pending, { language: null });
+  f.state.online = true;
+  const cleared = await f.store.sync();
+  assert.equal(cleared.pending, false);
+  assert.equal(cleared.preferences.language, null);
+  assert.equal(f.state.server.language, null);
+  assert.deepEqual(JSON.parse(f.state.calls.find(({ method }) => method === 'PATCH').body), {
+    language: null,
+  });
+  assert.equal(JSON.parse(await readFile(f.path, 'utf8')).cached.language, null);
+  f.state.server.language = 'de';
+  const synchronized = await f.reopen().sync();
+  assert.equal(synchronized.preferences.language, 'de');
+  assert.equal(f.state.calls.filter(({ method }) => method === 'PATCH').length, 1);
+});
+
+test('native preferences canonicalize regional interface languages and retain explicit clears', async (t) => {
+  const f = await preferencesFixture(t);
+  for (const [value, expected] of [
+    ['fr-FR', 'fr'],
+    ['pt-PT', 'pt'],
+    ['nl-BE', 'nl'],
+  ]) {
+    await f.store.save({ language: value });
+    assert.equal((await f.store.get()).preferences.language, expected);
+  }
+  await f.store.save({ language: null });
+  assert.equal((await f.store.get()).preferences.language, null);
+  assert.equal(f.state.calls.length, 0);
 });
 
 test('native preferences reject unsupported fields and invalid values before persistence or network access', async (t) => {
@@ -9725,6 +9803,9 @@ test('native preferences reject unsupported fields and invalid values before per
     { provider: 'anthropic' },
     { locale: 'invalid_locale' },
     { locale: true },
+    { language: 'ja-JP' },
+    { language: 'zz-ZZ' },
+    { language: 'fr_FR' },
     { timeZone: 'invalid/timezone' },
     { timeZone: '+01:00' },
     { hourCycle: 'h24' },
@@ -13270,6 +13351,86 @@ test('legacy account completion migrates to device progress without changing key
   assert.equal(Object.hasOwn(migrated, 'onboardingCompleted'), false);
   assert.deepEqual(migrated.secrets, value.secrets);
   assert.deepEqual(await f.reopen().environment(), environment);
+});
+
+test('desktop startup initializes native texts and publishes the synchronized language', async (t) => {
+  const initialized = [];
+  const languages = [];
+  const f = await runningDesktop(t, async () => Response.json({ ok: true }), {
+    initialState: 'fresh',
+    allowStart: true,
+    webPreferences: { language: 'he', quietHoursEnabled: false },
+    systemLocale: 'en-US',
+    initDesktopTexts: async (root) => {
+      initialized.push(root);
+    },
+    setDesktopTextLanguage: async (language, systemLanguage) => {
+      languages.push([language, systemLanguage]);
+    },
+  });
+  try {
+    await f.launch();
+    await f.prepare();
+    assert.equal(initialized.length, 1);
+    f.showEngine();
+    const window =
+      f.windows.find(
+        (candidate) => candidate.url && new URL(candidate.url).origin === 'http://127.0.0.1:4310',
+      ) ?? f.windows.at(-1);
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
+    const preferences = await f.handlers.get('nod:preferences:get')(event);
+    assert.equal(preferences.language, 'he');
+    const published = window.sent.filter(([channel]) => channel === 'nod:preferences').at(-1)?.[1];
+    assert.equal(published.language, 'he');
+    assert.deepEqual(languages.at(-1), ['he', 'en-US']);
+  } finally {
+    await f.close();
+  }
+});
+
+test('native texts initialize and resolve automatic language from the system locale', async () => {
+  const { initDesktopTexts, setDesktopTextLanguage, desktopLanguage, desktopText } =
+    await import('../main/texts.mjs');
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  await initDesktopTexts(root);
+  const { languageCodes } = await import('../../src/shared/locales/canonical.mjs');
+  for (const code of languageCodes) {
+    await setDesktopTextLanguage(code);
+    const desktop = JSON.parse(
+      readFileSync(
+        new URL(`../../src/shared/locales/${code}/desktop.json`, import.meta.url),
+        'utf8',
+      ),
+    );
+    const common = JSON.parse(
+      readFileSync(
+        new URL(`../../src/shared/locales/${code}/common.json`, import.meta.url),
+        'utf8',
+      ),
+    );
+    assert.equal(
+      desktopText('desktop:native.menu.needsAttention'),
+      desktop.native.menu.needsAttention,
+    );
+    assert.equal(desktopText('desktop:native.menu.on'), desktop.native.menu.on);
+    assert.equal(
+      desktopText('common:liveLine.idle.untanglingTheWires'),
+      common.liveLine.idle.untanglingTheWires,
+    );
+    assert.equal(desktopText('common:vaultReason.check_failed'), common.vaultReason.check_failed);
+    assert.equal(
+      desktopText('common:vaultReason.answer_rejected'),
+      common.vaultReason.answer_rejected,
+    );
+  }
+  await setDesktopTextLanguage('automatic', 'he-IL');
+  assert.equal(desktopLanguage(), 'he');
+  const catalog = JSON.parse(
+    readFileSync(new URL('../../src/shared/locales/he/desktop.json', import.meta.url), 'utf8'),
+  );
+  assert.equal(desktopText('desktop:native.ready'), catalog.native.ready);
+  await setDesktopTextLanguage(null, 'en-US');
+  assert.equal(desktopLanguage(), 'en');
 });
 
 async function fakeDesktop(t, answers, options = {}) {

@@ -20,14 +20,15 @@ import { EditorLink } from './editor-link';
 import { Tooltip } from '../ui/tooltip';
 import { isPrimaryModifier, shortcutLabel } from '../lib/navigation';
 import './editor-formatting.css';
+import { useTranslation } from 'react-i18next';
 
 const styles = [
-  ['paragraph', 'Text', 'T'],
-  ['heading1', 'Heading 1', 'H₁'],
-  ['heading2', 'Heading 2', 'H₂'],
-  ['heading3', 'Heading 3', 'H₃'],
-  ['orderedList', 'Numbered list', ListNumbersIcon],
-  ['bulletList', 'Bulleted list', ListBulletsIcon],
+  ['paragraph', 'common:format.paragraph', 'T'],
+  ['heading1', 'common:format.heading1', 'H₁'],
+  ['heading2', 'common:format.heading2', 'H₂'],
+  ['heading3', 'common:format.heading3', 'H₃'],
+  ['orderedList', 'common:format.orderedList', ListNumbersIcon],
+  ['bulletList', 'common:format.bulletList', ListBulletsIcon],
 ] as const;
 
 function activeBlock(editor: Editor) {
@@ -49,6 +50,8 @@ export function FormattingMenu({
   controls: FormattingControls;
   underlineShortcut: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   const id = useId();
   const pluginKey = `formatting-${id}`;
   const [panel, setPanel] = useState<'styles' | 'link' | null>(null);
@@ -264,11 +267,15 @@ export function FormattingMenu({
       {panel === 'link' ? (
         <EditorLink editor={editor} closePanel={closePanel} />
       ) : (
-        <Toolbar.Root ref={bar} className="editor-format-bar" aria-label="Text formatting">
-          <Tooltip content="Link" shortcut={shortcutLabel('k', mac)}>
+        <Toolbar.Root
+          ref={bar}
+          className="editor-format-bar"
+          aria-label={t('common:format.formattingAria')}
+        >
+          <Tooltip content={t('common:format.link')} shortcut={shortcutLabel('k', mac)}>
             <Toolbar.Button
               className="editor-format-tool"
-              aria-label="Link"
+              aria-label={t('common:format.link')}
               aria-pressed={state.link}
               onMouseDown={(event) => event.preventDefault()}
               onClick={openLink}
@@ -326,16 +333,16 @@ export function FormattingMenu({
             <Toolbar.Button
               render={<Menu.Trigger />}
               className="editor-style-trigger"
-              aria-label="Text style"
+              aria-label={t('common:format.textStyle')}
               onMouseDown={(event) => event.preventDefault()}
             >
-              {styles.find(([value]) => value === state.block)?.[1] ?? 'Text'}
+              {t(styles.find(([value]) => value === state.block)?.[1] ?? 'common:format.paragraph')}
               <CaretDownIcon size="sm" />
             </Toolbar.Button>
             <Menu.Portal container={toolbar}>
               <Menu.Positioner anchor={bar} side="top" align="end" sideOffset={6}>
                 <Menu.Popup
-                  aria-label="Text style"
+                  aria-label={t('common:format.textStyle')}
                   className="editor-style-menu"
                   data-keyboard-focus={keyboardFocus}
                   finalFocus={false}
@@ -353,7 +360,7 @@ export function FormattingMenu({
                         <span className="editor-style-icon">
                           {typeof Icon === 'string' ? Icon : <Icon />}
                         </span>
-                        <span>{label}</span>
+                        <span>{t(label)}</span>
                         {state.block === value && <CheckIcon size="sm" />}
                       </Menu.RadioItem>
                     ))}

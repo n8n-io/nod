@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next';
+
 export const senderApps: Record<
   string,
   { name: string; domains?: string[]; senders?: string[]; locals?: string[] }
@@ -36,23 +38,26 @@ export const senderApps: Record<
   googledocs: { name: 'Google Docs', senders: ['comments-noreply@docs.google.com'] },
 };
 
-export const moreIdeasLead = 'If you want more ideas, just ask me.';
+export type SenderAppText = TFunction<'common'>;
 
-export function senderOfferClose(count: number) {
-  return `Connect ${count === 1 ? 'it' : 'them'} and I can help with what happens there too.`;
+export function senderOfferClose(count: number, t: SenderAppText) {
+  return t('senderApps.offerClose', { count });
 }
 
-export function senderLine(slugs: string[]) {
+export function senderLine(slugs: string[], t: SenderAppText) {
   const apps = slugs
     .filter((slug) => Object.hasOwn(senderApps, slug))
     .slice(0, 3)
     .map((slug) => senderApps[slug].name);
   if (!apps.length) return '';
+  const join = (kind: 'and' | 'comma') => t(`senderApps.join${kind === 'and' ? 'And' : 'Comma'}`);
   const names =
-    apps.length === 1 ? apps[0] : `${apps.slice(0, -1).join(', ')} and ${apps[apps.length - 1]}`;
-  return `You also get email from ${names}. ${senderOfferClose(apps.length)}`;
+    apps.length === 1
+      ? apps[0]
+      : `${apps.slice(0, -1).join(join('comma'))}${join('and')}${apps[apps.length - 1]}`;
+  return `${t('senderApps.emailFromLead')} ${names}. ${senderOfferClose(apps.length, t)}`;
 }
 
-export function moreIdeasLine(slugs: string[]) {
-  return [moreIdeasLead, senderLine(slugs)].filter(Boolean).join(' ');
+export function moreIdeasLine(slugs: string[], t: SenderAppText) {
+  return [t('senderApps.moreIdeas'), senderLine(slugs, t)].filter(Boolean).join(' ');
 }

@@ -1,7 +1,7 @@
 import type { DecisionModel, DecisionQuestion } from '../ports/decisions.ts';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
 import type { Mail, MailCheck } from './integration-result.ts';
-import { spendingLimitReached } from './ledger.ts';
+import { isSpendingLimitError, limitReachedText } from './ledger.ts';
 import { logFailure } from './failure-log.ts';
 import { secretTextSpans } from './redaction.ts';
 
@@ -212,8 +212,7 @@ export function createMailCheck({
             return 'the check model did not answer within 15 seconds';
           }
           if (read.signal.aborted) return stopped;
-          if (error instanceof Error && error.message === spendingLimitReached)
-            return spendingLimitReached;
+          if (isSpendingLimitError(error)) return limitReachedText();
           const status =
             (error as { status?: unknown })?.status ??
             (error as { providerStatus?: unknown })?.providerStatus;

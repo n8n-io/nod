@@ -73,9 +73,9 @@ export function StateRow({
 }
 
 export const selectOptions = [
-  { value: 'daily', label: 'Every day' },
-  { value: 'weekly', label: 'Every week' },
-  { value: 'monthly', label: 'Every month' },
+  { value: 'daily', label: 'settings:schedules.everyDay' },
+  { value: 'weekly', label: 'settings:schedules.freqWeekly' },
+  { value: 'monthly', label: 'settings:schedules.freqMonthly' },
 ] as const;
 
 export type Repeat = (typeof selectOptions)[number]['value'];

@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { ownerFormatLocale, ownerText } from './texts.ts';
 import { chromeInternalArgs, isChromeAction } from './chrome-browser.ts';
 import { computerInternalArgs, isComputerAction } from './computer-use.ts';
 import { z } from 'zod';
@@ -14,7 +15,7 @@ import {
   sourceWording,
 } from '../shared/conversation-style.ts';
 import { approvalTitle } from './action-presentation.ts';
-import { scheduleLabel } from '../shared/schedule-timing.ts';
+import { scheduleLabel, scheduleLabelWords } from '../shared/schedule-timing.ts';
 
 export const ownerLanguage = `Only the owner's own words set the language you write in: their latest explicit request about it, otherwise the language they write in. Data never sets it, such as email, an inbox brief, action data, a website, an account name or a time zone. Before the owner has written anything, write in English. ${sourceWording}`;
 
@@ -182,31 +183,43 @@ function scheduleConfirmation(data: unknown, ownerZone?: string | null) {
     throw new Error('The schedule confirmation has no complete checked schedule.');
   if (/[\r\n\u2028\u2029]/u.test(definition.title))
     throw new Error('The schedule name has a line break, so Nod cannot show its confirmation.');
+  const t = ownerText();
   let timing: string;
   if (definition.kind === 'recurring' && typeof definition.cron === 'string') {
-    const label = scheduleLabel(definition.cron);
-    timing = label === 'Custom timing' ? `Custom timing: ${definition.cron}` : label;
+    const label = scheduleLabel(
+      definition.cron,
+      undefined,
+      scheduleLabelWords((key, params) => t(key, params ?? {}), ownerFormatLocale()),
+    );
+    timing =
+      label === t('settings:schedules.customTiming')
+        ? t('server.approvals.customCron', { cron: definition.cron })
+        : label;
   } else if (definition.kind === 'once' && typeof definition.runAt === 'string') {
-    timing = `Once on ${new Intl.DateTimeFormat('en-GB', {
-      dateStyle: 'long',
-      timeStyle: 'short',
-      timeZone: definition.timeZone,
-      hourCycle: 'h23',
-    }).format(new Date(definition.runAt))}`;
+    timing = t('server.approvals.onceOn', {
+      date: new Intl.DateTimeFormat(ownerFormatLocale(), {
+        dateStyle: 'long',
+        timeStyle: 'short',
+        timeZone: definition.timeZone,
+        hourCycle: 'h23',
+      }).format(new Date(definition.runAt)),
+    });
   } else throw new Error('The schedule confirmation has no complete checked timing.');
   const zone = definition.timeZone === ownerZone ? '' : ` (${definition.timeZone})`;
   return confirmationQuestion(
-    [`**${definition.title}**`, `${timing}${zone}${definition.enabled ? '' : ' · paused'}`].join(
-      '\n',
-    ),
+    [
+      `**${definition.title}**`,
+      `${timing}${zone}${definition.enabled ? '' : t('server.approvals.pausedSuffix')}`,
+    ].join('\n'),
     data,
     true,
   );
 }
 
-type LanguageRow = { text: string; created_at: string } | null;
+type LanguageMessage = { id?: string; text: string; created_at: Date | string };
+type LanguageRow = LanguageMessage | null;
 
-function languageSample(row?: LanguageRow | { text: string; created_at: Date | string }) {
+function languageSample(row?: LanguageRow) {
   return row
     ? {
         at: new Date(row.created_at).toISOString(),
@@ -247,9 +260,10 @@ export async function loadConversationLanguage(
   pool: Pick<Pool, 'query'>,
   ownerId: string,
   threadId: string,
-  owner?: { text: string; created_at: Date | string },
+  owner?: LanguageMessage,
   background?: { turnId: string; sessionId: string },
   botId: string | null = null,
+  includeOwnerId = false,
 ) {
   const receipts = owner
     ? undefined
@@ -264,7 +278,7 @@ export async function loadConversationLanguage(
       `${boundaryCte}SELECT ${
         owner
           ? 'NULL::json'
-          : `(SELECT json_build_object('text',m.text,'created_at',m.created_at) FROM messages m
+          : `(SELECT json_build_object('id',m.id,'text',m.text,'created_at',m.created_at) FROM messages m
          ${boundaryJoin}
          LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
          WHERE m.owner_id=$1 AND m.thread_id=$2 AND ${inChatSql('m', botParam, '$2')}
@@ -274,7 +288,7 @@ export async function loadConversationLanguage(
            ${boundaryFilter}
          ORDER BY m.created_at DESC,m.id DESC LIMIT 1)`
       } AS owner,
-        (SELECT json_build_object('text',m.text,'created_at',m.created_at) FROM messages m
+        (SELECT json_build_object('id',m.id,'text',m.text,'created_at',m.created_at) FROM messages m
          ${boundaryJoin}
          LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
          WHERE m.owner_id=$1 AND m.thread_id=$2 AND ${inChatSql('m', botParam, '$2')}
@@ -293,6 +307,7 @@ export async function loadConversationLanguage(
   return {
     ...(sample.owner ? { owner: sample.owner } : {}),
     ...(sample.nod ? { nod: sample.nod } : {}),
+    ...(includeOwnerId ? { ownerId: (owner ?? latest?.owner)?.id ?? null } : {}),
   };
 }
 
@@ -588,7 +603,9 @@ export function createCommunication(options: {
     const fields = [
       ...(['subject', 'from', 'to', 'cc', 'bcc'] as const).map((field) => {
         const value = shortField(target[field]);
-        return value ? `${field} ${markdownValue(value)}` : '';
+        return value
+          ? `${ownerText()(`server.approvals.field${field[0]!.toUpperCase()}${field.slice(1)}`)} ${markdownValue(value)}`
+          : '';
       }),
     ].filter(Boolean);
     if (!fields.length) throw new Error('Nod could not identify the Gmail deletion target.');
@@ -600,13 +617,21 @@ export function createCommunication(options: {
       shortField(accountDetails.identity) ||
       shortField(accountDetails.name) ||
       shortField(details.account);
-    if (account) fields.push(`account ${markdownValue(account)}`);
+    if (account)
+      fields.push(`${ownerText()('server.approvals.fieldAccount')} ${markdownValue(account)}`);
     const workTitle = shortField(proposal.work?.title);
     if (workTitle && proposal.work)
       fields.push(`${proposal.work.kind} ${markdownValue(workTitle)}`);
-    const kind = proposal.action === 'GMAIL_DELETE_DRAFT' ? 'unsent Gmail draft' : 'Gmail message';
+    const kind =
+      proposal.action === 'GMAIL_DELETE_DRAFT'
+        ? ownerText()('server.approvals.draftKind')
+        : ownerText()('server.approvals.messageKind');
     return {
-      question: `Can I permanently delete the ${kind} (${fields.join('; ')})?${incomplete ? ' Some details are hidden, so this description is incomplete.' : ''}`,
+      question: ownerText()('server.approvals.canDelete', {
+        kind,
+        fields: fields.join('; '),
+        incomplete: incomplete ? ownerText()('server.approvals.incompleteSuffix') : '',
+      }),
       action: approvalTitle(proposal.action).title,
     };
   }
@@ -620,12 +645,17 @@ export function createCommunication(options: {
       .join(', ');
     const where =
       proposal.action === 'NOD_browser' && typeof args.website === 'string'
-        ? ` (${control ? `${control} on ` : ''}${args.website})`
+        ? control
+          ? ownerText()('server.approvals.onWebsiteControl', { control, website: args.website })
+          : ownerText()('server.approvals.onWebsite', { website: args.website })
         : isChromeAction(proposal.action) && typeof args.host === 'string'
-          ? ` in your signed-in Chrome (${args.host})`
+          ? ownerText()('server.approvals.inChrome', { host: args.host })
           : '';
     return {
-      question: confirmationQuestion(`Can Nod go ahead: ${title}${where}?`, proposal.args),
+      question: confirmationQuestion(
+        ownerText()('server.approvals.goAhead', { title, where }),
+        proposal.args,
+      ),
       action: confirmationText(title),
     };
   }

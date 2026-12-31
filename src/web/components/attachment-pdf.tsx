@@ -7,6 +7,8 @@ import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { PreviewLoading } from './attachment-status';
 import './artifact-drawer.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 export type PreviewPdfDocument = Pick<PDFDocumentProxy, 'numPages' | 'getPage'>;
 export type PreviewPdfLoading = {
@@ -16,8 +18,10 @@ export type PreviewPdfLoading = {
 type LoadPdf = (url: string, signal: AbortSignal) => Promise<PreviewPdfLoading>;
 
 export const loadPreviewPdf: LoadPdf = async (url, signal) => {
-  if (!ownedArtifactUrl(url) && !localPreviewUrl(url)) throw new Error('Invalid PDF source.');
-  if (typeof Worker === 'undefined') throw new Error('PDF worker unavailable.');
+  if (!ownedArtifactUrl(url) && !localPreviewUrl(url))
+    throw new Error(i18n.t('common:attachmentPdf.invalidSource'));
+  if (typeof Worker === 'undefined')
+    throw new Error(i18n.t('common:attachmentPdf.workerUnavailable'));
   const [pdf, worker] = await Promise.all([
     import('pdfjs-dist/legacy/build/pdf.mjs'),
     import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
@@ -54,6 +58,8 @@ export function PdfPage({
   onError(): void;
   onRendered?(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const element = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [page, setPage] = useState<{
@@ -77,7 +83,7 @@ export function PdfPage({
           !Number.isFinite(viewport.height) ||
           !(viewport.width > 0 && viewport.height > 0)
         )
-          throw new Error('Invalid PDF page.');
+          throw new Error(i18n.t('common:attachmentPdf.invalidPage'));
         setPage({ source, width: viewport.width, height: viewport.height });
       })
       .catch(() => {
@@ -123,7 +129,7 @@ export function PdfPage({
           8192 / Math.max(viewport.width, viewport.height),
         );
         const context = target.getContext('2d');
-        if (!context) throw new Error('PDF canvas unavailable.');
+        if (!context) throw new Error(i18n.t('common:attachmentPdf.canvasUnavailable'));
         target.width = Math.max(1, Math.floor(viewport.width * density));
         target.height = Math.max(1, Math.floor(viewport.height * density));
         rendering = page.source.render({
@@ -157,7 +163,7 @@ export function PdfPage({
     >
       {loading && visible && (
         <span className="attachment-pdf-loading" role="status">
-          Loading page…
+          {t('common:attachmentPdf.loadingPage')}
         </span>
       )}
       <canvas
@@ -166,7 +172,7 @@ export function PdfPage({
         width={0}
         height={0}
         role="img"
-        aria-label={`PDF page ${number}`}
+        aria-label={t('common:attachmentPdf.pageAria', { number })}
         hidden={!visible || loading}
         style={{ width: displayWidth, height: displayHeight }}
       />
@@ -181,6 +187,8 @@ export default function PdfPreview({
   url: string;
   loadDocument?: LoadPdf;
 }) {
+  const { t } = useTranslation('common');
+
   const scroll = useRef<HTMLDivElement>(null);
   const [document, setDocument] = useState<PreviewPdfDocument | null>(null);
   const [size, setSize] = useState({ width: 720, height: 600 });
@@ -249,15 +257,15 @@ export default function PdfPreview({
     setFit(value);
     setZoom(1);
   }
-  if (!safe) return <div role="status">Preview unavailable</div>;
+  if (!safe) return <div role="status">{t('common:attachment.previewUnavailable')}</div>;
   return (
     <div className="attachment-pdf-preview">
       {failed ? (
         <div className="artifact-empty" role="status">
           <FileTextIcon size="xl" aria-hidden="true" />
-          <span>PDF preview unavailable</span>
+          <span>{t('common:attachmentPdf.unavailable')}</span>
           <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
-            Try again
+            {t('common:tryAgain')}
           </Button>
         </div>
       ) : document ? (
@@ -267,7 +275,7 @@ export default function PdfPreview({
             ref={scroll}
             tabIndex={0}
             role="region"
-            aria-label="PDF document"
+            aria-label={t('common:attachmentPdf.documentAria')}
             data-artifact-scroll=""
           >
             <div className="attachment-pdf-pages">
@@ -285,25 +293,29 @@ export default function PdfPreview({
               ))}
             </div>
           </div>
-          <div className="artifact-zoom" role="group" aria-label="PDF view">
+          <div
+            className="artifact-zoom"
+            role="group"
+            aria-label={t('common:attachmentPdf.viewAria')}
+          >
             <ToggleGroup
               className="artifact-zoom-fit"
-              aria-label="Fit"
+              aria-label={t('common:attachmentPdf.fitAria')}
               value={zoom === 1 ? [fit] : []}
               onValueChange={([value]) => fitTo(value ?? fit)}
             >
               <Toggle value="page" render={<Button variant="ghost" />}>
-                Fit page
+                {t('common:attachmentPdf.fitPage')}
               </Toggle>
               <Toggle value="width" render={<Button variant="ghost" />}>
-                Fit width
+                {t('common:attachmentPdf.fitWidth')}
               </Toggle>
             </ToggleGroup>
             <span className="artifact-zoom-divider" aria-hidden="true" />
             <Button
               variant="ghost"
               square
-              aria-label="Zoom out"
+              aria-label={t('common:attachmentPdf.zoomOut')}
               disabled={zoom <= 0.25}
               onClick={() => setZoom((value) => Math.max(0.25, value - 0.25))}
             >
@@ -313,7 +325,7 @@ export default function PdfPreview({
             <Button
               variant="ghost"
               square
-              aria-label="Zoom in"
+              aria-label={t('common:attachmentPdf.zoomIn')}
               disabled={zoom >= 4}
               onClick={() => setZoom((value) => Math.min(4, value + 0.25))}
             >

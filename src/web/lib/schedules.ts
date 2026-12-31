@@ -1,17 +1,16 @@
 import { formatClockTime, formatDateTime, type DateFormat } from './date-format';
 import {
   scheduleLabel as sharedScheduleLabel,
+  scheduleLabelWords,
   type ScheduleFrequency,
 } from '../../shared/schedule-timing';
+import i18n from './i18n';
 
 export {
   readSchedule,
   scheduleWeekDays,
   type ScheduleFrequency,
 } from '../../shared/schedule-timing';
-
-export const newPlanPrompt =
-  'Help me create a schedule. Ask me one question at a time to work out what to do and when.';
 
 export function scheduleExpression(
   frequency: ScheduleFrequency,
@@ -21,14 +20,15 @@ export function scheduleExpression(
 ) {
   if (frequency === 'custom') {
     if (original) return original;
-    throw new Error('Choose how often this schedule repeats.');
+    throw new Error(i18n.t('settings:schedules.chooseFrequency'));
   }
   const match = /^(\d{2}):(\d{2})$/.exec(time);
   if (!match || Number(match[1]) > 23 || Number(match[2]) > 59)
-    throw new Error('Choose a valid time.');
-  if (frequency === 'weekly' && !/^[0-6]$/.test(day)) throw new Error('Choose a day of the week.');
+    throw new Error(i18n.t('settings:schedules.chooseValidTime'));
+  if (frequency === 'weekly' && !/^[0-6]$/.test(day))
+    throw new Error(i18n.t('settings:schedules.chooseWeekday'));
   if (frequency === 'monthly' && !/^([1-9]|[12]\d|3[01])$/.test(day))
-    throw new Error('Choose a day of the month.');
+    throw new Error(i18n.t('settings:schedules.chooseMonthDay'));
   const weekday =
     frequency === 'weekly'
       ? day
@@ -41,7 +41,11 @@ export function scheduleExpression(
 }
 
 export function scheduleLabel(cron: string, format?: DateFormat) {
-  return sharedScheduleLabel(cron, (time) => formatClockTime(time, format));
+  return sharedScheduleLabel(
+    cron,
+    (time) => formatClockTime(time, format),
+    scheduleLabelWords((key, params) => i18n.t(key, params ?? {}), i18n.language),
+  );
 }
 
 export function scheduleLocalTime(value: string, timeZone: string) {
@@ -64,11 +68,11 @@ export function scheduleLocalTime(value: string, timeZone: string) {
 
 export function scheduleRunAt(date: string, time: string, timeZone: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time))
-    throw new Error('Choose a date and time.');
+    throw new Error(i18n.t('settings:schedules.chooseDateTime'));
   const wallTime = `${date}T${time}:00.000Z`;
   const reference = Date.parse(wallTime);
   if (!Number.isFinite(reference) || new Date(reference).toISOString() !== wallTime)
-    throw new Error('Choose a valid date and time.');
+    throw new Error(i18n.t('settings:schedules.chooseValidDateTime'));
   const offsets = new Set<number>();
   for (const hours of [-36, 0, 36]) {
     const instant = reference + hours * 3_600_000;
@@ -84,8 +88,8 @@ export function scheduleRunAt(date: string, time: string, timeZone: string) {
   if (matches.length !== 1)
     throw new Error(
       matches.length
-        ? 'This time occurs twice because the clocks change. Choose another time.'
-        : 'This time does not exist because the clocks change. Choose another time.',
+        ? i18n.t('settings:schedules.clocksRepeatTime')
+        : i18n.t('settings:schedules.clocksMissingTime'),
     );
   return matches[0];
 }
@@ -95,6 +99,6 @@ export function scheduleDate(value: string, timeZone: string, format?: DateForma
     if (!Number.isFinite(Date.parse(value))) throw new Error();
     return formatDateTime(value, format, { timeZone });
   } catch {
-    return 'Time unavailable';
+    return i18n.t('settings:schedules.timeUnavailable');
   }
 }

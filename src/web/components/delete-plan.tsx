@@ -18,8 +18,12 @@ import {
   schedulesPath,
   uncertainScheduleMutation,
 } from '../lib/schedule-reconciliation';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 export function DeletePlan({ id, title }: { id: string; title: string }) {
+  const { t } = useTranslation('common');
+
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -59,8 +63,8 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
     setRetryable(canRetry);
     setError(
       canRetry
-        ? 'The deletion may still finish. The schedule is still present. Check again or try deleting it again.'
-        : 'The deletion may still finish. Check schedule status before trying again.',
+        ? i18n.t('settings:schedules.deleteRetry')
+        : i18n.t('settings:schedules.deleteUnknown'),
     );
   }
   async function remove(retrying = false) {
@@ -124,8 +128,8 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
           <Button
             variant="ghost"
             square
-            aria-label={`Delete schedule ${title}`}
-            title="Delete"
+            aria-label={t('settings:schedules.deleteAria', { title })}
+            title={t('settings:schedules.delete')}
             onClick={() => !uncertain && setError('')}
           />
         }
@@ -135,30 +139,30 @@ export function DeletePlan({ id, title }: { id: string; title: string }) {
       <DialogContent
         initialFocus={() => document.querySelector<HTMLButtonElement>('[data-keep-plan]')}
       >
-        <DialogTitle>Delete schedule?</DialogTitle>
+        <DialogTitle>{t('settings:schedules.deleteTitle')}</DialogTitle>
         <DialogDescription>
           {title}
-          <span>Future runs will stop. Past activity stays in Usage.</span>
+          <span>{t('settings:schedules.deleteBody')}</span>
         </DialogDescription>
         {error && <Notice kind={uncertain ? 'info' : 'error'}>{error}</Notice>}
         <DialogActions>
           <Button variant="ghost" data-keep-plan disabled={busy} onClick={close}>
-            {uncertain ? 'Close' : 'Keep schedule'}
+            {uncertain ? 'Close' : t('settings:schedules.keepSchedule')}
           </Button>
           {uncertain && (
             <>
               <Button variant="secondary" disabled={busy} onClick={() => void check()}>
-                Check status
+                {t('settings:schedules.checkStatus')}
               </Button>
               {retryable && (
                 <Button variant="destructive" disabled={busy} onClick={() => void remove(true)}>
-                  Try deleting again
+                  {t('settings:schedules.tryDeletingAgain')}
                 </Button>
               )}
             </>
           )}
           <Button variant="destructive" disabled={busy || uncertain} onClick={() => void remove()}>
-            {busy ? 'Deleting…' : 'Delete schedule'}
+            {busy ? 'Deleting…' : t('settings:schedules.deleteSchedule')}
           </Button>
         </DialogActions>
       </DialogContent>

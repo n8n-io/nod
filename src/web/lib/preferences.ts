@@ -1,8 +1,10 @@
 import type { AccountPreferences } from '../../shared/account';
+import { webText } from './web-text';
 import { api } from './api';
-import { setDateFormat } from './date-format';
+import { syncDateFormat } from './date-format';
 import { pageDataCache } from './page-data-cache';
 import { sessionStore } from './session';
+import i18n from './i18n';
 
 let writes: Promise<unknown> = Promise.resolve();
 let writesEpoch = -1;
@@ -25,7 +27,10 @@ export function savePreferences(
   function checkAccount() {
     signal?.throwIfAborted();
     if (epoch !== sessionStore.getSnapshot().epoch)
-      throw new DOMException('The account changed.', 'AbortError');
+      throw new DOMException(
+        webText('session.accountChanged', i18n.t('common:session.accountChanged')),
+        'AbortError',
+      );
   }
   const write = writes
     .catch(() => {})
@@ -38,7 +43,7 @@ export function savePreferences(
         body: JSON.stringify(change),
       });
       checkAccount();
-      setDateFormat(saved);
+      void syncDateFormat(saved);
       pageDataCache.update<AccountPreferences>('/api/preferences', () => saved);
       return saved;
     });

@@ -11,6 +11,7 @@ import { suggestLoginName } from '../lib/vault-name';
 import { VaultTitle } from './vault-surface';
 import { useSettingsDraft } from './settings-drafts';
 import './vault-details.css';
+import { useTranslation } from 'react-i18next';
 
 function filled(form: HTMLFormElement | null) {
   return Boolean(form && [...new FormData(form).values()].some((value) => String(value).trim()));
@@ -52,12 +53,14 @@ function VaultSecretField({
   saved?: boolean;
   disabled: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   return (
-    <Field label={name === 'password' ? `${label} (optional)` : label}>
+    <Field label={name === 'password' ? t('vault:passwordOptional') : label}>
       <Input
         name={name}
         type="password"
-        placeholder={editing ? (saved ? 'Leave blank to keep current' : 'Not saved') : undefined}
+        placeholder={editing ? (saved ? t('vault:leaveBlank') : t('vault:notSaved')) : undefined}
         inputMode={name === 'password' ? undefined : 'numeric'}
         autoComplete={name === 'cardNumber' ? 'cc-number' : 'new-password'}
         maxLength={name === 'cardNumber' ? 32 : 8192}
@@ -69,19 +72,21 @@ function VaultSecretField({
 }
 
 function AuthenticatorKeyField({ saved, disabled }: { saved: boolean; disabled: boolean }) {
+  const { t } = useTranslation('common');
+
   const [removing, setRemoving] = useState(false);
   return (
     <>
-      <Field label="Authenticator key (optional)">
+      <Field label={t('vault:authenticatorKeyOptional')}>
         <Input
           name="authenticatorKey"
           type="password"
           placeholder={
             removing
-              ? 'Will be removed'
+              ? t('vault:willBeRemoved')
               : saved
-                ? 'Leave blank to keep current'
-                : 'Setup key or otpauth:// link'
+                ? t('vault:leaveBlank')
+                : t('vault:setupKeyPlaceholder')
           }
           autoComplete="off"
           autoCapitalize="none"
@@ -98,7 +103,7 @@ function AuthenticatorKeyField({ saved, disabled }: { saved: boolean; disabled: 
             disabled={disabled}
             onCheckedChange={setRemoving}
           />
-          <span>Remove saved key</span>
+          <span>{t('vault:removeSavedKey')}</span>
         </label>
       )}
     </>
@@ -114,26 +119,28 @@ export function VaultFields({
   details?: VaultEntryDetails;
   disabled: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   const identityLabel =
     details?.kind === 'login'
-      ? (details.identifierLabel ?? 'Username or email')
+      ? (details.identifierLabel ?? t('vault:usernameOrEmail'))
       : kind === 'card'
-        ? 'Cardholder name'
-        : 'Username or email';
+        ? t('vault:cardholder')
+        : t('vault:usernameOrEmail');
   return (
     <>
-      <Field label="Name">
+      <Field label={t('vault:nameField')}>
         <Input
           name="label"
           defaultValue={details?.label}
-          placeholder={kind === 'card' ? 'For example, everyday card' : 'For example, work account'}
+          placeholder={kind === 'card' ? t('vault:forExampleCard') : t('vault:forExampleLogin')}
           required={kind === 'card'}
           maxLength={100}
           disabled={disabled}
         />
       </Field>
       {kind === 'login' && (
-        <Field label="Website domain">
+        <Field label={t('vault:websiteDomain')}>
           <Input
             name="origin"
             defaultValue={details?.kind === 'login' ? details.origin : undefined}
@@ -161,7 +168,7 @@ export function VaultFields({
       </Field>
       <VaultSecretField
         name={kind === 'card' ? 'cardNumber' : 'password'}
-        label={kind === 'card' ? 'Card number' : 'Password'}
+        label={kind === 'card' ? t('vault:cardNumber') : t('vault:password')}
         editing={Boolean(details)}
         saved={details?.kind !== 'login' || details.hasPassword !== false}
         disabled={disabled}
@@ -173,7 +180,7 @@ export function VaultFields({
         />
       )}
       {kind === 'card' && (
-        <Field label="Expiry date">
+        <Field label={t('vault:expiryDate')}>
           <Input
             name="expiry"
             defaultValue={
@@ -205,6 +212,8 @@ export function VaultItemForm({
   onCancel(): void;
   onSavingChange?(saving: boolean): void;
 }) {
+  const { t } = useTranslation('common');
+
   const formId = useId();
   const [saving, setSaving] = useState(false);
   useEffect(() => onSavingChange?.(saving), [saving, onSavingChange]);
@@ -215,7 +224,13 @@ export function VaultItemForm({
   const request = useRef<AbortController | null>(null);
   useSettingsDraft(`vault-new-${kind}`, {
     changes: dirty
-      ? [{ label: 'Vault', before: '', after: kind === 'card' ? 'New card' : 'New login' }]
+      ? [
+          {
+            label: t('vault:vault'),
+            before: '',
+            after: kind === 'card' ? t('vault:newCard') : t('vault:newLogin'),
+          },
+        ]
       : [],
     busy: saving,
     inline: true,
@@ -255,7 +270,7 @@ export function VaultItemForm({
     const values = new FormData(form.current);
     const expiry = kind === 'card' ? parseCardExpiry(values.get('expiry')) : null;
     if (kind === 'card' && !expiry) {
-      setError('Enter an expiry date as MM / YYYY.');
+      setError(t('vault:expiryHint'));
       form.current?.querySelector<HTMLInputElement>('input[name="expiry"]')?.focus();
       return false;
     }
@@ -267,7 +282,7 @@ export function VaultItemForm({
         : '');
     const username = String(values.get('username') ?? '').trim();
     if (kind === 'login' && !username && !values.get('password')) {
-      setError('Add a username, email or password for this login.');
+      setError(t('vault:saveLoginNeedCredentials'));
       form.current?.querySelector<HTMLInputElement>('input[name="username"]')?.focus();
       return false;
     }
@@ -310,7 +325,7 @@ export function VaultItemForm({
       body = '';
       const entry = await pending;
       if (!current()) return false;
-      if (entry.kind !== kind) throw new Error('Unexpected item');
+      if (entry.kind !== kind) throw new Error(t('common:vaultEntry.unexpected'));
       form.current?.reset();
       setDirty(false);
       onSaved(entry.kind === 'login' ? { ...entry, username } : entry);
@@ -321,8 +336,8 @@ export function VaultItemForm({
           error instanceof ApiError
             ? error.message
             : kind === 'card'
-              ? 'This card could not be saved. Try again.'
-              : 'This login could not be saved. Try again.',
+              ? t('vault:saveErrorCard')
+              : t('vault:saveErrorLogin'),
         );
       return false;
     } finally {
@@ -340,7 +355,7 @@ export function VaultItemForm({
         <span className="vault-hero-icon" aria-hidden="true">
           {kind === 'card' ? <CreditCardIcon size="xl" /> : <GlobeIcon size="xl" />}
         </span>
-        <VaultTitle>{kind === 'card' ? 'New payment card' : 'New login'}</VaultTitle>
+        <VaultTitle>{kind === 'card' ? t('vault:newCard') : t('vault:newLogin')}</VaultTitle>
       </div>
       <form
         id={formId}
@@ -353,10 +368,10 @@ export function VaultItemForm({
         <VaultFields kind={kind} disabled={saving} />
         <div className="vault-form-actions">
           <Button type="button" variant="ghost" disabled={saving} onClick={onCancel}>
-            Cancel
+            {t('vault:cancel')}
           </Button>
           <Button type="submit" disabled={saving}>
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t('common:saving') : t('common:save')}
           </Button>
         </div>
       </form>

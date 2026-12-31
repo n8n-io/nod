@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import { Button } from '../ui/button';
 import { api, post } from '../lib/api';
 import type { ChromeBrowserStatus } from './chrome-browser-settings';
+import { useTranslation } from 'react-i18next';
 
 export function ChromeActivityBanner() {
+  const { t } = useTranslation('common');
+
   const [status, setStatus] = useState<ChromeBrowserStatus | null>(null);
   const [stopping, setStopping] = useState(false);
 
@@ -51,9 +54,13 @@ export function ChromeActivityBanner() {
   };
 
   return (
-    <aside className="desktop-update-toast" role="status" aria-label="Your Chrome activity">
+    <aside
+      className="desktop-update-toast"
+      role="status"
+      aria-label={t('settings:chromeBrowser.activityAria')}
+    >
       <div className="desktop-update-toast-content">
-        <strong>Using your Chrome</strong>
+        <strong>{t('settings:chromeBrowser.activityTitle')}</strong>
         <p>
           {status.activeTab.host || status.activeTab.url}
           {status.profileName ? ` · ${status.profileName}` : ''}

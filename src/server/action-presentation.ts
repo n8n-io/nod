@@ -2,6 +2,7 @@ import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { shorten } from '../shared/text.ts';
+import { ownerText } from './texts.ts';
 
 const apps: Record<string, string> = {
   GMAIL: 'Gmail',
@@ -12,53 +13,69 @@ const apps: Record<string, string> = {
   SLACK: 'Slack',
   NOTION: 'Notion',
   LINEAR: 'Linear',
-  COMPUTER: 'Computer use',
-  CHROME: 'Your Chrome',
+};
+
+const appName = (code: string) => {
+  if (code === 'COMPUTER') return ownerText()('common:server.approvals.appComputerUse');
+  if (code === 'CHROME') return ownerText()('common:server.approvals.appYourChrome');
+  return apps[code] ?? `${code[0]}${code.slice(1).toLowerCase()}`;
 };
 
 export function actionTitle(action: string) {
-  if (action === 'NOD_read_source') return { app: '', label: 'Read source observations' };
-  if (action === 'CONNECTED_HTTP') return { app: '', label: 'Call a connected API' };
-  if (action === 'CONNECTED_MCP_CALL') return { app: '', label: 'Run a tool on a connected app' };
-  if (action === 'CONNECTED_CLI') return { app: '', label: 'Run a connected command line tool' };
+  if (action === 'NOD_read_source')
+    return { app: '', label: ownerText()('common:server.approvals.labelReadSource') };
+  if (action === 'CONNECTED_HTTP')
+    return { app: '', label: ownerText()('common:server.approvals.labelHttp') };
+  if (action === 'CONNECTED_MCP_CALL')
+    return { app: '', label: ownerText()('common:server.approvals.labelMcpTool') };
+  if (action === 'CONNECTED_CLI')
+    return { app: '', label: ownerText()('common:server.approvals.labelCli') };
   if (action.startsWith('LOCAL_FILES_'))
     return {
-      app: 'Local files',
+      app: ownerText()('common:server.approvals.appLocalFiles'),
       label: action.slice('LOCAL_FILES_'.length).replaceAll('_', ' ').toLowerCase(),
     };
   const [app, ...words] = action.split('_');
   return {
-    app: apps[app!] ?? `${app![0]}${app!.slice(1).toLowerCase()}`,
+    app: appName(app!),
     label: words.join(' ').toLowerCase(),
   };
 }
 
 const nodActions: Array<[string, string]> = [
-  ['NOD_browser', 'Continue in Nod’s browser'],
-  ['NOD_vault_allow', 'Use a saved sign-in'],
-  ['NOD_limits_update', 'Change spending limits'],
-  ['NOD_skill_add', 'Add a skill'],
-  ['NOD_bug_report_send', 'Send a bug report to the Nod team'],
-  ['NOD_model_select', 'Change the model'],
-  ['NOD_bot_create', 'Create a bot'],
-  ['NOD_bot_update', 'Change a bot'],
-  ['NOD_bot_delete', 'Delete a bot'],
-  ['NOD_notification_preferences_update', 'Change Nod settings'],
-  ['NOD_schedule_pause', 'Pause a schedule'],
-  ['NOD_schedule_cancel', 'Pause a schedule'],
-  ['NOD_schedule_create', 'Create a schedule'],
-  ['NOD_schedule_', 'Change a schedule'],
-  ['NOD_memory_', 'Change memory'],
-  ['NOD_', 'Change a Nod setting'],
+  ['NOD_browser', 'common:server.approvals.browser'],
+  ['NOD_vault_allow', 'common:server.approvals.vaultSignIn'],
+  ['NOD_limits_update', 'common:server.approvals.limits'],
+  ['NOD_skill_add', 'common:server.approvals.skill'],
+  ['NOD_bug_report_send', 'common:server.approvals.bugReport'],
+  ['NOD_model_select', 'common:server.approvals.model'],
+  ['NOD_bot_create', 'common:server.approvals.botCreate'],
+  ['NOD_bot_update', 'common:server.approvals.botChange'],
+  ['NOD_bot_delete', 'common:server.approvals.botDelete'],
+  ['NOD_notification_preferences_update', 'common:server.approvals.settings'],
+  ['NOD_schedule_pause', 'common:server.approvals.schedulePause'],
+  ['NOD_schedule_cancel', 'common:server.approvals.schedulePause'],
+  ['NOD_schedule_create', 'common:server.approvals.scheduleCreate'],
+  ['NOD_schedule_', 'common:server.approvals.scheduleChange'],
+  ['NOD_memory_', 'common:server.approvals.memory'],
+  ['NOD_', 'common:server.approvals.setting'],
 ];
 
 export function approvalTitle(action: string) {
   if (action === 'GMAIL_DELETE_MESSAGE')
-    return { title: 'Delete an email permanently', app: 'Gmail', slug: 'gmail' };
+    return {
+      title: ownerText()('common:server.approvals.deleteEmail'),
+      app: 'Gmail',
+      slug: 'gmail',
+    };
   if (action === 'GMAIL_DELETE_DRAFT')
-    return { title: 'Delete an unsent draft permanently', app: 'Gmail', slug: 'gmail' };
+    return {
+      title: ownerText()('common:server.approvals.deleteDraft'),
+      app: 'Gmail',
+      slug: 'gmail',
+    };
   const nod = nodActions.find(([prefix]) => action.startsWith(prefix));
-  if (nod) return { title: nod[1], app: '', slug: '' };
+  if (nod) return { title: ownerText()(nod[1]), app: '', slug: '' };
   const mcp = action.startsWith('mcp__');
   const { app, label } = mcp
     ? {
@@ -71,7 +88,9 @@ export function approvalTitle(action: string) {
           .trim(),
       }
     : actionTitle(action);
-  const title = label ? `${label[0]!.toUpperCase()}${label.slice(1)}` : 'Run an action';
+  const title = label
+    ? `${label[0]!.toUpperCase()}${label.slice(1)}`
+    : ownerText()('common:server.approvals.runAction');
   if (mcp || action.startsWith('CONNECTED_')) return { title, app: '', slug: '' };
   return { title, app, slug: action.split('_')[0]!.toLowerCase() };
 }
@@ -260,8 +279,10 @@ export function calendarEventTarget(result: unknown, expectedId: string) {
     eventId: expectedId,
     title:
       title.length > 300
-        ? `${title.slice(0, 288).replace(/[\uD800-\uDBFF]$/, '')} [truncated]`
-        : title || 'Untitled event',
+        ? ownerText()('common:server.approvals.truncatedTitle', {
+            title: title.slice(0, 288).replace(/[\uD800-\uDBFF]$/, ''),
+          })
+        : title || ownerText()('common:server.approvals.untitledEvent'),
     startsAt: startsAt.value,
     endsAt: endsAt.value,
     endExclusive: true,
@@ -286,12 +307,12 @@ export function calendarEventTarget(result: unknown, expectedId: string) {
   };
 }
 
-const fieldKeys: Array<[string, string[]]> = [
-  ['To', ['recipient_email', 'to', 'extra_recipients']],
-  ['Cc', ['cc']],
-  ['Bcc', ['bcc']],
-  ['Channel', ['channel']],
-  ['Subject', ['subject']],
+const fieldKeys: Array<[string, string[], string?]> = [
+  ['To', ['recipient_email', 'to', 'extra_recipients'], 'common:presentation.draftTo'],
+  ['Cc', ['cc'], 'common:presentation.draftCc'],
+  ['Bcc', ['bcc'], 'common:server.approvals.fieldBcc'],
+  ['Channel', ['channel'], 'common:server.approvals.fieldChannel'],
+  ['Subject', ['subject'], 'common:server.approvals.fieldSubject'],
 ];
 const bodyKeys = ['body', 'message_body', 'text', 'markdown_text'];
 
@@ -310,7 +331,7 @@ function listed(values: string[]) {
   }
   const rest = values.length - kept.length;
   const text = kept.join(', ');
-  return rest ? `${text} and ${rest} more` : text;
+  return rest ? ownerText()('common:server.approvals.listOverflow', { text, count: rest }) : text;
 }
 
 function plainText(html: string) {
@@ -374,9 +395,12 @@ export function approvalContent(
   )
     return {};
   const input = args as Record<string, unknown>;
-  const fields = fieldKeys.flatMap(([label, keys]) => {
+  const fields = fieldKeys.flatMap(([fallback, keys, translationKey]) => {
     const value = listed(keys.flatMap((key) => words(input[key])));
-    return value ? [{ label, value }] : [];
+    const label = translationKey ? ownerText()(translationKey) : fallback;
+    return value
+      ? [{ label: label ? `${label[0]!.toUpperCase()}${label.slice(1)}` : label, value }]
+      : [];
   });
   if (!fields.length) return {};
   const raw = bodyKeys
@@ -463,7 +487,10 @@ const chromeSteps: Record<string, string> = {
 export function toolTitle(summary: string) {
   if (tools[summary]) return tools[summary];
   const browser = /^browser ([a-z_]+)$/.exec(summary)?.[1];
-  if (browser) return `Nod’s browser: ${browser.replaceAll('_', ' ')}`;
+  if (browser)
+    return ownerText()('common:server.errors.browserNamed', {
+      browser: browser.replaceAll('_', ' '),
+    });
   const chrome = /^chrome ([a-z_]+)$/.exec(summary)?.[1];
   if (chrome) return chromeSteps[chrome] ?? 'Used your Chrome';
   const computer = /^computer ([a-z_]+)$/.exec(summary)?.[1];
@@ -479,17 +506,17 @@ const browserVerbs: Record<string, string> = {
 };
 
 const settingNames: Record<string, string> = {
-  notificationRule: 'notifications',
-  rules: 'your rules',
-  speechReply: 'voice replies',
-  speechVoice: 'voice',
-  timeZone: 'time zone',
-  locale: 'region',
-  hourCycle: 'clock',
-  quietHoursEnabled: 'quiet hours',
-  quietStart: 'quiet hours',
-  quietEnd: 'quiet hours',
-  proactivePaused: 'proactive work',
+  notificationRule: 'settings:sections.notifications',
+  rules: 'settings:tasks.rules',
+  speechReply: 'settings:voice.spokenReplies',
+  speechVoice: 'settings:voice.voice',
+  timeZone: 'settings:dateTime.timeZone',
+  locale: 'settings:dateTime.region',
+  hourCycle: 'settings:dateTime.clock',
+  quietHoursEnabled: 'settings:quietHours.label',
+  quietStart: 'settings:quietHours.label',
+  quietEnd: 'settings:quietHours.label',
+  proactivePaused: 'settings:preparation.label',
 };
 
 const host = (origin: unknown) => {
@@ -502,8 +529,8 @@ const host = (origin: unknown) => {
 
 const quoted = (text: string) => `“${shorten(text, 80)}”`;
 
-const dollarsOrNone = (value: unknown, label: string) =>
-  value === null ? `no ${label}` : `${label} $${String(value)}`;
+const dollarsOrNone = (value: unknown, label: string, noneKey?: string) =>
+  value === null ? (noneKey ? ownerText()(noneKey) : `no ${label}`) : `${label} $${String(value)}`;
 
 export function objectIds(value: unknown, key = 'id') {
   const ids = new Set<string>();
@@ -521,16 +548,21 @@ export function objectIds(value: unknown, key = 'id') {
 }
 
 export function recordedTitle(action: string) {
-  if (action === 'NOD_browser') return 'Nod’s browser';
-  if (action === 'NOD_workspace_command') return 'Run a workspace command';
-  if (action === 'NOD_notification_preferences_update') return 'Change settings';
+  if (action === 'NOD_browser') return ownerText()('common:server.errors.nodBrowser');
+  if (action === 'NOD_workspace_command')
+    return ownerText()('common:server.errors.runWorkspaceCommand');
+  if (action === 'NOD_notification_preferences_update')
+    return ownerText()('common:server.errors.changeSettings');
   if (action.startsWith('NOD_') && action !== 'NOD_read_source') return approvalTitle(action).title;
   const { app, label } = actionTitle(action);
   return app ? `${app}: ${label}` : label;
 }
 
 export function recordedAction(action: string, target?: string | null) {
-  if (action === 'NOD_browser' && target) return { label: `Nod’s browser: ${target}` };
+  if (action === 'NOD_browser' && target)
+    return {
+      label: ownerText()('common:server.errors.browserNamed', { browser: target }),
+    };
   return { label: recordedTitle(action), ...(target ? { target } : {}) };
 }
 
@@ -574,13 +606,26 @@ export function actionTarget(
     if (action.startsWith('NOD_bot_')) return words(args.name ?? details?.botName)[0];
     if (action === 'NOD_limits_update')
       return [
-        'monthlyUsd' in args && dollarsOrNone(args.monthlyUsd, 'monthly limit'),
+        'monthlyUsd' in args &&
+          dollarsOrNone(
+            args.monthlyUsd,
+            ownerText()('common:usage.monthlyLimitLabel').replace(/^./, (letter) =>
+              letter.toLowerCase(),
+            ),
+            'common:usage.noMonthlyLimit',
+          ),
         'taskUsd' in args && dollarsOrNone(args.taskUsd, 'task check-in'),
       ]
         .filter(Boolean)
         .join(', ');
     if (action === 'NOD_notification_preferences_update')
-      return [...new Set(Object.keys(args).map((key) => settingNames[key] ?? key))].join(', ');
+      return [
+        ...new Set(
+          Object.keys(args).map((key) =>
+            settingNames[key] ? ownerText()(settingNames[key]) : key,
+          ),
+        ),
+      ].join(', ');
     if (action.startsWith('CHROME_')) {
       const host = typeof args.host === 'string' ? args.host : undefined;
       const control = args.control as { role?: unknown; label?: unknown } | undefined;
@@ -592,7 +637,9 @@ export function actionTarget(
             : typeof control?.role === 'string'
               ? control.role
               : '';
-      return [what, host && `in your Chrome (${host})`].filter(Boolean).join(' ');
+      return [what, host && ownerText()('common:server.approvals.inChrome', { host }).trim()]
+        .filter(Boolean)
+        .join(' ');
     }
     if (action.startsWith('COMPUTER_')) {
       const app = (args.app as { name?: unknown } | undefined)?.name;

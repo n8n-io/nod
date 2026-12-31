@@ -17,6 +17,7 @@ import { CodeView } from './attachment-code';
 import { nodeFamilies, nodeIcons } from './n8n-node-icons';
 import { Button, ButtonLink } from '../ui/button';
 import './n8n-canvas.css';
+import { useTranslation } from 'react-i18next';
 
 type Category = 'trigger' | 'ai' | 'flow' | 'code' | 'http' | 'other';
 type WorkflowNode = {
@@ -297,6 +298,8 @@ function edgePath(connection: Connection, boxes: Map<string, Box>) {
 }
 
 function Canvas({ workflow }: { workflow: Workflow }) {
+  const { t } = useTranslation('common');
+
   const id = `n8n-${useId().replace(/[^\w-]/g, '')}`;
   const frame = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -676,8 +679,8 @@ function Canvas({ workflow }: { workflow: Workflow }) {
         <Button
           variant="secondary"
           square
-          aria-label="Fit to view"
-          title="Fit to view"
+          aria-label={t('common:canvas.fitView')}
+          title={t('common:canvas.fitView')}
           shortcut="0"
           onClick={() => fit(true)}
         >
@@ -691,7 +694,7 @@ function Canvas({ workflow }: { workflow: Workflow }) {
             rel="noopener noreferrer"
           >
             <ArrowSquareOutIcon aria-hidden="true" />
-            Open in n8n
+            {t('common:canvas.openIn')}
           </ButtonLink>
         )}
       </div>
@@ -708,8 +711,8 @@ function Canvas({ workflow }: { workflow: Workflow }) {
             <Button
               variant="ghost"
               square
-              aria-label="Close details"
-              title="Close"
+              aria-label={t('common:canvas.closeDetails')}
+              title={t('common:close')}
               shortcut="Esc"
               onClick={close}
             >

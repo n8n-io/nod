@@ -9,6 +9,7 @@ import { Notice } from '../ui/notice';
 import Select, { type SelectOption } from '../ui/select';
 import { api, errorMessage, post } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
+import { Trans, useTranslation } from 'react-i18next';
 
 export type ChromeBrowserStatus = {
   available: boolean;
@@ -27,11 +28,6 @@ export type ChromeBrowserStatus = {
 };
 
 const chromeBrowserPath = '/api/chrome-browser';
-
-const siteChoices: readonly SelectOption<'allowed' | 'all'>[] = [
-  { value: 'allowed', label: 'Only ones I allow' },
-  { value: 'all', label: 'All public websites' },
-];
 
 export function useChromeBrowser() {
   const {
@@ -76,6 +72,8 @@ export function ChromeBrowserSettings({
   chrome: ReturnType<typeof useChromeBrowser>;
   websitesPath: string;
 }) {
+  const { t } = useTranslation('common');
+
   const id = useId();
   const { data, loadError, refresh, busy, error, setError, save, change } = chrome;
   const [connecting, setConnecting] = useState<'' | 'waiting' | 'install'>('');
@@ -96,7 +94,7 @@ export function ChromeBrowserSettings({
       <section className="account-region">
         <Notice>{loadError}</Notice>
         <Button variant="secondary" onClick={() => void refresh()}>
-          Try again
+          {t('settings:dialog.tryAgain')}
         </Button>
       </section>
     ) : null;
@@ -117,27 +115,27 @@ export function ChromeBrowserSettings({
 
   const connection = data.connected
     ? data.profileName
-      ? `Connected to your ${data.profileName} profile.`
-      : 'Connected.'
+      ? t('settings:chromeBrowser.connected', { profile: data.profileName })
+      : t('settings:chromeBrowser.connectedPlain')
     : data.bridgeError
-      ? `Nod couldn’t reach Chrome: ${data.bridgeError}`
+      ? t('settings:chromeBrowser.bridgeError', { error: data.bridgeError })
       : !data.chromeInstalled
-        ? 'Google Chrome wasn’t found on this computer.'
+        ? t('settings:chromeBrowser.notDetected')
         : connecting === 'waiting'
-          ? 'Waiting for the extension to connect.'
-          : 'Add Nod to Chrome once. After that it connects by itself.';
+          ? t('settings:chromeBrowser.waiting')
+          : t('settings:chromeBrowser.installOnce');
 
   return (
     <section className="account-region" aria-labelledby={id}>
-      <h3 id={id}>Chrome</h3>
+      <h3 id={id}>{t('settings:chromeBrowser.defaultProfile')}</h3>
       <SettingRow
-        label="Use your Chrome"
-        description="Nod works on websites you’re already signed in to, in its own tab group. It never reads password fields."
+        label={t('settings:chromeBrowser.useChrome')}
+        description={t('settings:chromeBrowser.hint')}
       >
         <Switch
           checked={data.enabled}
           readOnly={busy}
-          aria-label="Use your Chrome"
+          aria-label={t('settings:chromeBrowser.useChrome')}
           onCheckedChange={(enabled) => void change({ enabled })}
         />
       </SettingRow>
@@ -145,7 +143,11 @@ export function ChromeBrowserSettings({
         <>
           {data.activeTab && (
             <div className="computer-use-active">
-              <span>Nod is working on {data.activeTab.host || data.activeTab.url}</span>
+              <span>
+                {t('settings:chromeBrowser.activeTab', {
+                  site: data.activeTab.host || data.activeTab.url,
+                })}
+              </span>
               <Button
                 variant="secondary"
                 disabled={busy}
@@ -153,11 +155,11 @@ export function ChromeBrowserSettings({
                   void save(() => post<ChromeBrowserStatus>(`${chromeBrowserPath}/stop`, {}))
                 }
               >
-                Stop
+                {t('settings:chromeBrowser.stop')}
               </Button>
             </div>
           )}
-          <SettingRow label="Chrome extension" description={connection}>
+          <SettingRow label={t('settings:chromeBrowser.extension')} description={connection}>
             {data.connected ? (
               <Button
                 variant="secondary"
@@ -166,7 +168,7 @@ export function ChromeBrowserSettings({
                   void save(() => post<ChromeBrowserStatus>(`${chromeBrowserPath}/disconnect`, {}))
                 }
               >
-                Disconnect
+                {t('settings:chromeBrowser.disconnect')}
               </Button>
             ) : (
               <Button
@@ -175,10 +177,10 @@ export function ChromeBrowserSettings({
                 onClick={() => void connect()}
               >
                 {connecting === 'install'
-                  ? 'Open folder again'
+                  ? t('settings:chromeBrowser.openFolderAgain')
                   : connecting
-                    ? 'Connecting...'
-                    : 'Connect Chrome'}
+                    ? t('settings:chromeBrowser.connecting')
+                    : t('settings:chromeBrowser.connectChrome')}
               </Button>
             )}
           </SettingRow>
@@ -187,26 +189,37 @@ export function ChromeBrowserSettings({
               {connecting === 'install' && (
                 <ol>
                   <li>
-                    In Chrome, open <code>chrome://extensions</code> and turn on{' '}
-                    <strong>Developer mode</strong>. Keep it on.
+                    <Trans
+                      i18nKey="settings:chromeBrowser.developerModeInstructions"
+                      components={{ 0: <code />, 1: <strong /> }}
+                    />
                   </li>
                   <li>
-                    Drag the <strong>Nod for Chrome</strong> folder that Nod just opened onto that
-                    page.
+                    <Trans
+                      i18nKey="settings:chromeBrowser.dragExtensionInstructions"
+                      components={{ 0: <strong /> }}
+                    />
                   </li>
                 </ol>
               )}
               <p>
-                Added it before? Open the Nod extension in Chrome and select{' '}
-                <strong>Reconnect</strong>.
+                <Trans
+                  i18nKey="settings:chromeBrowser.reconnectInstructions"
+                  components={{ 0: <strong /> }}
+                  values={{ reconnect: t('common:failure.reconnect') }}
+                />
               </p>
             </div>
           )}
           {data.extensionError && <Notice>{data.extensionError}</Notice>}
           <SubpageLink
-            label="Websites"
-            description="Where Nod can work in Chrome."
-            value={data.allowAllSites ? 'All public' : `${data.allowedHosts.length} allowed`}
+            label={t('settings:chromeBrowser.websites')}
+            description={t('settings:chromeBrowser.websitesHint')}
+            value={
+              data.allowAllSites
+                ? t('settings:chromeBrowser.allPublic')
+                : t('settings:chromeBrowser.allowedCount', { count: data.allowedHosts.length })
+            }
             path={websitesPath}
           />
         </>
@@ -217,8 +230,14 @@ export function ChromeBrowserSettings({
 }
 
 export function ChromeWebsites({ chrome }: { chrome: ReturnType<typeof useChromeBrowser> }) {
+  const { t } = useTranslation('common');
+
   const { data, loadError, busy, error, setError, save, change } = chrome;
   const [host, setHost] = useState('');
+  const siteChoices: readonly SelectOption<'allowed' | 'all'>[] = [
+    { value: 'allowed', label: t('settings:chromeBrowser.onlyAllowed') },
+    { value: 'all', label: t('settings:chromeBrowser.allPublicWebsites') },
+  ];
 
   async function add(event: FormEvent) {
     event.preventDefault();
@@ -235,17 +254,15 @@ export function ChromeWebsites({ chrome }: { chrome: ReturnType<typeof useChrome
 
   return (
     <>
-      <p className="computer-use-intro">
-        Choose where Nod can work in Chrome. Local and private network addresses are always blocked.
-      </p>
+      <p className="computer-use-intro">{t('settings:chromeBrowser.websitesIntro')}</p>
       {loadError && <Notice>{loadError}</Notice>}
       {data && (
-        <SettingRow label="Nod can work on">
+        <SettingRow label={t('settings:chromeBrowser.workOn')}>
           <Select
             options={siteChoices}
             value={data.allowAllSites ? 'all' : 'allowed'}
             disabled={busy || !data.available}
-            aria-label="Websites Nod can work on"
+            aria-label={t('settings:chromeBrowser.websitesAria')}
             onValueChange={(value) => void change({ allowAllSites: value === 'all' })}
           />
         </SettingRow>
@@ -258,11 +275,11 @@ export function ChromeWebsites({ chrome }: { chrome: ReturnType<typeof useChrome
               value={host}
               disabled={busy}
               placeholder="example.com"
-              aria-label="Website to allow"
+              aria-label={t('settings:chromeBrowser.domainAria')}
               onChange={(event) => setHost(event.target.value)}
             />
             <Button type="submit" variant="secondary" disabled={busy || !host.trim()}>
-              Add
+              {t('vault:add')}
             </Button>
           </form>
           {data.allowedHosts.map((allowed) => (
@@ -270,7 +287,7 @@ export function ChromeWebsites({ chrome }: { chrome: ReturnType<typeof useChrome
               <Button
                 variant="ghost"
                 square
-                aria-label={`Remove Chrome access for ${allowed}`}
+                aria-label={t('settings:chromeBrowser.removeAccess', { host: allowed })}
                 disabled={busy}
                 onClick={() =>
                   void save(() =>

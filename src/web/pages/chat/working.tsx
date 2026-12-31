@@ -6,10 +6,14 @@ import { LiveLine } from '../../components/live-line';
 import type { Bot } from '../../lib/bots';
 import { Tooltip } from '../../ui/tooltip';
 import './working.css';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 
 const asksYou = (task: Task) => task.status === 'needs_you' || task.status === 'failed';
-const askWords = (task: Task) =>
-  task.status === 'failed' ? `${task.title} failed` : `${task.title} needs you`;
+const askWords = (task: Task, t: TFunction) =>
+  task.status === 'failed'
+    ? t('common:chat.taskFailed', { title: task.title })
+    : t('common:chat.taskNeedsYou', { title: task.title });
 
 export function openTask(task: Task, botId?: string) {
   const opened = !window.dispatchEvent(
@@ -24,20 +28,21 @@ export function openTask(task: Task, botId?: string) {
 }
 
 function TaskBadge({ tasks }: { tasks: Task[] }) {
+  const { t } = useTranslation('common');
   const panel = usePanel();
   const asking = tasks.find(asksYou);
   const words = asking
-    ? askWords(asking)
+    ? askWords(asking, t)
     : tasks.length === 1
-      ? `${tasks[0]!.title} is running`
-      : `${tasks.length} tasks running`;
+      ? t('common:chat.taskRunning', { title: tasks[0]!.title })
+      : t('common:chat.tasksRunning', { count: tasks.length });
   return (
     <Tooltip content={words}>
       <button
         type="button"
         className="working-badge"
         data-needs={asking ? true : undefined}
-        aria-label={`${words}. Show tasks`}
+        aria-label={t('common:chat.showTasksAria', { words })}
         aria-expanded={panel.shown}
         aria-controls="bot-panel"
         onClick={panel.toggle}
@@ -64,17 +69,18 @@ function WorkingAvatar({ chat, tasks = [] }: { chat?: Bot; tasks?: Task[] }) {
 }
 
 function TaskLine({ task, item, bot }: { task: Task; item?: Activity; bot?: Bot }) {
+  const { t } = useTranslation('common');
   const asking = asksYou(task);
   const step = asking ? taskHeadline(task) : item?.step || task.now;
   return (
-    <Tooltip content="Go to task">
+    <Tooltip content={t('common:chat.goToTask')}>
       <button
         type="button"
         className={`working-task${asking ? '' : ' live-line-current'}`}
         data-needs={asking ? true : undefined}
         onClick={() => openTask(task, bot?.id)}
       >
-        <span className="working-task-title">{asking ? askWords(task) : task.title}</span>
+        <span className="working-task-title">{asking ? askWords(task, t) : task.title}</span>
         {step && <span className="working-task-step"> · {step}</span>}
       </button>
     </Tooltip>
@@ -98,16 +104,18 @@ export function Working({
   writing?: boolean;
   quiet?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   const found = items.find((item) => !item.background && !item.taskId);
   const chat = found?.doing === 'queued' ? undefined : found;
   const thinking = !writing && (Boolean(found) || sending);
   const receipt = items.some((item) => !item.background && !item.taskId && item.received)
-    ? 'Got your message. I’ll read it after this step.'
+    ? t('common:liveLine.gotMessage')
     : null;
   const lead = tasks[0];
   if (!thinking && !label && !receipt && !writing && lead)
     return (
-      <div className="thinking">
+      <div className={t('common:trace.thinking')}>
         <WorkingAvatar chat={bot} tasks={tasks.slice(1)} />
         <div className="working-details">
           <div className="working-text">
@@ -118,7 +126,7 @@ export function Working({
     );
   if (!thinking && !label && !receipt && !found) return null;
   return (
-    <div className="thinking" hidden={!thinking && !label && !receipt}>
+    <div className={t('common:trace.thinking')} hidden={!thinking && !label && !receipt}>
       <WorkingAvatar chat={bot} tasks={tasks} />
       <div className="working-details">
         <div className="working-text">

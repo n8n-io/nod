@@ -12,6 +12,7 @@ import type { AccountStore } from './account-store.ts';
 import { analyticsModel, snapshotAnalytics, type Analytics } from './analytics.ts';
 import { captureSettingChanges } from './analytics-settings.ts';
 import { redactSecretText } from './redaction.ts';
+import { localizedReply, ownerText } from './texts.ts';
 
 const surveyActiveDays = 3;
 const notifyActiveDaysCap = 14;
@@ -186,16 +187,25 @@ export function createAccountSession(options: {
   function guard(request: FastifyRequest, reply: FastifyReply) {
     const expected = request.headers['x-nod-account'];
     if (expected !== undefined && expected !== owner) {
-      reply.code(401).send({ error: 'Sign in to continue.' });
+      localizedReply(reply, 'common:server.errors.signInToContinue', 401);
       return false;
     }
     return true;
   }
-  function setupFailed(reply: FastifyReply, error: unknown, what: string) {
+  function setupFailed(reply: FastifyReply, error: unknown, whatKey: string) {
     logFailure('setup_failed', error);
     const reason =
       error instanceof Error ? redactSecretText(error.message).trim().slice(0, 500) : '';
-    return reply.code(503).send({ error: reason ? `${what} ${reason}` : what });
+    return localizedReply(
+      reply,
+      'common:server.errors.setupFailed',
+      503,
+      {},
+      {
+        what: ownerText()(whatKey),
+        reason: reason ? ` ${reason}` : '',
+      },
+    );
   }
   async function start(reply: FastifyReply, complete?: () => Promise<unknown>) {
     try {
@@ -203,7 +213,7 @@ export function createAccountSession(options: {
       await complete?.();
       return true;
     } catch (error) {
-      setupFailed(reply, error, 'Setup could not be completed.');
+      setupFailed(reply, error, 'common:server.errors.setupCouldNotComplete');
       return false;
     }
   }
@@ -245,13 +255,13 @@ export function createAccountSession(options: {
         .strict()
         .parse(request.body ?? {});
       if ((await readAccount()).onboardingCompleted)
-        return reply.code(409).send({ error: 'Setup is already complete.' });
+        return localizedReply(reply, 'common:server.errors.setupComplete', 409);
       const model = options.model?.();
       if (!model?.configured)
-        return reply.code(409).send({ error: 'Connect an AI provider before continuing.' });
+        return localizedReply(reply, 'common:server.errors.connectProviderFirst', 409);
       const selected = analyticsModel(model.provider, model.name);
       if (!selected.model)
-        return reply.code(409).send({ error: 'Choose an AI model before continuing.' });
+        return localizedReply(reply, 'common:server.errors.chooseModelFirst', 409);
       snapshotAnalytics(options.analytics?.forOwner(owner))?.({
         event: 'model_setup_completed',
         properties: {
@@ -268,7 +278,7 @@ export function createAccountSession(options: {
       const input = accountUpdate.parse(request.body);
       const capture = snapshotAnalytics(options.analytics?.forOwner(owner));
       if (input.traces === true && options.traces !== true)
-        return reply.code(400).send({ error: 'Conversation traces are not available here.' });
+        return localizedReply(reply, 'common:server.errors.tracesUnavailable', 400);
       let onboardingCompletedNow = false;
       let teamBotsNotifiedNow = false;
       if (input.onboardingCompleted) {
@@ -279,15 +289,16 @@ export function createAccountSession(options: {
           try {
             const step = await options.onboardingMissing();
             if (step)
-              return reply.code(409).send({
-                error:
-                  step === 'brain'
-                    ? 'Connect an AI provider before finishing setup.'
-                    : 'Connect Gmail before finishing setup.',
-                step,
-              });
+              return localizedReply(
+                reply,
+                step === 'brain'
+                  ? 'common:server.errors.connectProviderBeforeFinishing'
+                  : 'common:server.errors.connectGmailBeforeFinishing',
+                409,
+                { step },
+              );
           } catch (error) {
-            return setupFailed(reply, error, 'Could not verify setup.');
+            return setupFailed(reply, error, 'common:server.errors.setupVerificationFailed');
           }
         }
         if (
@@ -372,7 +383,7 @@ export function createAccountSession(options: {
         .strict()
         .parse(request.body ?? {});
       if (!(await options.accounts.read(owner)).onboardingCompleted)
-        return reply.code(409).send({ error: 'Finish setup first.' });
+        return localizedReply(reply, 'common:server.errors.finishSetupFirst', 409);
       if (!(await start(reply))) return;
       reply.header('cache-control', 'no-store');
       return { ok: true };

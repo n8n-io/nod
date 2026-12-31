@@ -9,6 +9,8 @@ import {
 } from '../lib/desktop';
 import { Button, ButtonLink } from '../ui/button';
 import './desktop-update-toast.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 const DESKTOP_DOWNLOAD_URL = 'https://nod.n8n.io/docs/get-started/install-desktop/';
 
@@ -18,19 +20,21 @@ type Failed = { key: string; message: string };
 function failureHeading(phase: NonNullable<DesktopUpdateStatus['failure']>['phase']): string {
   switch (phase) {
     case 'checking':
-      return 'Nod could not check for updates';
+      return i18n.t('common:desktopUpdate.failChecking');
     case 'preparing':
-      return 'Nod could not prepare the update';
+      return i18n.t('common:desktopUpdate.failPreparing');
     case 'downloading':
-      return 'Nod could not download the update';
+      return i18n.t('common:desktopUpdate.failDownloading');
     case 'restart':
-      return 'Nod could not restart to update';
+      return i18n.t('common:desktopUpdate.failRestart');
     case 'install':
       return 'Nod could not install the update';
   }
 }
 
 export function DesktopUpdateToast() {
+  const { t } = useTranslation('common');
+
   const [status, setStatus] = useState<DesktopUpdateStatus | undefined>();
   const [pending, setPending] = useState<Pending | undefined>();
   const [failed, setFailed] = useState<Failed | undefined>();
@@ -80,7 +84,7 @@ export function DesktopUpdateToast() {
             disabled={busy || status.checking}
             onClick={() => run('retry', () => retryDesktopUpdate(failure.id))}
           >
-            {retrying || status.checking ? 'Please wait…' : 'Try again'}
+            {retrying || status.checking ? t('common:pleaseWait') : t('common:tryAgain')}
           </Button>
           <ButtonLink
             variant="secondary"
@@ -94,14 +98,14 @@ export function DesktopUpdateToast() {
               );
             }}
           >
-            Download manually
+            {t('common:desktopUpdate.downloadManually')}
           </ButtonLink>
           <Button
             variant="secondary"
             disabled={dismissing}
             onClick={() => run('dismiss', () => dismissDesktopUpdate(failure.id))}
           >
-            Dismiss
+            {t('common:desktopUpdate.dismiss')}
           </Button>
         </div>
       </div>

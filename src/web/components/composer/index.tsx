@@ -52,6 +52,8 @@ import '../message/markdown.css';
 import './editor.css';
 import './composer-layout.css';
 import './composer.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../lib/i18n';
 
 const MentionPicker = lazy(() =>
   import('./bot-mentions').then((module) => ({ default: module.MentionPicker })),
@@ -137,6 +139,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   },
   ref,
 ) {
+  const { t } = useTranslation('common');
+
   const [internalText, setInternalText] = useState(controlledText ?? '');
   const text = controlledText !== undefined ? controlledText : internalText;
   const setText = (value: SetStateAction<string>) => {
@@ -560,7 +564,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             const artifact = available.get(value.artifact!.id);
             return artifact
               ? { ...value, artifact, state: 'ready', error: undefined }
-              : { ...value, state: 'failed', error: 'An attachment is unavailable.' };
+              : {
+                  ...value,
+                  state: 'failed',
+                  error: i18n.t('common:composer.attachmentUnavailable'),
+                };
           }),
         );
     } catch (cause) {
@@ -598,7 +606,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         );
         try {
           const body = new FormData();
-          if (!item.file) throw new Error('Choose this file again.');
+          if (!item.file) throw new Error(i18n.t('common:composer.chooseFileAgain'));
           body.append('file', item.file);
           const artifact = await api<Artifact>('/api/uploads', {
             method: 'POST',
@@ -1001,28 +1009,28 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       ? undefined
       : Math.max(0, Math.min(100, Math.round(speech.localInput.progress)));
   const microphoneLabel = !recorder.supported
-    ? 'This browser cannot record audio'
+    ? t('common:composer.micCannotRecord')
     : audioFailure
-      ? 'Audio needs attention'
+      ? t('common:composer.micNeedsAttention')
       : recorder.phase === 'recording'
-        ? 'Stop and preview recording'
+        ? t('common:composer.micStopPreview')
         : recorder.phase === 'preview'
-          ? 'Record again'
+          ? t('common:composer.micRecordAgain')
           : recorder.phase === 'requesting'
-            ? 'Waiting for microphone'
+            ? t('common:composer.micWaitingMic')
             : recorder.phase === 'finishing'
-              ? 'Preparing recording'
-              : 'Record an audio message';
+              ? t('common:composer.micPreparing')
+              : t('common:composer.micRecord');
   const microphoneTitle =
     audioFailure ||
     (hasRecording
       ? microphoneLabel
       : 'Press and hold to record\nRight-click for microphone settings');
   const sendLabel = sendingAudio
-    ? 'Sending audio'
+    ? t('common:composer.sendingAudio')
     : hasRecording
-      ? 'Send audio message'
-      : 'Send message';
+      ? t('common:composer.sendAudio')
+      : t('common:composer.sendMessage');
   const sendDisabled =
     !ready ||
     Boolean(lengthError) ||
@@ -1048,17 +1056,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         <div className="composer-reply">
           <ArrowBendUpLeftIcon />
           {replyPreviewPending ? (
-            <span role="status">Checking reply availability…</span>
+            <span role="status">{t('common:composer.replyChecking')}</span>
           ) : retryReplyPreview ? (
             <>
-              <span role="status">Couldn’t check this reply.</span>
+              <span role="status">{t('common:composer.replyCheckFailed')}</span>
               <Button
                 type="button"
                 variant="ghost"
                 onClick={retryReplyPreview}
-                aria-label="Retry reply availability"
+                aria-label={t('common:composer.retryReplyAvailability')}
               >
-                Try again
+                {t('common:tryAgain')}
               </Button>
             </>
           ) : (
@@ -1069,8 +1077,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             variant="ghost"
             square
             onClick={clearReply}
-            aria-label="Cancel reply"
-            title="Cancel reply"
+            aria-label={t('common:composer.cancelReply')}
+            title={t('common:composer.cancelReply')}
           >
             <XIcon />
           </Button>
@@ -1142,22 +1150,22 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         {attachments.length > 0 && (
           <div
             className="pending-attachments composer-attachments"
-            aria-label="Message attachments"
+            aria-label={t('common:composer.messageAttachments')}
           >
             {attachments.map((item) => {
               const preview = images.some((image) => image.id === item.id);
               const uploading = item.state === 'uploading' || item.state === 'queued';
               const status =
                 item.state === 'checking'
-                  ? 'Checking…'
+                  ? t('common:composer.checking')
                   : item.state === 'uploading'
-                    ? 'Uploading…'
+                    ? t('common:composer.uploading')
                     : item.state === 'queued'
-                      ? 'Waiting…'
+                      ? t('common:composer.waiting')
                       : item.state === 'failed'
                         ? item.artifact
-                          ? 'Check failed'
-                          : 'Upload failed'
+                          ? i18n.t('common:composer.checkFailed')
+                          : i18n.t('common:composer.uploadFailed')
                         : item.size < 1024
                           ? `${item.size} B`
                           : fileSize(item.size);
@@ -1166,12 +1174,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                   className={`composer-file${item.state === 'failed' ? ' is-failed' : ''}`}
                   key={item.id}
                 >
-                  <Tooltip content={`${item.name} · ${item.size.toLocaleString()} bytes`}>
+                  <Tooltip
+                    content={t('common:composer.attachmentSize', {
+                      name: item.name,
+                      size: item.size.toLocaleString(),
+                    })}
+                  >
                     <button
                       type="button"
                       className="composer-file-open"
                       disabled={!preview}
-                      aria-label={preview ? `Open ${item.name}` : item.name}
+                      aria-label={preview ? t('common:openPage', { name: item.name }) : item.name}
                       aria-current={drawer.selectedId === item.id || undefined}
                       aria-describedby={`attachment-status-${item.id}`}
                       onClick={(event) =>
@@ -1202,18 +1215,23 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                         type="button"
                         className="composer-file-retry"
                         onClick={() => retryAttachment(item)}
-                        aria-label={`Retry ${item.artifact ? 'checking' : 'uploading'} ${item.name}`}
+                        aria-label={t(
+                          item.artifact
+                            ? 'common:composer.retryCheckingFile'
+                            : 'common:composer.retryUploadingFile',
+                          { name: item.name },
+                        )}
                       >
-                        Retry
+                        {i18n.t('common:composer.retry')}
                       </button>
                     </Tooltip>
                   )}
-                  <Tooltip content={`Remove ${item.name}`}>
+                  <Tooltip content={t('common:composer.removeFile', { name: item.name })}>
                     <button
                       type="button"
                       className="composer-file-remove"
                       onClick={() => removeAttachment(item)}
-                      aria-label={`Remove ${item.name}`}
+                      aria-label={t('common:composer.removeFile', { name: item.name })}
                     >
                       <XIcon size="sm" />
                     </button>
@@ -1222,7 +1240,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                     <Progress.Root
                       render={<span />}
                       className={`composer-file-progress${item.state === 'queued' ? ' is-queued' : ''}`}
-                      aria-label={`${item.state === 'queued' ? 'Waiting to upload' : 'Uploading'} ${item.name}`}
+                      aria-label={t(
+                        item.state === 'queued'
+                          ? 'common:composer.waitingToUploadFile'
+                          : 'common:composer.uploadingFile',
+                        { name: item.name },
+                      )}
                       value={null}
                     >
                       <span className="composer-file-progress-bar" />
@@ -1242,8 +1265,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         <EditorFormatting editor={editor} underlineShortcut={false} />
         <span className="sr-only" id="composer-keyboard-hint">
           {touch
-            ? `Return for a new line or list item. Use the send button${mac ? ', or Command plus Return,' : ''} to send.`
-            : 'Enter to send. Shift or Alt plus Enter for a new line or list item.'}
+            ? t('common:composer.sendHintTouch', {
+                command: mac ? t('common:composer.sendHintTouchMac') : '',
+              })
+            : t('common:composer.sendHint')}
         </span>
         <div className="composer-tools">
           <div className="composer-left">
@@ -1267,7 +1292,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               tabIndex={-1}
               multiple
               className="sr-only"
-              aria-label="Choose files"
+              aria-label={t('common:composer.chooseFiles')}
               onChange={(event) => void upload(Array.from(event.target.files ?? []), 'picker')}
             />
           </div>
@@ -1277,8 +1302,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 type="button"
                 variant="ghost"
                 square
-                aria-label="Attach files"
-                title="Attach files or paste an image"
+                aria-label={t('common:composer.attachFiles')}
+                title={t('common:composer.attachFilesHint')}
                 shortcut={shortcutLabel('u', mac)}
                 aria-keyshortcuts={mac ? 'Meta+U' : 'Control+U'}
                 onClick={() => fileInput.current?.click()}
@@ -1376,8 +1401,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 variant="secondary"
                 square
                 className="stop-button"
-                aria-label="Stop all work"
-                title="Stop all work"
+                aria-label={t('common:composer.stopAllWork')}
+                title={t('common:composer.stopAllWork')}
                 disabled={stopping}
                 onClick={() => {
                   if (performance.now() - sendClickedAt.current >= doubleClickGuardMs) onStop?.();

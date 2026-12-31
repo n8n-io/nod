@@ -3,6 +3,7 @@ import type { Presentation } from '../../shared/presentation';
 import { CardPickContext } from '../components/card-pick-context';
 import { MessagePresentation } from '../components/message-presentation';
 import { Cell, Grid, Section } from './parts';
+import { useTranslation } from 'react-i18next';
 
 type Visual<T extends Presentation['type']> = Extract<Presentation, { type: T }>;
 
@@ -178,7 +179,7 @@ const facts: Visual<'facts'> = {
     { label: 'Door code', value: '0000', copy: true },
     { label: 'Deposit', value: '€20', strong: true },
   ],
-  action: { label: 'View booking', url: 'https://example.com/booking' },
+  action: { label: 'common:travel.viewBooking', url: 'https://example.com/booking' },
 };
 
 const stats: Visual<'facts'> = {
@@ -186,7 +187,7 @@ const stats: Visual<'facts'> = {
   type: 'facts',
   title: 'Spending in November',
   stats: [
-    { label: 'Total', value: '€1,240', sub: '€80 less than October' },
+    { label: 'common:chart.total', value: '€1,240', sub: '€80 less than October' },
     { label: 'Groceries', value: '€410' },
     { label: 'Travel', value: '€95' },
   ],
@@ -275,6 +276,8 @@ function Pickable({
 }
 
 export function ItemsPage() {
+  const { t } = useTranslation('common');
+
   return (
     <>
       <Section title="With choices">
@@ -290,7 +293,7 @@ export function ItemsPage() {
           </Cell>
         </Grid>
       </Section>
-      <Section title="List">
+      <Section title={t('settings:artifacts.list')}>
         <Grid columns={2}>
           <Cell label="Details (click a row to open)" wide>
             <MessagePresentation value={plans} />
@@ -351,14 +354,25 @@ export function SchedulePage() {
 }
 
 export function FactsPage() {
+  const { t } = useTranslation('common');
+  const localizedFacts = {
+    ...facts,
+    action: facts.action
+      ? { ...facts.action, label: t(facts.action.label ?? 'common:travel.viewBooking') }
+      : undefined,
+  };
+  const localizedStats = {
+    ...stats,
+    stats: (stats.stats ?? []).map((item) => ({ ...item, label: t(item.label) })),
+  };
   return (
     <Section>
       <Grid columns={2}>
         <Cell label="Status, reference, copy button and action" wide>
-          <MessagePresentation value={facts} />
+          <MessagePresentation value={localizedFacts} />
         </Cell>
         <Cell label="Headline figures and sources" wide>
-          <MessagePresentation value={stats} />
+          <MessagePresentation value={localizedStats} />
         </Cell>
       </Grid>
     </Section>

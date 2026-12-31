@@ -9,6 +9,7 @@ import { BrandMark } from './brand';
 import { XIcon } from '../ui/common-icons';
 import { Button } from '../ui/button';
 import './survey-card.css';
+import { useTranslation } from 'react-i18next';
 
 function withBrand(text: string) {
   return text.split(/\b(Nod)\b/).map((part, index) =>
@@ -49,6 +50,8 @@ export function SurveyCard() {
 }
 
 export function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClose(): void }) {
+  const { t } = useTranslation('common');
+
   const card = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const shown = useRef(false);
@@ -120,12 +123,17 @@ export function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClo
 
   return (
     <aside ref={card} className="survey-card" aria-labelledby={title} data-analytics-private>
-      <button type="button" className="survey-card-close" aria-label="Close" onClick={dismiss}>
+      <button
+        type="button"
+        className="survey-card-close"
+        aria-label={t('common:close')}
+        onClick={dismiss}
+      >
         <XIcon size="sm" aria-hidden="true" />
       </button>
       {sent ? (
         <p id={title} className="survey-card-thanks" role="status">
-          Thanks, that helps.
+          {t('common:survey.thanks')}
         </p>
       ) : question.kind === 'rating' ? (
         <fieldset key={question.id} className="survey-question">
@@ -168,10 +176,10 @@ export function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClo
               value={text}
               onChange={(event) => setText(event.target.value)}
             />
-            <small className="survey-card-hint">Please do not enter personal data.</small>
+            <small className="survey-card-hint">{t('common:survey.hint')}</small>
           </label>
           <div className="survey-card-footer">
-            <span>Your answer goes to the Nod team.</span>
+            <span>{t('common:survey.team')}</span>
             <Button type="submit" disabled={!question.optional && !text.trim()}>
               {last ? 'Send' : 'Next'}
             </Button>

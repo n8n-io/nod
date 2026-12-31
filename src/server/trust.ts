@@ -25,7 +25,7 @@ import {
 import { createTrustReview } from './trust-review.ts';
 import { recordedTitle } from './action-presentation.ts';
 import { shorten } from '../shared/text.ts';
-import { spendingLimitReached } from './ledger.ts';
+import { isSpendingLimitError } from './ledger.ts';
 import {
   trustErrorClasses,
   trustFailureCodes,
@@ -62,10 +62,9 @@ function checkFailure(error: unknown): TrustCheck {
         name !== 'Error' && trustErrorClasses.includes(name as TrustErrorClass),
     ) ?? 'Error';
   const status = value.status ?? value.statusCode ?? value.providerStatus;
-  const code =
-    value.message === spendingLimitReached
-      ? 'spending_limit'
-      : trustFailureCodes.find((code): code is TrustFailureCode => code === value.code);
+  const code = isSpendingLimitError(value)
+    ? 'spending_limit'
+    : trustFailureCodes.find((code): code is TrustFailureCode => code === value.code);
   return {
     errorClass,
     ...(typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599

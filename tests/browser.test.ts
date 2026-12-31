@@ -11875,29 +11875,29 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const events = event => sent.filter(item => item.event === event);
       const settings = () => events('settings_viewed').map(item => item.properties.tab);
       const tabs = () => events('tab_viewed').map(item => [item.properties.page, item.properties.tab]);
-      const sections = [['General', 'general'], ['Notifications', 'notifications'], ['Models', 'models'],
-        ['Voice & audio', 'voice'], ['Memory', 'memory'], ['Skills', 'skills'],
-        ['Computer use', 'computer'], ['Privacy & data', 'privacy']];
+      const sections = [['general', 'general'], ['notifications', 'notifications'], ['models', 'models'],
+        ['voice', 'voice'], ['memory', 'memory'], ['skills', 'skills'],
+        ['computer', 'computer'], ['privacy', 'privacy']];
       let request = 0;
       const show = (initialTab, keep = false) => act(async () => root.render(createElement(AccountSettings, {
         account, open: true, initialTab, openRequest: keep ? request : ++request, onOpenChange() {},
       })));
       const frames = () => act(async () => new Promise(resolve => setTimeout(resolve, 60)));
       try {
-        await show('General');
+        await show('general');
         await settle(() => document.querySelector('.memory-panel'));
         assert.deepEqual(settings(), ['general']);
-        for (const [label, tab] of sections.slice(1)) {
-          await show(label);
+        for (const [, tab] of sections.slice(1)) {
+          await show(tab);
           await settle(() => settings().at(-1) === tab);
         }
         assert.deepEqual(settings(), sections.map(([, tab]) => tab));
-        await show('Privacy & data', true);
+        await show('privacy', true);
         await frames();
         assert.equal(settings().length, 8);
         assert.deepEqual([...document.querySelectorAll('.settings-category:not([hidden]) > h2')].map(heading => heading.textContent), ['Privacy & data']);
-        const retentionTrigger = document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]');
-        assert.ok(retentionTrigger, 'Expected Automatically delete tool outputs dropdown');
+        const retentionTrigger = document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]');
+        assert.ok(retentionTrigger, 'Expected Saved tool outputs dropdown');
         assert.match(retentionTrigger.textContent ?? '', /Never/);
         await act(async () => retentionTrigger.click());
         await frames();
@@ -11911,32 +11911,32 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         const confirmRetention = document.querySelector('[role="alertdialog"] .button-destructive');
         assert.ok(confirmRetention, 'Expected a confirmation before deleting existing outputs');
         await act(async () => confirmRetention.click());
-        await show('Privacy & data', true);
+        await show('privacy', true);
         await frames();
         assert.deepEqual(retentionUpdates, [30]);
-        await act(async () => document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]').click());
+        await act(async () => document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]').click());
         await frames();
         await act(async () => [...document.querySelectorAll('[role="option"]')].find(el => el.textContent?.trim() === 'After 90 days').click());
         await frames();
         assert.deepEqual(retentionUpdates, [30, 90]);
-        await show('Privacy & data', true);
-        await act(async () => document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]').click());
+        await show('privacy', true);
+        await act(async () => document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]').click());
         await frames();
         await act(async () => [...document.querySelectorAll('[role="option"]')].find(el => el.textContent?.trim() === 'After 30 days').click());
         await frames();
         assert.deepEqual(retentionUpdates, [30, 90]);
         await act(async () => document.querySelector('[role="alertdialog"] .button-destructive').click());
-        await show('Privacy & data', true);
+        await show('privacy', true);
         await frames();
         assert.deepEqual(retentionUpdates, [30, 90, 30]);
-        assert.match(document.querySelector('.settings-privacy [aria-label="Automatically delete tool outputs"]')?.textContent ?? '', /After 30 days/);
+        assert.match(document.querySelector('.settings-privacy [aria-label="Saved tool outputs"]')?.textContent ?? '', /After 30 days/);
         const beforeDisabled = sent.length;
         consent(false);
-        await show('Models');
+        await show('models');
         await frames();
         assert.equal(sent.length, beforeDisabled);
         consent(true);
-        await show('Voice & audio');
+        await show('voice');
         await settle(() => settings().at(-1) === 'voice');
         for (const path of ['/settings', '/settings/notifications', '/settings/models', '/settings/voice', '/settings/memory', '/settings/skills', '/settings/computer-use', '/settings/privacy']) {
           window.history.replaceState(null, '', path);
@@ -12297,7 +12297,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       };
       try {
         await act(async () => root.render(createElement(AccountSettings, {
-          account, open: true, initialTab: 'General', openRequest: 0, onOpenChange() {},
+          account, open: true, initialTab: 'general', openRequest: 0, onOpenChange() {},
         })));
         await settle();
         const preparation = () => [...document.querySelectorAll('[role="switch"]')]
@@ -12468,7 +12468,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
       const discard = () => click(button('Discard', document.querySelector('.settings-save-bar')));
       try {
         await act(async () => root.render(createElement(AccountSettings, {
-          account, open: true, initialTab: 'General', openRequest: 0, onOpenChange() {},
+          account, open: true, initialTab: 'general', openRequest: 0, onOpenChange() {},
           onReplayOnboarding() { replays += 1; },
         })));
         await settle();
@@ -12505,7 +12505,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         let open = true, activeAccount = account;
         const opened = [];
         const renderSettings = () => root.render(createElement(AccountSettings, {
-          account: activeAccount, open, initialTab: 'Memory', openRequest: 0, onOpenChange() {},
+          account: activeAccount, open, initialTab: 'memory', openRequest: 0, onOpenChange() {},
           onOpenSource(messageId) { opened.push(messageId); open = false; renderSettings(); },
         }));
         await act(async () => renderSettings());

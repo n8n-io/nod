@@ -8,10 +8,13 @@ import {
 import { clsx as cn } from 'clsx';
 import { CaretDownIcon } from '../ui/icons';
 import { Notice } from '../ui/notice';
+import { useTranslation } from 'react-i18next';
 
 const skillSource = (source: string) => (/^(~\/|https?:)/.test(source) ? `From ${source}` : source);
 
 function SkillDescription({ text }: { text: string }) {
+  const { t } = useTranslation('common');
+
   const [open, setOpen] = useState(false);
   const long = text.length > skillDescriptionChars;
   return (
@@ -24,7 +27,7 @@ function SkillDescription({ text }: { text: string }) {
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {open ? 'Show less' : 'Show more'}
+          {open ? t('settings:memory.showLess') : t('settings:memory.showMore')}
         </button>
       )}
     </div>
@@ -68,16 +71,18 @@ export function SkillBody({
   label?: string;
   open?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   return (
     <details className="memory-skill-file" open={open}>
       <summary>
         <span className="memory-skill-file-name">
-          <span translate="no">{label}</span> · {text.length.toLocaleString()}
-          {'\u00a0'}characters
+          <span translate="no">{label}</span> ·{' '}
+          {t('settings:memory.characterCount', { count: text.length.toLocaleString() })}
         </span>
         <span className="memory-skill-file-toggle">
-          <span className="memory-skill-file-view">View</span>
-          <span className="memory-skill-file-hide">Hide</span>
+          <span className="memory-skill-file-view">{t('settings:memory.view')}</span>
+          <span className="memory-skill-file-hide">{t('settings:memory.hide')}</span>
           <CaretDownIcon size="sm" aria-hidden="true" />
         </span>
       </summary>
@@ -95,6 +100,8 @@ export function AddedSkillReview({
   preview: AddedSkillPreview;
   source?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   const replaces = preview.replaces;
   const diff = replaces ? changedLines(replaces.body, preview.body) : null;
   return (
@@ -109,17 +116,17 @@ export function AddedSkillReview({
         <div className="memory-skill-changes">
           <p className="memory-meta">
             {replaces.source === preview.source
-              ? 'This replaces the skill you added. What changed:'
-              : `This replaces the skill you added from ${replaces.source}. What changed:`}
+              ? t('settings:memory.replacesAdded')
+              : t('settings:memory.replacesAddedFrom', { source: replaces.source })}
           </p>
           {replaces.description !== preview.description && (
-            <p className="memory-meta">When to use it was: {replaces.description}</p>
+            <p className="memory-meta">
+              {t('settings:memory.whenToUseWas', { description: replaces.description })}
+            </p>
           )}
           {replaces.body !== preview.body &&
             (diff === null ? (
-              <p className="memory-meta">
-                This skill is too long to list changed lines. Check the new version below.
-              </p>
+              <p className="memory-meta">{t('settings:memory.skillTooLongDiff')}</p>
             ) : (
               diff.length > 0 && (
                 <pre className="memory-skill-body">
@@ -145,12 +152,10 @@ export function AddedSkillReview({
       ))}
       <SkillBody
         text={preview.body}
-        label={replaces ? 'New SKILL.md' : 'SKILL.md'}
+        label={replaces ? t('settings:memory.newSkillFile') : 'SKILL.md'}
         open={preview.warnings.length > 0}
       />
-      <p className="memory-skill-meta">
-        Nod reads it before a matching task and can’t act on it without your OK.
-      </p>
+      <p className="memory-skill-meta">{t('settings:memory.skillReadNote')}</p>
     </>
   );
 }

@@ -6,6 +6,7 @@ import { Notice } from '../ui/notice';
 import { ChatTop } from '../components/bots';
 import { ChatBot, type Bot } from '../lib/bots';
 import { streamsForChat, type ActiveStream } from '../lib/streams';
+import { useTranslation } from 'react-i18next';
 
 export const Chat = lazy(() => import('./chat').then((m) => ({ default: m.Chat })));
 
@@ -50,6 +51,8 @@ export function BotChat({
   requestedAttachment?: { id: string; artifact: Artifact };
   onAttachmentHandled?(id: string): void;
 }) {
+  const { t } = useTranslation('common');
+
   const [page, setPage] = useState(initialPage);
   const [loaded, setLoaded] = useState(false);
   const [failure, setFailure] = useState('');
@@ -143,7 +146,7 @@ export function BotChat({
         <div className="initial-loading">
           <Notice>{failure}</Notice>
           <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
-            Try again
+            {t('common:tryAgain')}
           </Button>
         </div>
       )}

@@ -5,7 +5,8 @@ import { DatabaseError, type Pool, type PoolClient } from 'pg';
 import { logFailure } from './failure-log.ts';
 import type { AnalyticsEvent, CaptureAnalytics } from './analytics.ts';
 import { BrowserActionError } from '../ports/computer.ts';
-import { browserErrorMessage } from '../shared/browser-errors.ts';
+import { browserErrorMessage, browserErrorMessageKey } from '../shared/browser-errors.ts';
+import { ownerText } from './texts.ts';
 
 type SecureEntry = Extract<AnalyticsEvent, { event: 'secure_entry_changed' }>['properties'];
 
@@ -121,7 +122,9 @@ export async function createVaultUses(
       const id = use.id ?? randomUUID();
       const uncertain = (cause?: unknown) => {
         const detail =
-          cause instanceof BrowserActionError ? browserErrorMessage(cause.code) : undefined;
+          cause instanceof BrowserActionError
+            ? browserErrorMessage(cause.code, ownerText())
+            : undefined;
         return new VaultUseError(
           [
             'The private operation did not finish. It may have reached the website. Check its result before another attempt.',
@@ -141,7 +144,7 @@ export async function createVaultUses(
             ? use.kind
             : 'other',
           cause: failureCause(error),
-          ...(error instanceof BrowserActionError && browserErrorMessage(error.code)
+          ...(error instanceof BrowserActionError && browserErrorMessageKey(error.code)
             ? { browserCode: error.code }
             : {}),
         });

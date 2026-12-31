@@ -2,11 +2,12 @@ import type { AnswerChoice, AnswerChoices } from './answer-choices';
 
 export function choiceAnswerText(options: AnswerChoice[]) {
   return options
-    .map(({ label, description }) => {
+    .map(({ label, description, value }) => {
+      const answer = value?.trim() || label.trim();
       const detail = description?.trim();
-      return detail && detail.toLowerCase() !== label.trim().toLowerCase()
-        ? `${label.trim()}: ${detail}`
-        : label.trim();
+      return detail && detail.toLowerCase() !== answer.toLowerCase()
+        ? `${answer}: ${detail}`
+        : answer;
     })
     .join('\n');
 }

@@ -1,4 +1,5 @@
 import { afterCommit, transaction as inTransaction } from './transaction.ts';
+import { localizedError, ownerText } from './texts.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { cancellationTransaction } from './db.ts';
@@ -248,10 +249,7 @@ function needsInstruction(authority: OwnerInstructions | null) {
 
 function requireInstruction(authority: OwnerInstructions | null) {
   if (needsInstruction(authority))
-    throw Object.assign(
-      invalid('Edit this schedule and save a complete work instruction before you start it.'),
-      { notRun: true },
-    );
+    throw Object.assign(ownerText()('server.schedules.editBeforeStart'), { notRun: true });
 }
 
 function invalid(message: string) {
@@ -362,20 +360,20 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     enabled: boolean,
     zoneChanged = true,
   ) {
-    if (zoneChanged && !ianaTimeZone(input.timeZone)) throw invalid('Choose a valid time zone.');
+    if (zoneChanged && !ianaTimeZone(input.timeZone))
+      throw invalid(ownerText()('server.validation.chooseValidTimeZone'));
     if (input.kind === 'once') {
-      if (input.watch) throw invalid('Only a recurring schedule can watch accounts.');
-      if (!input.runAt || input.cron)
-        throw invalid('A one-off schedule needs one exact date and time, with its UTC offset.');
+      if (input.watch) throw invalid(ownerText()('server.schedules.watchRecurringOnly'));
+      if (!input.runAt || input.cron) throw invalid(ownerText()('server.schedules.onceNeedsExact'));
       if (enabled && new Date(input.runAt).getTime() <= now().getTime())
-        throw invalid('Choose a future date and time.');
+        throw invalid(ownerText()('server.schedules.chooseFuture'));
     } else {
       if (!input.cron || input.runAt || input.cron.split(/\s+/).length !== 5)
-        throw invalid('Use a five-field cron schedule for recurring work.');
+        throw invalid(ownerText()('server.schedules.cronFiveFields'));
       try {
         scheduler.previewSchedule(input.cron, { tz: input.timeZone, count: 1 });
       } catch {
-        throw invalid('Check the schedule and time zone.');
+        throw invalid(ownerText()('server.schedules.checkScheduleZone'));
       }
     }
   }
@@ -595,7 +593,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           [id, ownerId],
         )
       ).rows[0];
-      if (!row) throw Object.assign(new Error('Schedule not found.'), { statusCode: 404 });
+      if (!row) throw localizedError('common:server.schedules.notFound', 404);
       const previous = (
         await client.query<{ turnId: string }>(
           'SELECT turn_id AS "turnId" FROM schedule_runs WHERE job_id=$1 AND schedule_id=$2 AND owner_id=$3',
@@ -605,10 +603,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       if (previous) return previous;
       assertRevision(row, input.expectedRevision);
       if (await activeRun(client, id))
-        throw Object.assign(
-          new Error('This schedule already has a run in progress or waiting for your answer.'),
-          { statusCode: 409 },
-        );
+        throw localizedError('common:server.schedules.runInProgress', 409);
       return startRun(
         client,
         row,
@@ -635,7 +630,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           [ownerId, id, turnId, thread.id],
         )
       ).rows[0];
-      if (!run) throw Object.assign(new Error('Schedule run not found.'), { statusCode: 404 });
+      if (!run) throw localizedError('common:server.schedules.runNotFound', 404);
       return cancelTurns(
         client,
         thread.id,
@@ -912,7 +907,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         for (const job of jobs) await dispatch(job);
       });
     if (dependencies.consumers) {
-      if (!dependencies.stopConsumer) throw invalid('Schedule consumer control is unavailable.');
+      if (!dependencies.stopConsumer)
+        throw invalid(ownerText()('server.schedules.consumerControlUnavailable'));
       await dependencies.consumers.register({ start, stop: dependencies.stopConsumer });
     } else await start();
     workerStarted = true;
@@ -953,7 +949,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8')),
         );
       } catch {
-        throw invalid('This history cursor is invalid.');
+        throw invalid(ownerText()('server.schedules.historyCursorInvalid'));
       }
     }
     const connection = shared ?? pool;
@@ -1024,8 +1020,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           [turnId, ownerId],
         )
       ).rows[0];
-      if (!row) throw invalid('This task has no active scheduled run.');
-      if (row.observation) throw invalid('This run already has a saved observation.');
+      if (!row) throw invalid(ownerText()('server.schedules.noActiveRun'));
+      if (row.observation) throw invalid(ownerText()('server.schedules.runHasObservation'));
       const previous = (
         await client.query<{ observation: ScheduleObservation }>(
           `SELECT observation FROM schedule_runs
@@ -1284,14 +1280,13 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   async function validateWatch(watch: string[] | null | undefined, client?: PoolClient) {
     if (!watch) return;
     if (!(await dependencies.watchable?.(watch, client)))
-      throw invalid(
-        'One of these accounts has no change signal, so this schedule cannot skip unchanged runs. Save it without watch.',
-      );
+      throw invalid(ownerText()('server.schedules.watchUnavailable'));
   }
 
   function validateModel<T extends { model?: ModelSelection | null }>(input: T) {
     if (!input.model) return input;
-    if (!dependencies.validateModel) throw invalid('Model choices are unavailable.');
+    if (!dependencies.validateModel)
+      throw invalid(ownerText()('server.schedules.modelChoicesUnavailable'));
     return { ...input, model: dependencies.validateModel(input.model) };
   }
 
@@ -1334,15 +1329,13 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         [id, ownerId],
       )
     ).rows[0];
-    if (!row) throw Object.assign(new Error('Schedule not found.'), { statusCode: 404 });
+    if (!row) throw localizedError('common:server.schedules.notFound', 404);
     return row;
   }
 
   function assertRevision(previous: ScheduleRow, expectedRevision?: number) {
     if (expectedRevision !== undefined && previous.revision !== expectedRevision)
-      throw Object.assign(new Error('The schedule changed. Review it before asking again.'), {
-        statusCode: 409,
-      });
+      throw localizedError('common:server.schedules.changed', 409);
   }
 
   async function validateUpdate(
@@ -1352,7 +1345,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     client?: PoolClient,
   ) {
     const input = updateSchema.parse(raw);
-    if (!Object.keys(input).length) throw invalid('Choose a schedule detail to update.');
+    if (!Object.keys(input).length)
+      throw invalid(ownerText()('server.schedules.chooseDetailToUpdate'));
     const previous = await read(id, client);
     if (previous.botId) await activeBotName(client ?? pool, previous.botId);
     assertRevision(previous, expectedRevision);
@@ -1370,7 +1364,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           [z.uuid().parse(provenance.turnId), ownerId],
         )
       ).rows[0];
-      if (!turn) throw invalid('The schedule instruction is unavailable.');
+      if (!turn) throw invalid(ownerText()('server.schedules.instructionUnavailable'));
       return provenance;
     }
     const source = (
@@ -1381,7 +1375,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         [z.uuid().parse(provenance.turnId), ownerId, z.uuid().parse(provenance.sourceMessageId)],
       )
     ).rows[0];
-    if (!source) throw invalid('The schedule instruction is unavailable.');
+    if (!source) throw invalid(ownerText()('server.schedules.instructionUnavailable'));
     return { turnId: source.turn_id, sourceMessageId: provenance.sourceMessageId };
   }
 
@@ -1409,7 +1403,9 @@ export function createSchedules(dependencies: ScheduleDependencies) {
       )
     ).rows[0];
     if (!row)
-      throw Object.assign(invalid('Choose an active bot for this schedule.'), { notRun: true });
+      throw Object.assign(invalid(ownerText()('server.schedules.chooseActiveBot')), {
+        notRun: true,
+      });
     return row.name;
   }
 
@@ -1649,7 +1645,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
   ) {
     z.uuid().parse(id);
     const input = updateSchema.parse(raw);
-    if (!Object.keys(input).length) throw invalid('Choose a schedule detail to update.');
+    if (!Object.keys(input).length)
+      throw invalid(ownerText()('server.schedules.chooseDetailToUpdate'));
     const mutate = input.enabled === false ? retirementTransaction : transaction;
     const row = await mutate(async (client) => {
       const previous = (
@@ -1658,7 +1655,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           [id, ownerId],
         )
       ).rows[0];
-      if (!previous) throw Object.assign(new Error('Schedule not found.'), { statusCode: 404 });
+      if (!previous) throw localizedError('common:server.schedules.notFound', 404);
       if (previous.botId) await activeBotName(client, previous.botId);
       assertRevision(previous, provenance?.expectedRevision ?? expectedRevision);
       if (!previous.enabled && input.enabled === false && Object.keys(input).length === 1)
@@ -1773,7 +1770,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           [id, ownerId],
         )
       ).rows[0];
-      if (!row) throw Object.assign(new Error('Schedule not found.'), { statusCode: 404 });
+      if (!row) throw localizedError('common:server.schedules.notFound', 404);
       await cancelPending(client, row);
       await client.query('DELETE FROM schedules WHERE id=$1 AND owner_id=$2', [id, ownerId]);
       await dependencies.retireScheduleConfirmations?.(client, id, true);

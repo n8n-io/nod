@@ -1,3 +1,5 @@
+import { desktopText } from './texts.mjs';
+
 export function startupErrorDetails(error, seen = new Set()) {
   if (!error || seen.has(error)) return '';
   seen.add(error);
@@ -255,7 +257,7 @@ export function createDesktopLifecycle({
     report({
       phase: 'ready',
       stage: 'ready',
-      message: 'Your private computer is ready.',
+      message: desktopText('desktop:native.computerReady'),
       notice: runtime?.notice,
     });
   }
@@ -280,7 +282,7 @@ export function createDesktopLifecycle({
       .then(async () => {
         const value = await storage(controller.signal);
         checkOpen(controller.signal);
-        report({ message: 'Setting up Nod on this computer…' });
+        report({ message: desktopText('desktop:native.settingUpComputer') });
         const prepared = await prepareRuntime({
           signal: controller.signal,
           automatic,
@@ -337,7 +339,7 @@ export function createDesktopLifecycle({
             const waiting = new Promise((resolve) => movedWaiters.push(resolve));
             await Promise.race([waiting, computer(options), aborted(controller.signal)]);
             if (value.pendingMove)
-              throw failure ?? new Error('Nod could not move your saved data.');
+              throw failure ?? new Error(desktopText('desktop:native.moveDataFailed'));
           }
         } catch (error) {
           unopened = true;
@@ -383,13 +385,13 @@ export function createDesktopLifecycle({
   function install(installer, { warmup: prepare = true } = {}) {
     checkOpen();
     if ((warming && !quiet) || installing || runtime)
-      throw new Error('Wait for Nod to finish its current setup step.');
+      throw new Error(desktopText('desktop:native.waitSetup'));
     const controller = controlled();
     installing = interrupt()
       .then(async () => {
         checkOpen(controller.signal);
         if (runtime) throw new Error('Nod’s private computer is ready now.');
-        report({ message: 'Setting up Nod on this computer…' });
+        report({ message: desktopText('desktop:native.settingUpComputer') });
         await installer({ signal: controller.signal, onStatus: report });
         checkOpen(controller.signal);
         failure = undefined;
@@ -536,7 +538,7 @@ export function createDesktopLifecycle({
     async replaceComputer({ keep = false } = {}) {
       checkOpen();
       if ((warming && !quiet) || installing)
-        throw new Error('Wait for Nod to finish its current setup step.');
+        throw new Error(desktopText('desktop:native.waitSetup'));
       installing = interrupt()
         .then(async () => {
           if (runtime) throw new Error('Nod’s private computer is ready now.');

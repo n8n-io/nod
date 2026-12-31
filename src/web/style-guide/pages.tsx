@@ -181,11 +181,11 @@ export const groups: { title: string; pages: GuidePage[] }[] = [
   {
     title: 'Presentation cards',
     pages: [
-      { id: 'items-card', title: 'Items', Page: ItemsPage },
-      { id: 'compare-card', title: 'Compare', Page: ComparePage },
+      { id: 'items-card', title: 'common:presentation.types.items', Page: ItemsPage },
+      { id: 'compare-card', title: 'common:presentation.types.compare', Page: ComparePage },
       { id: 'schedule-card', title: 'Schedule', Page: SchedulePage },
-      { id: 'facts-card', title: 'Facts', Page: FactsPage },
-      { id: 'draft-card', title: 'Draft', Page: DraftPage },
+      { id: 'facts-card', title: 'common:presentation.types.facts', Page: FactsPage },
+      { id: 'draft-card', title: 'common:presentation.types.draft', Page: DraftPage },
     ],
   },
 ];

@@ -25,16 +25,18 @@ import { SearchField } from '../ui/search-field';
 import { FilterChips } from '../ui/filter-chips';
 import './usage.css';
 import '../components/vault-details.css';
+import { Trans, useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 const kinds = [
-  { value: 'login', label: 'Logins' },
-  { value: 'card', label: 'Payments' },
+  { value: 'login', label: 'vault:logins' },
+  { value: 'card', label: 'vault:payments' },
 ] as const;
 
 function subtitle(item: VaultListEntry) {
   if (item.kind === 'card')
     return `${item.brand} •••• ${item.last4} · ${formatCardExpiry(item.expiryMonth, item.expiryYear)}`;
-  if (item.unreadable) return 'Can’t be opened';
+  if (item.unreadable) return i18n.t('vault:cantOpen');
   return item.username || originLabel(item.origin);
 }
 
@@ -48,6 +50,8 @@ function requested() {
 }
 
 export function Vault({ hidden = false }: { hidden?: boolean }) {
+  const { t } = useTranslation('common');
+
   const {
     data: entries,
     error: loadError,
@@ -204,7 +208,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
   const detail = adding ? (
     <VaultSurface
       key={`new-${adding}`}
-      label={adding === 'card' ? 'New payment card' : 'New login'}
+      label={adding === 'card' ? t('vault:newCard') : t('vault:newLogin')}
       autoFocus={false}
       onClose={closeAdd}
     >
@@ -252,25 +256,25 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
         <header className="page-heading secondary-heading">
           <div className="secondary-heading-actions">
             <ActionMenu
-              label="Add to Vault"
+              label={t('vault:addToVault')}
               trigger={
                 <Button ref={newTrigger} type="button">
                   <PlusIcon aria-hidden="true" />
-                  Add
+                  {t('vault:add')}
                 </Button>
               }
             >
               <ActionMenuItem onClick={() => start('login')}>
                 <GlobeIcon size="nav" aria-hidden="true" />
-                Login
+                {t('vault:loginName')}
               </ActionMenuItem>
               <ActionMenuItem onClick={() => start('card')}>
                 <CreditCardIcon size="nav" aria-hidden="true" />
-                Payment card
+                {t('vault:paymentCard')}
               </ActionMenuItem>
               <ActionMenuItem onClick={() => setImporting(true)}>
                 <TrayArrowDownIcon size="nav" aria-hidden="true" />
-                Import passwords
+                {t('vault:importPasswords')}
               </ActionMenuItem>
             </ActionMenu>
           </div>
@@ -281,7 +285,9 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
         {!pageMode && empty && (
           <div className="vault-empty">
             <VaultIcon size="xl" aria-hidden="true" />
-            <p>No logins or cards yet. Add one so Nod can sign in or pay when a task needs it.</p>
+            <p>
+              <Trans i18nKey="vault:empty" components={{ 0: <span />, 1: <span /> }} />
+            </p>
           </div>
         )}
         {!pageMode && !empty && (
@@ -290,30 +296,30 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               className="vault-search"
               type="search"
               value={query}
-              placeholder="Search"
-              aria-label="Search logins and cards"
+              placeholder={t('vault:search')}
+              aria-label={t('vault:searchAria')}
               onChange={(event) => setQuery(event.target.value)}
               onClear={() => setQuery('')}
             />
             <FilterChips
               className="vault-kinds"
-              label="Show one type"
+              label={t('settings:artifacts.showOneType')}
               value={kind}
-              options={kinds}
+              options={kinds.map((item) => ({ ...item, label: t(item.label) }))}
               onValueChange={setKind}
             />
             {!entries ? (
-              loading && <Loading label="Opening logins and cards…" />
+              loading && <Loading label={t('vault:openList')} />
             ) : visible.length ? (
               <div className="vault-items">{visible.map(row)}</div>
             ) : (
               items.length > 0 && (
                 <p className="vault-no-results">
                   {search
-                    ? `No items match “${query.trim()}”.`
+                    ? t('vault:noMatches', { query: query.trim() })
                     : kind === 'card'
-                      ? 'No payment cards yet.'
-                      : 'No logins yet.'}
+                      ? t('vault:noPaymentCards')
+                      : t('vault:noLogins')}
                 </p>
               )
             )}

@@ -10,6 +10,7 @@ import { Button } from '../ui/button';
 import type { Artifact } from '../../shared/contracts';
 import type { AttachmentTrigger, ImagePreview } from './attachment-images';
 import './artifact-drawer.css';
+import { useTranslation } from 'react-i18next';
 
 function restoreAttachmentFocus(trigger: AttachmentTrigger | null) {
   if (!trigger?.element.isConnected) return;
@@ -45,6 +46,8 @@ export function ArtifactWorkspace({
   aside?: ReactNode;
   onArtifactSaved?(previousId: string, artifact: Artifact): void;
 }) {
+  const { t } = useTranslation('common');
+
   const [state, setState] = useState<{ id: string; source?: 'drafts' } | null>(null);
   const [drafts, setDrafts] = useState<ImagePreview[]>([]);
   const [savedItems, setSavedItems] = useState<
@@ -182,7 +185,7 @@ export function ArtifactWorkspace({
                 <PreviewLoading />
               )}
               <Button variant="secondary" autoFocus onClick={close}>
-                Close preview
+                {t('common:artifactDrawer.closePreview')}
               </Button>
             </div>
           </aside>

@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { Notice } from '../ui/notice';
 import { SegmentedControl } from '../ui/segmented-control';
 import './clay-avatar-dialog.css';
+import { useTranslation } from 'react-i18next';
 
 const finishOptions = clayFinishes.map(({ id, label }) => ({ value: id, label }));
 
@@ -57,6 +58,8 @@ export function ClayAvatarDialog({
   onOpenChange(open: boolean): void;
   finalFocus?: ComponentProps<typeof DialogContent>['finalFocus'];
 }) {
+  const { t } = useTranslation('common');
+
   const [draft, setDraft] = useState<ClayAvatarConfig>(() => toClayDraft(avatar, fallbackAvatar));
   const [name, setName] = useState(initialName);
   const finish = useClayFinish();
@@ -86,7 +89,7 @@ export function ClayAvatarDialog({
 
   const trimmedName = name.trim();
   const canSubmit = !busy && trimmedName.length > 0;
-  const heading = mode === 'create' ? 'Style your Nod' : `Edit ${initialName}`;
+  const heading = mode === 'create' ? t('settings:botPanel.styleYourNod') : `Edit ${initialName}`;
   const primaryLabel = busy
     ? mode === 'create'
       ? 'Creating…'
@@ -133,7 +136,7 @@ export function ClayAvatarDialog({
                 ground
                 arrive
                 pokeable
-                title="Click to poke"
+                title={t('settings:botPanel.pokeHint')}
               />
               <div className="clay-dialog-name-field">
                 <label className="clay-dialog-name-box">
@@ -142,12 +145,12 @@ export function ClayAvatarDialog({
                     className="clay-dialog-name-input"
                     type="text"
                     value={name}
-                    placeholder="Give it a name"
+                    placeholder={t('settings:botPanel.giveName')}
                     spellCheck={false}
                     maxLength={botNameLimit}
                     disabled={busy}
                     autoFocus={mode === 'create'}
-                    aria-label="Name"
+                    aria-label={t('settings:botPanel.name')}
                     onChange={(event) => {
                       setName(event.target.value);
                       onClearError?.();
@@ -161,10 +164,14 @@ export function ClayAvatarDialog({
 
             <div className="clay-dialog-options">
               <fieldset className="clay-group">
-                <legend className="sr-only">Color</legend>
+                <legend className="sr-only">{t('settings:botPanel.color')}</legend>
                 <div className="clay-swatches">
                   {clayColors.map((entry) => (
-                    <label key={entry.id} className="clay-swatch" title={entry.label}>
+                    <label
+                      key={entry.id}
+                      className="clay-swatch"
+                      title={t(`settings:botPanel.colors.${entry.id}`)}
+                    >
                       <input
                         type="radio"
                         name="clay-color"
@@ -181,10 +188,14 @@ export function ClayAvatarDialog({
               </fieldset>
 
               <fieldset className="clay-group">
-                <legend className="sr-only">Character</legend>
+                <legend className="sr-only">{t('settings:botPanel.character')}</legend>
                 <div className="clay-tiles">
                   {clayCharacterOptions.map((item) => (
-                    <label key={item.id} className="clay-tile" title={item.label}>
+                    <label
+                      key={item.id}
+                      className="clay-tile"
+                      title={t(`settings:botPanel.characters.${item.id}`)}
+                    >
                       <input
                         type="radio"
                         name="clay-character"
@@ -210,17 +221,17 @@ export function ClayAvatarDialog({
               </fieldset>
 
               <fieldset className="clay-group">
-                <legend className="clay-group-label">Style</legend>
+                <legend className="clay-group-label">{t('settings:botPanel.style')}</legend>
                 <SegmentedControl
                   className="clay-finishes"
-                  aria-label="Style"
+                  aria-label={t('settings:botPanel.style')}
                   aria-describedby="clay-style-hint"
                   value={finish}
                   options={finishOptions}
                   onValueChange={setClayFinish}
                 />
                 <span id="clay-style-hint" className="clay-group-hint">
-                  Applies to every Nod on this computer.
+                  {t('settings:botPanel.styleHint')}
                 </span>
               </fieldset>
             </div>
@@ -228,7 +239,7 @@ export function ClayAvatarDialog({
 
           <div className="clay-dialog-foot">
             <Button type="button" variant="ghost" disabled={busy} onClick={shuffle}>
-              Shuffle
+              {t('settings:botPanel.shuffle')}
             </Button>
             <Button type="submit" disabled={!canSubmit}>
               {primaryLabel}

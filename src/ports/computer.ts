@@ -1,7 +1,13 @@
-import { browserErrorMessage, type BrowserErrorCode } from '../shared/browser-errors.ts';
+import {
+  browserErrorMessage,
+  browserErrorMessageKey,
+  type BrowserErrorCode,
+} from '../shared/browser-errors.ts';
 import type { BrowserHandoffInput } from '../shared/browser-handoff.ts';
 
 export class BrowserActionError extends Error {
+  readonly messageKey: string | undefined;
+
   constructor(
     readonly code: BrowserErrorCode,
     readonly detail?: string,
@@ -12,6 +18,7 @@ export class BrowserActionError extends Error {
         : browserErrorMessage(code),
     );
     this.name = 'BrowserActionError';
+    this.messageKey = browserErrorMessageKey(code);
   }
 }
 

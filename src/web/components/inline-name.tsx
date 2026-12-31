@@ -5,6 +5,7 @@ import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
 import { errorMessage } from '../lib/api';
 import './inline-name.css';
+import { useTranslation } from 'react-i18next';
 
 export function InlineName({
   value,
@@ -15,6 +16,8 @@ export function InlineName({
   label: string;
   save(value: string): Promise<void>;
 }) {
+  const { t } = useTranslation('common');
+
   const trigger = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const wasEditing = useRef(false);
@@ -31,12 +34,12 @@ export function InlineName({
   }, [error, busy]);
   if (!editing)
     return (
-      <Tooltip content={`Edit ${label}`}>
+      <Tooltip content={t('common:inlineName.edit', { label })}>
         <button
           ref={trigger}
           type="button"
           className="inline-name"
-          aria-label={`Edit ${label}: ${value}`}
+          aria-label={t('common:inlineName.editValue', { label, value })}
           onClick={() => {
             setDraft(value);
             setError('');
@@ -80,10 +83,10 @@ export function InlineName({
         onChange={(event) => setDraft(event.target.value)}
       />
       <Button type="submit" disabled={busy || !draft.trim()}>
-        {busy ? 'Saving…' : 'Save'}
+        {busy ? t('common:inlineName.saving') : t('common:inlineName.save')}
       </Button>
       <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
-        Cancel
+        {t('common:inlineName.cancel')}
       </Button>
       {error && <Notice>{error}</Notice>}
     </form>

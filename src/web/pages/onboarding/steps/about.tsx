@@ -31,6 +31,7 @@ import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal } from '../motion';
 import { readStored, writeStored } from '../storage';
 import './about.css';
+import { useTranslation } from 'react-i18next';
 
 type Question = 'scope' | 'roles' | 'whoFor' | 'size' | 'jobs';
 type State = {
@@ -41,12 +42,12 @@ type State = {
   canContinue: boolean;
 };
 
-const prompts: Record<Question, string> = {
-  scope: 'Where would you like my help?',
-  roles: 'What do you do?',
-  whoFor: 'Who is it for?',
-  size: 'How big is your company?',
-  jobs: 'What would you like to take off your plate?',
+const promptKeys: Record<Question, string> = {
+  scope: 'common:onboarding.about.promptScope',
+  roles: 'common:onboarding.about.promptRoles',
+  whoFor: 'common:onboarding.about.promptWhoFor',
+  size: 'common:onboarding.about.promptSize',
+  jobs: 'common:onboarding.about.promptJobs',
 };
 
 const fresh: State = {
@@ -86,22 +87,30 @@ function trimmed(profile: OnboardingProfile): OnboardingProfile {
   });
 }
 
-function label(list: readonly { id: string; label: string }[], id?: string) {
-  return list.find((item) => item.id === id)?.label;
+type Translate = (key: string) => string;
+
+function label(
+  list: readonly { id: string; label: string }[],
+  id: string | undefined,
+  group: 'scope' | 'role' | 'whoFor' | 'size' | 'job',
+  t: Translate,
+) {
+  const option = list.find((item) => item.id === id);
+  return option ? t(`common:onboarding.about.${group}.${option.id}`) : undefined;
 }
 
-function answer(question: Question, profile: OnboardingProfile) {
-  if (question === 'scope') return label(profileScopes, profile.scope);
+function answer(question: Question, profile: OnboardingProfile, t: Translate) {
+  if (question === 'scope') return label(profileScopes, profile.scope, 'scope', t);
   if (question === 'roles')
     return (
-      [...profile.roles.map((role) => label(profileRoles, role)), profile.roleText]
+      [...profile.roles.map((role) => label(profileRoles, role, 'role', t)), profile.roleText]
         .filter(Boolean)
         .join(', ') || undefined
     );
-  if (question === 'whoFor') return label(profileWhoFor, profile.whoFor);
-  if (question === 'size') return label(profileCompanySizes, profile.companySize);
+  if (question === 'whoFor') return label(profileWhoFor, profile.whoFor, 'whoFor', t);
+  if (question === 'size') return label(profileCompanySizes, profile.companySize, 'size', t);
   return (
-    [...profile.jobs.map((job) => label(profileJobs, job)), profile.jobsText]
+    [...profile.jobs.map((job) => label(profileJobs, job, 'job', t)), profile.jobsText]
       .filter(Boolean)
       .join(', ') || undefined
   );
@@ -172,11 +181,13 @@ function Other({
   onEnter(): void;
   onAction(): void;
 }) {
+  const { t } = useTranslation('common');
+
   if (!open)
     return (
       <button type="button" className="ob-chip" onClick={onOpen}>
         <PencilSimpleIcon aria-hidden="true" />
-        Something else
+        {t('common:onboarding.about.somethingElse')}
       </button>
     );
   return (
@@ -184,8 +195,8 @@ function Other({
       <PencilSimpleIcon aria-hidden="true" />
       <input
         type="text"
-        aria-label="Something else"
-        placeholder="Something else"
+        aria-label={t('common:onboarding.about.somethingElse')}
+        placeholder={t('common:onboarding.about.somethingElse')}
         value={value}
         maxLength={profileTextChars}
         autoFocus
@@ -202,7 +213,7 @@ function Other({
       <button
         type="button"
         className="ob-chip-action"
-        aria-label="Clear something else"
+        aria-label={t('common:onboarding.about.clearOther')}
         onClick={onAction}
       >
         <XIcon aria-hidden="true" />
@@ -212,12 +223,14 @@ function Other({
 }
 
 function Reply({ text, onEdit, disabled }: { text: string; onEdit(): void; disabled?: boolean }) {
+  const { t } = useTranslation('common');
+
   return (
     <div className="ob-reply">
       <button
         type="button"
         className="ob-reply-edit"
-        aria-label="Edit answer"
+        aria-label={t('common:onboarding.about.editAnswer')}
         onClick={onEdit}
         disabled={disabled}
       >
@@ -231,6 +244,8 @@ function Reply({ text, onEdit, disabled }: { text: string; onEdit(): void; disab
 }
 
 export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps) {
+  const { t } = useTranslation('common');
+
   const [restored] = useState(restore);
   const [state, setState] = useState<State>(() => restored ?? fresh);
   const [typing, setTyping] = useState(false);
@@ -382,7 +397,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
           on={profile.scope === option.id}
           onClick={() => settle('scope', { ...profile, scope: option.id })}
         >
-          {option.label}
+          {t(`common:onboarding.about.scope.${option.id}`)}
         </Chip>
       ));
     if (question === 'size')
@@ -392,7 +407,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
           on={profile.companySize === option.id}
           onClick={() => settle('size', { ...profile, companySize: option.id })}
         >
-          {option.label}
+          {t(`common:onboarding.about.size.${option.id}`)}
         </Chip>
       ));
     if (question === 'whoFor')
@@ -402,7 +417,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
           on={profile.whoFor === option.id}
           onClick={() => settle('whoFor', { ...profile, whoFor: option.id })}
         >
-          {option.label}
+          {t(`common:onboarding.about.whoFor.${option.id}`)}
         </Chip>
       ));
     if (question === 'roles')
@@ -416,7 +431,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
               on={profile.roles.includes(option.id)}
               onClick={() => toggleRole(option.id)}
             >
-              {option.label}
+              {t(`common:onboarding.about.role.${option.id}`)}
             </Chip>
           )),
         <Other
@@ -440,7 +455,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
     return [
       ...profileJobs.map((option) => (
         <Chip key={option.id} check on={has(option.id)} onClick={() => toggleJob(option.id)}>
-          {option.label}
+          {t(`common:onboarding.about.job.${option.id}`)}
         </Chip>
       )),
       <Other
@@ -478,15 +493,14 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
           ...(first
             ? [
                 <Bubble>
-                  <strong>Tell me a bit about yourself so I can help from day one.</strong>
-                  {usageShared &&
-                    ' I also share your answers with the Nod team to improve Nod. You can turn that off in Settings.'}
+                  <strong>{t('common:onboarding.about.intro')}</strong>
+                  {usageShared && t('common:onboarding.about.introShared')}
                 </Bubble>,
               ]
             : []),
           <Bubble>
-            <strong>{prompts[question]}</strong>
-            {(question === 'roles' || question === 'jobs') && ' Pick as many as you like.'}
+            <strong>{t(promptKeys[question])}</strong>
+            {(question === 'roles' || question === 'jobs') && t('common:onboarding.about.pickMany')}
           </Bubble>,
         ]}
       />,
@@ -502,7 +516,7 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
     turns.push(
       <Reply
         key={`${question}-answered`}
-        text={answer(question, profile) ?? 'Skipped'}
+        text={answer(question, profile, (key) => t(key)) ?? t('common:onboarding.about.skipped')}
         onEdit={() => edit(question)}
         disabled={saving}
       />,
@@ -543,9 +557,17 @@ export function About({ arrived, quiet, onNext, onBack, usageShared }: StepProps
               : undefined
             : () => skip(current)
         }
-        skipLabel={current === 'done' ? 'Retry sharing' : 'Not now'}
+        skipLabel={
+          current === 'done'
+            ? t('common:onboarding.about.retrySharing')
+            : t('common:phoneOffer.notNow')
+        }
         onNext={ready}
-        nextLabel={canContinue ? 'Continue without retrying' : 'Continue'}
+        nextLabel={
+          canContinue
+            ? t('common:onboarding.about.continueWithoutRetry')
+            : t('common:onboarding.continue')
+        }
         busy={saving}
       />
     </section>

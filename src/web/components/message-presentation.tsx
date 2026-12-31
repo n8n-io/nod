@@ -18,6 +18,7 @@ import { Button } from '../ui/button';
 import { Notice } from '../ui/notice';
 import './message/schedule.css';
 import './message-presentation.css';
+import { useTranslation } from 'react-i18next';
 
 export {
   presentationChoices,
@@ -86,6 +87,8 @@ function PassCard({
   disabled?: boolean;
   onPass?(): Promise<{ botId: string; alreadySent: boolean }>;
 }) {
+  const { t } = useTranslation('common');
+
   const bot = useContext(ChatBots).find((item) => item.id === visual.botId);
   const [sending, setSending] = useState(false);
   const [localSent, setLocalSent] = useState(false);
@@ -155,7 +158,7 @@ function PassCard({
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
               <CheckIcon size="sm" aria-hidden="true" />
-              Sent to {bot.name}
+              {t('common:presentation.sentTo', { name: bot.name })}
             </a>
           </div>
         ) : onPass ? (
@@ -170,12 +173,16 @@ function PassCard({
               <Suspense fallback={null}>
                 <BotAvatar name={bot.name} avatar={bot.avatar} size="sm" />
               </Suspense>
-              {sending ? 'Sending…' : `Send to ${bot.name}`}
+              {sending
+                ? t('common:presentation.sending')
+                : t('common:presentation.sendTo', { name: bot.name })}
             </button>
           </div>
         ) : null
       ) : sent || onPass ? (
-        <p className="pass-gone">{sent ? 'Sent to a removed bot.' : 'This bot was removed.'}</p>
+        <p className="pass-gone">
+          {sent ? t('common:presentation.sentRemoved') : t('common:presentation.botRemoved')}
+        </p>
       ) : null}
       {issue && (
         <Notice kind={issue.waiting ? 'info' : 'error'}>
@@ -184,7 +191,7 @@ function PassCard({
             <>
               {' '}
               <Button type="button" variant="ghost" onClick={openBot}>
-                Open {bot.name}
+                {t('common:presentation.openBot', { name: bot.name })}
               </Button>
             </>
           )}
@@ -211,6 +218,8 @@ export function MessagePresentation({
   passDisabled?: boolean;
   onPass?(): Promise<{ botId: string; alreadySent: boolean }>;
 }) {
+  const { t } = useTranslation('common');
+
   const parsed = presentationSchema.safeParse(value);
   const drawer = useArtifactDrawer();
   const titleId = useId();
@@ -223,7 +232,7 @@ export function MessagePresentation({
   if (!parsed.success)
     return (
       <p className="presentation-unavailable" role="status">
-        This visual is unavailable. The answer is still available above.
+        {t('common:presentation.unavailable')}
       </p>
     );
   const visual = parsed.data;
@@ -249,8 +258,8 @@ export function MessagePresentation({
         variant="ghost"
         square
         className="presentation-expand"
-        aria-label={`Open ${visual.title}`}
-        title="Open visual"
+        aria-label={t('common:presentation.openVisualAria', { title: visual.title })}
+        title={t('common:presentation.openVisual')}
         onClick={(event) => {
           drawer.open(`presentation:${messageId}`, {
             element: event.currentTarget,
@@ -296,11 +305,13 @@ export function MessagePresentation({
       {visual.type !== 'flights' && (visual.asOf || visual.sources.length > 0) && (
         <details className="presentation-sources">
           <summary>
-            {visual.sources.length ? 'Sources' : 'Data details'}
+            {visual.sources.length
+              ? t('common:presentation.sources')
+              : t('common:presentation.dataDetails')}
             <CaretDownIcon size="sm" aria-hidden="true" />
           </summary>
           <div>
-            {visual.asOf && <p>As of {visual.asOf}</p>}
+            {visual.asOf && <p>{t('common:presentation.asOf', { date: visual.asOf })}</p>}
             {visual.sources.length > 0 && (
               <ul>
                 {visual.sources.map((source, index) => (
@@ -326,19 +337,21 @@ export function MessagePresentation({
 }
 
 function PresentedImage({ visual }: { visual: Visual<'image'> }) {
+  const { t } = useTranslation('common');
+
   const drawer = useArtifactDrawer();
   const [failed, setFailed] = useState(false);
   return failed ? (
     <p className="presentation-empty">
       {visual.alt}
       <br />
-      The image could not be loaded.
+      {t('common:presentation.imageFailed')}
     </p>
   ) : (
     <button
       type="button"
       className="presentation-image-button"
-      aria-label={`Open image: ${visual.alt}`}
+      aria-label={t('common:presentation.openImage', { alt: visual.alt })}
       onClick={(event) => {
         drawer.open(visual.artifactId, {
           element: event.currentTarget,
@@ -362,6 +375,8 @@ function PresentedImage({ visual }: { visual: Visual<'image'> }) {
 }
 
 function Diagram({ visual }: { visual: Visual<'diagram'> }) {
+  const { t } = useTranslation('common');
+
   const viewport = useRef<HTMLDivElement>(null);
   const [availableWidth, setAvailableWidth] = useState(0);
   useEffect(() => {
@@ -432,7 +447,12 @@ function Diagram({ visual }: { visual: Visual<'diagram'> }) {
   const connections = visual.edges.filter((edge) => edge.from === selected || edge.to === selected);
   return (
     <>
-      <div className="diagram-scroll" ref={viewport} role="group" aria-label="Diagram">
+      <div
+        className="diagram-scroll"
+        ref={viewport}
+        role="group"
+        aria-label={t('common:presentation.diagramAria')}
+      >
         <div className="diagram-fit" style={{ width: width * scale, height: height * scale }}>
           <div className="diagram-canvas" style={{ width, height, transform: `scale(${scale})` }}>
             <svg width={width} height={height} aria-hidden="true">
@@ -525,7 +545,7 @@ function Diagram({ visual }: { visual: Visual<'diagram'> }) {
               {connections.map((edge, index) => (
                 <li key={index}>
                   {nodes.get(edge.from)!.label}
-                  <ArrowRightIcon size="sm" aria-label="to" />
+                  <ArrowRightIcon size="sm" aria-label={t('common:server.approvals.fieldTo')} />
                   {nodes.get(edge.to)!.label}
                   {edge.label && <span>{edge.label}</span>}
                 </li>

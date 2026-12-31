@@ -4,6 +4,7 @@ import type { VaultListEntry } from '../../shared/contracts';
 import { pageDataCache } from '../lib/page-data-cache';
 import { Button } from '../ui/button';
 import './private-entry.css';
+import { useTranslation } from 'react-i18next';
 
 const VaultItemForm = lazy(() =>
   import('./vault-item-form').then((m) => ({ default: m.VaultItemForm })),
@@ -40,6 +41,8 @@ function privateRequest(href: string) {
 }
 
 function NewPaymentCard({ onClose }: { onClose(): void }) {
+  const { t } = useTranslation('common');
+
   const [saved, setSaved] = useState(false);
   return (
     <div className="private-entry-card">
@@ -48,9 +51,9 @@ function NewPaymentCard({ onClose }: { onClose(): void }) {
           <div className="success-mark">
             <CheckIcon size="lg" />
           </div>
-          <h2>Card saved</h2>
-          <p>Return to chat to continue. Each payment still needs your approval.</p>
-          <Button onClick={onClose}>Back to chat</Button>
+          <h2>{t('common:vaultEntry.cardSaved')}</h2>
+          <p>{t('common:vaultEntry.cardSavedBody')}</p>
+          <Button onClick={onClose}>{t('common:vaultEntry.backToChat')}</Button>
         </div>
       ) : (
         <VaultItemForm
@@ -76,6 +79,8 @@ export function PrivateEntryWorkspace({
   active?: boolean;
   children: React.ReactNode;
 }) {
+  const { t } = useTranslation('common');
+
   const [entry, setEntry] = useState<Entry | null>(null);
   const [narrow, setNarrow] = useState(false);
   const workspace = useRef<HTMLDivElement>(null);
@@ -130,7 +135,11 @@ export function PrivateEntryWorkspace({
             className="private-entry-panel"
             role={narrow ? 'dialog' : undefined}
             aria-modal={narrow || undefined}
-            aria-label={entry.kind === 'card' ? 'New payment card' : 'Private payment'}
+            aria-label={
+              entry.kind === 'card'
+                ? t('common:payment.newCard')
+                : t('common:payment.privatePayment')
+            }
             tabIndex={-1}
             data-analytics-private
             onKeyDown={(event) => {
@@ -162,7 +171,12 @@ export function PrivateEntryWorkspace({
             }}
           >
             <div className="private-entry-toolbar">
-              <Button variant="ghost" square aria-label="Close private entry" onClick={close}>
+              <Button
+                variant="ghost"
+                square
+                aria-label={t('common:vaultEntry.closeAria')}
+                onClick={close}
+              >
                 <XIcon aria-hidden="true" />
               </Button>
             </div>

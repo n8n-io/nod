@@ -39,6 +39,7 @@ import { ScheduleRow } from './schedule';
 import { ScheduleIdeas } from '../components/schedule-ideas';
 import { WorkModel } from '../components/model-choices';
 import './tasks.css';
+import { useTranslation } from 'react-i18next';
 
 const icons = {
   queued: null,
@@ -53,8 +54,11 @@ const icons = {
 const closed = (task: Task) => task.status === 'done' || task.status === 'cancelled';
 
 function TaskActivity({ id }: { id: string }) {
+  const { t } = useTranslation('common');
+
   const data = usePageData<TaskDetail>(`/api/tasks/${id}`);
-  if (data.error) return <Notice>Could not load activity. {data.error}</Notice>;
+  if (data.error)
+    return <Notice>{t('settings:tasks.activityFailed', { error: data.error })}</Notice>;
   const rows: Array<TaskDetail['events'][number] & { count: number }> = [];
   for (const event of data.data?.events ?? []) {
     const last = rows.at(-1);
@@ -85,9 +89,13 @@ function TaskActivity({ id }: { id: string }) {
           ) : (
             <span>
               {event.type === 'tool_failed' && (
-                <WarningCircleIcon size="sm" aria-label="Failed" className="task-activity-failed" />
+                <WarningCircleIcon
+                  size="sm"
+                  aria-label={t('settings:tasks.status.failed')}
+                  className="task-activity-failed"
+                />
               )}
-              {event.parentRunId ? 'Helper · ' : ''}
+              {event.parentRunId ? `${t('settings:tasks.helper')} · ` : ''}
               {event.summary}
               {event.site ? ` · ${event.site}` : ''}
               {event.count > 1 ? ` ×${event.count}` : ''}
@@ -100,21 +108,23 @@ function TaskActivity({ id }: { id: string }) {
 }
 
 function TaskCommands({ id }: { id: string }) {
+  const { t } = useTranslation('common');
+
   const data = usePageData<{ commands: WorkspaceCommand[] }>(`/api/tasks/${id}/commands`);
   const commands = data.data?.commands ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   return (
-    <section className="task-commands" aria-label="Workspace commands">
+    <section className="task-commands" aria-label={t('settings:tasks.commandsAria')}>
       <p className="task-commands-where">
         <LockKeyIcon size="sm" aria-hidden="true" />
-        Nod runs these in its isolated workspace. You can view them here.
+        {t('settings:tasks.commandsNote')}
       </p>
       {data.error ? (
         <Notice>{data.error}</Notice>
       ) : !data.data ? (
-        <Loading label="Loading commands…" />
+        <Loading label={t('settings:tasks.commandsLoading')} />
       ) : !commands.length ? (
-        <p className="task-preview-meta">No commands yet.</p>
+        <p className="task-preview-meta">{t('settings:tasks.commandsEmpty')}</p>
       ) : (
         <ol role="list">
           {commands.map((command) => (
@@ -126,7 +136,7 @@ function TaskCommands({ id }: { id: string }) {
                   : undefined
               }
             >
-              {command.helper && <small>Helper</small>}
+              {command.helper && <small>{t('settings:tasks.helper')}</small>}
               <WorkspaceCommandLine command={command} onOpen={() => setSelected(command.id)} />
             </li>
           ))}
@@ -146,6 +156,8 @@ export function TaskCard({
   open?: boolean;
   onAnswered?(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const headingId = useId();
   const [toggled, setExpanded] = useState(false);
   const expanded = open || toggled;
@@ -173,7 +185,7 @@ export function TaskCard({
       : (task.questionMessageId ?? task.messageId);
   const line =
     expanded && task.status === 'needs_you'
-      ? task.now || 'Waiting for your answer'
+      ? task.now || t('settings:tasks.waitingAnswer')
       : taskHeadline(task);
   return (
     <article className="task-preview" data-status={task.status} aria-labelledby={headingId}>
@@ -217,7 +229,7 @@ export function TaskCard({
           <div className="task-preview-body">
             <InlineName
               value={task.title}
-              label="task title"
+              label={t('settings:tasks.titleLabel')}
               save={async (title) => {
                 await api(`/api/tasks/${task.id}`, {
                   method: 'PATCH',
@@ -275,26 +287,26 @@ export function TaskCard({
             )}
             <p className="task-preview-meta">
               {task.closedAt
-                ? `${task.status === 'cancelled' ? 'Stopped' : 'Finished'} ${formatDateTime(task.closedAt, format)}${task.result && task.cancelReason ? ` · ${taskCancelReasons[task.cancelReason]}` : ''}`
-                : `Started ${formatDateTime(task.createdAt, format)}`}
+                ? `${t(task.status === 'cancelled' ? 'settings:tasks.stoppedAt' : 'settings:tasks.finishedAt', { when: formatDateTime(task.closedAt, format) })}${task.result && task.cancelReason ? ` · ${taskCancelReasons[task.cancelReason]}` : ''}`
+                : t('settings:tasks.startedAt', { when: formatDateTime(task.createdAt, format) })}
             </p>
             {!closed(task) && (task.waitingFor.length > 0 || task.nextCheck || task.doneWhen) && (
               <ul className="task-facts">
                 {task.waitingFor.map((wait) => (
                   <li key={`${wait.who}:${wait.via}`}>
-                    <span>Waiting on</span>
+                    <span>{t('settings:tasks.waitingOn')}</span>
                     {wait.who} · {wait.via}
                   </li>
                 ))}
                 {task.nextCheck && (
                   <li>
-                    <span>Next check</span>
+                    <span>{t('settings:tasks.nextCheck')}</span>
                     {when(task.nextCheck)}
                   </li>
                 )}
                 {task.doneWhen && (
                   <li>
-                    <span>Done when</span>
+                    <span>{t('settings:tasks.doneWhen')}</span>
                     {task.doneWhen}
                   </li>
                 )}
@@ -302,12 +314,12 @@ export function TaskCard({
             )}
             {!closed(task) && task.work && <WorkModel task={task} />}
             {(task.revision ?? 0) > (task.appliedRevision ?? 0) && !closed(task) && (
-              <p className="task-preview-meta">Owner update queued</p>
+              <p className="task-preview-meta">{t('settings:tasks.updateQueued')}</p>
             )}
             <div className="task-preview-actions">
               {task.delegation && task.botId && (
                 <ButtonLink variant="ghost" href={botPath(task.botId)}>
-                  Open {task.delegation.name} →
+                  {t('settings:tasks.openBot', { name: task.delegation.name })}
                 </ButtonLink>
               )}
               {handoffMessage ? (
@@ -319,7 +331,7 @@ export function TaskCard({
                   }}
                 >
                   <GlobeIcon aria-hidden="true" />
-                  Open browser
+                  {t('settings:tasks.openBrowser')}
                 </Button>
               ) : (
                 startMessage && (
@@ -336,7 +348,7 @@ export function TaskCard({
                     }}
                   >
                     <ChatCircleIcon aria-hidden="true" />
-                    Show in chat
+                    {t('settings:tasks.showInChat')}
                   </Button>
                 )
               )}
@@ -348,7 +360,7 @@ export function TaskCard({
                   setShowActivity(!showActivity);
                 }}
               >
-                {showActivity ? 'Hide activity' : 'Show activity'}
+                {showActivity ? t('settings:tasks.hideActivity') : t('settings:tasks.showActivity')}
               </Button>
               <Button
                 variant="ghost"
@@ -358,7 +370,7 @@ export function TaskCard({
                   setShowCommands(!showCommands);
                 }}
               >
-                {showCommands ? 'Hide commands' : 'Show commands'}
+                {showCommands ? t('settings:tasks.hideCommands') : t('settings:tasks.showCommands')}
               </Button>
               {!closed(task) && (
                 <Button
@@ -377,7 +389,7 @@ export function TaskCard({
                     }
                   }}
                 >
-                  {stopping ? 'Stopping…' : 'Stop this task'}
+                  {stopping ? t('settings:tasks.stopping') : t('settings:tasks.stopTask')}
                 </Button>
               )}
             </div>
@@ -393,21 +405,23 @@ export function TaskCard({
 }
 
 function LoadError({
-  what,
+  label,
   error,
   refreshing,
   retry,
 }: {
-  what: string;
+  label: string;
   error: string;
   refreshing: boolean;
   retry(): Promise<unknown>;
 }) {
+  const { t } = useTranslation('common');
+
   return (
     <Notice>
-      Could not load {what}. {error}{' '}
+      {label} {error}{' '}
       <Button variant="ghost" disabled={refreshing} onClick={() => void retry()}>
-        {refreshing ? 'Retrying…' : 'Try again'}
+        {refreshing ? t('common:retrying') : t('common:tryAgain')}
       </Button>
     </Notice>
   );
@@ -428,6 +442,8 @@ export function Scheduled({
   onAsk(text: string): void;
   activity?: Activity[];
 }) {
+  const { t } = useTranslation('common');
+
   const schedules = usePageData<Schedule[]>('/api/schedules');
   const tasks = usePageData<Task[]>('/api/tasks');
   const finished = (tasks.data ?? []).filter(closed);
@@ -458,20 +474,18 @@ export function Scheduled({
       <PlanToast />
       <header className="page-heading secondary-heading">
         <div className="secondary-heading-actions">
-          <Button variant="ghost" onClick={() => onAsk('Show my rules')}>
-            Rules
+          <Button variant="ghost" onClick={() => onAsk(t('settings:tasks.showRules'))}>
+            {t('settings:tasks.rules')}
           </Button>
           {!empty && <NewPlan onAsk={onAsk} />}
         </div>
       </header>
       {desktopRuntimeAvailable() && (
-        <p className="schedule-computer-note">
-          Scheduled tasks don't run while your computer is off or asleep.
-        </p>
+        <p className="schedule-computer-note">{t('settings:tasks.desktopNote')}</p>
       )}
       {schedules.error && (
         <LoadError
-          what="schedules"
+          label={t('settings:tasks.loadSchedulesFailed')}
           error={schedules.error}
           refreshing={schedules.refreshing}
           retry={schedules.refresh}
@@ -479,14 +493,14 @@ export function Scheduled({
       )}
       {tasks.error && (
         <LoadError
-          what="tasks"
+          label={t('settings:tasks.loadTasksFailed')}
           error={tasks.error}
           refreshing={tasks.refreshing}
           retry={tasks.refresh}
         />
       )}
       {!schedules.data ? (
-        schedules.loading && <Pending label="Loading schedules…" />
+        schedules.loading && <Pending label={t('settings:tasks.schedulesLoading')} />
       ) : (
         <>
           {upcoming.length ? (
@@ -506,21 +520,18 @@ export function Scheduled({
                 <CalendarDotsIcon />
               </span>
               <div className="schedule-empty-text">
-                <h2 id="schedule-empty-title">Create your first schedule</h2>
-                <p>
-                  Set up a reminder, a regular summary or a check-in. Nod will help you work out
-                  what to do and when.
-                </p>
+                <h2 id="schedule-empty-title">{t('settings:tasks.emptyTitle')}</h2>
+                <p>{t('settings:tasks.emptyText')}</p>
               </div>
               <NewPlan onAsk={onAsk} />
             </section>
           ) : (
-            <p className="muted">No upcoming schedules.</p>
+            <p className="muted">{t('settings:tasks.noUpcoming')}</p>
           )}
           {inactive.length > 0 && (
             <details className="schedule-inactive" ref={inactiveGroup} open={showInactiveByDefault}>
               <summary>
-                Inactive <span>{inactive.length}</span>
+                {t('settings:tasks.inactive')} <span>{inactive.length}</span>
                 <CaretDownIcon aria-hidden="true" />
               </summary>
               <div className="schedule-list">
@@ -547,7 +558,7 @@ export function Scheduled({
       {finished.length > 0 && (
         <details className="schedule-inactive">
           <summary>
-            Finished <span>{finished.length}</span>
+            {t('settings:tasks.finished')} <span>{finished.length}</span>
             <CaretDownIcon aria-hidden="true" />
           </summary>
           <div className="saved-plan-list">

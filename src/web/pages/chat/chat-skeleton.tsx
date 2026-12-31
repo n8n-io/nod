@@ -7,6 +7,7 @@ import '../../components/composer/composer-layout.css';
 import '../../components/message/message-layout.css';
 import './chat-layout.css';
 import './chat-skeleton.css';
+import { useTranslation } from 'react-i18next';
 
 function useElapsed(afterMs: number) {
   const [passed, setPassed] = useState(false);
@@ -30,6 +31,8 @@ export function ChatSkeleton({
   slowAfterMs?: number;
   longAfterMs?: number;
 }) {
+  const { t } = useTranslation('common');
+
   const slow = useElapsed(slowAfterMs);
   const long = useElapsed(longAfterMs);
   const conversation = readUiPreference('nod.chat-layout') === 'conversation';
@@ -69,7 +72,7 @@ export function ChatSkeleton({
           ) : (
             <div className="welcome ghost-welcome">
               <BrandMark />
-              <h2>What’s on your mind?</h2>
+              <h2>{t('common:chat.skeletonWelcome')}</h2>
             </div>
           )}
         </div>
@@ -77,15 +80,15 @@ export function ChatSkeleton({
       <div className="chat-bottom conversation-column">
         <p className="skeleton-note" role="status">
           {long ? (
-            <span key="long">Still working on it.</span>
+            <span key="long">{t('common:chat.skeletonStill')}</span>
           ) : slow ? (
-            <span key="slow">Getting things ready…</span>
+            <span key="slow">{t('common:chat.skeletonGettingReady')}</span>
           ) : (
-            <span className="sr-only">Opening Nod…</span>
+            <span className="sr-only">{t('common:chat.skeletonOpening')}</span>
           )}
         </p>
         <div className="composer ghost-composer" aria-hidden="true">
-          <p>Message Nod…</p>
+          <p>{t('common:composer.placeholder', { name: 'Nod' })}</p>
           <div className="composer-tools">
             <div className="composer-left" />
             <div className="composer-right">

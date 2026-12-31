@@ -29,9 +29,10 @@ import { parseClayAvatar } from '../shared/clay-avatar';
 import { readUiPreference, writeUiPreference } from './lib/ui-preferences';
 import type { AccountPreferences, SessionResponse } from '../shared/account';
 import type { AccountControls } from './components/account-menu';
-import { resolveBrowserRegion, setDateFormat } from './lib/date-format';
+import { resolveBrowserRegion, setDateFormat, syncDateFormat } from './lib/date-format';
 import { useBrowserTimeZone } from './hooks/use-browser-time-zone';
 import { subscribeDesktopFocusMessage } from './lib/desktop';
+import { useTranslation } from 'react-i18next';
 
 const Apps = lazy(() => import('./pages/apps').then((m) => ({ default: m.Apps })));
 const Channels = lazy(() => import('./pages/channels').then((m) => ({ default: m.Channels })));
@@ -50,7 +51,7 @@ function useSavedDateFormat() {
     let cancel = () => {};
     const update = () => {
       cancel();
-      setDateFormat(data);
+      void syncDateFormat(data);
       const lookup = resolveBrowserRegion();
       const resolve = () => {
         if (lookup.next().done) setDateFormat(data);
@@ -104,6 +105,8 @@ export default function WorkspaceView({
   covered = false,
   onReturnToMemory,
 }: WorkspaceProps & { appState: ReturnType<typeof useAppState> }) {
+  const { t } = useTranslation('common');
+
   const { state, streams, error, connected, refresh, resetConversation, persistBotStreams } =
     appState;
   const unread = useChatUnread(session.user!.id, state);
@@ -293,7 +296,7 @@ export default function WorkspaceView({
         workDialog={WorkDialog}
       >
         <a href="#workspace" className="skip-link">
-          Skip to content
+          {t('common:skipToContent')}
         </a>
         <Sidebar
           nav={
@@ -308,7 +311,7 @@ export default function WorkspaceView({
               path={path}
               unread={(bot) => chatUnread(bot, chatCursors)}
               onNavigate={navigate}
-              onSettings={(trigger) => account.onSettings('General', trigger)}
+              onSettings={(trigger) => account.onSettings('general', trigger)}
               rail={panelHidden}
             />
           }
@@ -357,7 +360,7 @@ export default function WorkspaceView({
                         <div className="initial-loading">
                           <Notice>{error}</Notice>
                           <Button variant="secondary" onClick={() => void refresh()}>
-                            Try again
+                            {t('common:tryAgain')}
                           </Button>
                         </div>
                       ) : (
@@ -420,10 +423,10 @@ export default function WorkspaceView({
                   !(openBotId && (openBot || !state || botRemoved)) &&
                   !sidebarItems.some((item) => item.path === path) && (
                     <div className="empty-state">
-                      <h1>This page isn’t here.</h1>
+                      <h1>{t('common:pageNotFound')}</h1>
                       <Button variant="secondary" onClick={() => navigate('/')}>
                         <ArrowLeftIcon />
-                        Back to chat
+                        {t('common:app.backToChat')}
                       </Button>
                     </div>
                   )}

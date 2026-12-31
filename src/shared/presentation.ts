@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { TFunction } from 'i18next';
 import { appPagePath, appPageUrl } from './app-links.ts';
 import { previewableUrl, publicActionUrl } from './link-preview.ts';
 
@@ -922,8 +923,14 @@ export function presentationPickChoices(value: Presentation) {
 
 export const draftSendLabel = 'Send it';
 
-export function presentationChoices(value: Presentation) {
-  if (value.type === 'draft' && value.status === 'draft') return [{ label: draftSendLabel }];
+export function presentationChoices(value: Presentation, t?: TFunction<'common'>) {
+  if (value.type === 'draft' && value.status === 'draft')
+    return [
+      {
+        label: t ? t('common:presentation.draftSend') : draftSendLabel,
+        value: draftSendLabel,
+      },
+    ];
   return [];
 }
 
@@ -1140,8 +1147,10 @@ export function mapLocationUrl(place: { latitude: number; longitude: number }) {
   return `https://www.openstreetmap.org/?mlat=${place.latitude}&mlon=${place.longitude}#map=15/${place.latitude}/${place.longitude}`;
 }
 
-export function reviewCount(count: number) {
-  return `${count.toLocaleString()} ${count === 1 ? 'review' : 'reviews'}`;
+export function reviewCount(count: number, t?: TFunction<'common'>) {
+  return t
+    ? t('presentation.reviewCount', { count })
+    : `${count.toLocaleString()} ${count === 1 ? 'review' : 'reviews'}`;
 }
 
 export function presentationText(value: Presentation) {

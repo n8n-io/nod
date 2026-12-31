@@ -8610,6 +8610,7 @@ test(
         .replace(/await import\([\s\S]*?\);/, 'runtime;')}; removeAllData`,
       {
         quitting: false,
+        nativeText: (key) => key,
         remoteConnection: undefined,
         analyticsConfiguration: async () => ({
           distinctId: 'local:00000000-0000-4000-8000-000000000001',

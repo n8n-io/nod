@@ -1,4 +1,5 @@
 import { clsx as cn } from 'clsx';
+import { useTranslation } from 'react-i18next';
 import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import './filter-chips.css';
@@ -18,6 +19,7 @@ export function FilterChips<Value extends string>({
   onValueChange(value: NoInfer<Value> | null): void;
   className?: string;
 }) {
+  const { t } = useTranslation('settings');
   return (
     <ToggleGroup<Value | typeof all>
       className={cn('filter-chips', className)}
@@ -28,7 +30,7 @@ export function FilterChips<Value extends string>({
       }}
     >
       <Toggle value={all} className="filter-chip">
-        All
+        {t('settings:memory.all')}
       </Toggle>
       <span className="filter-chips-divider" aria-hidden="true" />
       {options.map((option) => (

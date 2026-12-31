@@ -1,11 +1,29 @@
 import { accessReady } from './bootstrap';
 import { connectToServer, sessionStore } from './lib/session';
 import { desktopSettingsAvailable } from './lib/desktop';
+import type { LanguageCode } from '../shared/locales';
 import './access.css';
+import { webText } from './lib/web-text';
 
 const root = document.getElementById('root')!;
 const template = (id: string) =>
   document.querySelector<HTMLTemplateElement>(id)!.content.cloneNode(true);
+function initialAccessLanguage(select: HTMLSelectElement) {
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem('nod.language');
+  } catch {}
+  const options = new Set(Array.from(select.options, (option) => option.value));
+  for (const candidate of [stored, ...(navigator.languages ?? []), navigator.language]) {
+    if (!candidate) continue;
+    try {
+      const [locale] = Intl.getCanonicalLocales(candidate.trim());
+      const code = locale?.toLowerCase().split('-')[0] as LanguageCode;
+      if (code && options.has(code)) return code;
+    } catch {}
+  }
+  return 'en';
+}
 function setDisabled(button: HTMLButtonElement, disabled: boolean) {
   button.disabled = disabled;
   button.toggleAttribute('data-disabled', disabled);
@@ -16,18 +34,53 @@ function showAccess() {
   const page = template('#access') as DocumentFragment;
   const form = page.querySelector('form')!;
   const input = form.querySelector('input')!;
+  const language = form.querySelector<HTMLSelectElement>('select[name="language"]')!;
   const submit = form.querySelector<HTMLButtonElement>('[type=submit]')!;
-  const connect = submit.textContent;
+  const tokenField = input.closest('.field')!;
+  const tokenLabel = tokenField.querySelector<HTMLElement>('.field-label')!;
+  const tokenHint = tokenField.querySelector<HTMLElement>('.field-hint')!;
+  const languageField = language.closest('.field')!;
+  const languageLabel = languageField.querySelector<HTMLElement>('.field-label')!;
+  const languageHint = languageField.querySelector<HTMLElement>('.field-hint')!;
+  let connect = submit.textContent;
+  let connecting = false;
+  let accessI18n: typeof import('./lib/i18n') | undefined;
+  const ready = import('./lib/i18n')
+    .then(async (module) => {
+      await module.i18nReady;
+      accessI18n = module;
+      return module;
+    })
+    .catch(() => undefined);
   const toggle = form.querySelector<HTMLButtonElement>('.password-input-toggle')!;
   const show = toggle.getAttribute('aria-label')!;
   const revealIcon = toggle.firstElementChild!;
   const hideIcon = template('#hide-token');
+  const translate = () => {
+    if (!accessI18n) return;
+    const text = (key: string) => accessI18n!.default.t(`settings:${key}`);
+    form.querySelector('h1')!.textContent = text('apps.connectToNod');
+    form.querySelector('.server-access-header p')!.textContent = text('apps.serverIntro');
+    tokenLabel.textContent = text('apps.tokenLabel');
+    tokenHint.textContent = text('apps.tokenHint');
+    languageLabel.textContent = text('appearance.language');
+    languageHint.textContent = text('appearance.languageDescription');
+    language.setAttribute('aria-label', text('appearance.languageChoose'));
+    const note = form.querySelector('.server-access-note')!;
+    const privateNote = note.querySelector('span');
+    if (privateNote) privateNote.textContent = text('apps.tokenPrivate');
+    note.querySelector('a')!.textContent = text('apps.selfHostGuide');
+    connect = text('apps.connect');
+    submit.textContent = connecting ? text('apps.connecting') : connect;
+  };
+  const languageChanged = () => translate();
   const tip = document.createElement('span');
   tip.className = 'tooltip-surface tooltip';
   tip.id = 'reveal-hint';
   tip.setAttribute('role', 'tooltip');
   tip.setAttribute('data-analytics-private', '');
   let timer: number | undefined;
+  let languageEdited = false;
   function closeTip() {
     clearTimeout(timer);
     tip.remove();
@@ -54,10 +107,7 @@ function showAccess() {
   function reveal(visible: boolean) {
     closeTip();
     input.type = visible ? 'text' : 'password';
-    toggle.setAttribute(
-      'aria-label',
-      visible ? 'Hide ' + form.querySelector('label')!.textContent : show,
-    );
+    toggle.setAttribute('aria-label', visible ? 'Hide ' + tokenLabel.textContent : show);
     toggle.setAttribute('aria-pressed', String(visible));
     toggle.replaceChildren(visible ? hideIcon.cloneNode(true) : revealIcon);
   }
@@ -96,30 +146,52 @@ function showAccess() {
     setDisabled(submit, input.disabled || !input.value.trim());
   };
   input.oninput = input.onchange = update;
+  language.onchange = () => {
+    const next = language.value;
+    if (!Array.from(language.options).some((option) => option.value === next)) return;
+    languageEdited = true;
+    void ready.then((module) => module?.setUiLanguage(next as LanguageCode));
+  };
   form.onsubmit = async (event) => {
     event.preventDefault();
+    const code = language.value as LanguageCode;
     if (input.disabled || !input.value.trim()) return;
     hide();
-    input.disabled = true;
+    connecting = true;
+    input.disabled = language.disabled = true;
     setDisabled(toggle, true);
     setDisabled(submit, true);
-    submit.textContent = 'Connecting…';
+    const module = accessI18n;
+    if (signal.aborted) return;
+    submit.textContent = module ? module.default.t('settings:apps.connecting') : 'Connecting…';
     form.querySelector('[role="alert"]')?.remove();
-    const error = await connectToServer(input.value, sessionStore.refresh);
+    const error = await connectToServer(input.value, sessionStore.refresh, {
+      code,
+      changed: languageEdited,
+    });
     if (signal.aborted) return;
     if (error) {
       submit.before(template('#access-error'));
       form.querySelector('[role="alert"]')!.textContent = error;
-    }
-    input.disabled = false;
+    } else languageEdited = false;
+    connecting = false;
+    input.disabled = language.disabled = false;
     setDisabled(toggle, false);
     update();
-    submit.textContent = connect;
+    submit.textContent = module ? module.default.t('settings:apps.connect') : connect;
   };
   root.replaceChildren(page);
+  language.value = initialAccessLanguage(language);
+  void ready.then((module) => {
+    if (signal.aborted || !module) return;
+    if (!languageEdited) language.value = module.currentLanguage();
+    translate();
+    module.default.on('languageChanged', languageChanged);
+  });
   update();
   return () => {
     listeners.abort();
+    accessI18n?.default.off('languageChanged', languageChanged);
     input.value = '';
     closeTip();
     root.replaceChildren();
@@ -145,12 +217,15 @@ void accessReady.then(() => {
     const status = document.createElement('p');
     status.className = 'access-loading';
     status.setAttribute('role', 'status');
-    status.textContent = 'Opening Nod…';
+    status.textContent = webText('common:openingNod', 'Opening Nod…');
     root.replaceChildren(status);
     void import('./main').catch(() => {
       const retry = document.createElement('button');
       retry.className = 'access-loading button button-primary';
-      retry.textContent = 'Nod could not load. Reload Nod.';
+      retry.textContent = webText(
+        'common:opening.accessLoadFailed',
+        'Nod could not load. Reload Nod.',
+      );
       retry.onclick = () => location.reload();
       root.replaceChildren(retry);
     });

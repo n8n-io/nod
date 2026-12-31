@@ -10,15 +10,19 @@ import {
   subscribeDesktopStatus,
   type DesktopStatus,
 } from '../lib/desktop';
+import { useTranslation } from 'react-i18next';
 
 function specificAction(runtime: NonNullable<DesktopStatus['runtime']>) {
-  if (runtime.needsWsl) return { label: 'Install WSL', run: installDesktopWsl };
-  if (runtime.needsStorage) return { label: 'Choose folder', run: chooseDesktopComputerFolder };
+  if (runtime.needsWsl) return { labelKey: 'common:computer.installWsl', run: installDesktopWsl };
+  if (runtime.needsStorage)
+    return { labelKey: 'common:computer.chooseFolder', run: chooseDesktopComputerFolder };
   if (runtime.needsRuntimeArchive)
-    return { label: 'Choose Runtime pack', run: importDesktopRuntime };
+    return { labelKey: 'common:computer.chooseRuntime', run: importDesktopRuntime };
 }
 
 export function ComputerNotice() {
+  const { t } = useTranslation('common');
+
   const [status, setStatus] = useState<DesktopStatus>();
   const [dismissed, setDismissed] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -44,13 +48,17 @@ export function ComputerNotice() {
   const notice = runtime?.phase === 'ready' ? runtime.notice : undefined;
   if (notice && status?.phase === 'ready' && dismissed !== notice)
     return (
-      <aside className="desktop-update-toast" role="status" aria-label="Private computer">
+      <aside
+        className="desktop-update-toast"
+        role="status"
+        aria-label={t('common:computer.computerAria')}
+      >
         <div className="desktop-update-toast-content">
           <strong>Nod’s private computer changed</strong>
           <p>{notice}</p>
           <div className="desktop-update-toast-actions">
             <Button type="button" variant="secondary" onClick={() => setDismissed(notice)}>
-              OK
+              {t('common:ok')}
             </Button>
           </div>
         </div>
@@ -59,11 +67,12 @@ export function ComputerNotice() {
   if (status?.phase !== 'ready' || runtime?.phase !== 'error') return null;
   const message = runtime.message ?? '';
   const specific = specificAction(runtime);
+  const specificLabel = specific ? t(specific.labelKey) : undefined;
   const cause = [
     runtime.failure?.code ?? message.replace(/[\da-f]{6,}|\d+/gi, ''),
     runtime.failure?.wslCode,
     runtime.reason,
-    specific?.label,
+    specificLabel,
   ].join('|');
   if (dismissed === cause) return null;
 
@@ -76,16 +85,20 @@ export function ComputerNotice() {
   };
 
   return (
-    <aside className="desktop-update-toast" role="status" aria-label="Private computer">
+    <aside
+      className="desktop-update-toast"
+      role="status"
+      aria-label={t('common:computer.computerAria')}
+    >
       <div className="desktop-update-toast-content">
-        <strong>Nod’s browser and workspace aren’t available</strong>
+        <strong>{t('common:computer.unavailableTitle')}</strong>
         <p role="alert">{message}</p>
-        <p>Nod keeps trying to start them. Chat, your apps and schedules keep working.</p>
+        <p>{t('common:computer.keepWorking')}</p>
         {failed && <p role="alert">{failed}</p>}
         <div className="desktop-update-toast-actions">
           {specific && (
             <Button type="button" disabled={busy} onClick={() => act(specific.run)}>
-              {busy ? 'Please wait…' : specific.label}
+              {busy ? t('common:pleaseWait') : specificLabel}
             </Button>
           )}
           <Button
@@ -94,7 +107,7 @@ export function ComputerNotice() {
             disabled={busy}
             onClick={() => act(retryDesktopComputer)}
           >
-            {busy && !specific ? 'Please wait…' : 'Try again'}
+            {busy && !specific ? t('common:pleaseWait') : t('common:tryAgain')}
           </Button>
           {runtime.needsComputerReset && (
             <Button
@@ -103,11 +116,11 @@ export function ComputerNotice() {
               disabled={busy}
               onClick={() => act(resetDesktopComputer)}
             >
-              Reset private computer…
+              {t('common:computer.resetComputer')}
             </Button>
           )}
           <Button type="button" variant="ghost" disabled={busy} onClick={() => setDismissed(cause)}>
-            Not now
+            {t('common:notNow')}
           </Button>
         </div>
       </div>

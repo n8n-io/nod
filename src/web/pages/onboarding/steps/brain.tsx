@@ -54,6 +54,8 @@ import { Rise } from '../../../ui/motion';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
 import './brain.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../lib/i18n';
 
 const sequence: RevealStep[] = [{ typing: 450 }, { wait: 200 }, { wait: 300 }];
 
@@ -61,16 +63,19 @@ type SignInProvider = 'openai' | 'anthropic' | 'openrouter';
 
 const providers = modelProviders.map((provider) => ({
   provider,
-  name: provider === 'compatible' ? 'Your own server' : modelProviderNames[provider],
+  name:
+    provider === 'compatible'
+      ? i18n.t('common:onboarding.brain.ownServer')
+      : modelProviderNames[provider],
   common: modelProviderInfo[provider].common,
 }));
 
 const common = providers.filter((item) => item.common);
 
 function providerHint(provider: ModelProvider) {
-  if (provider === 'openai') return 'Sign in with your ChatGPT Plus or Pro plan, no extra cost';
+  if (provider === 'openai') return i18n.t('common:onboarding.brain.hintOpenai');
   if (provider === 'anthropic' && signsIn('anthropic'))
-    return 'Use your Claude Pro or Max plan through Claude Code';
+    return i18n.t('common:onboarding.brain.hintAnthropic');
   return undefined;
 }
 
@@ -160,10 +165,12 @@ function useConnect() {
     if (submitting.current) return false;
     const value = key.trim();
     const endpoint = usesServerAddress(provider);
-    if (endpoint && !url.trim()) return (setKeyError('Enter the server address first.'), false);
+    if (endpoint && !url.trim())
+      return (setKeyError(i18n.t('common:onboarding.brain.serverAddressFirst')), false);
     if (!keySettingsReady(provider, settings))
-      return (setKeyError('Fill in every field first.'), false);
-    if (!endpoint && !value) return (setKeyError('Paste your API key first.'), false);
+      return (setKeyError(i18n.t('common:onboarding.brain.fillEveryField')), false);
+    if (!endpoint && !value)
+      return (setKeyError(i18n.t('common:onboarding.brain.pasteKeyFirst')), false);
     const formatError = modelKeyError(provider, value);
     if (formatError) return (setKeyError(formatError), false);
     clearError();
@@ -190,7 +197,7 @@ function useConnect() {
       setKeyError(
         cause instanceof ApiError
           ? errorMessage(cause)
-          : 'The connection couldn’t be completed. Try again.',
+          : i18n.t('common:onboarding.brain.connectionFailed'),
       );
       if (cause instanceof ApiError && cause.workspaces) models.setWorkspaces(cause.workspaces);
       return false;
@@ -268,38 +275,48 @@ function ConnectButton({
   saved?: boolean;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   return (
     <Button type="submit" variant="secondary" disabled={checking || disabled}>
-      {checking ? (saved ? 'Saving' : 'Connecting') : saved ? 'Save key' : 'Connect'}
+      {checking
+        ? saved
+          ? t('common:onboarding.brain.saving')
+          : t('common:onboarding.brain.connecting')
+        : saved
+          ? t('common:onboarding.brain.saveKey')
+          : t('common:onboarding.brain.connect')}
     </Button>
   );
 }
 
 function Waiting({ c }: { c: Connect }) {
+  const { t } = useTranslation('common');
+
   const [callback, setCallback] = useState('');
   return (
     <div className="ob-brain-status">
       <Spinner />
       <p className="ob-brain-wait">
         {c.flow.signIn && !c.flow.signIn.url
-          ? 'Connecting through Claude Code. If it opens a sign-in page in your browser, finish there, then come back here.'
-          : 'Finish signing in, then come back here.'}
+          ? t('common:onboarding.brain.waitingClaudeCode')
+          : t('common:onboarding.brain.waitingSignIn')}
       </p>
       <Button
         variant="ghost"
         disabled={c.locked}
         onClick={() => void c.flow.cancel().then((done) => done && setCallback(''))}
       >
-        Cancel
+        {t('common:cancel')}
       </Button>
       {c.flow.signIn?.url && c.flow.signIn.provider !== 'anthropic' && (
         <details className="ob-brain-fallback">
-          <summary>Sign-in page didn’t open?</summary>
+          <summary>{t('common:onboarding.brain.signInNotOpened')}</summary>
           <p>
             <button type="button" className="text-link" onClick={c.flow.reopen}>
-              Open it again
+              {t('common:onboarding.brain.openAgain')}
             </button>{' '}
-            or paste the address your browser ended up on.
+            {t('common:onboarding.brain.orPasteAddress')}
           </p>
           <form
             className="ob-brain-row"
@@ -314,15 +331,15 @@ function Waiting({ c }: { c: Connect }) {
               type="url"
               required
               autoComplete="off"
-              placeholder="Paste the address here"
-              aria-label="Sign-in address"
+              placeholder={t('common:onboarding.brain.pasteAddressPlaceholder')}
+              aria-label={t('common:onboarding.brain.signInAddress')}
               value={callback}
               disabled={c.locked}
               data-analytics-private
               onChange={(event) => setCallback(event.target.value)}
             />
             <Button type="submit" variant="secondary" disabled={c.locked}>
-              Finish
+              {t('common:onboarding.brain.finish')}
             </Button>
           </form>
         </details>
@@ -341,6 +358,8 @@ function KeyForm({
   provider: ModelProvider;
   autoFocus?: boolean;
 }) {
+  const { t } = useTranslation('common');
+
   const [key, setKey] = useState('');
   const [keyTouched, setKeyTouched] = useState(false);
   const [settings, setSettings] = useState<KeySettings>(noKeySettings);
@@ -375,7 +394,7 @@ function KeyForm({
         disabled={c.checking}
       />
       <label className="ob-brain-label" htmlFor={id}>
-        API key
+        {t('common:onboarding.brain.apiKey')}
       </label>
       <div className="ob-brain-row">
         <Input
@@ -424,6 +443,8 @@ function KeyForm({
 }
 
 function ServerForm({ c, provider }: { c: Connect; provider: 'compatible' | 'bifrost' }) {
+  const { t } = useTranslation('common');
+
   const [url, setUrl] = useState(provider === 'compatible' ? localServerAddress : '');
   const [key, setKey] = useState('');
   return (
@@ -436,7 +457,7 @@ function ServerForm({ c, provider }: { c: Connect; provider: 'compatible' | 'bif
       }}
     >
       <label className="ob-brain-label" htmlFor="ob-brain-url">
-        Server address
+        {t('common:onboarding.brain.serverAddress')}
       </label>
       <Input
         id="ob-brain-url"
@@ -458,11 +479,12 @@ function ServerForm({ c, provider }: { c: Connect; provider: 'compatible' | 'bif
       />
       <p className="ob-brain-note" id="ob-brain-url-hint">
         {provider === 'compatible'
-          ? 'Ollama, LM Studio, vLLM or any OpenAI-compatible server.'
-          : 'The address of your Bifrost gateway. I use its public price list to track spending.'}
+          ? t('common:onboarding.brain.compatibleHint')
+          : t('common:onboarding.brain.bifrostHint')}
       </p>
       <label className="ob-brain-label" htmlFor="ob-brain-server-key">
-        API key <span className="ob-brain-optional">optional</span>
+        {t('common:onboarding.brain.apiKey')}{' '}
+        <span className="ob-brain-optional">{t('common:onboarding.join.optional')}</span>
       </label>
       <div className="ob-brain-row">
         <Input
@@ -482,14 +504,14 @@ function ServerForm({ c, provider }: { c: Connect; provider: 'compatible' | 'bif
         <ConnectButton checking={c.checking} />
       </div>
       <Problem>{c.keyError}</Problem>
-      <p className="ob-brain-note">
-        This model also decides when I ask before acting. Small models can get that wrong.
-      </p>
+      <p className="ob-brain-note">{t('common:onboarding.brain.trustModelNote')}</p>
     </form>
   );
 }
 
 function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) {
+  const { t } = useTranslation('common');
+
   const [key, setKey] = useState(false);
   return (
     <div className="ob-brain-signin">
@@ -497,17 +519,17 @@ function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) 
         <Button disabled={c.locked} autoFocus onClick={() => c.signIn(provider)}>
           <Logo provider={provider} />
           {provider === 'openai'
-            ? 'Sign in with ChatGPT'
+            ? t('common:onboarding.brain.signInChatgpt')
             : provider === 'anthropic'
-              ? 'Sign in with Claude'
-              : 'Sign in to OpenRouter'}
+              ? t('common:onboarding.brain.signInClaude')
+              : t('common:onboarding.brain.signInOpenrouter')}
         </Button>
         <p className="ob-brain-note">
           {provider === 'openai'
-            ? 'Uses your ChatGPT Plus or Pro plan.'
+            ? t('common:onboarding.brain.signInNoteChatgpt')
             : provider === 'anthropic'
-              ? 'Uses your Claude Pro or Max plan through Claude Code on this computer.'
-              : 'Creates a key for me and uses your OpenRouter credits.'}
+              ? t('common:onboarding.brain.signInNoteClaude')
+              : t('common:onboarding.brain.signInNoteOpenrouter')}
         </p>
       </div>
       <Problem>{c.models.error}</Problem>
@@ -524,7 +546,7 @@ function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) 
             setKey(true);
           }}
         >
-          Use an API key instead
+          {t('common:onboarding.brain.useApiKeyInstead')}
         </button>
       )}
     </div>
@@ -540,21 +562,30 @@ function Setup({ c, provider }: { c: Connect; provider: ModelProvider }) {
 }
 
 function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
+  const { t } = useTranslation('common');
+
   const model = source.models.find((item) => item.id === c.alternative?.modelId);
   if (!c.alternative || !model) return null;
   const alternative = c.alternative;
   return (
     <div className="ob-brain-alternative" data-analytics-private>
       <p className="ob-brain-note">
-        {model.name} answered with this {source.method === 'api_key' ? 'key' : 'connection'}.
+        {t('common:onboarding.brain.answeredWith', {
+          model: model.name,
+          via: t(
+            source.method === 'api_key'
+              ? 'common:onboarding.brain.viaKey'
+              : 'common:onboarding.brain.viaConnection',
+          ),
+        })}
         {source.provider === 'google' && (
           <>
             {' '}
-            If your project uses Google’s free tier,{' '}
+            {t('common:onboarding.brain.googleFreeTierLead')}{' '}
             <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noreferrer">
-              different data-use terms
+              {t('common:onboarding.brain.googleFreeTierLink')}
             </a>{' '}
-            apply.
+            {t('common:onboarding.brain.googleFreeTierTail')}
           </>
         )}
       </p>
@@ -574,13 +605,15 @@ function Alternative({ c, source }: { c: Connect; source: ModelConnection }) {
           });
         }}
       >
-        Use {model.name}
+        {t('common:onboarding.brain.useModel', { model: model.name })}
       </Button>
     </div>
   );
 }
 
 function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) {
+  const { t } = useTranslation('common');
+
   const source = c.shown!;
   const issue = c.issue;
   const saved = modelProviderInfo[source.provider]?.catalog === 'bundled';
@@ -597,35 +630,43 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
         </span>
         <div className="ob-brain-status-text">
           <p className="ob-brain-title">
-            {saved ? 'Key saved for ' : 'Connected to '}
+            {saved
+              ? t('common:onboarding.brain.keySavedFor')
+              : t('common:onboarding.brain.connectedTo')}{' '}
             <span data-analytics-private>
               {usesServerAddress(source.provider) ? source.label : modelSource(source)}
             </span>
           </p>
           <p className="ob-brain-note">
             {source.status === 'loading'
-              ? 'Load the models for this account to continue.'
+              ? t('common:onboarding.brain.loadModelsToContinue')
               : choosing
-                ? 'Choose the model I should use.'
+                ? t('common:onboarding.brain.chooseModel')
                 : missing
-                  ? 'No supported models are available for this account.'
+                  ? t('common:onboarding.brain.noSupportedModels')
                   : c.verifying
-                    ? 'Checking that this model answers…'
+                    ? t('common:onboarding.brain.checkingModel')
                     : issue
-                      ? 'Choose another model or continue with this one.'
+                      ? t('common:onboarding.brain.chooseAnotherOrContinue')
                       : c.data?.selectionChecking
-                        ? 'I’ll finish checking in the background. You can continue.'
-                        : 'I’ll use this model for every reply. You can change it any time.'}
+                        ? t('common:onboarding.brain.checkingBackground')
+                        : t('common:onboarding.brain.willUseModel')}
           </p>
         </div>
       </div>
       {source.status === 'connected' && (c.ready || choosing) && (
         <div className="ob-brain-model" data-analytics-private>
-          <span className="ob-brain-model-label">{choosing ? 'Model' : 'Using'}</span>
+          <span className="ob-brain-model-label">
+            {choosing
+              ? t('common:onboarding.brain.modelLabel')
+              : t('common:onboarding.brain.usingLabel')}
+          </span>
           <ModelPicker surface="onboarding" />
           {c.data?.selection?.connectionId === source.id &&
             c.data.selection.modelId === c.recommendation?.id && (
-              <span className="model-option-recommended">Recommended</span>
+              <span className="model-option-recommended">
+                {t('common:onboarding.brain.recommended')}
+              </span>
             )}
         </div>
       )}
@@ -638,31 +679,33 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
           }
         >
           {c.models.busy && <CircleNotchIcon className="spin" aria-hidden="true" />}
-          Load models
+          {t('common:onboarding.brain.loadModels')}
         </Button>
       )}
       {(source.status === 'loading' || missing) && (
         <Button variant="ghost" disabled={c.locked} onClick={onReconnect}>
           {usesServerAddress(source.provider)
-            ? 'Change server'
+            ? t('common:onboarding.brain.changeServer')
             : source.method === 'api_key'
-              ? 'Use another API key'
-              : 'Use another account'}
+              ? t('common:onboarding.brain.useAnotherKey')
+              : t('common:onboarding.brain.useAnotherAccount')}
         </Button>
       )}
       {(() => {
-        const failure = issue ? describeModelFailure(issue.reason) : undefined;
+        const failure = issue
+          ? describeModelFailure(issue.reason, (key, params) => t(key, params ?? {}))
+          : undefined;
         return (
           <>
             <Problem>
               {c.models.error ||
                 (failure
                   ? `${failure.title}. ${failure.guidance}`
-                  : issue && 'This model could not complete its last request.')}
+                  : issue && i18n.t('common:onboarding.brain.modelRequestFailed'))}
             </Problem>
             {issue && !c.models.error && (
               <details className="setup-progress-details" data-analytics-private>
-                <summary>Provider details</summary>
+                <summary>{i18n.t('common:onboarding.brain.providerDetails')}</summary>
                 <pre>{failure ? failure.details : issue.reason}</pre>
               </details>
             )}
@@ -671,7 +714,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
       })()}
       <Alternative c={c} source={source} />
       <button type="button" className="text-link ob-brain-another" onClick={c.addAnother}>
-        Use a different provider
+        {t('common:onboarding.brain.useDifferentProvider')}
       </button>
     </div>
   );
@@ -707,6 +750,8 @@ function Card({
 }
 
 export function Brain({ arrived, onNext, onBack }: StepProps) {
+  const { t } = useTranslation('common');
+
   const { revealed, typing, done, skip } = useReveal(sequence, { enabled: arrived === 'forward' });
   const c = useConnect();
   const [picked, setPicked] = useState<ModelProvider>();
@@ -757,14 +802,14 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
       {expanded && (
         <SearchField
           ref={searchInput}
-          placeholder="Search providers"
-          aria-label="Search providers"
+          placeholder={t('common:onboarding.brain.searchProviders')}
+          aria-label={t('common:onboarding.brain.searchProviders')}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           onClear={() => setSearch('')}
         />
       )}
-      <ul className="ob-brain-providers" aria-label="AI providers">
+      <ul className="ob-brain-providers" aria-label={t('common:onboarding.brain.aiProviders')}>
         {visible.map((item) => {
           const existing = c.existing(item.provider);
           return (
@@ -796,8 +841,8 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                     role="img"
                     aria-label={
                       modelProviderInfo[item.provider].catalog === 'bundled'
-                        ? 'Key saved'
-                        : 'Connected'
+                        ? i18n.t('common:onboarding.brain.keySaved')
+                        : i18n.t('common:voiceConnections.connected')
                     }
                   >
                     <CheckIcon size="xs" aria-hidden="true" />
@@ -808,7 +853,9 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
             </li>
           );
         })}
-        {!visible.length && <li className="ob-brain-empty">No providers match this search.</li>}
+        {!visible.length && (
+          <li className="ob-brain-empty">{t('common:onboarding.brain.noProvidersMatch')}</li>
+        )}
         {!expanded && (
           <li>
             <button
@@ -820,7 +867,9 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
               <span className="ob-brain-lead" aria-hidden="true">
                 <CaretDownIcon size="xs" />
               </span>
-              <span className="ob-brain-provider-name">More providers</span>
+              <span className="ob-brain-provider-name">
+                {t('common:onboarding.brain.moreProviders')}
+              </span>
               <span className="ob-brain-more-logos" aria-hidden="true">
                 <Logo provider="deepseek" />
                 <Logo provider="mistral" />
@@ -843,11 +892,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
       <Messages
         revealed={revealed}
         typing={typing}
-        items={[
-          <Bubble>
-            I work with most AI providers. Which one do you want me to use? You can change it later.
-          </Bubble>,
-        ]}
+        items={[<Bubble>{t('common:onboarding.brain.intro')}</Bubble>]}
       />
       <Rise show={revealed >= 2} className="ob-brain-content">
         {!c.data && c.models.error ? (
@@ -861,30 +906,33 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                 void c.models.refresh();
               }}
             >
-              {c.models.refreshing ? 'Trying again…' : 'Try again'}
+              {c.models.refreshing
+                ? t('common:onboarding.brain.tryingAgain')
+                : t('common:tryAgain')}
             </Button>
           </Notice>
         ) : !c.data ? (
           <div className="ob-brain-status">
             <Spinner />
-            <p className="ob-brain-wait">Loading…</p>
+            <p className="ob-brain-wait">{t('common:loading')}</p>
           </div>
         ) : (
           <>
             {c.expired && (
               <p className="ob-brain-expired">
-                Your {modelSource(c.expired)} connection for{' '}
-                <span data-analytics-private>{c.expired.label}</span> needs attention.{' '}
+                {t('common:onboarding.brain.expiredLead', { source: modelSource(c.expired) })}{' '}
+                <span data-analytics-private>{c.expired.label}</span>{' '}
+                {t('common:onboarding.brain.expiredNeedsAttention')}{' '}
                 {c.expired.issue?.reason ? (
                   <>
                     <span data-analytics-private>{c.expired.issue.reason}</span>{' '}
                   </>
                 ) : null}
                 {c.expired.managed
-                  ? 'Update the server setting or add another connection.'
+                  ? t('common:onboarding.brain.expiredManaged')
                   : c.expired.method === 'api_key'
-                    ? 'Add the connection again to keep using it.'
-                    : 'Sign in again to keep using it.'}
+                    ? t('common:onboarding.brain.expiredAddAgain')
+                    : t('common:onboarding.brain.expiredSignInAgain')}
               </p>
             )}
             {view === 'list' && expanded ? (
@@ -905,7 +953,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
                       <button
                         type="button"
                         className="ob-brain-back"
-                        aria-label="All providers"
+                        aria-label={t('common:onboarding.brain.allProviders')}
                         disabled={c.locked}
                         onClick={back}
                       >
@@ -931,10 +979,12 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
       <Footer
         show={revealed >= 3}
         onBack={view === 'setup' ? back : (keepCurrent ?? onBack)}
-        backLabel={keepCurrent ? 'Keep current' : 'Back'}
+        backLabel={keepCurrent ? t('common:onboarding.brain.keepCurrent') : t('common:back')}
         busy={c.locked}
         onNext={onNext}
-        nextLabel={view === 'done' && c.issue ? 'Continue anyway' : undefined}
+        nextLabel={
+          view === 'done' && c.issue ? t('common:onboarding.brain.continueAnyway') : undefined
+        }
         nextDisabled={!c.ready || c.models.busy || c.checking || c.signingIn || c.verifying}
       />
     </section>

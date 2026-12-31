@@ -23,7 +23,6 @@ import {
 } from '../lib/schedule-reconciliation';
 import { formatDateTime, useDateFormat } from '../lib/date-format';
 import {
-  newPlanPrompt,
   readSchedule,
   scheduleExpression,
   scheduleLocalTime,
@@ -33,6 +32,8 @@ import {
 } from '../lib/schedules';
 import '../pages/plan-controls.css';
 import './plan-controls.css';
+import { useTranslation } from 'react-i18next';
+import i18n from '../lib/i18n';
 
 async function patchSchedule(id: string, body: Record<string, unknown>) {
   const saved = await api<Schedule>(`${schedulesPath}/${encodeURIComponent(id)}`, {
@@ -68,6 +69,8 @@ function showToast(value: PlanNote | null) {
 }
 
 function PlanToasts() {
+  const { t } = useTranslation('common');
+
   const { toasts } = Toast.useToastManager<PlanNote>();
   return toasts.map((toast) => (
     <Toast.Root key={toast.id} toast={toast}>
@@ -81,7 +84,7 @@ function PlanToasts() {
               toast.data?.undo?.();
             }}
           >
-            Undo
+            {t('settings:schedules.undo')}
           </Button>
         )}
       </div>
@@ -121,10 +124,8 @@ export function useDirectChange(id: string) {
     undo?: Record<string, unknown>;
     accountVersion: number;
   } | null>(null);
-  const unknownText =
-    'The change may still finish. Check schedule status before changing it again.';
-  const retryText =
-    'The change may still finish. The schedule is unchanged. Check again or try again.';
+  const unknownText = i18n.t('settings:schedules.changeUnknown');
+  const retryText = i18n.t('settings:schedules.changeRetry');
   function complete(saved: Schedule, note: string, undo?: Record<string, unknown>) {
     pending.current = null;
     setUncertain(false);
@@ -148,7 +149,7 @@ export function useDirectChange(id: string) {
       (schedule) => scheduleMatchesPatch(schedule, change.body),
       change.accountVersion,
     );
-    if (result.status === 'aborted') return 'The schedule status could not be checked.';
+    if (result.status === 'aborted') return i18n.t('settings:schedules.statusCheckFailed');
     if (result.schedules) pageDataCache.update<Schedule[]>(schedulesPath, () => result.schedules!);
     if (result.status === 'confirmed') {
       const saved = result.schedules.find((schedule) => schedule.id === id)!;
@@ -159,7 +160,7 @@ export function useDirectChange(id: string) {
     const current = result.schedules?.find((schedule) => schedule.id === id);
     const expectedRevision = change.body.expectedRevision;
     if (current && typeof expectedRevision === 'number' && current.revision > expectedRevision) {
-      const conflict = 'The schedule changed. Review its current settings before trying again.';
+      const conflict = i18n.t('settings:schedules.conflictChanged');
       pending.current = null;
       setUncertain(false);
       setRetryable(false);
@@ -227,16 +228,16 @@ type ScheduleChange = ReturnType<typeof useDirectChange>;
 
 function pauseNote(pausing: boolean, title: string) {
   return pausing
-    ? `Paused ${title}. Nod will not run it until you resume it.`
-    : `Resumed ${title}.`;
+    ? i18n.t('settings:schedules.pausedToast', { title })
+    : i18n.t('settings:schedules.resumedToast', { title });
 }
 
 const frequencies = [
-  { value: 'daily', label: 'Every day' },
-  { value: 'weekdays', label: 'Weekdays' },
-  { value: 'weekends', label: 'Weekends' },
-  { value: 'weekly', label: 'Every week' },
-  { value: 'monthly', label: 'Every month' },
+  { value: 'daily', label: 'settings:schedules.everyDay' },
+  { value: 'weekdays', label: 'settings:schedules.freqWeekdays' },
+  { value: 'weekends', label: 'settings:schedules.freqWeekends' },
+  { value: 'weekly', label: 'settings:schedules.freqWeekly' },
+  { value: 'monthly', label: 'settings:schedules.freqMonthly' },
 ];
 
 const weekDays = [1, 2, 3, 4, 5, 6, 0].map((day) => ({
@@ -258,29 +259,35 @@ function DaySelect({
   disabled: boolean;
   onValueChange(value: string): void;
 }) {
+  const { t } = useTranslation('common');
+
   return frequency === 'weekly' ? (
-    <Field label="Day">
+    <Field label={t('settings:schedules.day')}>
       <Select {...props} options={weekDays} />
     </Field>
   ) : (
-    <Field label="Day of month">
+    <Field label={t('settings:schedules.dayOfMonth')}>
       <Select {...props} options={monthDays} filter="days" />
     </Field>
   );
 }
 
 export function PauseSwitch({ schedule, change }: { schedule: Schedule; change: ScheduleChange }) {
+  const { t } = useTranslation('common');
+
   return (
     <>
-      {change.busy && <CircleNotchIcon className="spin" aria-label="Saving" />}
+      {change.busy && (
+        <CircleNotchIcon className="spin" aria-label={t('settings:schedules.savingAria')} />
+      )}
       {change.uncertain && (
         <>
           <Button variant="ghost" disabled={change.busy} onClick={() => void change.check()}>
-            Check status
+            {t('settings:schedules.checkStatus')}
           </Button>
           {change.retryable && (
             <Button variant="secondary" disabled={change.busy} onClick={() => void change.retry()}>
-              Try again
+              {t('settings:dialog.tryAgain')}
             </Button>
           )}
         </>
@@ -309,6 +316,8 @@ export function ScheduleEditor({
   schedule: Schedule;
   change: ScheduleChange;
 }) {
+  const { t } = useTranslation('common');
+
   const [editing, setEditing] = useState<Schedule | null>(null);
   return (
     <Dialog
@@ -328,11 +337,11 @@ export function ScheduleEditor({
         }
       >
         <PencilSimpleIcon size="nav" aria-hidden="true" />
-        Edit schedule
+        {t('settings:schedules.editSchedule')}
       </DialogTrigger>
       {editing && (
         <DialogContent bare className="schedule-editor-dialog" aria-busy={change.busy}>
-          <DialogTitle>Edit schedule</DialogTitle>
+          <DialogTitle>{t('settings:schedules.editSchedule')}</DialogTitle>
           <ScheduleEditorForm schedule={editing} change={change} onClose={() => setEditing(null)} />
         </DialogContent>
       )}
@@ -349,6 +358,8 @@ function ScheduleEditorForm({
   change: ScheduleChange;
   onClose(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const initial = {
     title: schedule.title,
     prompt: schedule.prompt,
@@ -475,7 +486,7 @@ function ScheduleEditorForm({
       }}
     >
       <div className="schedule-editor-fields">
-        <Field label="Name">
+        <Field label={t('settings:schedules.nameField')}>
           <Input
             value={draft.title}
             maxLength={160}
@@ -484,7 +495,7 @@ function ScheduleEditorForm({
             onChange={(event) => update({ title: event.target.value })}
           />
         </Field>
-        <Field label="What Nod should do">
+        <Field label={t('settings:schedules.whatNodShouldDo')}>
           <Textarea
             rows={4}
             value={draft.prompt}
@@ -495,11 +506,15 @@ function ScheduleEditorForm({
         </Field>
         {repeatPrompt && (
           <label className="field-hint">
-            <Checkbox checked={confirmed} disabled={locked} onCheckedChange={setConfirmed} /> Use
-            this text as my complete instruction for future runs.
+            <Checkbox checked={confirmed} disabled={locked} onCheckedChange={setConfirmed} />{' '}
+            {t('settings:schedules.completeInstruction')}
           </label>
         )}
-        <div className="schedule-editor-timing" role="group" aria-label="Timing">
+        <div
+          className="schedule-editor-timing"
+          role="group"
+          aria-label={t('settings:schedules.timingAria')}
+        >
           <div
             className="schedule-timing-fields"
             data-columns={
@@ -512,7 +527,7 @@ function ScheduleEditorForm({
             }
           >
             {schedule.kind === 'once' ? (
-              <Field label="Date">
+              <Field label={t('settings:schedules.dateField')}>
                 <Input
                   type="date"
                   value={draft.date}
@@ -522,12 +537,15 @@ function ScheduleEditorForm({
                 />
               </Field>
             ) : (
-              <Field label="Repeat">
+              <Field label={t('settings:schedules.repeat')}>
                 <Select
                   value={draft.frequency}
                   options={
                     initial.frequency === 'custom'
-                      ? [...frequencies, { value: 'custom', label: 'Custom schedule' }]
+                      ? [
+                          ...frequencies,
+                          { value: 'custom', label: t('settings:schedules.customSchedule') },
+                        ]
                       : frequencies
                   }
                   disabled={locked}
@@ -550,7 +568,7 @@ function ScheduleEditorForm({
                 />
               )}
             {(schedule.kind === 'once' || draft.frequency !== 'custom') && (
-              <Field label="Time">
+              <Field label={t('settings:schedules.timeField')}>
                 <Input
                   type="time"
                   value={draft.time}
@@ -562,7 +580,7 @@ function ScheduleEditorForm({
             )}
             <div className="schedule-timing-field schedule-time-zone">
               <span className="field-label" id={timeZoneLabel}>
-                Time zone
+                {t('settings:dateTime.timeZone')}
               </span>
               <TimeZonePicker
                 value={draft.timeZone}
@@ -574,15 +592,12 @@ function ScheduleEditorForm({
             </div>
           </div>
           {schedule.kind === 'recurring' && draft.frequency === 'custom' && (
-            <p className="field-hint">
-              Custom timing is kept as saved. Choose a repeat option to replace it, or ask Nod to
-              adjust it.
-            </p>
+            <p className="field-hint">{t('settings:schedules.customKept')}</p>
           )}
           {schedule.kind === 'recurring' &&
             draft.frequency === 'monthly' &&
             Number(draft.day) > 28 && (
-              <p className="field-hint">Months without this day are skipped.</p>
+              <p className="field-hint">{t('settings:schedules.monthsSkipped')}</p>
             )}
           <div
             className="schedule-editor-status"
@@ -592,20 +607,22 @@ function ScheduleEditorForm({
             {previewError ||
               (nextRun ? (
                 <>
-                  {schedule.enabled ? 'Next run:' : 'Next run if enabled:'}{' '}
+                  {schedule.enabled
+                    ? t('settings:schedules.nextRunLabel')
+                    : t('settings:schedules.nextRunIfEnabled')}{' '}
                   {formatDateTime(nextRun, dateFormat, { timeZone: draft.timeZone })} (
                   {draft.timeZone})
                 </>
               ) : previewing ? (
-                'Checking next run…'
+                t('settings:schedules.checkingNextRun')
               ) : timingDirty ? (
-                'No upcoming run for this timing.'
+                t('settings:schedules.noUpcomingRun')
               ) : null)}
           </div>
         </div>
         {(error || change.uncertain) && (
           <Notice>
-            {error || 'The schedule status is still unconfirmed.'}
+            {error || t('settings:schedules.statusUnconfirmed')}
             {change.uncertain && (
               <>
                 <Button
@@ -619,7 +636,7 @@ function ScheduleEditorForm({
                     })
                   }
                 >
-                  Check status
+                  {t('settings:schedules.checkStatus')}
                 </Button>
                 {change.retryable && (
                   <Button
@@ -633,7 +650,7 @@ function ScheduleEditorForm({
                       })
                     }
                   >
-                    Try again
+                    {t('settings:dialog.tryAgain')}
                   </Button>
                 )}
               </>
@@ -643,13 +660,13 @@ function ScheduleEditorForm({
       </div>
       <div className="schedule-timing-actions">
         <Button type="button" variant="ghost" disabled={change.busy} onClick={onClose}>
-          Cancel
+          {t('common:cancel')}
         </Button>
         <Button
           type="submit"
           disabled={!dirty || locked || !draft.title.trim() || !draft.prompt.trim()}
         >
-          {change.busy ? 'Saving…' : 'Save changes'}
+          {change.busy ? 'Saving…' : t('settings:dialog.saveChanges')}
         </Button>
       </div>
     </form>
@@ -665,6 +682,8 @@ function TaskScheduleForm({
   onClose(): void;
   onCreated(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const format = useDateFormat();
   const [draft, setDraft] = useState<{
     title: string;
@@ -739,9 +758,7 @@ function TaskScheduleForm({
       if (mounted.current) {
         setUncertain(unconfirmed);
         setError(
-          unconfirmed
-            ? 'Could not confirm whether the schedule was saved. Check Scheduled before creating another schedule.'
-            : errorMessage(cause),
+          unconfirmed ? i18n.t('settings:schedules.createUnconfirmed') : errorMessage(cause),
         );
       }
     } finally {
@@ -752,7 +769,7 @@ function TaskScheduleForm({
   return (
     <form
       className="schedule-timing task-schedule-form"
-      aria-label="Schedule completed task"
+      aria-label={t('settings:schedules.scheduleTaskAria')}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -760,8 +777,8 @@ function TaskScheduleForm({
     >
       {draft ? (
         <>
-          <p className="field-hint">Review the original requests and adapt them for future runs.</p>
-          <Field label="Name">
+          <p className="field-hint">{t('settings:schedules.reviewRequests')}</p>
+          <Field label={t('settings:schedules.nameField')}>
             <Input
               value={draft.title}
               disabled={busy}
@@ -769,7 +786,7 @@ function TaskScheduleForm({
               onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             />
           </Field>
-          <Field label="Instructions for each run">
+          <Field label={t('settings:schedules.instructionsPerRun')}>
             <Textarea
               rows={5}
               value={draft.prompt}
@@ -779,23 +796,20 @@ function TaskScheduleForm({
             />
           </Field>
           {draft.omittedSensitive && (
-            <Notice kind="info">
-              Sign-in codes and messages containing sensitive details were left out. Review the
-              remaining instructions.
-            </Notice>
+            <Notice kind="info">{t('settings:schedules.sensitiveOmitted')}</Notice>
           )}
           {draft.hasAttachments && (
-            <Notice kind="info">
-              Attachments from this task are not added to the schedule. Include the details each run
-              needs.
-            </Notice>
+            <Notice kind="info">{t('settings:schedules.attachmentsOmitted')}</Notice>
           )}
           <div className="schedule-timing-fields">
-            <Field label="Repeat">
+            <Field label={t('settings:schedules.repeat')}>
               <Select
                 value={frequency}
-                placeholder="Choose frequency"
-                options={frequencies}
+                placeholder={t('settings:schedules.chooseFrequencyOption')}
+                options={frequencies.map((frequency) => ({
+                  ...frequency,
+                  label: t(frequency.label),
+                }))}
                 disabled={busy}
                 onValueChange={(value) => {
                   setFrequency(value as ScheduleFrequency);
@@ -806,7 +820,7 @@ function TaskScheduleForm({
             {(frequency === 'weekly' || frequency === 'monthly') && (
               <DaySelect frequency={frequency} value={day} disabled={busy} onValueChange={setDay} />
             )}
-            <Field label="Time">
+            <Field label={t('settings:schedules.timeField')}>
               <Input
                 type="time"
                 value={time}
@@ -817,7 +831,7 @@ function TaskScheduleForm({
             </Field>
             <div className="schedule-timing-field schedule-time-zone">
               <span className="field-label" id={zoneLabel}>
-                Time zone
+                {t('settings:dateTime.timeZone')}
               </span>
               <TimeZonePicker
                 value={timeZone}
@@ -829,25 +843,25 @@ function TaskScheduleForm({
             </div>
           </div>
           {frequency === 'monthly' && Number(day) > 28 && (
-            <p className="field-hint">Months without this day are skipped.</p>
+            <p className="field-hint">{t('settings:schedules.monthsSkipped')}</p>
           )}
         </>
       ) : !error ? (
-        <p role="status">Loading task instructions…</p>
+        <p role="status">{t('settings:schedules.loadingInstructions')}</p>
       ) : null}
       {error && (
         <Notice>
           {error}
           {!draft && (
             <Button type="button" variant="ghost" onClick={() => setAttempt((value) => value + 1)}>
-              Try again
+              {t('settings:dialog.tryAgain')}
             </Button>
           )}
         </Notice>
       )}
       <div className="schedule-timing-actions">
         <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
-          Cancel
+          {t('common:cancel')}
         </Button>
         {uncertain && (
           <Button
@@ -859,12 +873,12 @@ function TaskScheduleForm({
               navigate('/tasks');
             }}
           >
-            View schedules
+            {t('settings:schedules.viewSchedules')}
           </Button>
         )}
         {draft && (
           <Button type="submit" disabled={busy || !valid}>
-            {busy ? 'Creating…' : 'Create schedule'}
+            {busy ? 'Creating…' : t('settings:schedules.createSchedule')}
           </Button>
         )}
       </div>
@@ -873,6 +887,8 @@ function TaskScheduleForm({
 }
 
 export function ScheduleTask({ taskId, onCreated }: { taskId: string; onCreated?(): void }) {
+  const { t } = useTranslation('common');
+
   const [open, setOpen] = useState(false);
   return open ? (
     <TaskScheduleForm
@@ -887,17 +903,19 @@ export function ScheduleTask({ taskId, onCreated }: { taskId: string; onCreated?
   ) : (
     <div className="saved-plan-footer">
       <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
-        Schedule task
+        {t('settings:schedules.scheduleTask')}
       </Button>
     </div>
   );
 }
 
 export function NewPlan({ onAsk }: { onAsk(text: string): void }) {
+  const { t } = useTranslation('common');
+
   return (
-    <Button onClick={() => onAsk(newPlanPrompt)}>
+    <Button onClick={() => onAsk(t('settings:schedules.newPlanPrompt'))}>
       <PlusIcon aria-hidden="true" />
-      New schedule
+      {t('settings:schedules.newSchedule')}
     </Button>
   );
 }

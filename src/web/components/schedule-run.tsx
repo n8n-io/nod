@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { scheduleRunLate, type ScheduleRunPresentation } from '../../shared/presentation';
-import { appPages } from '../../shared/app-links';
+import { appPageLabel } from '../../shared/app-links';
 import { describeModelFailure, modelFailureAlternative } from '../../shared/model-quota';
 import { useAnalyticsView } from '../hooks/use-analytics-view';
 import {
@@ -15,25 +15,27 @@ import { CheckIcon, WarningCircleIcon } from '../ui/icons';
 import { ModelFailureFix, modelFailureBlocksRetry, NoticeDetails } from './model-failure';
 import { Button, ButtonLink } from '../ui/button';
 import './schedule-run.css';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 
-function runs(count: number) {
-  return `${count >= 100 ? '100 or more' : count} ${count === 1 ? 'run' : 'runs'}`;
-}
-
-function lateness(run: ScheduleRunPresentation) {
+function lateness(run: ScheduleRunPresentation, t: TFunction<'common'>) {
   const minutes = Math.round((Date.parse(run.startedAt) - Date.parse(run.dueAt)) / 60_000);
   const hours = Math.floor(minutes / 60);
-  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+  return hours
+    ? t('settings:schedules.durationHoursMinutes', { hours, minutes: minutes % 60 })
+    : t('settings:schedules.durationMinutes', { minutes });
 }
 
-function skippedText(run: ScheduleRunPresentation) {
+function skippedText(run: ScheduleRunPresentation, t: TFunction<'common'>) {
   const stopped = run.skipped.filter((skip) => skip.reason === 'stopped').length;
   const paused = run.skipped.filter((skip) => skip.reason === 'paused').length;
   const incomplete = run.skipped.filter((skip) => skip.reason === 'instruction').length;
   return [
-    stopped ? `${runs(stopped)} skipped while Nod was off or this computer was asleep.` : '',
-    paused ? `${runs(paused)} skipped while the model was paused after failed requests.` : '',
-    incomplete ? `${runs(incomplete)} skipped because the saved instruction was incomplete.` : '',
+    stopped ? t('settings:schedules.noticeSkippedStopped', { count: Math.min(stopped, 100) }) : '',
+    paused ? t('settings:schedules.noticeSkippedPaused', { count: Math.min(paused, 100) }) : '',
+    incomplete
+      ? t('settings:schedules.noticeSkippedIncomplete', { count: Math.min(incomplete, 100) })
+      : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -56,6 +58,8 @@ function noticeKind(run: ScheduleRunPresentation): ScheduleNoticeKind {
 }
 
 function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: () => void }) {
+  const { t } = useTranslation('common');
+
   const [state, setState] = useState<'idle' | 'busy'>('idle');
   const [error, setError] = useState('');
   const pending = useRef<{ requestId: string; expectedRevision: number } | null>(null);
@@ -81,7 +85,7 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
       if (!uncertain) pending.current = null;
       setError(
         uncertain
-          ? `Could not confirm that the run started. ${errorMessage(cause)} Select Run now again to check or start the same run.`
+          ? t('settings:schedules.runNoticeUnconfirmed', { error: errorMessage(cause) })
           : errorMessage(cause),
       );
       setState('idle');
@@ -95,7 +99,7 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
         disabled={state === 'busy'}
         onClick={() => void start()}
       >
-        {state === 'busy' ? 'Starting…' : 'Run now'}
+        {state === 'busy' ? t('settings:schedules.starting') : t('settings:schedules.runNow')}
       </Button>
       {error && (
         <p className="schedule-start-error" role="alert">
@@ -107,6 +111,8 @@ function RunNow({ run, onStarted }: { run: ScheduleRunPresentation; onStarted: (
 }
 
 export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
+  const { t } = useTranslation('common');
+
   const format = useDateFormat();
   const zoned = browserDateFormat(format, run.timeZone);
   const [restarted, setRestarted] = useState(false);
@@ -126,18 +132,22 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
     day(value) === day(Date.now())
       ? formatTime(value, zoned)
       : formatDateTime(value, zoned, { weekday: true });
-  const skipped = skippedText(run);
+  const skipped = skippedText(run, t);
   const settled = !failed || restarted;
   const modelFailure =
-    failed && run.link === 'models' && run.reason ? describeModelFailure(run.reason) : undefined;
+    failed && run.link === 'models' && run.reason
+      ? describeModelFailure(run.reason, (key, params) => t(key, params ?? {}))
+      : undefined;
   const reason = !failed
     ? ''
     : modelFailure
       ? modelFailure.sentence
       : run.link === 'models'
-        ? 'The model request failed.'
-        : firstSentence(run.reason ?? '') || 'Something went wrong while it ran.';
-  const alternative = modelFailure ? modelFailureAlternative(run.reason ?? '') : undefined;
+        ? t('settings:schedules.noticeModelFailed')
+        : firstSentence(run.reason ?? '') || t('settings:schedules.noticeUnknown');
+  const alternative = modelFailure
+    ? modelFailureAlternative(run.reason ?? '', (key, params) => t(key, params ?? {}))
+    : undefined;
   const stated = run.reason?.trim().replace(/(?<![.!?])$/, '.');
   const needsInstruction = run.code === 'owner_instruction_unavailable';
   const details = modelFailure
@@ -148,11 +158,14 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
   const blocked = run.link === 'usage' || needsInstruction || modelFailureBlocksRetry(modelFailure);
   const headline = failed
     ? run.acted
-      ? `${run.title} ran at ${time(run.startedAt)} but didn't finish`
-      : `${run.title} didn't run at ${time(run.dueAt)}`
+      ? t('settings:schedules.noticeFailedActedTitle', {
+          title: run.title,
+          when: time(run.startedAt),
+        })
+      : t('settings:schedules.noticeFailedTitle', { title: run.title, when: time(run.dueAt) })
     : late
-      ? `${run.title} ran late`
-      : `${run.title} ran after skipped runs`;
+      ? t('settings:schedules.noticeRanLateTitle', { title: run.title })
+      : t('settings:schedules.noticeRanAfterSkipsTitle', { title: run.title });
   return (
     <section
       ref={root}
@@ -171,30 +184,34 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
       {failed ? (
         <p className="chat-notice-text">
           {reason}
-          {needsInstruction && ' Review and save the complete instruction in Scheduled.'}
+          {needsInstruction && ` ${t('settings:schedules.noticeReviewInstruction')}`}
           {alternative ? ` ${alternative}` : ''}
-          {run.acted &&
-            ' It may already have done something outside Nod, so check that before you run it again.'}
-          {late ? ` Tried at ${time(run.startedAt)}, when Nod was running again.` : ''}
+          {run.acted && ` ${t('settings:schedules.noticeOutsideAction')}`}
+          {late ? ` ${t('settings:schedules.noticeTriedAt', { when: time(run.startedAt) })}` : ''}
         </p>
       ) : (
         late && (
           <p className="chat-notice-text">
-            Due {time(run.dueAt)}, started {time(run.startedAt)}, {lateness(run)} late.
+            {t('settings:schedules.noticeLateDetail', {
+              due: time(run.dueAt),
+              started: time(run.startedAt),
+              late: lateness(run, t),
+            })}
           </p>
         )
       )}
       {skipped && <p className="chat-notice-text chat-notice-quiet">{skipped}</p>}
       {settled ? (
         <p className="chat-notice-text chat-notice-quiet" role="status">
-          {restarted ? 'It’s running now. ' : ''}You don’t need to do anything.
+          {restarted ? `${t('settings:schedules.noticeStartedNow')} ` : ''}
+          {t('settings:schedules.noticeNoAction')}
         </p>
       ) : (
         <div className="chat-notice-actions">
           {modelFailure && <ModelFailureFix failure={modelFailure} onFollow={followed('models')} />}
           {run.link === 'usage' && (
             <ButtonLink href="/usage" onClick={followed('usage')}>
-              Raise the limit
+              {t('settings:schedules.raiseLimit')}
             </ButtonLink>
           )}
           {!blocked && !run.acted && <RunNow run={run} onStarted={() => setRestarted(true)} />}
@@ -206,12 +223,12 @@ export function ScheduleRunTrack({ run }: { run: ScheduleRunPresentation }) {
               rel="noreferrer"
               onClick={followed('server')}
             >
-              Keep schedules running while this computer sleeps
+              {t('settings:schedules.sleepDocLink')}
             </a>
           )}
           {run.link === 'models' && !blocked && (
             <a className="chat-notice-link" href="/settings/models" onClick={followed('models')}>
-              {appPages['/settings/models']}
+              {appPageLabel('/settings/models', (key, params) => t(key, params ?? {}))}
             </a>
           )}
         </div>

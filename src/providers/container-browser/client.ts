@@ -1,4 +1,4 @@
-import { browserErrorMessage, type BrowserErrorCode } from '../../shared/browser-errors.ts';
+import { browserErrorMessageKey, type BrowserErrorCode } from '../../shared/browser-errors.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -414,7 +414,7 @@ export function createBridgeComputer(options: {
         return reject(new Error('Browser operation cancelled.'));
       if (response.ok) return resolve(response.result);
       failed('error_response', new Error(response.error));
-      if (browserErrorMessage(response.error))
+      if (browserErrorMessageKey(response.error))
         return reject(new BrowserActionError(response.error as BrowserErrorCode, response.detail));
       if (response.error === 'locked') {
         const error = new Error('Browser observations are paused during credential entry.');

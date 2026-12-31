@@ -4,6 +4,7 @@ import { analyticsForCurrentSession, type SleepNoticeSettings } from '../lib/ana
 import { errorMessage, post } from '../lib/api';
 import { useDesktopSettings } from './desktop-settings';
 import { Button } from '../ui/button';
+import { useTranslation } from 'react-i18next';
 
 let due = false;
 const listeners = new Set<() => void>();
@@ -22,6 +23,8 @@ export function useSleepNotice(value: boolean) {
 }
 
 export function SleepNotice() {
+  const { t } = useTranslation('common');
+
   const shown = useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
@@ -67,22 +70,27 @@ export function SleepNotice() {
   const disabled = busy || native.busy;
 
   return (
-    <aside ref={root} className="desktop-update-toast" role="status" aria-label="Schedules">
+    <aside
+      ref={root}
+      className="desktop-update-toast"
+      role="status"
+      aria-label={t('common:sleep.schedulesAria')}
+    >
       <div className="desktop-update-toast-content">
-        <strong>Schedules run on this computer</strong>
+        <strong>{t('common:sleep.title')}</strong>
         <p>
           {offer
-            ? 'Nod can’t run them while it’s asleep or off. Let Nod open at login and keep this computer awake when plugged in?'
+            ? t('common:sleep.offerBody')
             : settings
-              ? 'Nod keeps it awake while it’s plugged in, but can’t run them while it’s asleep or off.'
-              : 'Nod can’t run them while it’s asleep or off.'}
+              ? t('common:sleep.keepAwakeBody')
+              : t('common:sleep.cantRunBody')}
         </p>
         {failed && <p role="alert">{failed}</p>}
         <div className="desktop-update-toast-actions">
           {offer ? (
             <>
               <Button type="button" disabled={disabled} onClick={() => void close('turn_on')}>
-                Turn on
+                {t('common:sleep.turnOn')}
               </Button>
               <Button
                 type="button"
@@ -90,12 +98,12 @@ export function SleepNotice() {
                 disabled={disabled}
                 onClick={() => void close('not_now')}
               >
-                Not now
+                {t('common:notNow')}
               </Button>
             </>
           ) : (
             <Button type="button" disabled={disabled} onClick={() => void close('ok')}>
-              OK
+              {t('common:ok')}
             </Button>
           )}
         </div>

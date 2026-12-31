@@ -1,4 +1,12 @@
-import { startupMessage, type StartupStage } from '../../src/shared/desktop-startup';
+import { setStartupLanguage, startupText } from './startup-text';
+import { canonicalLanguage } from '../../src/shared/locales/canonical.mjs';
+import { resolveLanguage } from '../../src/shared/locales';
+
+let startupServerText = (message: unknown) => String(message ?? '');
+export function setStartupServerText(next: (message: unknown) => string) {
+  startupServerText = next;
+}
+import type { StartupStage } from '../../src/shared/desktop-startup';
 import type { StartupFeedbackDesktop } from './feedback';
 
 type RuntimeStatus = {
@@ -30,6 +38,7 @@ export type Status = RuntimeStatus & {
 type Preferences = {
   theme: 'system' | 'light' | 'dark';
   resolvedTheme?: 'light' | 'dark';
+  language?: string | null;
 };
 
 export type WelcomeChoice = { usageData: boolean; continued: boolean };
@@ -62,11 +71,19 @@ export function desktopBridge() {
 export const parameters = new URLSearchParams(location.search);
 export const firstSetup = parameters.get('firstSetup') === 'true';
 export function applyPreferences(value: Preferences) {
+  const systemLanguages =
+    typeof navigator === 'undefined'
+      ? []
+      : [...(navigator.languages ?? []), ...(navigator.language ? [navigator.language] : [])];
+  const language = canonicalLanguage(value.language) ?? resolveLanguage(systemLanguages) ?? 'en';
+  document.documentElement.lang = language;
+  document.documentElement.dir = language === 'he' ? 'rtl' : 'ltr';
   document.documentElement.dataset.theme =
     value.theme === 'system'
       ? value.resolvedTheme ||
         (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
       : value.theme;
+  return setStartupLanguage(language);
 }
 
 export interface StartupState {
@@ -102,7 +119,11 @@ export function progressView({ status, settingsError }: StartupState, working = 
   const unlocking = status.unlockingKeys && !failure;
   const error =
     !working && failure
-      ? failure.error || failure.message || 'Nod could not start. Try again.'
+      ? failure.error
+        ? startupServerText(failure.error)
+        : failure.message
+          ? startupServerText(failure.message)
+          : startupText('desktop:startup.couldNotStart')
       : undefined;
   const progress =
     !failure &&
@@ -114,20 +135,22 @@ export function progressView({ status, settingsError }: StartupState, working = 
       : undefined;
   const updating = status.phase === 'updating';
   const title = updating
-    ? 'Updating Nod…'
+    ? startupText('desktop:startup.updating')
     : error
-      ? 'Nod needs another try'
+      ? startupText('desktop:startup.needsAnotherTry')
       : status.remote
-        ? 'Connecting to your server…'
-        : active.message || startupMessage(active.stage);
+        ? startupText('desktop:startup.connectingServer')
+        : active.message
+          ? startupServerText(active.message)
+          : startupText(`desktop:startup.${active.stage ?? 'computer'}`);
   const description = updating
-    ? 'Nod reopens when it’s done.'
+    ? startupText('common:app.updatingNote')
     : unlocking
       ? status.platform === 'darwin'
-        ? 'Nod uses your Mac’s Keychain to protect your saved connections. Allow access if macOS asks.'
-        : 'Nod uses your system’s secure storage to protect your saved connections.'
+        ? startupText('desktop:startup.keychain')
+        : startupText('desktop:startup.secureStorage')
       : error
-        ? 'Your progress is saved.'
+        ? startupText('desktop:startup.progressSaved')
         : undefined;
   return {
     failure,

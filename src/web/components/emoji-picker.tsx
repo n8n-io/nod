@@ -7,6 +7,7 @@ import { reactionEmoji } from '../../shared/emoji';
 import { reactionName } from './message/reactions';
 import { Loading } from '../ui/loading';
 import './emoji-picker.css';
+import { useTranslation } from 'react-i18next';
 
 const EmojiCatalog = lazy(() => import('./emoji-catalog'));
 
@@ -25,6 +26,8 @@ export default function ReactionPicker({
   onExpand(): void;
   onSelect(emoji: string, name: string): void;
 }) {
+  const { t } = useTranslation('common');
+
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (expanded) return;
@@ -38,12 +41,16 @@ export default function ReactionPicker({
   }, [expanded, keyboard]);
   if (expanded)
     return (
-      <Suspense fallback={<Loading label="Loading emoji…" />}>
+      <Suspense fallback={<Loading label={t('common:reactions.loadingEmoji')} />}>
         <EmojiCatalog onSelect={onSelect} />
       </Suspense>
     );
   return (
-    <Toolbar.Root className="chat-reaction-strip" aria-label="Quick reactions" ref={strip}>
+    <Toolbar.Root
+      className="chat-reaction-strip"
+      aria-label={t('common:reactions.quickReactions')}
+      ref={strip}
+    >
       {commonReactions.map((emoji) => (
         <Tooltip key={emoji} content={reactionName(emoji)}>
           <Toolbar.Button
@@ -55,8 +62,12 @@ export default function ReactionPicker({
           </Toolbar.Button>
         </Tooltip>
       ))}
-      <Tooltip content="More emoji">
-        <Toolbar.Button className="chat-reaction-more" aria-label="More emoji" onClick={onExpand}>
+      <Tooltip content={t('common:reactions.moreEmoji')}>
+        <Toolbar.Button
+          className="chat-reaction-more"
+          aria-label={t('common:reactions.moreEmoji')}
+          onClick={onExpand}
+        >
           <PlusIcon aria-hidden="true" />
         </Toolbar.Button>
       </Tooltip>

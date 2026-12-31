@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dia
 import { Loading } from '../ui/loading';
 import { Notice } from '../ui/notice';
 import './workspace-command.css';
+import { useTranslation } from 'react-i18next';
 
 type Command = NonNullable<TrustStep['command']>;
 
@@ -34,9 +35,11 @@ export function WorkspaceCommandLine({ command, onOpen }: { command: Command; on
 }
 
 function CommandOutput({ id }: { id: string }) {
+  const { t } = useTranslation('common');
+
   const data = usePageData<{ command: WorkspaceCommand }>(`/api/trust/commands/${id}`);
   if (data.error) return <Notice>{data.error}</Notice>;
-  if (!data.data) return <Loading label="Loading output…" />;
+  if (!data.data) return <Loading label={t('common:workspaceCommand.loadingOutput')} />;
   const { command } = data.data;
   return (
     <>
@@ -46,12 +49,16 @@ function CommandOutput({ id }: { id: string }) {
         data-exit={command.exitCode ?? ''}
       >
         {commandStatus(command)}
-        {command.helper && <span>Helper</span>}
+        {command.helper && <span>{t('common:workspaceCommand.helper')}</span>}
       </p>
-      <pre className="workspace-command-code" tabIndex={0} aria-label="Command">
+      <pre
+        className="workspace-command-code"
+        tabIndex={0}
+        aria-label={t('common:workspaceCommand.commandAria')}
+      >
         <code>{command.command}</code>
       </pre>
-      <h3 className="workspace-command-output-title">Saved output</h3>
+      <h3 className="workspace-command-output-title">{t('common:workspaceCommand.savedOutput')}</h3>
       {command.output ? (
         <pre className="workspace-command-output" tabIndex={0}>
           {command.output}
@@ -59,8 +66,8 @@ function CommandOutput({ id }: { id: string }) {
       ) : (
         <p className="workspace-command-empty">
           {command.state === 'running'
-            ? 'Output is saved when the command ends.'
-            : 'No output was recorded.'}
+            ? t('common:workspaceCommand.outputWhenEnded')
+            : t('common:workspaceCommand.noOutput')}
         </p>
       )}
     </>
@@ -68,6 +75,8 @@ function CommandOutput({ id }: { id: string }) {
 }
 
 export function WorkspaceCommandDialog({ id, onClose }: { id: string; onClose(): void }) {
+  const { t } = useTranslation('common');
+
   const opener = useRef(document.activeElement);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -80,8 +89,8 @@ export function WorkspaceCommandDialog({ id, onClose }: { id: string; onClose():
             : true
         }
       >
-        <DialogTitle>Workspace command</DialogTitle>
-        <DialogDescription>Commands run in Nod's isolated workspace.</DialogDescription>
+        <DialogTitle>{t('common:workspaceCommand.title')}</DialogTitle>
+        <DialogDescription>{t('common:workspaceCommand.description')}</DialogDescription>
         <div>
           <CommandOutput id={id} />
         </div>

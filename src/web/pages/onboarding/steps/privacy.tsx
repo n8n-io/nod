@@ -5,25 +5,25 @@ import { Button } from '../../../ui/button';
 import { errorMessage } from '../../../lib/api';
 import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
+import { useTranslation } from 'react-i18next';
 
 export function Privacy({ arrived, onNext, onBack, nextLabel, traces, usageShared }: StepProps) {
+  const { t } = useTranslation('common');
+
   const items = [
     ...(traces
       ? [
-          <Bubble>Will you help the Nod team make me better?</Bubble>,
-          <Bubble>
-            I can send our conversations, including what I read and do, to the Nod team at n8n so
-            they can see where I go wrong. I remove the personal details I can recognize first. Kept
-            14 days, never used to train AI.
-          </Bubble>,
+          <Bubble>{t('common:onboarding.privacy.question')}</Bubble>,
+          <Bubble>{t('common:onboarding.privacy.body')}</Bubble>,
         ]
       : []),
     ...(usageShared
       ? [
           <Bubble>
-            {traces ? 'I also share' : 'I share'} basic usage data, including your About you choices
-            and the screens you open, but never your messages or screen recordings. You can turn it
-            off in Settings.
+            {traces
+              ? t('common:onboarding.privacy.shareLeadAlso')
+              : t('common:onboarding.privacy.shareLead')}{' '}
+            {t('common:onboarding.privacy.usageBody')}
           </Bubble>,
         ]
       : []),
@@ -68,7 +68,7 @@ export function Privacy({ arrived, onNext, onBack, nextLabel, traces, usageShare
               aria-busy={saving === false}
               onClick={() => void choose(false)}
             >
-              Not now
+              {t('common:phoneOffer.notNow')}
             </Button>
             <Button
               variant="brand"
@@ -76,12 +76,12 @@ export function Privacy({ arrived, onNext, onBack, nextLabel, traces, usageShare
               aria-busy={saving === true}
               onClick={() => void choose(true)}
             >
-              Share traces
+              {t('common:onboarding.privacy.shareTraces')}
             </Button>
           </>
         ) : (
           <Button variant="brand" onClick={onNext}>
-            {nextLabel ?? 'Continue'}
+            {nextLabel ?? t('common:onboarding.continue')}
           </Button>
         )}
         {error && (

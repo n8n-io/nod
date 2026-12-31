@@ -1,4 +1,5 @@
 import { logFailure } from './failure-log.ts';
+import { ownerText } from './texts.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
@@ -35,9 +36,21 @@ import { analyticsModel, snapshotAnalytics, type CaptureAnalytics } from './anal
 import { analyticsMemoryOperation } from './analytics-events.ts';
 import { captureSettingChanges, type SettingActor } from './analytics-settings.ts';
 
-export const spendingLimitReached = 'This month’s spending limit is reached.';
+export const spendingLimitReachedCode = 'spending_limit';
+export const limitReachedText = () => ownerText()('server.ledger.spendingLimitReached');
+export function spendingLimitError() {
+  return Object.assign(new Error(limitReachedText()), {
+    code: spendingLimitReachedCode,
+    messageKey: 'common:server.ledger.spendingLimitReached',
+  });
+}
+export function isSpendingLimitError(error: unknown) {
+  return Object(error).code === spendingLimitReachedCode;
+}
 export const spendingLimitText = (monthlyUsd: number) =>
-  `This month’s $${Number.isInteger(monthlyUsd) ? monthlyUsd : monthlyUsd.toFixed(2)} spending limit is reached.`;
+  ownerText()('server.ledger.spendingLimit', {
+    limit: Number.isInteger(monthlyUsd) ? monthlyUsd : monthlyUsd.toFixed(2),
+  });
 const defaultTaskUsd = 5;
 const newOwnerMonthlyUsd = 200;
 const defaultPreparationUsd = 5;
@@ -120,7 +133,9 @@ function describe(row: Record<string, any>): Pick<TrustEntry, 'title' | 'source'
   if (row.source === 'resume')
     return {
       source: 'resume',
-      title: id.startsWith('confirmation:') ? 'Ran an action you approved' : 'Continued a task',
+      title: id.startsWith('confirmation:')
+        ? 'Ran an action you approved'
+        : ownerText()('common:server.activity.sourceResume'),
     };
   if (id.startsWith('proactivity:'))
     return {
@@ -128,10 +143,11 @@ function describe(row: Record<string, any>): Pick<TrustEntry, 'title' | 'source'
       title: row.screened ? 'Checked source changes' : 'Assessed source changes',
     };
   if (id.startsWith('activity-check:'))
-    return { source: 'check', title: 'Checked a connected app' };
-  if (id.startsWith('reaction:')) return { source: 'chat', title: 'Your reaction' };
+    return { source: 'check', title: ownerText()('common:server.errors.checkedConnectedApp') };
+  if (id.startsWith('reaction:'))
+    return { source: 'chat', title: ownerText()('common:server.errors.yourReaction') };
   if (task?.started) return { source: 'started', title: task.title };
-  return { source: 'event', title: 'Woke for an email or app event' };
+  return { source: 'event', title: ownerText()('common:server.errors.wokeForEvent') };
 }
 
 function reasonOf(basis: TrustBasis | null, said: boolean, whole: boolean | null) {
@@ -141,7 +157,6 @@ function reasonOf(basis: TrustBasis | null, said: boolean, whole: boolean | null
 
 const modelKinds: Record<string, string> = {
   review: 'Check',
-  memory: 'Memory',
   task_classification: 'Sorting',
   tasks: 'Planning',
 };
@@ -159,7 +174,7 @@ function presentStep(row: Record<string, any>): TrustStep {
     return {
       at,
       kind: 'tool',
-      title: 'Workspace command',
+      title: ownerText()('common:server.errors.workspaceCommand'),
       command,
       ...(command?.state === 'failed' || (command?.exitCode != null && command.exitCode !== 0)
         ? { failed: true as const }
@@ -177,16 +192,27 @@ function presentStep(row: Record<string, any>): TrustStep {
     const plan =
       row.cost === null && Number(usage.estimateUsd) > 0
         ? usage.provider === 'anthropic'
-          ? 'Claude plan'
-          : 'ChatGPT plan'
+          ? ownerText()('common:usage.claudePlan')
+          : ownerText()('common:usage.chatgptPlan')
         : '';
+    const kind =
+      usage.category === 'memory'
+        ? ownerText()('settings:sections.memory')
+        : modelKinds[usage.category];
     return {
       at,
       kind: 'model',
-      title: [modelKinds[usage.category], usage.model || 'Model'].filter(Boolean).join(' · '),
+      title: [kind, usage.model || ownerText()('common:server.activity.kindModel')]
+        .filter(Boolean)
+        .join(' · '),
       ...(input || output || plan
         ? {
-            detail: [input || output ? `${tokens(input)} in · ${tokens(output)} out` : '', plan]
+            detail: [
+              input || output
+                ? `${tokens(input)} ${ownerText()('common:trace.statTokensIn')} · ${tokens(output)} ${ownerText()('common:trace.statTokensOut')}`
+                : '',
+              plan,
+            ]
               .filter(Boolean)
               .join(' · '),
           }
@@ -212,7 +238,7 @@ function presentStep(row: Record<string, any>): TrustStep {
     return {
       at,
       kind: 'reply',
-      title: 'Replied',
+      title: ownerText()('common:server.errors.replied'),
       detail: String(row.summary)
         .split('\n')[0]!
         .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
@@ -495,13 +521,13 @@ export function createLedger({
 
   async function reserve(maximum: number | null | (() => number | null), signal?: AbortSignal) {
     const scope = preparation.getStore();
-    if (scope?.closed) throw new Error('This proactive work has stopped.');
+    if (scope?.closed) throw new Error(ownerText()('common:server.ledger.proactiveStopped'));
     signal?.throwIfAborted();
     await flushUsage();
     if (!scope) return async () => {};
     const maximumUsd = typeof maximum === 'function' ? maximum() : maximum;
     if (maximumUsd === null || !Number.isFinite(maximumUsd) || maximumUsd < 0)
-      throw new Error('Proactive work stopped because this model has no cost estimate.');
+      throw new Error(ownerText()('common:server.ledger.proactiveNoEstimate'));
     let month: Date | undefined;
     const outcome = await transaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
@@ -524,10 +550,10 @@ export function createLedger({
           SELECT maximum::float8,month,paused,committed>=maximum OR committed+$2::numeric>maximum AS exceeded FROM budget`,
         [ownerId, maximumUsd],
       );
-      if (scope.closed) throw new Error('This proactive work has stopped.');
+      if (scope.closed) throw new Error(ownerText()('common:server.ledger.proactiveStopped'));
       signal?.throwIfAborted();
       if (rows[0].paused && activeTurn.getStore()?.automatic !== false)
-        throw new Error('Proactive work is paused.');
+        throw new Error(ownerText()('common:server.ledger.proactivePaused'));
       month = rows[0].month;
       if (rows[0].exceeded) {
         await client.query(
@@ -553,7 +579,9 @@ export function createLedger({
     }, pool);
     if (outcome.exceeded)
       throw new PreparationLimitError(
-        `The next model request does not fit the $${outcome.maximum} monthly limit for proactive work. Change the Proactive work limit in Usage to continue.`,
+        ownerText()('common:server.ledger.proactiveLimit', {
+          maximum: `$${outcome.maximum}`,
+        }),
       );
     let settled = false;
     const settle = async (spentUsd: number | null) => {
@@ -569,7 +597,7 @@ export function createLedger({
     };
     if (scope.closed) {
       await settle(0);
-      throw new Error('This proactive work has stopped.');
+      throw new Error(ownerText()('common:server.ledger.proactiveStopped'));
     }
     return settle;
   }
@@ -603,7 +631,7 @@ export function createLedger({
     return {
       ...base,
       open: async (session) => {
-        if (await limitReached()) throw new Error(spendingLimitReached);
+        if (await limitReached()) throw spendingLimitError();
         let attempt = 1;
         const opened = await base.open({
           ...session,
@@ -647,7 +675,7 @@ export function createLedger({
             const limited = await limitReached();
             if (version !== interruption)
               throw new DOMException('The model request was stopped.', 'AbortError');
-            if (limited) throw new Error(spendingLimitReached);
+            if (limited) throw spendingLimitError();
             attempt = 1;
             try {
               await activeExecution.run(session, () => opened.prompt(...args));
@@ -667,7 +695,7 @@ export function createLedger({
         return base.configured;
       },
       curate: async (request, signal, report) => {
-        if (await limitReached()) throw new Error(spendingLimitReached);
+        if (await limitReached()) throw spendingLimitError();
         request = {
           ...request,
           automatic:
@@ -714,7 +742,7 @@ export function createLedger({
       report?: (usage: ProviderUsageEvent) => void,
     ) {
       signal?.throwIfAborted();
-      if (await limitReached()) throw new Error(spendingLimitReached);
+      if (await limitReached()) throw spendingLimitError();
       try {
         return await work((usage) => {
           record(usage);
@@ -803,7 +831,7 @@ export function createLedger({
           throw new Error(
             'Proactive work cannot reserve the cost of speech generation. Ask for the audio in chat.',
           );
-        if (await limitReached()) throw new Error(spendingLimitReached);
+        if (await limitReached()) throw spendingLimitError();
         try {
           return await base.synthesize(
             text,

@@ -4,6 +4,7 @@ export const answerChoiceInputSchema = z
   .object({
     label: z.string().trim().min(1).max(120),
     description: z.string().trim().min(1).max(400).optional(),
+    value: z.string().trim().min(1).max(120).optional(),
   })
   .strict();
 

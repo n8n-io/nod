@@ -1,3 +1,10 @@
+import {
+  initStartupText,
+  onStartupTextChange,
+  startupServerText,
+  startupText,
+} from './startup-text';
+import { setStartupServerText } from './startup';
 import { initializeFocusVisibility } from '../../src/web/lib/focus';
 import {
   desktopBridge,
@@ -10,6 +17,8 @@ import {
 } from './startup';
 
 const desktop = desktopBridge();
+const initialPreferences = desktop ? desktop.getPreferences() : undefined;
+setStartupServerText(startupServerText);
 declare const NodStartup: typeof import('./setup');
 
 document.documentElement.dataset.theme = window.matchMedia?.('(prefers-color-scheme: dark)').matches
@@ -22,7 +31,7 @@ const root = document.getElementById('root')!;
 const settingsPage = parameters.get('server') === 'true' || parameters.get('onboarding') === 'true';
 let state: StartupState = {
   status: !desktop
-    ? { phase: 'error', error: 'Open Nod to finish setup.' }
+    ? { phase: 'error', error: startupText('desktop:startup.openToFinish') }
     : parameters.has('unlocking')
       ? { phase: 'starting', unlockingKeys: true, platform: parameters.get('unlocking')! }
       : { phase: 'preparing' },
@@ -50,7 +59,9 @@ let loading = false;
 let interactive: (() => void) | undefined;
 let panel: HTMLElement | undefined;
 let local: boolean | undefined;
+let startupReady = false;
 function render() {
+  if (!startupReady) return;
   if (interactive) return interactive();
   if (loading) return;
   const { failure, updating, content } = progressView(state);
@@ -72,8 +83,7 @@ function render() {
       const error = document.createElement('p');
       error.className = 'ob-native-error';
       error.setAttribute('role', 'alert');
-      error.textContent =
-        'Nod could not load the setup controls. Close and reopen Nod to try again.';
+      error.textContent = startupText('desktop:startup.loadControlsFailed');
       root.replaceChildren(error);
       launcher.ready();
     };
@@ -123,12 +133,14 @@ if (desktop && !settingsPage) {
     },
     () => {
       if (!receivedStatus)
-        launcher.update({ status: { phase: 'error', error: 'Nod could not start. Try again.' } });
+        launcher.update({
+          status: { phase: 'error', error: startupText('desktop:startup.couldNotStart') },
+        });
     },
   );
-  void Promise.all([desktop.getPreferences(), desktop.getSettings()])
-    .then(([preferences, settings]) => {
-      applyPreferences(preferences);
+  void Promise.all([initialPreferences ?? desktop.getPreferences(), desktop.getSettings()])
+    .then(async ([preferences, settings]) => {
+      await applyPreferences(preferences);
       if (firstSetup) {
         launcher.update({
           localChoiceSaved: Boolean(settings.welcome),
@@ -138,7 +150,23 @@ if (desktop && !settingsPage) {
       }
     })
     .catch(() =>
-      launcher.update({ settingsError: 'Your saved settings could not be opened. Try again.' }),
+      launcher.update({
+        settingsError: startupText('desktop:startup.settingsLoadFailed'),
+      }),
     );
 }
-render();
+onStartupTextChange(render);
+let preferencesSettled = false;
+const applyingPreferences = initialPreferences
+  ?.then(async (preferences) => {
+    if (preferences) await applyPreferences(preferences);
+  })
+  .catch(() => {})
+  .finally(() => {
+    preferencesSettled = true;
+  });
+void initStartupText().then(async () => {
+  if (preferencesSettled) await applyingPreferences;
+  startupReady = true;
+  render();
+});

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { ownerText, localizedError } from './texts.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Pool, PoolClient } from 'pg';
@@ -363,7 +364,10 @@ export function createProactivity(options: {
   function registerRoutes(app: FastifyInstance) {
     app.get<{ Params: { id: string } }>('/api/prepared/:id', async (request, reply) => {
       const [issue] = await prepared({ id: request.params.id });
-      if (!issue) return reply.code(404).send({ error: 'This prepared work is unavailable.' });
+      if (!issue)
+        return reply
+          .code(404)
+          .send({ error: ownerText()('server.validation.preparedUnavailable') });
       return issue;
     });
   }
@@ -1636,7 +1640,7 @@ export function createProactivity(options: {
           ],
         )
       ).rows[0];
-      if (!row) throw new Error('This prepared work is unavailable.');
+      if (!row) throw localizedError('common:server.validation.preparedUnavailable');
       if (
         previous.state !== row.state ||
         previous.feedback !== row.feedback ||

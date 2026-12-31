@@ -211,7 +211,7 @@ import {
   createTextRedactor,
   environmentSecrets,
 } from './redaction.ts';
-import { createLedger, limitsInput, spendingLimitReached } from './ledger.ts';
+import { createLedger, isSpendingLimitError, limitsInput } from './ledger.ts';
 import { createActivityLog } from './activity-log.ts';
 import { actionTarget, objectIds } from './action-presentation.ts';
 import { usageFileName, usagePdf } from './usage-report.ts';
@@ -2305,6 +2305,7 @@ async function initializeApplication(
     observe: (run) => analytics.withSystemWork(ownerId, 'onboarding', run),
     curator: onboardingCurator,
     timeZone: async () => (await getPreferences()).timeZone,
+    language: async () => (await getPreferences()).language,
     quiet: async () => isQuietTime(await getPreferences()),
     paused: async () => Boolean(await ledger.reachedLimit()),
     analytics: captureAnalytics,
@@ -2768,7 +2769,7 @@ async function initializeApplication(
                         error instanceof ContextLimitError ||
                         error instanceof OutputLimitError ||
                         (error instanceof Error &&
-                          (error.name === 'AbortError' || error.message === spendingLimitReached));
+                          (error.name === 'AbortError' || isSpendingLimitError(error)));
                       if (!transient)
                         for (const name of used) void learnedSkills.recordOutcome(name, false);
                     }
@@ -3582,6 +3583,10 @@ async function initializeApplication(
   });
   const app = await createApp({
     accountSession,
+    saveLanguage: (language, initializeOnly) =>
+      triage.updatePreferences({ language }, initializeOnly ? 'system' : 'owner', {
+        initializeLanguage: initializeOnly,
+      }),
     failureLog: diagnostics.failure,
     rateLimit: options.rateLimit,
     analytics: captureAnalytics,

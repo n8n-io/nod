@@ -23,6 +23,7 @@ import {
 import { useDateFormat } from '../lib/date-format';
 import '../components/work-dialog.css';
 import './tasks.css';
+import { useTranslation } from 'react-i18next';
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -43,6 +44,8 @@ export default function WorkDialog({
   onAsk,
   onClose,
 }: WorkDialogProps) {
+  const { t } = useTranslation('common');
+
   const dateFormat = useDateFormat();
   const schedules = usePageData<Schedule[]>(schedulesPath);
   const [finishedOpen, setFinishedOpen] = useState(false);
@@ -64,7 +67,7 @@ export default function WorkDialog({
   const head = (title: string, description: string, end?: ReactNode) => (
     <header className="work-dialog-head">
       {back && (
-        <Button variant="ghost" square aria-label="Back" onClick={() => onView(back)}>
+        <Button variant="ghost" square aria-label={t('common:back')} onClick={() => onView(back)}>
           <CaretLeftIcon aria-hidden="true" />
         </Button>
       )}
@@ -83,7 +86,7 @@ export default function WorkDialog({
         {head(`${owner} tasks`, `${work.open.length} open · ${work.doneToday.length} done today`)}
         <div className="work-dialog-body">
           {work.open.length > 0 && (
-            <Group label="Open">
+            <Group label={t('settings:tasks.openGroup')}>
               {work.open.map((item) => (
                 <WorkRow
                   key={item.id}
@@ -101,7 +104,7 @@ export default function WorkDialog({
             </Group>
           )}
           {work.done.length > 0 && (
-            <Group label="Finished">
+            <Group label={t('settings:tasks.finished')}>
               {(finishedOpen ? work.done : work.done.slice(0, 5)).map((item) => (
                 <WorkRow
                   key={item.id}
@@ -121,13 +124,15 @@ export default function WorkDialog({
                   className="work-more"
                   onClick={() => setFinishedOpen(!finishedOpen)}
                 >
-                  {finishedOpen ? 'Show less' : `Show all ${work.done.length}`}
+                  {finishedOpen ? t('settings:schedules.showLess') : `Show all ${work.done.length}`}
                   <CaretDownIcon size="sm" aria-hidden="true" data-open={finishedOpen} />
                 </button>
               )}
             </Group>
           )}
-          {!work.open.length && !work.done.length && <p className="panel-note">No tasks yet.</p>}
+          {!work.open.length && !work.done.length && (
+            <p className="panel-note">{t('settings:tasks.none')}</p>
+          )}
         </div>
       </>
     );
@@ -145,25 +150,21 @@ export default function WorkDialog({
       </>
     ) : (
       <>
-        {head('Task', 'This task is no longer here.')}
+        {head('Task', t('settings:tasks.gone'))}
         <div className="work-dialog-body">
-          <p className="panel-note">It may have been removed.</p>
+          <p className="panel-note">{t('settings:tasks.goneNote')}</p>
         </div>
       </>
     );
   } else if (view.kind === 'schedules') {
     body = (
       <>
-        {head(
-          `${owner} schedules`,
-          'They run only while your computer is on.',
-          <NewPlan onAsk={ask} />,
-        )}
+        {head(`${owner} schedules`, t('settings:schedules.computerNote'), <NewPlan onAsk={ask} />)}
         <div className="work-dialog-body">
           {schedules.error && !schedules.data ? (
             <Notice kind="error">{schedules.error}</Notice>
           ) : !schedules.data ? (
-            <Loading label="Loading schedules…" />
+            <Loading label={t('settings:tasks.schedulesLoading')} />
           ) : (
             <>
               {plans.upcoming.length > 0 && (
@@ -182,7 +183,7 @@ export default function WorkDialog({
               {plans.inactive.length > 0 && (
                 <details className="schedule-inactive" open={!plans.upcoming.length}>
                   <summary>
-                    Inactive <span>{plans.inactive.length}</span>
+                    {t('settings:tasks.inactive')} <span>{plans.inactive.length}</span>
                     <CaretDownIcon aria-hidden="true" />
                   </summary>
                   <div className="schedule-list">
@@ -222,9 +223,9 @@ export default function WorkDialog({
       </>
     ) : (
       <>
-        {head('Schedule', schedules.data ? 'This schedule is no longer here.' : 'Loading…')}
+        {head('Schedule', schedules.data ? t('settings:schedules.gone') : 'Loading…')}
         <div className="work-dialog-body">
-          {!schedules.data && <Loading label="Loading schedule…" />}
+          {!schedules.data && <Loading label={t('settings:schedules.loadingSchedule')} />}
         </div>
       </>
     );

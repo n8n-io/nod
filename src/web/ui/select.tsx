@@ -24,6 +24,7 @@ type SelectProps<Value extends string> = Omit<
   size?: Size;
   plain?: boolean;
   title?: string;
+  labels?: { search: string; empty: string; clear: string };
   'aria-label'?: string;
   'aria-labelledby'?: string;
 } & (
@@ -43,6 +44,7 @@ export default function Select<Value extends string>({
   size,
   plain,
   title,
+  labels,
   'aria-label': ariaLabel,
   'aria-labelledby': labelledBy,
   onOpenChange,
@@ -51,7 +53,7 @@ export default function Select<Value extends string>({
   const trigger = useRef<HTMLButtonElement>(null);
   const [align, setAlign] = useState<'start' | 'end'>('start');
   const { contains } = SelectPrimitive.useFilter();
-  const search = `Search ${filter}`;
+  const search = labels?.search ?? `Search ${filter}`;
   const known = value || options.some((option) => option.value === '');
   const selectedLabel = options.find((option) => option.value === value)?.label;
   const count = multiple ? value.length : 0;
@@ -110,12 +112,15 @@ export default function Select<Value extends string>({
                 <div className="select-filter">
                   <MagnifyingGlassIcon size="sm" />
                   <SelectPrimitive.Input aria-label={search} placeholder={search} />
-                  <SelectPrimitive.Clear render={<Button variant="ghost" square size="sm" />}>
+                  <SelectPrimitive.Clear
+                    aria-label={labels?.clear}
+                    render={<Button variant="ghost" square size="sm" />}
+                  >
                     <XIcon size="sm" />
                   </SelectPrimitive.Clear>
                 </div>
                 <SelectPrimitive.Empty className="select-empty">
-                  No {filter} found.
+                  {labels?.empty ?? `No ${filter} found.`}
                 </SelectPrimitive.Empty>
               </>
             )}

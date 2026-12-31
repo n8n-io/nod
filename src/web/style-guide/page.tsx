@@ -38,6 +38,7 @@ import { Button } from '../ui/button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { BrandMark } from '../components/brand';
 import { groups, pages } from './pages';
+import { useTranslation } from 'react-i18next';
 
 const pseudoStates = {
   hover: 'pseudo-hover',
@@ -119,11 +120,13 @@ function useHash() {
 }
 
 const themes = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'settings:appearance.light' },
+  { value: 'dark', label: 'settings:appearance.dark' },
 ];
 
 export function StyleGuide() {
+  const { t } = useTranslation('common');
+
   usePseudoStates();
   const hash = useHash();
   const { id, title, ownHeader, Page } = pages.find((page) => page.id === hash) ?? pages[0];
@@ -143,10 +146,10 @@ export function StyleGuide() {
           <strong>Nod style guide</strong>
         </div>
         <SegmentedControl
-          aria-label="Theme"
+          aria-label={t('settings:appearance.theme')}
           className="gallery-theme"
           value={theme}
-          options={themes}
+          options={themes.map((theme) => ({ ...theme, label: t(theme.label) }))}
           onValueChange={setTheme}
         />
         {groups.map((group) => (
@@ -156,7 +159,7 @@ export function StyleGuide() {
               {group.pages.map((page) => (
                 <li key={page.id}>
                   <a href={`#${page.id}`} aria-current={page.id === id ? 'page' : undefined}>
-                    {page.title}
+                    {t(page.title)}
                   </a>
                 </li>
               ))}

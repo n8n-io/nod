@@ -24,6 +24,7 @@ import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Notice } from '../ui/notice';
 import './app-account-manager.css';
+import { useTranslation } from 'react-i18next';
 
 function accountLabel(account: Connection) {
   const identity = connectionIdentity(account);
@@ -63,6 +64,8 @@ export function AppAccountManager({
   onRestoreFocus(): void;
   onKeyboard?(): void;
 }) {
+  const { t } = useTranslation('common');
+
   const ownTitle = useRef<HTMLHeadingElement>(null);
   const title = titleRef ?? ownTitle;
   const accountTrigger = useRef<HTMLButtonElement | null>(null);
@@ -188,7 +191,7 @@ export function AppAccountManager({
           <div className="dialog-heading app-manage-heading">
             {group && <ServiceLogo {...group.service} size="lg" />}
             <DialogTitle ref={title} tabIndex={-1}>
-              {group?.service.name} accounts
+              {group && t('settings:apps.accountsNamed', { name: group.service.name })}
             </DialogTitle>
           </div>
           {error && (
@@ -220,7 +223,7 @@ export function AppAccountManager({
                       data-attention={Boolean(issue) || undefined}
                     >
                       {issue && <WarningCircleIcon size="xs" aria-hidden="true" />}
-                      {issue ?? 'Connected'}
+                      {issue ?? t('settings:apps.connected')}
                     </span>
                   </div>
                   <div className="app-account-actions">
@@ -229,8 +232,11 @@ export function AppAccountManager({
                         variant="ghost"
                         square
                         className="account-reconnect"
-                        aria-label={`Reconnect ${label} to ${account.name}`}
-                        title={`Reconnect ${label}`}
+                        aria-label={t('settings:apps.reconnectAria', {
+                          label,
+                          name: account.name,
+                        })}
+                        title={t('settings:apps.reconnectTitle', { label })}
                         disabled={busy || editingName}
                         onClick={() => onConnect(account, false)}
                       >
@@ -242,8 +248,11 @@ export function AppAccountManager({
                       square
                       className="account-disconnect"
                       data-disconnect-account={account.connectionId}
-                      aria-label={`Disconnect ${label} from ${account.name}`}
-                      title={`Disconnect ${label}`}
+                      aria-label={t('settings:apps.disconnectAria', {
+                        label,
+                        name: account.name,
+                      })}
+                      title={t('settings:apps.disconnectNamed', { label })}
                       disabled={busy || editingName}
                       onClick={(event) => {
                         accountTrigger.current = event.currentTarget;
@@ -260,7 +269,7 @@ export function AppAccountManager({
           </div>
           {editingName && (
             <form className="app-rename-form" onSubmit={(event) => void saveName(event)}>
-              <Field label="App name">
+              <Field label={t('settings:apps.appName')}>
                 <Input
                   ref={renameInput}
                   autoFocus
@@ -285,13 +294,13 @@ export function AppAccountManager({
                   disabled={savingName}
                   onClick={finishRenaming}
                 >
-                  Cancel
+                  {t('common:cancel')}
                 </Button>
                 <Button
                   type="submit"
                   disabled={busy || savingName || !name || name === group?.service.name}
                 >
-                  {savingName ? 'Saving…' : 'Save'}
+                  {savingName ? t('common:saving') : t('common:save')}
                 </Button>
               </DialogActions>
             </form>
@@ -306,7 +315,7 @@ export function AppAccountManager({
                   onClick={() => setNameDraft(group.service.name)}
                 >
                   <PencilSimpleIcon aria-hidden="true" />
-                  Rename
+                  {t('settings:apps.rename')}
                 </Button>
               )}
               {showAddAccount && (
@@ -319,7 +328,7 @@ export function AppAccountManager({
                   ) : (
                     <PlusIcon aria-hidden="true" />
                   )}
-                  Add account
+                  {t('settings:apps.addAccount')}
                 </Button>
               )}
             </DialogActions>
@@ -345,12 +354,14 @@ export function AppAccountManager({
           finalFocus={false}
         >
           <DialogTitle>
-            Disconnect from{' '}
-            {selected?.canRename ? selected.name : selected?.name.replace(/\s+MCP$/i, '')}?
+            {selected &&
+              t('settings:apps.disconnectFrom', {
+                name: selected.canRename ? selected.name : selected.name.replace(/\s+MCP$/i, ''),
+              })}
           </DialogTitle>
           <DialogDescription data-analytics-private>
             {selected && accountLabel(selected)}
-            <span>Nod will lose access to this account. You can connect it again later.</span>
+            <span>{t('settings:apps.disconnectBody')}</span>
           </DialogDescription>
           {disconnectError && (
             <div data-analytics-private>
@@ -364,14 +375,14 @@ export function AppAccountManager({
               disabled={disconnecting}
               onClick={() => setSelected(undefined)}
             >
-              Keep account
+              {t('settings:apps.keepAccount')}
             </Button>
             <Button
               variant="destructive"
               disabled={disconnecting}
               onClick={() => void disconnect()}
             >
-              {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+              {disconnecting ? t('settings:apps.disconnecting') : t('settings:apps.disconnect')}
             </Button>
           </DialogActions>
         </DialogContent>

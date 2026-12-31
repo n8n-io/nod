@@ -20,7 +20,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden}
 @media (prefers-reduced-motion:reduce){.glow{animation:none}}
 </style></head><body><div class="glow"></div></body></html>`;
 
-const pillPage = `<!doctype html><html><head><meta charset="utf-8"><style>
+const pillPage = () => `<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:500 13px/1 -apple-system,BlinkMacSystemFont,system-ui,'Segoe UI',sans-serif}
 .pill{box-sizing:border-box;height:40px;margin:4px auto;display:flex;align-items:center;gap:10px;padding:0 6px 0 14px;width:max-content;max-width:372px;border-radius:20px;background:#fff;color:#1a1a1a;box-shadow:0 0 0 1px rgba(255,145,172,.9),0 6px 18px rgba(135,0,60,.25)}
 .dot{width:8px;height:8px;border-radius:50%;background:#ff5c8a;animation:pulse 1.2s ease-in-out infinite}
@@ -32,7 +32,7 @@ button{font:inherit;border:0;border-radius:14px;height:28px;padding:0 12px;backg
 button:hover{background:#ffbcca}
 kbd{font:inherit;opacity:.6}
 @media (prefers-color-scheme:dark){.pill{background:#1f1f1f;color:#f5f5f5}}
-</style></head><body><div class="pill"><span class="dot"></span><span class="text" id="text"></span><button id="stop">Stop <kbd>${stopLabel}</kbd></button></div>
+</style></head><body><div class="pill"><span class="dot"></span><span class="text" id="text"></span><button id="stop">${globalThis.nodDesktopText?.('common:browserScreen.stop') ?? 'Stop'} <kbd>${stopLabel}</kbd></button></div>
 <script>
 document.getElementById('stop').addEventListener('click',()=>{document.title='stop-'+Date.now()});
 window.render=(text,quiet,armed)=>{document.getElementById('text').textContent=text;document.body.classList.toggle('quiet',quiet);document.querySelector('kbd').hidden=!armed};
@@ -91,7 +91,7 @@ export function createComputerOverlay({ onStop, focusSelf }) {
         event.preventDefault();
         if (title.startsWith('stop-')) stop();
       });
-      await Promise.all([glow.loadURL(page(glowPage)), pill.loadURL(page(pillPage))]);
+      await Promise.all([glow.loadURL(page(glowPage)), pill.loadURL(page(pillPage()))]);
     })();
     return ready;
   }

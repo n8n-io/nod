@@ -1,3 +1,4 @@
+import { i18nReady } from './lib/i18n';
 import './ui/dialog.css';
 import './ui/motion.css';
 import './components/setup-progress.css';
@@ -6,6 +7,7 @@ import './ui/tabs.css';
 import './components/model-failure.css';
 import './theme.css';
 import './tones.css';
+import './rtl.css';
 import './pages/secondary-pages.css';
 import './components/desktop-update-toast.css';
 import './components/connect-row.css';
@@ -60,7 +62,7 @@ function updateAnalytics() {
 sessionStore.subscribe(updateAnalytics);
 updateAnalytics();
 
-void accessReady.finally(() =>
+void Promise.all([accessReady, i18nReady]).finally(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <TooltipProvider>

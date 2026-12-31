@@ -11,6 +11,7 @@ import { Notice } from '../../ui/notice';
 import { SearchField } from '../../ui/search-field';
 import { MagnifyingGlassIcon } from '../../ui/common-icons';
 import './chat-tools.css';
+import { useTranslation } from 'react-i18next';
 
 export interface SearchItems {
   files: ImagePreview[];
@@ -20,6 +21,8 @@ export interface SearchItems {
 }
 
 export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?: boolean }) {
+  const { t } = useTranslation('common');
+
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const desktop = desktopSettingsAvailable();
@@ -108,10 +111,12 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
     return () => window.removeEventListener('keydown', key);
   }, []);
   const field = {
-    'aria-label': mode === 'find' ? 'Search messages' : 'Search commands',
+    'aria-label':
+      mode === 'find' ? t('common:chatTools.searchMessages') : t('common:chatTools.searchCommands'),
     autoComplete: 'off',
     spellCheck: false,
-    placeholder: mode === 'find' ? 'Search messages' : 'Go to a page, file, or task',
+    placeholder:
+      mode === 'find' ? t('common:chatTools.searchMessages') : t('common:chatTools.goToPage'),
     maxLength: 200,
   };
   return (
@@ -120,8 +125,8 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
         <Button
           variant="ghost"
           square
-          aria-label="Search chat"
-          title="Search chat"
+          aria-label={t('common:chatTools.searchChat')}
+          title={t('common:chatTools.searchChat')}
           shortcut={desktop ? shortcutLabel('f', mac) : undefined}
           aria-keyshortcuts={desktop ? `${mac ? 'Meta' : 'Control'}+F` : undefined}
           onClick={() => open('find')}
@@ -150,7 +155,7 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
           finalFocus={false}
         >
           <DialogTitle className="sr-only">
-            {mode === 'find' ? 'Search chat' : 'Commands'}
+            {mode === 'find' ? t('common:chatTools.searchChat') : 'Commands'}
           </DialogTitle>
           {!ChatSearch || composing ? (
             <SearchField

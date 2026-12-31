@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react';
+import { useTranslation } from 'react-i18next';
 import { clsx as cn } from 'clsx';
 import { Button } from './button';
 import { MagnifyingGlassIcon, XIcon } from './common-icons';
@@ -9,6 +10,7 @@ export function SearchField({
   onClear,
   ...props
 }: ComponentProps<typeof Input> & { onClear(): void }) {
+  const { t } = useTranslation('common');
   return (
     <div className={cn('search-field', className)}>
       <MagnifyingGlassIcon size="nav" />
@@ -19,7 +21,7 @@ export function SearchField({
           variant="ghost"
           square
           size="sm"
-          aria-label="Clear search"
+          aria-label={t('common:clearSearch')}
           onClick={(event) => {
             event.currentTarget.parentElement?.querySelector('input')?.focus();
             onClear();

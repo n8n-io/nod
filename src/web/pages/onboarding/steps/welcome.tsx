@@ -2,44 +2,53 @@ import { useEffect, type CSSProperties } from 'react';
 import { dataSharingDetailsUrl } from '../../../components/data-sharing';
 import { LockKeyIcon, CursorIcon, ShieldCheckIcon, PaperPlaneTiltIcon } from '../../../ui/icons';
 import { Button } from '../../../ui/button';
-import { appPages } from '../../../../shared/app-links';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
 import { legalLinks } from '../../../../shared/onboarding';
 import type { StepProps } from '..';
 import './welcome.css';
+import { IcuTrans, useTranslation } from 'react-i18next';
+import i18n from '../../../lib/i18n';
 
 function differentiators(local: boolean) {
   return [
     {
       icon: CursorIcon,
-      title: 'Gets tasks done',
-      text: 'Nod uses your apps and its own browser to complete tasks.',
+      title: i18n.t('common:onboarding.welcome.point1Title'),
+      text: i18n.t('common:onboarding.welcome.point1Text'),
     },
     {
       icon: PaperPlaneTiltIcon,
-      title: 'Works proactively',
-      text: `Turn on proactive work in ${appPages['/settings']} > General and Nod prepares useful work when your apps change, within its own monthly limit.`,
+      title: i18n.t('common:onboarding.welcome.point2Title'),
+      text: i18n.t('common:onboarding.welcome.point2Text', {
+        page: `${i18n.t('common:settings')} > ${i18n.t('settings:sections.general')}`,
+      }),
     },
     {
       icon: LockKeyIcon,
-      title: `Runs on your ${local ? 'computer' : 'server'}`,
-      text: 'Nod works in a private workspace. Sign in with your AI provider or use your own key.',
+      title: i18n.t(
+        local
+          ? 'common:onboarding.welcome.point3TitleComputer'
+          : 'common:onboarding.welcome.point3TitleServer',
+      ),
+      text: i18n.t('common:onboarding.welcome.point3Text'),
     },
     {
       icon: ShieldCheckIcon,
-      title: 'Keeps you in control',
-      text: 'Nod asks you before taking potentially dangerous actions.',
+      title: i18n.t('common:onboarding.welcome.point4Title'),
+      text: i18n.t('common:onboarding.welcome.point4Text'),
     },
   ];
 }
 
 export function Welcome({
   onNext,
-  actionLabel = 'Get started',
+  actionLabel = i18n.t('common:onboarding.welcome.getStarted'),
   local = desktopRuntimeAvailable() ||
     ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname),
   note = true,
 }: Omit<StepProps, 'ownerId'> & { actionLabel?: string; local?: boolean; note?: boolean }) {
+  const { t } = useTranslation('common');
+
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       const surface =
@@ -58,7 +67,7 @@ export function Welcome({
           <img src="/nod-logo.png" alt="" width={48} height={48} className="ob-welcome-mark" />
           <span aria-hidden="true">Nod</span>
         </h1>
-        <p className="ob-welcome-copy">An assistant that takes work off your plate.</p>
+        <p className="ob-welcome-copy">{t('common:onboarding.welcome.copy')}</p>
         <ul className="ob-welcome-points">
           {differentiators(local).map(({ icon: Icon, title, text }, index) => (
             <li
@@ -85,22 +94,34 @@ export function Welcome({
   );
 }
 
-export function WelcomeNote({ actionLabel = 'Get started' }: { actionLabel?: string }) {
+export function WelcomeNote({
+  actionLabel = i18n.t('common:onboarding.welcome.getStarted'),
+}: {
+  actionLabel?: string;
+}) {
+  const { t } = useTranslation('common');
   return (
     <p className="ob-welcome-note">
-      By clicking {actionLabel}, you agree to the{' '}
-      <a className="text-link" href={legalLinks.terms} target="_blank" rel="noreferrer">
-        Nod Terms of Use
-      </a>
-      . Our{' '}
-      <a className="text-link" href={legalLinks.privacy} target="_blank" rel="noreferrer">
-        Privacy Policy
-      </a>{' '}
-      explains{' '}
-      <a className="text-link" href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
-        how Nod uses your data
-      </a>
-      .
+      <IcuTrans
+        i18nKey="common:onboarding.welcome.termsLine"
+        t={t}
+        defaultTranslation={t('common:onboarding.welcome.termsLine', { action: actionLabel })}
+        values={{ action: actionLabel }}
+        content={[
+          {
+            type: 'a',
+            props: { href: legalLinks.terms, target: '_blank', rel: 'noreferrer' },
+          },
+          {
+            type: 'a',
+            props: { href: legalLinks.privacy, target: '_blank', rel: 'noreferrer' },
+          },
+          {
+            type: 'a',
+            props: { href: dataSharingDetailsUrl, target: '_blank', rel: 'noreferrer' },
+          },
+        ]}
+      />
     </p>
   );
 }

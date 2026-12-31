@@ -7,6 +7,7 @@ import {
   type RefObject,
   type InputHTMLAttributes,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import type { Message } from '../../../shared/contracts';
 import { api, errorMessage, requestAccountVersion } from '../../lib/api';
@@ -24,6 +25,7 @@ import { SearchField } from '../../ui/search-field';
 import { ArrowUpRightIcon } from '../../ui/icons';
 import type { SearchItems } from './chat-tools';
 import './chat-search.css';
+import i18n from '../../lib/i18n';
 
 function highlighted(text: string, query: string) {
   const terms = [...new Set(query.match(/[\p{L}\p{N}]+/gu) ?? [])]
@@ -59,6 +61,7 @@ export default function ChatSearch({
   >;
   onChoose(action: () => void): void;
 }) {
+  const { t } = useTranslation();
   const author = bots.find((bot) => bot.id === botId)?.name ?? 'Nod';
   const drawer = useArtifactDrawer();
   const dateFormat = useDateFormat();
@@ -118,7 +121,7 @@ export default function ChatSearch({
       ? [
           {
             id: 'reuse',
-            label: 'Use selected file in message',
+            label: t('common:useSelectedFile'),
             kind: 'Action',
             action: (capture: ReturnType<typeof analyticsForCurrentSession>) =>
               reuseFile(selectedFile, 'commands', capture),
@@ -127,7 +130,7 @@ export default function ChatSearch({
       : []),
     {
       id: 'new-bot',
-      label: 'New nod',
+      label: t('common:newBot'),
       kind: 'Action',
       action: () => newBot('commands'),
     },
@@ -141,7 +144,7 @@ export default function ChatSearch({
       })),
     ...sidebarItems.map((item) => ({
       id: item.path,
-      label: item.label,
+      label: t(`nav:${item.labelKey}`),
       kind: 'Page',
       action: () => navigate(item.path),
     })),
@@ -210,7 +213,9 @@ export default function ChatSearch({
           }}
         />
         <div className="chat-tool-results" aria-busy={loading}>
-          <Autocomplete.List aria-label={mode === 'find' ? 'Search results' : 'Commands'}>
+          <Autocomplete.List
+            aria-label={mode === 'find' ? t('common:searchResults') : t('common:commands')}
+          >
             {entries.map((entry, index) => {
               const message = 'message' in entry ? entry.message : undefined;
               let snippet = '';
@@ -223,7 +228,8 @@ export default function ChatSearch({
                     ? plainText(message.snippet)
                     : text
                       ? `${start > 0 ? '…' : ''}${text.slice(start, start + 220)}${text.length > start + 220 ? '…' : ''}`
-                      : message.attachments.map((item) => item.name).join(', ') || 'Audio message';
+                      : message.attachments.map((item) => item.name).join(', ') ||
+                        i18n.t('common:audioMessage');
               }
               return (
                 <Autocomplete.Item
@@ -257,7 +263,11 @@ export default function ChatSearch({
             })}
           </Autocomplete.List>
           {loading ? (
-            <div className="chat-search-loading" role="status" aria-label="Searching messages">
+            <div
+              className="chat-search-loading"
+              role="status"
+              aria-label={t('common:searchingMessages')}
+            >
               {[0, 1, 2].map((item) => (
                 <div className="chat-search-skeleton" key={item} aria-hidden="true">
                   <Skeleton style={{ width: '28%' }} />
@@ -270,20 +280,20 @@ export default function ChatSearch({
             <div className="chat-search-state">
               <p role="alert">{error}</p>
               <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
-                Try again
+                {t('common:tryAgain')}
               </Button>
             </div>
           ) : !entries.length ? (
             <div className="chat-search-state" role={trimmedQuery ? 'status' : undefined}>
               {mode === 'commands' ? (
-                <p>No commands found.</p>
+                <p>{t('common:noCommands')}</p>
               ) : trimmedQuery ? (
                 <>
-                  <strong>No matching messages</strong>
-                  <p>Try another word or phrase.</p>
+                  <strong>{t('common:noMessagesFound')}</strong>
+                  <p>{t('common:tryAnotherPhrase')}</p>
                 </>
               ) : (
-                <p>Search by word, name, or phrase.</p>
+                <p>{t('common:searchHint')}</p>
               )}
             </div>
           ) : null}
@@ -300,12 +310,12 @@ export default function ChatSearch({
                 : ''}
         </span>
         <span className="chat-search-keys" aria-hidden="true">
-          <span>↑ ↓ Navigate</span>
-          <span>↵ Open</span>
+          <span>{t('common:navigateKeys')}</span>
+          <span>{t('common:openKey')}</span>
         </span>
       </footer>
       <span id={`${id}-keys`} className="sr-only">
-        Use up and down arrows to choose a result, Enter to open, and Escape to close.
+        {t('common:searchKeysHelp')}
       </span>
     </>
   );

@@ -7,7 +7,7 @@ import {
 } from '../ports/speech.ts';
 import type { ProviderUsageEvent } from '../ports/provider-usage.ts';
 import type { ModelReview } from '../ports/decisions.ts';
-import { spendingLimitReached } from './ledger.ts';
+import { isSpendingLimitError } from './ledger.ts';
 import { appPages } from '../shared/app-links.ts';
 
 export class TranscriptionLengthError extends SpeechProviderError {
@@ -179,11 +179,7 @@ export function createSpeech(provider: SpeechProvider) {
         return result;
       } catch (error) {
         signal?.throwIfAborted();
-        if (
-          error instanceof SpeechProviderError ||
-          (error instanceof Error && error.message === spendingLimitReached)
-        )
-          throw error;
+        if (error instanceof SpeechProviderError || isSpendingLimitError(error)) throw error;
         throw new SpeechProviderError(
           'Audio could not be generated. Try again or choose another voice.',
         );

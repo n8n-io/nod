@@ -8,23 +8,33 @@ import { SegmentedControl } from '../ui/segmented-control';
 import { Tabs, TabsList } from '../ui/tabs';
 import { CodeIcon, EyeIcon } from '../ui/icons';
 import { Cell, Grid, Section, controlSizes } from './parts';
+import { useTranslation } from 'react-i18next';
 
 const viewOptions = [
-  { value: 'preview', label: 'Preview', icon: <EyeIcon size="sm" aria-hidden="true" /> },
-  { value: 'code', label: 'Code', icon: <CodeIcon size="sm" aria-hidden="true" /> },
+  {
+    value: 'preview',
+    label: 'common:artifactDrawer.preview',
+    icon: <EyeIcon size="sm" aria-hidden="true" />,
+  },
+  {
+    value: 'code',
+    label: 'common:artifactDrawer.code',
+    icon: <CodeIcon size="sm" aria-hidden="true" />,
+  },
 ] as const;
 const filterOptions = [
-  { value: 'login', label: 'Logins' },
-  { value: 'card', label: 'Payments' },
+  { value: 'login', label: 'vault:logins' },
+  { value: 'card', label: 'vault:payments' },
 ] as const;
 const tabItems = [
   { value: 'all', label: 'All', count: 12 },
-  { value: 'running', label: 'Running', count: 2 },
-  { value: 'done', label: 'Done' },
-  { value: 'archived', label: 'Archived', disabled: true },
+  { value: 'running', label: 'common:workspaceCommand.running', count: 2 },
+  { value: 'done', label: 'common:turnStatus.succeeded' },
+  { value: 'archived', label: 'settings:memory.archived', disabled: true },
 ];
 
 export function TabsPage() {
+  const { t } = useTranslation('common');
   const [tab, setTab] = useState('all');
   return (
     <Section>
@@ -34,7 +44,10 @@ export function TabsPage() {
             <Tabs value={tab} onValueChange={setTab}>
               <TabsList
                 label={`Tabs ${variant} ${size}`}
-                items={tabItems}
+                items={tabItems.map((item) => ({
+                  ...item,
+                  label: item.label === 'All' ? item.label : t(item.label),
+                }))}
                 variant={variant}
                 size={size}
               />
@@ -47,6 +60,8 @@ export function TabsPage() {
 }
 
 export function SegmentedControlPage() {
+  const { t } = useTranslation('common');
+
   const [view, setView] = useState<'preview' | 'code'>('preview');
   return (
     <Section>
@@ -56,7 +71,7 @@ export function SegmentedControlPage() {
             aria-label={`View, ${size}`}
             size={size}
             value={view}
-            options={viewOptions}
+            options={viewOptions.map((option) => ({ ...option, label: t(option.label) }))}
             onValueChange={setView}
           />
         </Cell>
@@ -67,16 +82,16 @@ export function SegmentedControlPage() {
             aria-label="Icon view"
             iconOnly
             value={view}
-            options={viewOptions}
+            options={viewOptions.map((option) => ({ ...option, label: t(option.label) }))}
             onValueChange={setView}
           />
         </Cell>
-        <Cell label="Disabled">
+        <Cell label={t('settings:memory.stageDisabled')}>
           <SegmentedControl
             aria-label="Disabled view"
             disabled
             value="preview"
-            options={viewOptions}
+            options={viewOptions.map((option) => ({ ...option, label: t(option.label) }))}
             onValueChange={setView}
           />
         </Cell>
@@ -86,13 +101,15 @@ export function SegmentedControlPage() {
 }
 
 export function FilterChipsPage() {
+  const { t } = useTranslation('common');
+
   const [filter, setFilter] = useState<'login' | 'card' | null>(null);
   return (
     <Section>
       <FilterChips
-        label="Show one type"
+        label={t('settings:artifacts.showOneType')}
         value={filter}
-        options={filterOptions}
+        options={filterOptions.map((option) => ({ ...option, label: t(option.label) }))}
         onValueChange={setFilter}
       />
     </Section>
@@ -100,6 +117,8 @@ export function FilterChipsPage() {
 }
 
 export function PageHeaderPage() {
+  const { t } = useTranslation('common');
+
   const [search, setSearch] = useState('');
   return (
     <>
@@ -122,8 +141,8 @@ export function PageHeaderPage() {
             <PageHeader path="/apps" large>
               <SearchField
                 className="page-header-search"
-                aria-label="Search apps"
-                placeholder="Search apps"
+                aria-label={t('settings:apps.searchApps')}
+                placeholder={t('settings:apps.searchApps')}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 onClear={() => setSearch('')}
@@ -139,11 +158,17 @@ export function PageHeaderPage() {
 const subpagePath = '/style-guide.html#subpage';
 
 export function SubpagePage() {
+  const { t } = useTranslation('common');
+
   return (
     <>
       <Section title="SubpageHeading">
         <SubpageHeading title="Blocked apps" parent="Computer use" parentPath={subpagePath} />
-        <SubpageHeading title="Spending history" parent="Usage" parentPath={subpagePath}>
+        <SubpageHeading
+          title={t('common:usage.spendingHistory')}
+          parent="Usage"
+          parentPath={subpagePath}
+        >
           <Button variant="ghost">Export</Button>
         </SubpageHeading>
       </Section>
