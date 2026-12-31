@@ -7,6 +7,7 @@ import { runProcess } from '../src/providers/process.ts';
 import { Vault } from '../src/web/pages/vault.tsx';
 import { Payment } from '../src/web/pages/payment.tsx';
 import { PreparedWork } from '../src/web/pages/prepared.tsx';
+import { Usage } from '../src/web/pages/usage.tsx';
 import { SetupActions } from '../src/web/components/message/setup-link.tsx';
 import { messageSetupLinks } from '../src/web/lib/message-links.ts';
 import { paymentInvitation } from '../src/runtime/communication.ts';
@@ -27,7 +28,14 @@ import {
   credentialOrigin,
   sealCredential,
 } from '../src/server/vault.ts';
-import type { VaultCardEntry, VaultListEntry, VaultLoginEntry } from '../src/shared/contracts.ts';
+import type { ProactiveIssue } from '../src/shared/proactivity.ts';
+import type {
+  VaultActivity,
+  VaultCardEntry,
+  VaultListEntry,
+  VaultLoginEntry,
+} from '../src/shared/contracts.ts';
+import type { TrustView } from '../src/shared/trust.ts';
 import { parsePasswordCsv } from '../src/shared/password-import.ts';
 import { vaultListSchema } from '../src/shared/vault-entries.ts';
 import { createPayments } from '../src/server/payments.ts';
@@ -1962,18 +1970,50 @@ test('a Vault list that does not match its schema shows the route and field but 
   }
 });
 
-test('a null prepared-work response shows the route and the mismatch instead of loading forever', async () => {
+test('a null prepared-work response shows the route and the mismatch instead of loading forever, and a retry shows the work', async () => {
   pageDataCache.clear();
+  const id = '00000000-0000-4000-8000-000000000705';
+  let body: ProactiveIssue | null = null;
   const view = await vaultPage(
-    createElement(PreparedWork, { id: '00000000-0000-4000-8000-000000000705' }),
-    async () => Response.json(null),
-    'http://localhost:4310/prepared/00000000-0000-4000-8000-000000000705',
+    createElement(PreparedWork, { id }),
+    async () => Response.json(body),
+    `http://localhost:4310/prepared/${id}`,
   );
+  const text = () => view.document.body.textContent ?? '';
   try {
     assert.match(
-      view.document.body.textContent ?? '',
+      text(),
       /GET \/api\/prepared\/:id .*the response \(invalid_type, expected object\)/,
     );
+    body = {
+      id,
+      url: `/prepared/${id}`,
+      matterKey: 'synthetic-matter',
+      primary: { sourceId: 'synthetic-source', id: 'synthetic-item' },
+      category: 'synthetic',
+      title: 'Synthetic prepared reply',
+      summary: 'Synthetic summary',
+      benefit: 'Synthetic benefit',
+      delayCost: 'Synthetic delay',
+      draft: 'Synthetic draft',
+      unknowns: [],
+      sources: [],
+      state: 'open',
+      impact: 'low',
+      deadline: null,
+      nextCheck: null,
+      snoozedUntil: null,
+      notifiedAt: null,
+      feedback: null,
+      updatedAt: '2026-12-01T10:00:00.000Z',
+    };
+    await act(async () =>
+      [...view.document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Try again')!
+        .click(),
+    );
+    assert.match(text(), /Synthetic prepared reply/);
+    assert.doesNotMatch(text(), /invalid_type|Could not load/);
   } finally {
     await view.close();
     pageDataCache.clear();
@@ -2103,6 +2143,13 @@ test('a Vault list change never starts from a bad response that no page read', a
       await receive(bad);
       assert.deepEqual(add(shop), [bank]);
       assert.deepEqual(labels(), ['Synthetic shop', 'Synthetic bank']);
+      await receive(bad);
+      pageDataCache.update(
+        '/api/vault',
+        (current) => current?.filter((value) => value.id !== bank.id) ?? current,
+        vaultListSchema,
+      );
+      assert.deepEqual(labels(), ['Synthetic shop']);
     });
     await run('starts from the last good list after a failed refresh', async () => {
       await readBank();
@@ -2152,7 +2199,44 @@ test('a Vault list change never starts from a bad response that no page read', a
   }
 });
 
-test('a card saved from chat or Vault after a bad list response is confirmed and joins the last good list', async () => {
+test('a card saved from chat or Vault after a bad list response is confirmed, joins the last good list and shows in Vault and Usage', async () => {
+  const at = '2026-12-01T10:00:00.000Z';
+  const trust: TrustView = {
+    entries: [],
+    next: null,
+    week: { things: 0, actions: 0, spentUsd: 0, planUsd: 0 },
+    month: {
+      start: at,
+      days: 31,
+      elapsedDays: 1,
+      spentUsd: 0,
+      forecastUsd: 0,
+      planUsd: 0,
+      daily: Array(31).fill(0),
+      unpriced: false,
+      planUsage: false,
+      proactiveUsd: 0,
+    },
+    limit: null,
+    taskUsd: null,
+  };
+  const activity: VaultActivity = {
+    week: { signIns: 0, payments: 0, held: 0 },
+    entries: ['synthetic-login', 'synthetic-card', 'synthetic-unknown'].map((itemId) => ({
+      id: `${itemId}-use`,
+      at,
+      action: 'card',
+      origin: 'https://shop.example.test',
+      itemId,
+      task: 'Synthetic task',
+      reason: 'allowed',
+    })),
+  };
+  const pages = new Map<string, unknown>([
+    ['/api/trust', trust],
+    ['/api/models', { connections: [], selection: null, routes: {}, backups: [], light: null }],
+    ['/api/vault/activity', activity],
+  ]);
   function AddCard() {
     const entry = usePrivateEntry();
     return createElement('button', { onClick: () => entry!.open('/vault?add=card') });
@@ -2163,7 +2247,9 @@ test('a card saved from chat or Vault after a bad list response is confirmed and
     const view = await vaultPage(
       page === 'vault' ? createElement(Vault) : null,
       async (path, init) =>
-        Response.json(init.method === 'POST' ? card : path === '/api/vault' ? body : []),
+        Response.json(
+          init.method === 'POST' ? card : path === '/api/vault' ? body : (pages.get(path) ?? []),
+        ),
       `http://localhost:4310/${page === 'vault' ? 'vault?add=card' : ''}`,
     );
     const settle = async (ready: () => boolean) => {
@@ -2197,6 +2283,16 @@ test('a card saved from chat or Vault after a bad list response is confirmed and
       await settle(() => !view.document.querySelector('form'));
       assert.doesNotMatch(view.document.body.textContent ?? '', /could not be saved/);
       assert.deepEqual(labels(), ['Synthetic card', 'Synthetic bank']);
+      if (page === 'vault') continue;
+      const shown = (name: string) =>
+        [...view.document.querySelectorAll(`[data-${name}]`)].map((item) =>
+          item.getAttribute(`data-${name}`),
+        );
+      await view.render(createElement(Vault));
+      assert.deepEqual(shown('vault-item'), ['synthetic-login', 'synthetic-card']);
+      window.history.replaceState(null, '', '/usage?view=history');
+      await view.render(createElement(Usage));
+      assert.deepEqual(shown('vault-activity'), ['synthetic-login-use', 'synthetic-card-use']);
     } finally {
       await view.close();
       pageDataCache.clear();
