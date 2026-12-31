@@ -89,29 +89,17 @@ test('comment-like text in strings, templates, regular expressions and JSX text 
   );
 });
 
-test('a complete reference directive before the first statement is accepted', () => {
+test('a complete reference directive at the top of a file is reported like any other comment', () => {
   assert.deepEqual(
     reported(
       'src/sample.d.ts',
       '/// <reference types="vite/client" />',
       "/// <reference path='./globals.d.ts' />",
+      '/// <reference lib="es2023" preserve="retry three times because the API flakes" />',
+      '/// <reference path="some prose here" />',
       'export type Sample = string;',
     ),
-    [],
-  );
-});
-
-test('an incomplete or misplaced reference directive is reported', () => {
-  assert.deepEqual(
-    reported(
-      'src/sample.ts',
-      '/// <reference this needs fixing',
-      '/// <reference note="retry three times because the API flakes" />',
-      '/// <reference lib="es2023" note="retry three times" />',
-      'export const tries = 3;',
-      '/// <reference types="node" />',
-    ),
-    ['src/sample.ts:1', 'src/sample.ts:2', 'src/sample.ts:3', 'src/sample.ts:5'],
+    ['src/sample.d.ts:1', 'src/sample.d.ts:2', 'src/sample.d.ts:3', 'src/sample.d.ts:4'],
   );
 });
 
@@ -182,7 +170,7 @@ test('the architecture check stops with one line outside a git repository', (t) 
   assert.equal(result.status, 1);
   const lines = result.stderr.trim().split('\n');
   assert.equal(lines.length, 1, result.stderr);
-  assert.match(lines[0], /git/);
+  assert.match(lines[0], /needs git to list files: .*not a git repository/);
 });
 
 test('the architecture check stops with one line when git cannot run', (t) => {
@@ -195,6 +183,6 @@ test('the architecture check stops with one line when git cannot run', (t) => {
   assert.equal(result.status, 1);
   const lines = result.stderr.trim().split('\n');
   assert.equal(lines.length, 1, result.stderr);
-  assert.match(lines[0], /git/);
+  assert.match(lines[0], /needs git to list files: .*ENOENT/);
   assert.doesNotMatch(result.stderr, /\n\s+at /);
 });

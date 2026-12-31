@@ -1,20 +1,10 @@
 import ts from 'typescript';
 
-const referenceDirective =
-  /^\/\/\/\s*<reference(?:\s+(?:path|types|lib|no-default-lib|resolution-mode|preserve)\s*=\s*(?:"[^"]*"|'[^']*'))+\s*\/>\s*$/;
 const commentKinds = new Set([
   ts.SyntaxKind.SingleLineCommentTrivia,
   ts.SyntaxKind.MultiLineCommentTrivia,
 ]);
 const scanner = ts.createScanner(ts.ScriptTarget.Latest, false);
-
-function referenceDirectives(text) {
-  return new Set(
-    (ts.getLeadingCommentRanges(text, 0) ?? [])
-      .filter((range) => referenceDirective.test(text.slice(range.pos, range.end)))
-      .map((range) => range.pos),
-  );
-}
 
 function openers(text) {
   const positions = Array.from(text.matchAll(/\/(?=[/*])/g), (match) => match.index);
@@ -32,7 +22,6 @@ function openers(text) {
 
 export function commentFailures(name, source) {
   const failures = [];
-  const directives = referenceDirectives(source.text);
   const mayHoldComment = openers(source.text);
   scanner.setText(source.text);
   const scan = (start, end) => {
@@ -41,8 +30,8 @@ export function commentFailures(name, source) {
     while (scanner.getTokenEnd() < end) {
       const kind = scanner.scan();
       if (kind === ts.SyntaxKind.EndOfFileToken) return;
+      if (!commentKinds.has(kind)) continue;
       const position = scanner.getTokenStart();
-      if (!commentKinds.has(kind) || directives.has(position)) continue;
       const line = source.getLineAndCharacterOfPosition(position).line + 1;
       const shown = scanner.getTokenText().replace(/\s+/g, ' ');
       failures.push(
