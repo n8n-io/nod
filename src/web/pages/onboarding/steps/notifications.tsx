@@ -2,7 +2,7 @@ import { useNotificationChoice } from '../../../components/browser-notifications
 import { useDesktopSettings } from '../../../components/desktop-settings';
 import { DotsThreeIcon, XIcon } from '../../../ui/icons';
 import { Rise } from '../../../ui/motion';
-import { Button } from '../../../ui/ui';
+import { Button } from '../../../ui/button';
 import { desktopSettingsAvailable } from '../../../lib/desktop';
 import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
@@ -124,7 +124,7 @@ function NotificationsStep({
       </Rise>
       <Rise show={done} className="ob-choices">
         {choice.on ? (
-          <Button autoFocus onClick={onNext}>
+          <Button variant="brand" autoFocus onClick={onNext}>
             Continue
           </Button>
         ) : (
@@ -141,6 +141,7 @@ function NotificationsStep({
               Not now
             </Button>
             <Button
+              variant="brand"
               disabled={choice.busy}
               aria-busy={choice.busy}
               onClick={() => void choice.enable()}

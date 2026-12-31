@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { BrandMark } from '../components/brand';
-import { NodGlyph } from '../ui/motion';
+import { Button } from '../ui/button';
+import { NodGlyph, Rise } from '../ui/motion';
 import { BotAvatar, NodAvatar } from '../components/bot-avatar';
 import { ServiceLogo } from '../components/service-logo';
 import { FileGlyph } from '../components/attachment-glyph';
-import { Section, Grid, Cell } from './parts';
+import { Cell, Grid, Section } from './parts';
 
 const paletteToken = /^--(white|black|brand-pink|gray-\d+|pink-\d+)$/;
 const paletteFamilies = [
@@ -49,9 +50,9 @@ const semanticGroups = [
     'Backgrounds',
     /^--(surface-|composer-background|color-bg-|fill|scrim|image-overlay|selection|dot-grid|glass)/,
   ],
-  ['Text', /^--(color-text|placeholder|select-chevron|link|on-solid|image-foreground)/],
+  ['Text', /^--(color-text|placeholder|on-solid|image-foreground)/],
   ['Borders and focus', /^--(base$|border|accent-border|ring|focus-)/],
-  ['Accent and primary', /^--(accent|primary|chat-sent)/],
+  ['Primary, brand and accent', /^--(primary|brand|accent|chat-sent)/],
   ['Controls', /^--(control|segment|input|switch)/],
   ['Status', /^--(destructive|error|success|warning|info)/],
   ['Charts', /^--chart-/],
@@ -252,30 +253,148 @@ function Borders() {
   );
 }
 
+const shadows = [
+  ['Control', 'var(--shadow-control)'],
+  ['Card', 'var(--edge), var(--shadow-card)'],
+  ['Composer', 'var(--edge), var(--shadow-composer)'],
+  ['Composer focus', 'var(--edge-focus), var(--shadow-composer-focus)'],
+  ['Menu', 'var(--edge), var(--shadow-menu)'],
+  ['Dialog', 'var(--edge), var(--shadow-dialog)'],
+] as const;
+
+function Shadows() {
+  return (
+    <div className="gallery-shadows">
+      {shadows.map(([label, boxShadow]) => (
+        <div key={label} title={boxShadow} style={{ boxShadow }}>
+          {label}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const textSizes = [
+  ['--font-size-display', 'Welcome, sign-in and large numbers'],
+  ['--font-size-title', 'Pages and dialogs'],
+  ['--font-size-heading', 'Sections, cards and chat names'],
+  ['--font-size-chat', 'Messages and the composer'],
+  ['--font-size-body', 'Controls, rows and paragraphs'],
+  ['--font-size-caption', 'Details, badges and hints'],
+] as const;
+
+function TextSizes() {
+  return (
+    <div className="gallery-text-sizes">
+      {textSizes.map(([size, use]) => (
+        <div key={size}>
+          <code>{size}</code>
+          <span style={{ fontSize: `var(${size})` }}>{use}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const files = [
   ['report.pdf', 'application/pdf'],
   ['workflow.n8n.json', 'application/json'],
 ] as const;
-export function FoundationsPage() {
+
+export function ColourPage() {
   return (
     <>
-      <Section id="tokens" source="theme.css">
+      <Section title="Tokens">
         <ColourTokens />
       </Section>
-
-      <Section id="surfaces" source="theme.css">
+      <Section title="Surfaces">
         <Surfaces />
       </Section>
-
-      <Section id="fills" source="theme.css">
+      <Section title="Fills">
         <Fills />
       </Section>
-
-      <Section id="borders" source="theme.css">
+      <Section title="Borders">
         <Borders />
       </Section>
+      <Section title="Shadows">
+        <Shadows />
+      </Section>
+    </>
+  );
+}
 
-      <Section id="brand" source="brand.tsx · motion.tsx">
+export function TextSizesPage() {
+  return (
+    <Section>
+      <TextSizes />
+    </Section>
+  );
+}
+
+export function AvatarsPage() {
+  return (
+    <>
+      <Section title="NodAvatar">
+        <Grid>
+          {(['sm', 'md', 'lg'] as const).map((size) => (
+            <Cell key={size} label={size}>
+              <NodAvatar size={size} />
+            </Cell>
+          ))}
+        </Grid>
+      </Section>
+      <Section title="BotAvatar">
+        <Grid>
+          {(['sm', 'md', 'lg', 'hero'] as const).map((size) => (
+            <Cell key={size} label={`letter · ${size}`}>
+              <BotAvatar name="Research" avatar="" size={size} />
+            </Cell>
+          ))}
+          <Cell label="emoji mark">
+            <BotAvatar name="Travel" avatar="✈️" size="lg" />
+          </Cell>
+          <Cell label="empty name">
+            <BotAvatar name="" avatar="" size="lg" />
+          </Cell>
+        </Grid>
+      </Section>
+    </>
+  );
+}
+
+export function LogosPage() {
+  return (
+    <>
+      <Section title="ServiceLogo">
+        <Grid>
+          {['gmail', 'googlecalendar', 'googledrive', 'discord'].map((slug) => (
+            <Cell key={slug} label={slug}>
+              <ServiceLogo slug={slug} size="xl" />
+            </Cell>
+          ))}
+          <Cell label="Unknown (fallback)">
+            <ServiceLogo slug="not-a-service" size="xl" />
+          </Cell>
+        </Grid>
+      </Section>
+      <Section title="FileGlyph">
+        <Grid>
+          {files.map(([fileName, mimeType]) => (
+            <Cell key={fileName} label={fileName}>
+              <FileGlyph name={fileName} mimeType={mimeType} size="lg" />
+            </Cell>
+          ))}
+        </Grid>
+      </Section>
+    </>
+  );
+}
+
+export function BrandPage() {
+  const [shown, setShown] = useState(true);
+  return (
+    <>
+      <Section title="Brand">
         <Grid>
           <Cell label="BrandMark">
             <BrandMark />
@@ -296,52 +415,22 @@ export function FoundationsPage() {
           </Cell>
         </Grid>
       </Section>
-
-      <Section id="avatars" source="bot-avatar.tsx">
-        <h3>NodAvatar</h3>
-        <Grid>
-          {(['sm', 'md', 'lg'] as const).map((size) => (
-            <Cell key={size} label={size}>
-              <NodAvatar size={size} />
-            </Cell>
+      <Section title="Rise">
+        <p className="gallery-note">
+          Items rise in one after another. Hide them, then show them again.
+        </p>
+        <div>
+          <Button variant="secondary" onClick={() => setShown((current) => !current)}>
+            {shown ? 'Hide' : 'Show'}
+          </Button>
+        </div>
+        <div className="gallery-stack">
+          {['First', 'Second', 'Third'].map((label, index) => (
+            <Rise key={label} show={shown} index={index}>
+              {label}
+            </Rise>
           ))}
-        </Grid>
-        <h3>BotAvatar</h3>
-        <Grid>
-          {(['sm', 'md', 'lg', 'hero'] as const).map((size) => (
-            <Cell key={size} label={`letter · ${size}`}>
-              <BotAvatar name="Research" avatar="" size={size} />
-            </Cell>
-          ))}
-          <Cell label="emoji mark">
-            <BotAvatar name="Travel" avatar="✈️" size="lg" />
-          </Cell>
-          <Cell label="empty name">
-            <BotAvatar name="" avatar="" size="lg" />
-          </Cell>
-        </Grid>
-      </Section>
-
-      <Section id="logos" source="service-logo.tsx · attachment-glyph.tsx">
-        <h3>ServiceLogo</h3>
-        <Grid>
-          {['gmail', 'googlecalendar', 'googledrive', 'discord'].map((slug) => (
-            <Cell key={slug} label={slug}>
-              <ServiceLogo slug={slug} size="xl" />
-            </Cell>
-          ))}
-          <Cell label="Unknown (fallback)">
-            <ServiceLogo slug="not-a-service" size="xl" />
-          </Cell>
-        </Grid>
-        <h3>FileGlyph</h3>
-        <Grid>
-          {files.map(([fileName, mimeType]) => (
-            <Cell key={fileName} label={fileName}>
-              <FileGlyph name={fileName} mimeType={mimeType} size="lg" />
-            </Cell>
-          ))}
-        </Grid>
+        </div>
       </Section>
     </>
   );

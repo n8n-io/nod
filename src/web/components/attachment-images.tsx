@@ -5,11 +5,10 @@ import type { Artifact } from '../../shared/contracts';
 import type { Presentation } from '../../shared/presentation';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import { attachmentKind, previewableImage, vectorImage } from '../lib/attachment-kind';
-import { FileGlyph } from './attachment-glyph';
 import { useArtifactDrawer } from './artifact-context';
 import { StickerPlayer } from './media-players';
 import { AttachmentVideo } from './attachment-video';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import './attachment-images.css';
 
 export interface ImagePreview {
@@ -34,20 +33,13 @@ function AttachmentThumbnail({ image }: { image: ImagePreview }) {
   const kind = attachmentKind(image.mimeType ?? 'image/png', image.name);
   if (kind === 'sticker') return <StickerPlayer item={image} />;
   if (kind === 'video' && image.source === 'sticker') return <StickerVideo item={image} />;
-  if (kind === 'image')
-    return (
-      <img
-        src={image.url}
-        alt=""
-        loading="lazy"
-        className={vectorImage(image.mimeType ?? '', image.name) ? 'is-vector' : undefined}
-      />
-    );
   return (
-    <span className="attachment-media-thumbnail" aria-hidden="true">
-      <FileGlyph name={image.name} mimeType={image.mimeType ?? ''} size="lg" />
-      <span className="attachment-document-name">{image.name}</span>
-    </span>
+    <img
+      src={image.url}
+      alt=""
+      loading="lazy"
+      className={vectorImage(image.mimeType ?? '', image.name) ? 'is-vector' : undefined}
+    />
   );
 }
 
@@ -111,7 +103,7 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
           {attachmentKind(image.mimeType ?? '', image.name) === 'video' &&
           image.source !== 'sticker' ? (
             <div
-              className={`attachment-inline-video${drawer.selectedId === image.id ? ' is-selected' : ''}`}
+              className="attachment-inline-video"
               aria-current={drawer.selectedId === image.id || undefined}
             >
               <AttachmentVideo item={image} />
@@ -123,7 +115,7 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                   onPointerEnter={() => prepareFile(image)}
                   type="button"
                   variant="ghost"
-                  size="icon"
+                  square
                   aria-label={`Open ${image.name} in gallery`}
                   title="Open in gallery"
                   onClick={(event) =>
@@ -158,7 +150,7 @@ export function ImageGallery({ images }: { images: ImagePreview[] }) {
                 onDragStart={(event) => fileDrag(event, image)}
                 onPointerEnter={() => prepareFile(image)}
                 type="button"
-                className={`attachment-image-tile is-${attachmentKind(image.mimeType ?? 'image/png', image.name)}${image.source === 'sticker' ? ' is-sticker' : ''}${drawer.selectedId === image.id ? ' is-selected' : ''}`}
+                className={`attachment-image-tile is-${attachmentKind(image.mimeType ?? 'image/png', image.name)}${image.source === 'sticker' ? ' is-sticker' : ''}`}
                 key={image.id}
                 aria-label={`View ${itemLabel} ${index + 1} of ${images.length}`}
                 aria-current={drawer.selectedId === image.id || undefined}

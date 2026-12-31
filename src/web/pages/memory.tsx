@@ -1,4 +1,3 @@
-import { focusMessage } from '../lib/bots';
 import {
   createContext,
   useCallback,
@@ -46,20 +45,16 @@ import {
   skillTitle,
 } from '../../shared/memory';
 import { memoryImportPrompt, parseMemoryImport, type ImportedNote } from '../lib/memory-import';
-import { Switch } from '../ui/check-controls';
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Field,
-  Loading,
-  Notice,
-  SearchField,
-  Toggle,
-  ToggleGroup,
-} from '../ui/ui';
+import { Switch } from '../ui/switch';
+import { Button } from '../ui/button';
+import { Dialog, DialogActions, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input, Textarea } from '../ui/input';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SearchField } from '../ui/search-field';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import Select from '../ui/select';
 import { SettingRow } from '../ui/setting-row';
 import { useHistoryEntry } from '../hooks/use-history-entry';
@@ -278,7 +273,7 @@ const BackLabel = createContext('Memory');
 function Back({ onBack, disabled }: { onBack?: () => void; disabled?: boolean }) {
   const label = useContext(BackLabel);
   return onBack ? (
-    <Button variant="ghost" size="sm" className="memory-back" disabled={disabled} onClick={onBack}>
+    <Button variant="ghost" className="memory-back" disabled={disabled} onClick={onBack}>
       <CaretLeftIcon aria-hidden="true" />
       {label}
     </Button>
@@ -413,15 +408,14 @@ function NoteDetail({
         </h3>
         {mode === 'view' && (
           <div className="memory-actions">
-            <Button variant="secondary" size="sm" disabled={busy} onClick={edit}>
+            <Button variant="secondary" disabled={busy} onClick={edit}>
               Edit
             </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(onArchive)}>
+            <Button variant="ghost" disabled={busy} onClick={() => void run(onArchive)}>
               Archive
             </Button>
             <Button
               variant="ghost"
-              size="sm"
               className="memory-forget"
               disabled={busy}
               onClick={() => setMode('forget')}
@@ -436,15 +430,10 @@ function NoteDetail({
         <div className="memory-confirm">
           <p>Forget this note and its earlier versions?</p>
           <div className="memory-actions">
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={busy}
-              onClick={() => void run(onForget)}
-            >
+            <Button variant="destructive" disabled={busy} onClick={() => void run(onForget)}>
               Forget note
             </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={discard}>
+            <Button variant="ghost" disabled={busy} onClick={discard}>
               Keep note
             </Button>
           </div>
@@ -479,8 +468,7 @@ function NoteDetail({
           }}
         >
           <Field label="Note">
-            <textarea
-              className="input"
+            <Textarea
               value={text}
               maxLength={noteChars}
               rows={4}
@@ -489,8 +477,8 @@ function NoteDetail({
             />
           </Field>
           <Field label="Keep until" hint="Optional. After this date, the note moves to Archived.">
-            <input
-              className="input memory-short-input"
+            <Input
+              className="memory-short-input"
               type="date"
               value={expires}
               min={expires === (note.expires ?? '') ? undefined : dayKey(Date.now(), format)}
@@ -498,10 +486,10 @@ function NoteDetail({
             />
           </Field>
           <div className="memory-actions">
-            <Button type="submit" size="sm" disabled={busy || !text.trim() || !dirty}>
+            <Button type="submit" disabled={busy || !text.trim() || !dirty}>
               Save
             </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={discard}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={discard}>
               Cancel
             </Button>
           </div>
@@ -528,8 +516,7 @@ function NoteDetail({
               {stageLabel[note.status]}
               {note.status !== 'stated' && (
                 <Button
-                  variant="outline"
-                  size="sm"
+                  variant="secondary"
                   disabled={busy || mode !== 'view'}
                   onClick={() => void run(() => onChange({ confirm: true }))}
                 >
@@ -549,12 +536,14 @@ function NoteDetail({
 
 function ArchivedDetail({
   item,
+  onReview,
   onRestore,
   onForget,
   onBack,
   onOpenSource,
 }: {
   item: MemoryArchived | ArchivedLearnedSkill;
+  onReview?(trigger: HTMLButtonElement): void;
   onRestore(): Promise<void>;
   onForget(): Promise<void>;
   onBack?: () => void;
@@ -588,17 +577,21 @@ function ArchivedDetail({
         </h3>
         {!forgetting && (
           <div className="memory-actions">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => void run(onRestore)}
-            >
-              Bring back
-            </Button>
+            {onReview ? (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={(event) => onReview(event.currentTarget)}
+              >
+                Review copy
+              </Button>
+            ) : (
+              <Button variant="secondary" disabled={busy} onClick={() => void run(onRestore)}>
+                Bring back
+              </Button>
+            )}
             <Button
               variant="ghost"
-              size="sm"
               className="memory-forget"
               disabled={busy}
               onClick={() => setForgetting(true)}
@@ -613,15 +606,10 @@ function ArchivedDetail({
         <div className="memory-confirm">
           <p>Forget this archived {noun}?</p>
           <div className="memory-actions">
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={busy}
-              onClick={() => void run(onForget)}
-            >
+            <Button variant="destructive" disabled={busy} onClick={() => void run(onForget)}>
               Forget {noun}
             </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(false)}>
+            <Button variant="ghost" disabled={busy} onClick={() => setForgetting(false)}>
               Keep {noun}
             </Button>
           </div>
@@ -771,8 +759,7 @@ function SkillDetail({
           }}
         >
           <Field label="When to use it">
-            <input
-              className="input"
+            <Input
               value={description}
               maxLength={skillDescriptionChars}
               required
@@ -781,8 +768,8 @@ function SkillDetail({
             />
           </Field>
           <Field label="Steps">
-            <textarea
-              className="input memory-skill-body"
+            <Textarea
+              className="memory-skill-body"
               value={body}
               maxLength={skillChars}
               rows={12}
@@ -791,14 +778,10 @@ function SkillDetail({
             />
           </Field>
           <div className="memory-actions">
-            <Button
-              type="submit"
-              size="sm"
-              disabled={busy || !description.trim() || !body.trim() || !dirty}
-            >
+            <Button type="submit" disabled={busy || !description.trim() || !body.trim() || !dirty}>
               Save
             </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={discard}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={discard}>
               Cancel
             </Button>
           </div>
@@ -814,15 +797,10 @@ function SkillDetail({
         <div className="memory-confirm">
           <p>Forget this skill?</p>
           <div className="memory-actions">
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={busy}
-              onClick={() => void run(onForget)}
-            >
+            <Button variant="destructive" disabled={busy} onClick={() => void run(onForget)}>
               Forget skill
             </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={discard}>
+            <Button variant="ghost" disabled={busy} onClick={discard}>
               Keep skill
             </Button>
           </div>
@@ -831,8 +809,7 @@ function SkillDetail({
         mode === 'view' && (
           <div className="memory-actions">
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
               disabled={busy}
               onClick={() => {
                 setDescription(skill.description);
@@ -843,13 +820,12 @@ function SkillDetail({
               <PencilSimpleIcon size="nav" aria-hidden="true" />
               Edit skill
             </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setMode('forget')}>
+            <Button variant="ghost" disabled={busy} onClick={() => setMode('forget')}>
               Forget skill
             </Button>
             {skill.history && skill.history.length > 0 && (
               <Button
                 variant="ghost"
-                size="sm"
                 disabled={busy}
                 onClick={() => void run(() => onRestore(skill.history!.at(-1)!.version))}
               >
@@ -929,7 +905,6 @@ function AddedSkillDetail({
       {update ? (
         <div className="memory-actions">
           <Button
-            size="sm"
             disabled={busy}
             onClick={() =>
               void run(async () => {
@@ -950,7 +925,6 @@ function AddedSkillDetail({
           </Button>
           <Button
             variant="ghost"
-            size="sm"
             disabled={busy}
             onClick={() => {
               setUpdate(null);
@@ -964,15 +938,10 @@ function AddedSkillDetail({
         <div className="memory-confirm">
           <p>Forget this skill?</p>
           <div className="memory-actions">
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={busy}
-              onClick={() => void run(onForget)}
-            >
+            <Button variant="destructive" disabled={busy} onClick={() => void run(onForget)}>
               Forget skill
             </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(false)}>
+            <Button variant="ghost" disabled={busy} onClick={() => setForgetting(false)}>
               Keep skill
             </Button>
           </div>
@@ -980,7 +949,7 @@ function AddedSkillDetail({
       ) : (
         <div className="memory-actions">
           {!skill.inUse && (
-            <Button size="sm" disabled={busy} onClick={() => void run(onConfirm)}>
+            <Button disabled={busy} onClick={() => void run(onConfirm)}>
               <CheckIcon aria-hidden="true" />
               Use this skill
             </Button>
@@ -988,14 +957,13 @@ function AddedSkillDetail({
           {checkable && (
             <Button
               variant="ghost"
-              size="sm"
               disabled={busy}
               onClick={() => void run(async () => setUpdate(await check()))}
             >
               Check for update
             </Button>
           )}
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(true)}>
+          <Button variant="ghost" disabled={busy} onClick={() => setForgetting(true)}>
             <TrashIcon aria-hidden="true" />
             Forget skill
           </Button>
@@ -1062,7 +1030,17 @@ function ImportSkill({
           <div className="memory-form">
             <AddedSkillReview preview={preview} />
             {error && <Notice>{error}</Notice>}
-            <div className="memory-actions">
+            <DialogActions>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setPreview(null);
+                  setError('');
+                }}
+              >
+                Back
+              </Button>
               <Button
                 disabled={busy}
                 onClick={() =>
@@ -1087,17 +1065,7 @@ function ImportSkill({
               >
                 {preview.replaces ? 'Update skill' : 'Add skill'}
               </Button>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => {
-                  setPreview(null);
-                  setError('');
-                }}
-              >
-                Back
-              </Button>
-            </div>
+            </DialogActions>
           </div>
         ) : (
           <form
@@ -1110,13 +1078,13 @@ function ImportSkill({
             {usable.length > 0 && (
               <Field label="Skills on this computer">
                 {usable.length > 8 && (
-                  <input
-                    className="input"
+                  <SearchField
                     type="search"
                     placeholder="Search"
                     aria-label="Search skills on this computer"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
+                    onClear={() => setQuery('')}
                   />
                 )}
                 <div
@@ -1132,7 +1100,7 @@ function ImportSkill({
                     <Button
                       key={skill.path}
                       type="button"
-                      variant="outline"
+                      variant="secondary"
                       className="memory-local-skill"
                       disabled={busy || skill.added}
                       onClick={() => review({ path: skill.path })}
@@ -1170,8 +1138,8 @@ function ImportSkill({
               </details>
             )}
             <Field label="Paste a SKILL.md or another agent’s skill">
-              <textarea
-                className="input memory-skill-body"
+              <Textarea
+                className="memory-skill-body"
                 value={text}
                 rows={usable.length ? 6 : 12}
                 autoFocus
@@ -1179,9 +1147,11 @@ function ImportSkill({
               />
             </Field>
             {error && <Notice>{error}</Notice>}
-            <Button type="submit" disabled={busy || !text.trim()}>
-              Review
-            </Button>
+            <DialogActions>
+              <Button type="submit" disabled={busy || !text.trim()}>
+                Review
+              </Button>
+            </DialogActions>
           </form>
         )}
       </DialogContent>
@@ -1219,8 +1189,7 @@ function AddSkill({
         <DialogTitle>New skill</DialogTitle>
         <form className="memory-form" onSubmit={submit}>
           <Field label="Name">
-            <input
-              className="input"
+            <Input
               value={title}
               maxLength={64}
               placeholder="Supplier statement download"
@@ -1230,8 +1199,7 @@ function AddSkill({
             />
           </Field>
           <Field label="When to use it">
-            <input
-              className="input"
+            <Input
               value={description}
               maxLength={skillDescriptionChars}
               placeholder="Use when I ask for a supplier statement"
@@ -1240,8 +1208,8 @@ function AddSkill({
             />
           </Field>
           <Field label="Steps">
-            <textarea
-              className="input memory-skill-body"
+            <Textarea
+              className="memory-skill-body"
               value={body}
               maxLength={skillChars}
               rows={10}
@@ -1250,12 +1218,14 @@ function AddSkill({
             />
           </Field>
           {error && <Notice>{error}</Notice>}
-          <Button
-            type="submit"
-            disabled={busy || !title.trim() || !description.trim() || !body.trim()}
-          >
-            Save skill
-          </Button>
+          <DialogActions>
+            <Button
+              type="submit"
+              disabled={busy || !title.trim() || !description.trim() || !body.trim()}
+            >
+              Save skill
+            </Button>
+          </DialogActions>
         </form>
       </DialogContent>
     </Dialog>
@@ -1265,15 +1235,19 @@ function AddSkill({
 function AddNote({
   onClose,
   onAdd,
-  returnFocus,
+  trigger,
+  copy,
+  notes,
 }: {
   onClose(): void;
-  returnFocus: React.RefObject<HTMLButtonElement | null>;
+  trigger: HTMLButtonElement;
+  copy?: MemoryArchived;
+  notes: MemoryNote[];
   onAdd(body: { area: MemoryArea; text: string; expires?: string }): Promise<void>;
 }) {
   const format = useDateFormat();
-  const [area, setArea] = useState<MemoryArea>('about');
-  const [text, setText] = useState('');
+  const [area, setArea] = useState<MemoryArea>(copy?.area ?? 'about');
+  const [text, setText] = useState(copy?.text ?? '');
   const [expires, setExpires] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1294,13 +1268,32 @@ function AddNote({
       <DialogContent
         className="memory-dialog"
         data-analytics-private
-        finalFocus={() => (returnFocus.current?.isConnected ? returnFocus.current : false)}
+        finalFocus={() => (trigger.isConnected ? trigger : false)}
       >
-        <DialogTitle>Add a note</DialogTitle>
+        <DialogTitle>{copy ? 'Review a copy' : 'Add a note'}</DialogTitle>
+        {copy && (
+          <DialogDescription>
+            Nod can’t verify which note replaced this one. Check for conflicts before adding a new
+            note. Your current notes won’t change, and the original stays archived.
+          </DialogDescription>
+        )}
         <form className="memory-form" onSubmit={submit}>
+          {copy && (
+            <div className="memory-history">
+              <h3 className="memory-meta">Current notes ({formatNumber(notes.length)})</h3>
+              {notes.length > 0 && (
+                <div className="memory-history memory-current-notes">
+                  {notes.map((note) => (
+                    <p key={note.path} className="memory-text">
+                      {areaLabels[note.area]}: {note.text}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <Field label="Note">
-            <textarea
-              className="input"
+            <Textarea
               value={text}
               maxLength={noteChars}
               rows={3}
@@ -1311,15 +1304,15 @@ function AddNote({
           </Field>
           <Field label="Category">
             <Select
-              className="input memory-short-input"
+              className="memory-short-input"
               options={memoryAreas.map((value) => ({ value, label: areaLabels[value] }))}
               value={area}
               onValueChange={setArea}
             />
           </Field>
           <Field label="Keep until" hint="Optional. After this date, the note moves to Archived.">
-            <input
-              className="input memory-short-input"
+            <Input
+              className="memory-short-input"
               type="date"
               value={expires}
               min={dayKey(Date.now(), format)}
@@ -1327,14 +1320,14 @@ function AddNote({
             />
           </Field>
           {error && <Notice>{error}</Notice>}
-          <div className="dialog-actions">
-            <Button variant="ghost" disabled={busy} onClick={onClose}>
+          <DialogActions>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !text.trim()}>
               {busy ? 'Adding…' : 'Add note'}
             </Button>
-          </div>
+          </DialogActions>
         </form>
       </DialogContent>
     </Dialog>
@@ -1435,17 +1428,17 @@ function ImportNotes({
         {!result && !reviewing && onSkills && (
           <p className="memory-meta">
             Adding a skill from another agent?{' '}
-            <button type="button" className="memory-link" onClick={onSkills}>
+            <button type="button" className="text-link" onClick={onSkills}>
               Import a skill
             </button>
           </p>
         )}
         {result ? (
-          <div className="memory-form">
+          <DialogActions>
             <Button autoFocus onClick={onFinish}>
               Continue using Nod
             </Button>
-          </div>
+          </DialogActions>
         ) : (
           <form className="memory-form" onSubmit={submit}>
             {reviewing ? (
@@ -1469,7 +1462,7 @@ function ImportNotes({
                               <Button
                                 type="button"
                                 variant="ghost"
-                                size="icon"
+                                square
                                 disabled={busy}
                                 aria-label={`${gone ? 'Keep' : 'Remove'} “${note.text}”`}
                                 title={gone ? 'Keep' : 'Remove'}
@@ -1498,8 +1491,7 @@ function ImportNotes({
                   <Button
                     ref={copyButton}
                     type="button"
-                    variant="outline"
-                    size="sm"
+                    variant="secondary"
                     onClick={() => void copy()}
                   >
                     {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
@@ -1519,7 +1511,7 @@ function ImportNotes({
             )}
             {error && <Notice>{error}</Notice>}
             {(reviewing || text.trim()) && (
-              <div className="memory-import-actions">
+              <DialogActions>
                 {reviewing && (
                   <Button
                     type="button"
@@ -1540,7 +1532,7 @@ function ImportNotes({
                       : 'Review notes'
                     : `${reviewing ? 'Import' : 'Review'} ${noteCount(kept.length)}`}
                 </Button>
-              </div>
+              </DialogActions>
             )}
           </form>
         )}
@@ -1594,7 +1586,7 @@ function ReviewCard({
           Nod isn’t sure about this
           <span> · {queued === 1 ? '1 to check' : `1 of ${formatNumber(queued)} to check`}</span>
         </h3>
-        <Button variant="ghost" size="sm" disabled={locked} onClick={onLater}>
+        <Button variant="ghost" disabled={locked} onClick={onLater}>
           Later
         </Button>
       </div>
@@ -1607,35 +1599,24 @@ function ReviewCard({
         <div className="memory-confirm">
           <p>Forget this and its earlier versions? This can’t be undone.</p>
           <div className="memory-actions">
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={locked}
-              onClick={() => void run(onForget)}
-            >
+            <Button variant="destructive" disabled={locked} onClick={() => void run(onForget)}>
               Forget
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={locked}
-              onClick={() => setForgetting(false)}
-            >
+            <Button variant="ghost" disabled={locked} onClick={() => setForgetting(false)}>
               Cancel
             </Button>
           </div>
         </div>
       ) : (
         <div className="memory-actions">
-          <Button size="sm" disabled={locked} onClick={() => void run(onKeep)}>
+          <Button disabled={locked} onClick={() => void run(onKeep)}>
             Yes, keep it
           </Button>
-          <Button variant="ghost" size="sm" disabled={locked} onClick={onEdit}>
+          <Button variant="ghost" disabled={locked} onClick={onEdit}>
             Edit
           </Button>
           <Button
             variant="ghost"
-            size="sm"
             className="memory-forget"
             disabled={locked}
             onClick={() => setForgetting(true)}
@@ -1651,7 +1632,6 @@ function ReviewCard({
 export function Memory({
   section = 'notes',
   onDone,
-  onDirtyChange,
   onOpenSource,
   onOpenSkills,
   importRequest = 0,
@@ -1660,7 +1640,6 @@ export function Memory({
 }: {
   section?: Section;
   onDone(): void;
-  onDirtyChange?(dirty: boolean): void;
   onOpenSource?(messageId: string, view: MemoryNavigationState, botId?: string): void;
   onOpenSkills?(): void;
   importRequest?: number;
@@ -1679,11 +1658,13 @@ export function Memory({
   const [stage, setStage] = useState<Stage | null>(initialView?.stage ?? defaultStage);
   const [query, setQuery] = useState(initialView?.query ?? '');
   const [chosen, setChosen] = useState<Selection | undefined>(initialView?.selection);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<{
+    trigger: HTMLButtonElement;
+    copy?: MemoryArchived;
+  } | null>(null);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const importButton = useRef<HTMLButtonElement>(null);
-  const addButton = useRef<HTMLButtonElement>(null);
   const [settingError, setSettingError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -1721,22 +1702,16 @@ export function Memory({
   });
   const locked = dirty || saving > 0;
   function openSource(messageId: string, botId?: string) {
-    if (onOpenSource)
-      onOpenSource(
-        messageId,
-        {
-          stage,
-          query,
-          selection: selectionRef.current ?? null,
-        },
-        botId,
-      );
-    else focusMessage(messageId, botId);
+    onOpenSource?.(
+      messageId,
+      {
+        stage,
+        query,
+        selection: selectionRef.current ?? null,
+      },
+      botId,
+    );
   }
-  useEffect(() => {
-    onDirtyChange?.(dirty || saving > 0 || exporting);
-    return () => onDirtyChange?.(false);
-  }, [dirty, saving, exporting, onDirtyChange]);
 
   async function send(path: string, method: string, body?: object) {
     const request = new AbortController();
@@ -2053,6 +2028,11 @@ export function Memory({
     <ArchivedDetail
       key={archivedKey(archived)}
       item={archived}
+      onReview={
+        archived.recovery === 'copy'
+          ? (trigger) => setAdding({ trigger, copy: archived })
+          : undefined
+      }
       onOpenSource={openSource}
       onBack={back}
       onRestore={async () => {
@@ -2148,6 +2128,7 @@ export function Memory({
       aria-label={skillsSection ? 'Search skills' : 'Search memory'}
       disabled={locked}
       onChange={(event) => setQuery(event.target.value)}
+      onClear={() => setQuery('')}
     />
   );
   const inArchive = stage === 'archive';
@@ -2168,7 +2149,7 @@ export function Memory({
             >
               <Switch
                 checked={view.saving}
-                disabled={saving > 0}
+                readOnly={saving > 0}
                 aria-label="Save memories from chats"
                 onCheckedChange={(saving) => void setting({ saving })}
               />
@@ -2179,7 +2160,7 @@ export function Memory({
             >
               <Switch
                 checked={view.sensitive}
-                disabled={saving > 0}
+                readOnly={saving > 0}
                 aria-label="Include sensitive topics"
                 onCheckedChange={(sensitive) => void setting({ sensitive })}
               />
@@ -2201,7 +2182,6 @@ export function Memory({
             >
               <Button
                 variant="secondary"
-                size="sm"
                 disabled={locked}
                 onClick={() => {
                   setBrowsing(true);
@@ -2221,7 +2201,6 @@ export function Memory({
               <Button
                 ref={importButton}
                 variant="secondary"
-                size="sm"
                 disabled={locked}
                 onClick={() => setImporting(true)}
               >
@@ -2232,12 +2211,7 @@ export function Memory({
               label="Export memory"
               description="Download everything Nod remembers as a text file."
             >
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={locked || exporting}
-                onClick={exportMemory}
-              >
+              <Button variant="secondary" disabled={locked || exporting} onClick={exportMemory}>
                 Download
               </Button>
             </SettingRow>
@@ -2256,7 +2230,6 @@ export function Memory({
     <>
       <Button
         variant="ghost"
-        size="sm"
         className="memory-back"
         disabled={locked}
         onClick={() => {
@@ -2278,11 +2251,9 @@ export function Memory({
           {searchField}
           {!inArchive && (
             <Button
-              ref={addButton}
               variant="secondary"
-              size="sm"
               disabled={locked}
-              onClick={() => setAdding(true)}
+              onClick={(event) => setAdding({ trigger: event.currentTarget })}
             >
               Add
             </Button>
@@ -2292,8 +2263,8 @@ export function Memory({
       {settingError && <Notice>{settingError}</Notice>}
       {inArchive ? (
         <p className="memory-intro">
-          Replaced, expired or not mentioned for 60 days. Nod doesn’t use these, and you can bring
-          them back. When memory is full, the oldest drop off first.
+          Nod doesn’t use archived notes. Open a note to bring it back or review a copy. When memory
+          is full, the oldest drop off first.
         </p>
       ) : (
         <>
@@ -2337,23 +2308,19 @@ export function Memory({
   return (
     <BackLabel.Provider value={skillsSection ? 'Skills' : listTitle}>
       <div className="memory-panel" ref={panelRef} data-analytics-private>
-        {!skillsSection ? (
-          view ? (
-            notesScreen
-          ) : (
-            <>
-              <h2 id={headingId} tabIndex={-1} className="settings-page-title">
-                Memory
-              </h2>
-              {loadError && <Notice>Could not load your memory. {loadError}</Notice>}
-              {loading && <Loading label="Loading memory…" />}
-            </>
-          )
-        ) : !view ? (
-          <>
-            {loadError && <Notice>Could not load your skills. {loadError}</Notice>}
-            {loading && <Loading label="Loading skills…" />}
-          </>
+        {!view && !skillsSection && (
+          <h2 id={headingId} tabIndex={-1} className="settings-page-title">
+            Memory
+          </h2>
+        )}
+        {loadError && (
+          <Notice>
+            Could not load your {skillsSection ? 'skills' : 'memory'}. {loadError}
+          </Notice>
+        )}
+        {loading && <Loading label={skillsSection ? 'Loading skills…' : 'Loading memory…'} />}
+        {!view ? null : !skillsSection ? (
+          notesScreen
         ) : pageMode ? (
           detail
         ) : (
@@ -2364,7 +2331,6 @@ export function Memory({
               <Button
                 ref={importButton}
                 variant="ghost"
-                size="sm"
                 aria-label="Import"
                 title="Import"
                 disabled={locked}
@@ -2373,7 +2339,7 @@ export function Memory({
                 <TrayArrowDownIcon aria-hidden="true" />
                 <span className="memory-bar-label">Import</span>
               </Button>
-              <Button size="sm" disabled={locked} onClick={() => setCreating(true)}>
+              <Button disabled={locked} onClick={() => setCreating(true)}>
                 <PlusIcon aria-hidden="true" />
                 New skill
               </Button>
@@ -2389,8 +2355,10 @@ export function Memory({
         )}
         {adding && (
           <AddNote
-            returnFocus={addButton}
-            onClose={() => setAdding(false)}
+            trigger={adding.trigger}
+            copy={adding.copy}
+            notes={view?.notes ?? []}
+            onClose={() => setAdding(null)}
             onAdd={async (body) => {
               const next = await send('/api/memory/notes', 'POST', body);
               setStage(null);

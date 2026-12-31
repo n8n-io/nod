@@ -2,7 +2,8 @@ import { useEffect, useRef, type ComponentProps } from 'react';
 import { ArrowSquareOutIcon } from '../ui/icons';
 import { NodGlyph } from '../ui/motion';
 import { ServiceLogo } from './service-logo';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import './app-connection-dialog.css';
 
 export type AppSignIn = {
@@ -27,7 +28,6 @@ export function AppConnectionDialog({
   onRetry,
   finalFocus,
   onClosed,
-  fallbackOnly = false,
 }: {
   signIn?: AppSignIn;
   opening: boolean;
@@ -37,7 +37,6 @@ export function AppConnectionDialog({
   onRetry?(): void;
   finalFocus?: ComponentProps<typeof DialogContent>['finalFocus'];
   onClosed?(): void;
-  fallbackOnly?: boolean;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const outcome = signIn?.outcome ?? (error ? 'failed' : undefined);
@@ -76,9 +75,7 @@ export function AppConnectionDialog({
                 : 'Review what Nod can access in your browser.');
   return (
     <Dialog
-      open={Boolean(
-        signIn && !connected && (!fallbackOnly || (signIn.url && !signIn.opened && !opening)),
-      )}
+      open={Boolean(signIn && !connected)}
       onOpenChange={(open) => !open && onClose()}
       onOpenChangeComplete={(open) => !open && onClosed?.()}
       disablePointerDismissal
@@ -127,15 +124,11 @@ export function AppConnectionDialog({
               {recovery && onRetry ? (
                 <Button onClick={onRetry}>Try again</Button>
               ) : canOpen ? (
-                <Button
-                  render={
-                    <a href={signIn.url} target="_blank" rel="noreferrer" onClick={onOpened} />
-                  }
-                >
+                <ButtonLink href={signIn.url} target="_blank" rel="noreferrer" onClick={onOpened}>
                   Open sign-in window <ArrowSquareOutIcon aria-hidden="true" />
-                </Button>
+                </ButtonLink>
               ) : !outcome && onRetry && !opening ? (
-                <Button variant="outline" onClick={onRetry}>
+                <Button variant="secondary" onClick={onRetry}>
                   Start again
                 </Button>
               ) : null}

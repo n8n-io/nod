@@ -2,7 +2,7 @@ import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState 
 import { CheckIcon, XIcon } from '../ui/common-icons';
 import type { VaultListEntry } from '../../shared/contracts';
 import { pageDataCache } from '../lib/page-data-cache';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import './private-entry.css';
 
 const VaultItemForm = lazy(() =>
@@ -11,7 +11,7 @@ const VaultItemForm = lazy(() =>
 const Payment = lazy(() => import('../pages/payment').then((m) => ({ default: m.Payment })));
 
 type Entry = { kind: 'payment' | 'card'; id: string; path: string; serial: number };
-type PrivateEntry = { open(href: string, trigger?: HTMLElement): boolean; close(): void };
+type PrivateEntry = { open(href: string, trigger?: HTMLElement): boolean };
 const PrivateEntryContext = createContext<PrivateEntry | null>(null);
 
 export function usePrivateEntry() {
@@ -104,22 +104,6 @@ export function PrivateEntryWorkspace({
       panel.current.focus();
   }, [entry?.serial]);
   const shown = active && entry;
-  useEffect(() => {
-    const element = panel.current;
-    if (!shown || !element) return;
-    const update = () =>
-      document.documentElement.style.setProperty(
-        '--private-entry-space',
-        `${element.getBoundingClientRect().width}px`,
-      );
-    update();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
-    observer?.observe(element);
-    return () => {
-      observer?.disconnect();
-      document.documentElement.style.removeProperty('--private-entry-space');
-    };
-  }, [entry?.serial, active]);
   return (
     <PrivateEntryContext.Provider
       value={{
@@ -130,7 +114,6 @@ export function PrivateEntryWorkspace({
           setEntry({ ...requested, serial: ++serial.current });
           return true;
         },
-        close,
       }}
     >
       <div
@@ -179,7 +162,7 @@ export function PrivateEntryWorkspace({
             }}
           >
             <div className="private-entry-toolbar">
-              <Button variant="ghost" size="icon" aria-label="Close private entry" onClick={close}>
+              <Button variant="ghost" square aria-label="Close private entry" onClick={close}>
                 <XIcon aria-hidden="true" />
               </Button>
             </div>

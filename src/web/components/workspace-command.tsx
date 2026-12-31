@@ -3,7 +3,9 @@ import { CaretRightIcon } from '../ui/icons';
 import type { WorkspaceCommand } from '../../shared/contracts';
 import type { TrustStep } from '../../shared/trust';
 import { usePageData } from '../hooks/use-page-data';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, Loading, Notice } from '../ui/ui';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import './workspace-command.css';
 
 type Command = NonNullable<TrustStep['command']>;
@@ -80,7 +82,9 @@ export function WorkspaceCommandDialog({ id, onClose }: { id: string; onClose():
       >
         <DialogTitle>Workspace command</DialogTitle>
         <DialogDescription>Commands run in Nod's isolated workspace.</DialogDescription>
-        <CommandOutput id={id} />
+        <div>
+          <CommandOutput id={id} />
+        </div>
       </DialogContent>
     </Dialog>
   );

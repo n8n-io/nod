@@ -17,6 +17,11 @@ export function copyBundleSource(source, target, filter = () => true) {
   });
 }
 
+export async function copyAppSource(root, target) {
+  for (const path of ['main', 'preload', 'runtime/files.mjs'])
+    await copyBundleSource(join(root, 'desktop', path), join(target, path));
+}
+
 async function packageJson(directory) {
   const metadata = await readFile(join(directory, 'package.json'), 'utf8').catch((error) => {
     if (['ENOENT', 'ENOTDIR'].includes(error.code)) return null;
@@ -25,12 +30,9 @@ async function packageJson(directory) {
   return metadata && JSON.parse(metadata);
 }
 
-const excludedEnginePackages = new Set(['onnxruntime-web']);
-
 async function productionPackages(root) {
   const packages = new Map();
   const visit = async (from, name) => {
-    if (excludedEnginePackages.has(name)) return;
     for (let directory = from; ; directory = dirname(directory)) {
       const candidate = join(directory, 'node_modules', name);
       const item = await packageJson(candidate);

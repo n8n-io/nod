@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
+import { Button } from '../ui/button';
 import {
-  Button,
   Dialog,
+  DialogActions,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-} from '../ui/ui';
+} from '../ui/dialog';
 import './data-sharing.css';
 
 export const dataSharingDetailsUrl = 'https://nod.n8n.io/docs/trust/privacy/';
@@ -104,12 +105,12 @@ export function DataSharing({
           from Settings → Privacy &amp; data (and your email, if used) when you write to
           privacy@n8n.io. For a custom trace service, contact its operator.
         </p>
-        <div className="data-sharing-actions">
+        <DialogActions className="data-sharing-actions">
           <a href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
             Full details
           </a>
           <DialogClose render={<Button />}>Got it</DialogClose>
-        </div>
+        </DialogActions>
       </DialogContent>
     </Dialog>
   );

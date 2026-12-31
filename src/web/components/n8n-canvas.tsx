@@ -12,11 +12,10 @@ import {
 } from 'react';
 import { ArrowSquareOutIcon, ScanIcon, XIcon } from '../ui/icons';
 import { iconSizes } from '../ui/core-icons';
-import { formatNumber } from '../lib/date-format';
 import { safeMessageLink } from '../lib/message-links';
 import { CodeView } from './attachment-code';
 import { nodeFamilies, nodeIcons } from './n8n-node-icons';
-import { Button } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
 import './n8n-canvas.css';
 
 type Category = 'trigger' | 'ai' | 'flow' | 'code' | 'http' | 'other';
@@ -675,8 +674,8 @@ function Canvas({ workflow }: { workflow: Workflow }) {
       </svg>
       <div className="n8n-canvas-controls">
         <Button
-          variant="outline"
-          size="icon"
+          variant="secondary"
+          square
           aria-label="Fit to view"
           title="Fit to view"
           shortcut="0"
@@ -685,14 +684,15 @@ function Canvas({ workflow }: { workflow: Workflow }) {
           <ScanIcon />
         </Button>
         {workflow.url && (
-          <Button
-            variant="outline"
-            size="sm"
-            render={<a href={workflow.url} target="_blank" rel="noopener noreferrer" />}
+          <ButtonLink
+            variant="secondary"
+            href={workflow.url}
+            target="_blank"
+            rel="noopener noreferrer"
           >
             <ArrowSquareOutIcon aria-hidden="true" />
             Open in n8n
-          </Button>
+          </ButtonLink>
         )}
       </div>
       {active && (
@@ -707,7 +707,7 @@ function Canvas({ workflow }: { workflow: Workflow }) {
             </div>
             <Button
               variant="ghost"
-              size="icon"
+              square
               aria-label="Close details"
               title="Close"
               shortcut="Esc"
@@ -731,19 +731,7 @@ function Canvas({ workflow }: { workflow: Workflow }) {
   );
 }
 
-export default function WorkflowCanvas({
-  text,
-  onDetail,
-  fallback,
-}: {
-  text: string;
-  onDetail(detail: string): void;
-  fallback: ReactNode;
-}) {
+export default function WorkflowCanvas({ text, fallback }: { text: string; fallback: ReactNode }) {
   const workflow = useMemo(() => parseWorkflow(text), [text]);
-  const count = workflow?.nodes.filter((node) => node.type !== stickyType).length ?? 0;
-  useEffect(() => {
-    if (workflow) onDetail(`${formatNumber(count)} ${count === 1 ? 'node' : 'nodes'}`);
-  }, [workflow, count, onDetail]);
   return workflow ? <Canvas workflow={workflow} /> : fallback;
 }

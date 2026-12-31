@@ -1,15 +1,10 @@
-.chat-page .message-body .audio-player {
+.message-body .audio-player {
   width: 100%;
   padding: 4px 0 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: inherit;
-}
-.chat-page .message-body .audio-player[aria-current='true'] {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-  border-radius: var(--card-radius);
 }
 .audio-player {
   container: audio-player / inline-size;
@@ -27,9 +22,6 @@
 }
 .audio-player audio {
   display: none;
-}
-.audio-player[aria-current='true'] {
-  border-color: var(--accent);
 }
 
 .audio-player button:disabled {

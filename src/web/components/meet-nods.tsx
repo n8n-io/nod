@@ -4,7 +4,8 @@ import { analyticsForCurrentSession } from '../lib/analytics';
 import { useClayAvailable } from '../lib/clay-avatar';
 import { ClayAvatar } from './clay-avatar';
 import { BrainIcon, CalendarDotsIcon, ChatCircleIcon } from '../ui/icons';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import './meet-nods.css';
 
 const avatars: ClayAvatarConfig[] = [
@@ -67,7 +68,7 @@ export default function MeetNods({ onDone, onCreate }: { onDone(): void; onCreat
   };
   return (
     <Dialog open onOpenChange={(open) => !open && answer('close')}>
-      <DialogContent className="meet-nods">
+      <DialogContent bare className="meet-nods">
         <Parade />
         <div className="meet-nods-body">
           <div className="meet-nods-head">
@@ -90,8 +91,10 @@ export default function MeetNods({ onDone, onCreate }: { onDone(): void; onCreat
               </li>
             ))}
           </ul>
-          <div className="meet-nods-actions">
-            <Button onClick={() => answer('create')}>Create a new Nod</Button>
+          <div className="meet-nods-actions" data-size="lg">
+            <Button variant="brand" onClick={() => answer('create')}>
+              Create a new Nod
+            </Button>
             <Button variant="ghost" onClick={() => answer('later')}>
               Maybe later
             </Button>

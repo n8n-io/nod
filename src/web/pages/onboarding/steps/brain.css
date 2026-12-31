@@ -1,5 +1,4 @@
 .ob-brain {
-  margin-top: 0;
   margin-bottom: auto;
 }
 .ob-brain-status {
@@ -35,10 +34,10 @@
 }
 .ob-brain-label {
   margin-top: 4px;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-form .field-label {
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-optional {
   color: var(--color-text-tertiary);
@@ -46,12 +45,12 @@
 }
 .ob-brain-note {
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-error {
   flex-basis: 100%;
   color: var(--error);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-form {
   display: grid;
@@ -78,14 +77,14 @@
 .ob-brain-fallback {
   flex-basis: 100%;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-fallback > summary {
   width: fit-content;
   cursor: pointer;
 }
 .ob-brain-fallback > summary:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 .ob-brain-fallback > p,
@@ -100,7 +99,7 @@
   padding: 8px 12px;
   border-radius: var(--control-radius);
   background: var(--warning-soft);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-card {
   box-sizing: content-box;
@@ -140,7 +139,7 @@
 .ob-brain-empty {
   padding: 16px 12px;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-providers > li {
   position: relative;
@@ -168,10 +167,8 @@
   border-radius: var(--menu-item-radius);
   background: transparent;
   color: var(--color-text);
-  font: inherit;
   font-weight: 500;
   text-align: left;
-  cursor: pointer;
   transition: none;
 }
 .ob-brain-provider:hover:not(:disabled) {
@@ -181,7 +178,7 @@
   cursor: default;
 }
 .ob-brain-provider:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
 .ob-brain-provider-name {
@@ -190,7 +187,7 @@
 }
 .ob-brain-provider-hint {
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   font-weight: 400;
   line-height: 1.35;
 }
@@ -245,7 +242,7 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  font-size: var(--text-body);
+  font-size: var(--font-size-heading);
   font-weight: 500;
 }
 .ob-brain-back {
@@ -257,13 +254,12 @@
   border-radius: var(--control-radius);
   background: transparent;
   color: var(--color-text);
-  cursor: pointer;
 }
 .ob-brain-back:hover:not(:disabled) {
   background: var(--fill-hover);
 }
 .ob-brain-back:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 .ob-brain-back:disabled {
@@ -282,7 +278,7 @@
 .ob-brain-quiet {
   justify-self: start;
   margin-top: 4px;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-reveal {
   margin-top: 4px;
@@ -295,9 +291,6 @@
     opacity: 0;
     transform: translateY(4px);
   }
-}
-.ob-brain-server-hint {
-  margin-bottom: 8px;
 }
 .ob-brain-connected {
   display: grid;
@@ -321,18 +314,17 @@
 }
 .ob-brain-model-label {
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-model .model-picker {
   padding: 0;
 }
 .ob-brain-model .model-picker-trigger {
-  min-height: 36px;
   padding-inline: 12px 8px;
   border: 1px solid var(--border);
 }
 .ob-brain-another {
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .ob-brain-alternative {
   display: grid;
@@ -340,9 +332,6 @@
   justify-items: start;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ob-brain-page {
-    transition: opacity 150ms var(--ease-enter);
-  }
   @starting-style {
     .ob-brain-page {
       opacity: 0;

@@ -24,7 +24,10 @@ import {
   modelSource,
   usesServerAddress,
 } from '../../../../shared/models';
-import { Button, Input, Notice, SearchField } from '../../../ui/ui';
+import { Button } from '../../../ui/button';
+import { Input } from '../../../ui/input';
+import { Notice } from '../../../ui/notice';
+import { SearchField } from '../../../ui/search-field';
 import {
   CloudKeyFields,
   ModelKeyHelp,
@@ -266,7 +269,7 @@ function ConnectButton({
   disabled?: boolean;
 }) {
   return (
-    <Button type="submit" variant="outline" disabled={checking || disabled}>
+    <Button type="submit" variant="secondary" disabled={checking || disabled}>
       {checking ? (saved ? 'Saving' : 'Connecting') : saved ? 'Save key' : 'Connect'}
     </Button>
   );
@@ -284,7 +287,6 @@ function Waiting({ c }: { c: Connect }) {
       </p>
       <Button
         variant="ghost"
-        size="sm"
         disabled={c.locked}
         onClick={() => void c.flow.cancel().then((done) => done && setCallback(''))}
       >
@@ -294,7 +296,7 @@ function Waiting({ c }: { c: Connect }) {
         <details className="ob-brain-fallback">
           <summary>Sign-in page didn’t open?</summary>
           <p>
-            <button type="button" className="ob-link" onClick={c.flow.reopen}>
+            <button type="button" className="text-link" onClick={c.flow.reopen}>
               Open it again
             </button>{' '}
             or paste the address your browser ended up on.
@@ -319,7 +321,7 @@ function Waiting({ c }: { c: Connect }) {
               data-analytics-private
               onChange={(event) => setCallback(event.target.value)}
             />
-            <Button type="submit" variant="outline" disabled={c.locked}>
+            <Button type="submit" variant="secondary" disabled={c.locked}>
               Finish
             </Button>
           </form>
@@ -454,7 +456,7 @@ function ServerForm({ c, provider }: { c: Connect; provider: 'compatible' | 'bif
           c.clearError();
         }}
       />
-      <p className="ob-brain-note ob-brain-server-hint" id="ob-brain-url-hint">
+      <p className="ob-brain-note" id="ob-brain-url-hint">
         {provider === 'compatible'
           ? 'Ollama, LM Studio, vLLM or any OpenAI-compatible server.'
           : 'The address of your Bifrost gateway. I use its public price list to track spending.'}
@@ -516,7 +518,7 @@ function SignInFirst({ c, provider }: { c: Connect; provider: SignInProvider }) 
       ) : (
         <button
           type="button"
-          className="ob-link ob-brain-quiet"
+          className="text-link ob-brain-quiet"
           onClick={() => {
             c.clearError();
             setKey(true);
@@ -629,7 +631,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
       )}
       {(source.status === 'loading' || missing || c.models.error) && (
         <Button
-          variant="outline"
+          variant="secondary"
           disabled={c.models.busy}
           onClick={() =>
             void c.models.change(`/api/models/connections/${source.id}/refresh`, 'POST')
@@ -668,7 +670,7 @@ function Connected({ c, onReconnect }: { c: Connect; onReconnect: () => void }) 
         );
       })()}
       <Alternative c={c} source={source} />
-      <button type="button" className="ob-link ob-brain-another" onClick={c.addAnother}>
+      <button type="button" className="text-link ob-brain-another" onClick={c.addAnother}>
         Use a different provider
       </button>
     </div>
@@ -754,7 +756,7 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
     <>
       {expanded && (
         <SearchField
-          inputRef={searchInput}
+          ref={searchInput}
           placeholder="Search providers"
           aria-label="Search providers"
           value={search}
@@ -841,7 +843,6 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
       <Messages
         revealed={revealed}
         typing={typing}
-        className="ob-brain-messages"
         items={[
           <Bubble>
             I work with most AI providers. Which one do you want me to use? You can change it later.
@@ -854,7 +855,6 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
             <span data-analytics-private>{c.models.error}</span>{' '}
             <Button
               variant="ghost"
-              size="sm"
               disabled={c.models.refreshing}
               onClick={() => {
                 c.models.setError('');

@@ -1,19 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AppState, Artifact, Message, MessageHistoryPage } from '../../shared/contracts';
+import { lazy, useEffect, useEffectEvent, useMemo, useState } from 'react';
+import type { AppState, Artifact, MessageHistoryPage } from '../../shared/contracts';
 import { api, errorMessage } from '../lib/api';
-import { Button, Notice } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import { ChatTop } from '../components/bots';
 import { ChatBot, type Bot } from '../lib/bots';
 import { streamsForChat, type ActiveStream } from '../lib/streams';
-import { Chat } from './chat';
 
-const loadedPages = new Map<string, MessageHistoryPage>();
+export const Chat = lazy(() => import('./chat').then((m) => ({ default: m.Chat })));
 
 export function BotChat({
   bot,
   ownerId,
   state,
   streams,
+  initialPage,
   onMessagesLoaded,
   connected,
   refresh,
@@ -33,7 +34,8 @@ export function BotChat({
   ownerId: string;
   state: AppState;
   streams: Record<string, ActiveStream>;
-  onMessagesLoaded?(messages: Message[], settledTurnIds: string[]): void;
+  initialPage?: MessageHistoryPage;
+  onMessagesLoaded(page: MessageHistoryPage, settledTurnIds: string[]): void;
   connected?: boolean;
   refresh(): Promise<void>;
   visible: boolean;
@@ -48,13 +50,11 @@ export function BotChat({
   requestedAttachment?: { id: string; artifact: Artifact };
   onAttachmentHandled?(id: string): void;
 }) {
-  const [page, setPage] = useState<MessageHistoryPage | null>(
-    () => loadedPages.get(bot.id) ?? null,
-  );
+  const [page, setPage] = useState(initialPage);
+  const [loaded, setLoaded] = useState(false);
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [tools, setTools] = useState<HTMLDivElement | null>(null);
-  const request = useRef(0);
   const chatTurns = state.turns.filter((turn) => turn.botId === bot.id);
   const passTargets = new Set(
     (page?.messages ?? []).flatMap((message) =>
@@ -68,32 +68,33 @@ export function BotChat({
         .join()
     : '';
   const version = `${chatTurns.map((turn) => `${turn.id}${turn.status}`).join()}:${passedTurns}:${bot.status}:${bot.latestReply?.id ?? ''}:${bot.lastMessage?.text ?? ''}:${bot.question ?? ''}`;
-  const onLoaded = useRef(onMessagesLoaded);
-  onLoaded.current = onMessagesLoaded;
-  const activeTurnIds = useRef(new Set<string>());
-  activeTurnIds.current = new Set(
-    chatTurns
-      .filter((turn) => turn.status === 'queued' || turn.status === 'running')
-      .map((turn) => turn.id),
-  );
-  const activeStreams = useRef(streams);
-  activeStreams.current = streams;
+  const onLoaded = useEffectEvent((next: MessageHistoryPage) => {
+    const activeTurnIds = new Set(
+      chatTurns
+        .filter((turn) => turn.status === 'queued' || turn.status === 'running')
+        .map((turn) => turn.id),
+    );
+    const settledTurnIds = Object.values(streams)
+      .filter((stream) => stream.botId === bot.id && !activeTurnIds.has(stream.turnId))
+      .map((stream) => stream.turnId);
+    onMessagesLoaded(next, settledTurnIds);
+    setPage(next);
+    setLoaded(true);
+    setFailure('');
+  });
   useEffect(() => {
-    const current = ++request.current;
-    void api<MessageHistoryPage>(`/api/bots/${bot.id}/messages`)
+    const controller = new AbortController();
+    const { signal } = controller;
+    void api<MessageHistoryPage>(`/api/bots/${bot.id}/messages`, { signal })
       .then((next) => {
-        if (request.current !== current) return;
-        const settledTurnIds = Object.values(activeStreams.current)
-          .filter((stream) => stream.botId === bot.id && !activeTurnIds.current.has(stream.turnId))
-          .map((stream) => stream.turnId);
-        onLoaded.current?.(next.messages, settledTurnIds);
-        loadedPages.set(bot.id, next);
-        setPage(next);
-        setFailure('');
+        if (!signal.aborted) onLoaded(next);
       })
       .catch((cause) => {
-        if (request.current === current) setFailure(errorMessage(cause));
+        if (signal.aborted) return;
+        setFailure(errorMessage(cause));
+        setLoaded(true);
       });
+    return () => controller.abort();
   }, [bot.id, version, attempt]);
   const latest = page?.messages.at(-1)?.createdAt;
   useEffect(() => {
@@ -119,7 +120,7 @@ export function BotChat({
   const scoped = useMemo<AppState>(
     () => ({
       ...state,
-      messages: page?.messages ?? ([] as Message[]),
+      messages: page?.messages ?? [],
       turns: state.turns.filter((turn) => turn.botId === bot.id),
       hasEarlierMessages: page?.hasMore ?? false,
       hiddenMessageCount: 0,
@@ -141,7 +142,7 @@ export function BotChat({
       {!page && failure && (
         <div className="initial-loading">
           <Notice>{failure}</Notice>
-          <Button variant="outline" onClick={() => setAttempt((value) => value + 1)}>
+          <Button variant="secondary" onClick={() => setAttempt((value) => value + 1)}>
             Try again
           </Button>
         </div>
@@ -160,6 +161,7 @@ export function BotChat({
             toolbarActions={tools}
             readUnavailable
             initialFocusMessageId={focusMessageId}
+            historyPending={!loaded}
             onReturnToMemory={onReturnToMemory}
             onFeedback={onFeedback}
             requestedMessage={requestedMessage}

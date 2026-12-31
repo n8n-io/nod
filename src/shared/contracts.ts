@@ -123,6 +123,7 @@ export interface Activity {
   tool?: string;
   model?: string;
   received?: true;
+  acknowledgedMessageId?: string;
   background?: true;
   runId?: string;
   scheduleId?: string;
@@ -245,6 +246,7 @@ export interface Connection {
   triggerStatus?: 'active' | 'pending' | 'unavailable' | 'disabled';
   triggersEnabled: boolean;
   description?: string;
+  unavailable?: string;
   supportsTriggers?: boolean;
   accessPaths?: Array<{ id: string; kind: 'http' | 'mcp' | 'browser' | 'cli'; endpoint: string }>;
   checkedAt?: string;
@@ -442,7 +444,8 @@ export type ChannelBlockReason =
   | 'reply_window_closed'
   | 'message_changed'
   | 'presentation_unavailable'
-  | 'thread_changed';
+  | 'thread_changed'
+  | 'service_refused';
 export interface ScheduleRunDelivery {
   target: 'web' | ChannelProvider;
   result: 'sent' | 'blocked' | 'not_routed' | 'waiting' | 'not_confirmed' | 'nothing_sent';

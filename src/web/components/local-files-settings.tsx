@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { KeepOutList } from './keep-out-list';
-import { Switch } from '../ui/check-controls';
+import { Switch } from '../ui/switch';
 import { SettingRow } from '../ui/setting-row';
-import { Notice } from '../ui/ui';
+import { Notice } from '../ui/notice';
 import { api, errorMessage } from '../lib/api';
 import { usePageData } from '../hooks/use-page-data';
 import { savePreferences } from '../lib/preferences';
@@ -55,7 +55,8 @@ export function LocalFilesSettings() {
       >
         <Switch
           checked={preferences?.localFilesEnabled ?? false}
-          disabled={busy || !preferences}
+          disabled={!preferences}
+          readOnly={busy}
           aria-label="Local file access"
           onCheckedChange={(enabled) => void setEnabled(enabled)}
         />

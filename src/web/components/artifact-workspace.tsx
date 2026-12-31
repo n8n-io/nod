@@ -6,7 +6,7 @@ import { ownedArtifactUrl } from '../lib/attachment-url';
 import { loadAttachmentStyles } from './attachment-files';
 import { PreviewLoading, PreviewUnavailable } from './attachment-status';
 import { ArtifactDrawerContext } from './artifact-context';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import type { Artifact } from '../../shared/contracts';
 import type { AttachmentTrigger, ImagePreview } from './attachment-images';
 import './artifact-drawer.css';
@@ -181,7 +181,7 @@ export function ArtifactWorkspace({
               ) : (
                 <PreviewLoading />
               )}
-              <Button variant="outline" autoFocus onClick={close}>
+              <Button variant="secondary" autoFocus onClick={close}>
                 Close preview
               </Button>
             </div>

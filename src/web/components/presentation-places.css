@@ -13,30 +13,12 @@
   align-items: center;
   gap: 6px;
   color: var(--color-text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   white-space: nowrap;
 }
 .places-view {
-  display: flex;
   flex: 0 0 auto;
   margin-inline-start: auto;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-full);
-  background: var(--fill);
-}
-.places-view .button {
-  min-height: 28px;
-  padding: 4px 10px;
-  font-size: 12px;
-}
-.places-view .button:is(:hover, :active):not(:disabled, [data-pressed]) {
-  background: transparent;
-}
-.places-view button.button[data-pressed] {
-  background: var(--segment-selected);
-  color: var(--color-text);
-  box-shadow: var(--shadow-sm);
 }
 .places-layout {
   display: grid;
@@ -61,7 +43,7 @@
   bottom: 10px;
   left: 12px;
   color: var(--color-text-tertiary);
-  font-size: 10px;
+  font-size: var(--font-size-caption);
 }
 .places-plot {
   position: absolute;
@@ -77,10 +59,9 @@
 }
 .place-marker-group.is-cluster {
   padding: 4px;
-  border: 1px solid var(--border);
   border-radius: 22px;
   background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--edge), var(--shadow-card);
 }
 .place-marker-group:focus-within {
   z-index: 3;
@@ -92,29 +73,34 @@
   min-width: 36px;
   height: 36px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-full);
   color: var(--color-text);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
-  cursor: pointer;
-  font-size: 12px;
+  box-shadow: var(--edge), var(--shadow-card);
+  font-size: var(--font-size-caption);
   font-weight: 550;
   transition:
     color 140ms ease,
     background-color 140ms ease;
 }
+@media (forced-colors: active) {
+  .place-pin {
+    border: 1px solid;
+  }
+}
 .place-marker-group.is-cluster .place-pin {
   min-width: 32px;
   height: 32px;
   padding: 0;
-  border-color: transparent;
   box-shadow: none;
 }
 .place-pin[aria-pressed='true'] {
-  border-color: var(--accent-border);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  box-shadow:
+    inset 0 0 0 1px var(--accent-border),
+    var(--shadow-card);
+  background: var(--brand);
+  color: var(--brand-foreground);
   z-index: 1;
 }
 .place-pin:focus-visible {
@@ -159,12 +145,12 @@
   min-width: 0;
 }
 .place-select strong {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 550;
 }
 .place-select span span {
   color: var(--color-text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   line-height: 1.5;
 }
 .place-index {
@@ -175,7 +161,7 @@
   border-radius: var(--radius-full);
   color: var(--color-text-tertiary);
   background: var(--fill);
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   font-variant-numeric: tabular-nums;
 }
 .place-select[aria-pressed='true'] .place-index {
@@ -189,7 +175,7 @@
   align-items: center;
   gap: 4px 12px;
   padding: 6px 16px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 .place-actions > span {
   flex: 1 1 140px;
@@ -229,7 +215,9 @@
     background: var(--fill-hover);
   }
   .place-pin:hover {
-    border-color: var(--accent-border);
+    box-shadow:
+      inset 0 0 0 1px var(--accent-border),
+      var(--shadow-card);
   }
 }
 @media (prefers-reduced-motion: reduce) {

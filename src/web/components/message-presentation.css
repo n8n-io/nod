@@ -5,25 +5,26 @@
   container-type: inline-size;
   width: 100%;
   margin: 14px 0 6px;
+  padding: 1px;
   overflow: hidden;
-  border: 1px solid var(--border);
   border-radius: var(--chat-radius);
+  box-shadow: var(--edge), var(--shadow-card);
   color: var(--color-text);
   background: var(--surface-raised);
-  font-size: var(--text-body);
+  font-size: var(--font-size-chat);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .message-presentation:has(> .presentation-expand) {
   --presentation-actions-inset: 40px;
 }
-.chat-page .message .message-bubble > .message-body > .message-text + .message-presentation {
+.message-body > .message-text + .message-presentation {
   margin-top: 8px;
 }
-.chat-page .message-body > .message-presentation:first-child {
+.message-body > .message-presentation:first-child {
   margin-top: 0;
 }
-.chat-page .message-body > .message-presentation:last-child {
+.message-body > .message-presentation:last-child {
   margin-bottom: 0;
 }
 .presentation-expand.button {
@@ -31,21 +32,27 @@
   top: 8px;
   right: 8px;
   z-index: 2;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-full);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--edge), var(--shadow-card);
   transition: opacity 120ms var(--ease-enter);
+}
+@media (forced-colors: active) {
+  .presentation-expand.button {
+    border: 1px solid;
+  }
 }
 .presentation-expand.button:hover:not(:disabled) {
   background: linear-gradient(var(--fill-hover) 0 0) var(--surface-raised);
 }
 .presentation-flights,
 .presentation-booking {
+  padding: 0;
+  overflow: visible;
   border: 0;
   border-radius: 0;
+  box-shadow: none;
   background: transparent;
 }
 .presentation-flights .flight-actions > .presentation-expand {
@@ -81,8 +88,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--link);
-  text-decoration: none;
 }
 .message-presentation a svg {
   flex: 0 0 auto;
@@ -91,7 +96,7 @@
   border-top: 1px solid var(--border);
   padding: 4px 16px;
   color: var(--color-text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 .presentation-sources summary {
   display: flex;
@@ -146,7 +151,7 @@
   align-items: center;
   border-radius: var(--radius-full);
   padding: 3px 7px;
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   font-weight: 550;
   background: var(--accent-soft);
   color: var(--accent);
@@ -155,7 +160,7 @@
 .presentation-empty,
 .presentation-unavailable {
   color: var(--color-text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   line-height: 1.5;
 }
 .presentation-empty {
@@ -222,7 +227,7 @@
   color: var(--color-text);
   background: var(--surface-raised);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   line-height: 1.4;
 }
 .diagram-node[aria-pressed='true'] {
@@ -240,7 +245,7 @@
 .diagram-node > small {
   -webkit-line-clamp: 2;
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   line-height: 1.3;
 }
 .diagram-node:has(> small) > span {
@@ -262,7 +267,7 @@
   border-radius: 6px;
   color: var(--color-text-tertiary);
   background: var(--color-bg-subtle);
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   line-height: 1.4;
   text-align: center;
   transform: translate(-50%, -50%);
@@ -276,7 +281,7 @@
 }
 .diagram-detail p {
   margin: 5px 0 0;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   color: var(--color-text-tertiary);
 }
 .diagram-detail ul {
@@ -292,7 +297,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 .diagram-detail li span {
   flex-basis: 100%;
@@ -320,9 +325,6 @@
   .presentation-sources summary:hover {
     color: var(--color-text);
     background: var(--fill-hover);
-  }
-  .message-presentation a:hover {
-    text-decoration: underline;
   }
   .diagram-node:hover {
     border-color: var(--accent);
@@ -354,8 +356,10 @@
 .message-presentation.presentation-apps {
   max-width: 640px;
   margin: 8px 0 0;
+  padding: 0;
   overflow: visible;
   border: 0;
+  box-shadow: none;
   background: none;
 }
 .pass-body {
@@ -366,7 +370,7 @@
   background: var(--surface-raised);
   white-space: pre-wrap;
 }
-.pass-button {
+.message-schedule-button.pass-button {
   padding-left: 4px;
   text-decoration: none;
 }
@@ -393,5 +397,15 @@
 .pass-gone {
   margin: 12px 0 0;
   color: var(--color-text-tertiary);
-  font-size: 14px;
+  font-size: var(--font-size-body);
+}
+.message-presentation.presentation-pass {
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
+.presentation-pass .message-schedule {
+  margin-top: 8px;
 }

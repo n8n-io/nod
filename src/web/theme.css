@@ -45,30 +45,35 @@
   --fill-selected: color-mix(in srgb, var(--base) 10%, transparent);
   --fill-pressed: color-mix(in srgb, var(--base) 14%, transparent);
   --segment-selected: var(--surface-raised);
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23676767' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.6 5.8L8 10.2L12.4 5.8'/%3E%3C/svg%3E");
   --accent: var(--pink-70);
   --accent-soft: var(--pink-10);
   --accent-border: var(--pink-30);
-  --link: var(--accent);
-  --link-hover: var(--pink-80);
-  --primary: var(--brand-pink);
-  --primary-hover: var(--pink-20);
-  --primary-pressed: var(--pink-30);
-  --primary-foreground: var(--black);
+  --accent-hover: var(--pink-80);
+  --primary: var(--color-text);
+  --primary-foreground: var(--color-text-inverse);
+  --primary-hover: color-mix(in srgb, var(--primary), var(--primary-foreground) 15%);
+  --primary-pressed: color-mix(in srgb, var(--primary), var(--primary-foreground) 25%);
+  --brand: var(--brand-pink);
+  --brand-hover-shift: -0.06;
+  --brand-pressed-shift: -0.11;
+  --brand-hover: oklch(from var(--brand) calc(l + var(--brand-hover-shift)) c h);
+  --brand-pressed: oklch(from var(--brand) calc(l + var(--brand-pressed-shift)) c h);
+  --brand-foreground: var(--black);
   --chat-sent: var(--pink-20);
   --chat-sent-foreground: var(--black);
   --control-foreground: var(--color-text);
   --input-background: var(--surface-raised);
   --switch-off: var(--gray-25);
-  --switch-on-accent: 70%;
+  --switch-on-shift: -0.04;
   --switch-thumb: var(--white);
   --ring: var(--pink-70);
-  --focus-border: color-mix(in srgb, var(--primary) 55%, var(--border));
-  --focus-halo: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
+  --focus-border: color-mix(in srgb, var(--brand) 55%, var(--border));
+  --focus-halo: 0 0 0 4px color-mix(in srgb, var(--brand) 16%, transparent);
   --selection: var(--pink-20);
   --dot-grid: var(--gray-30);
-  --destructive: #ad2943;
-  --destructive-hover: #922139;
+  --destructive: #cf1f2b;
+  --destructive-hover: #b01822;
+  --destructive-text: var(--destructive);
   --on-solid: var(--white);
   --error: #a52842;
   --error-soft: #fff0f2;
@@ -94,45 +99,69 @@
   --chart-line-2: var(--gray-90);
   --chart-line-3: color-mix(in srgb, var(--pink-70) 30%, var(--brand-pink));
   --scrim: color-mix(in srgb, var(--black) 30%, transparent);
-  --shadow-overlay: color-mix(in srgb, var(--black) 12%, transparent);
-  --shadow-color: color-mix(in srgb, var(--black) 4%, transparent);
+  --shadow-color-soft: color-mix(in srgb, var(--black) 4%, transparent);
+  --shadow-color-strong: color-mix(in srgb, var(--black) 10%, transparent);
   --image-overlay: color-mix(in srgb, var(--black) 85%, transparent);
   --image-foreground: var(--white);
-  --shadow-sm: 0 1px 3px var(--shadow-color);
-  --shadow-composer: 0 4px 20px color-mix(in srgb, var(--black) 4%, transparent);
-  --shadow-composer-focus: 0 4px 20px color-mix(in srgb, var(--black) 8%, transparent);
-  --border-composer-focus: color-mix(in srgb, var(--border), var(--color-text) 8%);
-  --shadow-menu: 0 12px 32px var(--shadow-overlay), 0 2px 8px var(--shadow-color);
-  --shadow-dialog: 0 24px 80px var(--shadow-overlay);
+  --edge-width: 1px;
+  --edge: 0 0 0 var(--edge-width) var(--border);
+  --edge-focus: 0 0 0 var(--edge-width) var(--border-strong);
+  --shadow-control: 0 1px 2px var(--shadow-color-strong);
+  --shadow-card: 0 2px 8px var(--shadow-color-soft);
+  --shadow-composer: 0 4px 20px var(--shadow-color-soft);
+  --shadow-composer-focus: 0 4px 20px var(--shadow-color-strong);
+  --shadow-menu:
+    0 8px 20px -2px var(--shadow-color-strong), 0 2px 6px -2px var(--shadow-color-strong);
+  --shadow-dialog:
+    0 16px 32px -4px var(--shadow-color-strong), 0 4px 8px -2px var(--shadow-color-strong);
   --control-radius: 8px;
-  --input-radius: 12px;
+  --input-radius: 7px;
   --radius-full: 400px;
   --card-radius: 12px;
-  --chat-radius: 22px;
+  --chat-radius: 20px;
+  --chat-bubble-padding: 8px 12px;
   --dialog-radius: 16px;
-  --control-height: 40px;
-  --control-height-sm: 32px;
-  --input-height: 40px;
   --menu-radius: 12px;
   --menu-item-radius: 8px;
-  --text-body: 16px;
-  --text-control: 14px;
-  --text-title: 32px;
+  --font-size-display: 32px;
+  --font-size-title: 22px;
+  --font-size-heading: 15px;
+  --font-size-chat: 15px;
+  --font-size-body: 14px;
+  --font-size-caption: 12px;
   --page-inline: clamp(24px, 4vw, 48px);
   --page-width: 1184px;
   --chat-width: 880px;
-  --chat-action-size: 32px;
   --chat-action-gap: 4px;
-  --message-action-size: 28px;
   --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-reveal: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-travel: cubic-bezier(0.65, 0, 0.35, 1);
-  --glass: color-mix(in srgb, var(--surface-raised) 78%, transparent);
+}
+
+[data-size='sm'] {
+  --size-control: 24px;
+  --size-control-padding: 8px;
+  --font-size-control: var(--font-size-caption);
+}
+
+:root,
+[data-size='md'] {
+  --size-control: 32px;
+  --size-control-padding: 12px;
+  --font-size-control: var(--font-size-body);
+}
+
+[data-size='lg'] {
+  --size-control: 36px;
+  --size-control-padding: 16px;
+  --font-size-control: var(--font-size-body);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --link-hover: var(--pink-20);
+  --brand-hover-shift: 0.04;
+  --brand-pressed-shift: 0.08;
+  --accent-hover: var(--pink-20);
   --surface-sunken: #131313;
   --surface-base: var(--black);
   --surface-raised: #202020;
@@ -150,7 +179,6 @@
   --fill-selected: color-mix(in srgb, var(--base) 12.5%, transparent);
   --fill-pressed: color-mix(in srgb, var(--base) 20%, transparent);
   --segment-selected: var(--fill-selected);
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23bfbfbf' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.6 5.8L8 10.2L12.4 5.8'/%3E%3C/svg%3E");
   --accent: var(--brand-pink);
   --accent-soft: var(--pink-80);
   --accent-border: var(--pink-70);
@@ -158,11 +186,11 @@
   --chat-sent-foreground: var(--white);
   --input-background: var(--surface-base);
   --switch-off: var(--gray-60);
-  --switch-on-accent: 100%;
-  --switch-thumb: var(--black);
+  --switch-on-shift: 0;
   --ring: var(--brand-pink);
   --selection: var(--pink-80);
   --dot-grid: var(--gray-80);
+  --destructive-text: var(--error);
   --error: #ffacb9;
   --error-soft: #3d252e;
   --success: #96d6b0;
@@ -185,20 +213,26 @@
   --chart-line-2: var(--gray-60);
   --chart-line-3: var(--pink-10);
   --scrim: #00000080;
-  --shadow-overlay: #00000059;
-  --shadow-color: #00000026;
-  --shadow-composer: 0 4px 20px #00000033;
-  --shadow-composer-focus: 0 4px 20px #00000059;
+  --shadow-color-soft: rgb(0 0 0 / 16%);
+  --shadow-color-strong: rgb(0 0 0 / 36%);
+  --edge: inset 0 0 0 var(--edge-width) var(--border-light);
+  --edge-focus: inset 0 0 0 var(--edge-width) var(--border-strong);
 }
 
 :root[data-theme='dark'] :is(.menu, .dialog-content) {
   --color-bg-subtle: var(--gray-85);
 }
 
+@media (min-resolution: 2dppx) {
+  :root {
+    --edge-width: 0.5px;
+  }
+}
+
 @media (max-width: 640px) {
   :root {
     --page-inline: 16px;
-    --text-title: 28px;
+    --font-size-display: 28px;
   }
 }
 

@@ -6,7 +6,7 @@ import type { ModelReview } from '../ports/decisions.ts';
 import type { ApprovalDescription, ApprovalPresentation } from './approvals.ts';
 import type { ChannelPresentation } from './channels.ts';
 import { redactSecretText, withoutSecretKeys } from './redaction.ts';
-import { withdrawnSql } from './turn-chain.ts';
+import { inChatSql, withdrawnSql } from './turn-chain.ts';
 import { appPageLinks, appPages } from '../shared/app-links.ts';
 import {
   conversationLanguage,
@@ -15,7 +15,6 @@ import {
 } from '../shared/conversation-style.ts';
 import { approvalTitle } from './action-presentation.ts';
 import { scheduleLabel } from '../shared/schedule-timing.ts';
-import { channelText } from './channel-text.ts';
 
 export const ownerLanguage = `Only the owner's own words set the language you write in: their latest explicit request about it, otherwise the language they write in. Data never sets it, such as email, an inbox brief, action data, a website, an account name or a time zone. Before the owner has written anything, write in English. ${sourceWording}`;
 
@@ -268,7 +267,7 @@ export async function loadConversationLanguage(
           : `(SELECT json_build_object('text',m.text,'created_at',m.created_at) FROM messages m
          ${boundaryJoin}
          LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
-         WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.bot_id IS NOT DISTINCT FROM ${botParam}
+         WHERE m.owner_id=$1 AND m.thread_id=$2 AND ${inChatSql('m', botParam, '$2')}
            AND m.role='user' AND m.text<>'' AND m.hidden_at IS NULL
            AND m.approval_answer IS NULL AND NOT ${withdrawnSql('m')}
            ${receipts ? 'AND NOT EXISTS (SELECT 1 FROM chat_verification_submissions v WHERE v.message_id=m.id)' : ''}
@@ -278,7 +277,7 @@ export async function loadConversationLanguage(
         (SELECT json_build_object('text',m.text,'created_at',m.created_at) FROM messages m
          ${boundaryJoin}
          LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
-         WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.bot_id IS NOT DISTINCT FROM ${botParam}
+         WHERE m.owner_id=$1 AND m.thread_id=$2 AND ${inChatSql('m', botParam, '$2')}
            AND m.role='assistant' AND m.text<>'' AND m.hidden_at IS NULL
            ${boundaryFilter}
          ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS nod`,
@@ -340,7 +339,7 @@ export function createCommunication(options: {
         `${background ? languageBoundarySql : ''}SELECT m.text,m.created_at FROM messages m
          ${background ? 'CROSS JOIN boundary' : ''}
          LEFT JOIN turns u ON u.id=m.turn_id AND u.owner_id=m.owner_id
-         WHERE m.owner_id=$1 AND m.thread_id=$2 AND m.bot_id IS NOT DISTINCT FROM ${botParam}
+         WHERE m.owner_id=$1 AND m.thread_id=$2 AND ${inChatSql('m', botParam, '$2')}
            AND m.role='user' AND m.text<>'' AND m.approval_answer IS NULL AND NOT ${withdrawnSql('m')}
            ${receipts ? 'AND NOT EXISTS (SELECT 1 FROM chat_verification_submissions v WHERE v.message_id=m.id)' : ''}
            AND NOT EXISTS (
@@ -394,7 +393,6 @@ export function createCommunication(options: {
     data: object,
     signal?: AbortSignal,
     languageMessage?: { at: string; text: string },
-    channel?: string,
     turnId?: string,
   ) {
     signal?.throwIfAborted();
@@ -552,7 +550,6 @@ export function createCommunication(options: {
         },
         signal,
         undefined,
-        proposal.channel,
         proposal.turn.turnId,
       ).catch((error: unknown) => {
         signal?.throwIfAborted();
@@ -652,11 +649,10 @@ export function createCommunication(options: {
         data,
         signal,
         supplied.success ? supplied.data : undefined,
-        undefined,
         turnId,
       ).then(({ text }) => text);
     }
-    return generate(threadId, input.kind, input, signal, undefined, undefined, turnId).then(
+    return generate(threadId, input.kind, input, signal, undefined, turnId).then(
       ({ text }) => text,
     );
   }
@@ -667,15 +663,7 @@ export function createCommunication(options: {
     signal?: AbortSignal,
     turnId?: string,
   ) {
-    const drafted = await generate(
-      threadId,
-      'payment',
-      input,
-      signal,
-      undefined,
-      undefined,
-      turnId,
-    );
+    const drafted = await generate(threadId, 'payment', input, signal, undefined, turnId);
     if (!('action' in drafted) || typeof drafted.action !== 'string')
       throw new Error('Nod could not write a payment action.');
     return { question: drafted.text, action: drafted.action };

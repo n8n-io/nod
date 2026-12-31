@@ -11,7 +11,7 @@
   background: var(--surface-base);
   color: var(--color-text);
   font:
-    var(--text-body)/1.5 system-ui,
+    var(--font-size-chat)/1.5 system-ui,
     sans-serif;
 }
 @media (min-width: 761px) {
@@ -37,7 +37,7 @@
 }
 .opening-chat > section article {
   margin: 0 0 16px;
-  padding: 8px 16px;
+  padding: var(--chat-bubble-padding);
   white-space: pre-wrap;
   box-sizing: border-box;
   border-radius: var(--chat-radius);
@@ -54,12 +54,15 @@
   padding: 12px;
   border-radius: 24px;
   background: var(--surface-raised);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-composer);
+  box-shadow: var(--edge), var(--shadow-composer);
 }
 .opening-chat > div:focus-within {
-  border-color: var(--border-composer-focus);
-  box-shadow: var(--shadow-composer-focus);
+  box-shadow: var(--edge-focus), var(--shadow-composer-focus);
+}
+@media (forced-colors: active) {
+  .opening-chat > :is(div, header) {
+    border: 1px solid;
+  }
 }
 .opening-chat .composer-editor {
   min-height: 40px;
@@ -69,6 +72,11 @@
   padding: 0 4px 8px;
   outline: none;
   line-height: 1.6;
+}
+@media (pointer: coarse) {
+  .opening-chat .composer-editor {
+    font-size: 16px;
+  }
 }
 .opening-chat .composer-editor p {
   margin: 0 0 8px;
@@ -81,7 +89,7 @@
   pointer-events: none;
 }
 .opening-chat span[role='status'] {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   color: var(--color-text-tertiary);
   padding: 0 6px;
   line-height: 34px;
@@ -90,10 +98,10 @@
   float: right;
   cursor: pointer;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--font-size-body);
   border: none;
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: var(--brand);
+  color: var(--brand-foreground);
   border-radius: 24px;
   height: 34px;
   padding: 0 16px;
@@ -107,13 +115,12 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 14px;
+  font-size: var(--font-size-body);
   font-weight: 600;
   border-radius: 24px;
   padding: 6px 16px 6px 8px;
   background: var(--surface-raised);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-composer);
+  box-shadow: var(--edge), var(--shadow-composer);
 }
 .opening-chat > section:before {
   display: block;
@@ -143,7 +150,7 @@
 .opening-chat article code {
   border-radius: 6px;
   background: var(--border);
-  font-size: 14px;
+  font-size: var(--font-size-body);
   padding: 0 6px;
 }
 .opening-chat > section article:last-child {

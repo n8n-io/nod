@@ -272,6 +272,25 @@ export class ScheduledAppReadError extends Error {
     this.outage = outage;
   }
 }
+export class ScheduledEmailError extends Error {
+  readonly unsent: boolean;
+  readonly remedy: 'correct' | 'later' | 'owner';
+  constructor(reason: string, unsent: boolean, remedy: 'correct' | 'later' | 'owner') {
+    super(
+      unsent
+        ? `The email was not sent. ${reason}`
+        : `The email may have reached its recipient, but Nod got no confirmation. Check the Sent folder before sending it again. ${reason}`,
+    );
+    this.unsent = unsent;
+    this.remedy = remedy;
+  }
+}
+export function sendsEmail(action: string) {
+  return /^(?:GMAIL|OUTLOOK)_(?:SEND|REPLY|FORWARD)_/.test(action);
+}
+export function refusedBeforeForwarding(code: unknown) {
+  return code === 'security_service_unavailable' || code === 'public_access_unavailable';
+}
 export function integrationResultSucceeded(action: string, value: unknown): boolean {
   if (!value || typeof value !== 'object') return true;
   if (action === 'CONNECTED_HTTP' && 'status' in value)
@@ -337,6 +356,8 @@ export interface IntegrationProvider {
   configurationId?: string;
   ownsConnectionUrl?(url: string): boolean;
   connectionBackoff?(): IntegrationBackoff | undefined;
+  unavailable?(): Promise<Error | undefined>;
+  renew?(): Promise<void>;
   supportedServices?: readonly IntegrationService[];
   listServices?(): Promise<IntegrationServiceInfo[]>;
   webhooksConfigured: boolean;

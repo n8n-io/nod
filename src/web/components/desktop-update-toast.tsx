@@ -7,7 +7,7 @@ import {
   retryDesktopUpdate,
   subscribeDesktopUpdateStatus,
 } from '../lib/desktop';
-import { Button } from '../ui/controls';
+import { Button, ButtonLink } from '../ui/button';
 import './desktop-update-toast.css';
 
 const DESKTOP_DOWNLOAD_URL = 'https://nod.n8n.io/docs/get-started/install-desktop/';
@@ -15,7 +15,7 @@ const DESKTOP_DOWNLOAD_URL = 'https://nod.n8n.io/docs/get-started/install-deskto
 type Pending = { key: string; action: 'retry' | 'dismiss' };
 type Failed = { key: string; message: string };
 
-function failureHeading(phase: 'checking' | 'preparing' | 'downloading' | 'restart'): string {
+function failureHeading(phase: NonNullable<DesktopUpdateStatus['failure']>['phase']): string {
   switch (phase) {
     case 'checking':
       return 'Nod could not check for updates';
@@ -25,6 +25,8 @@ function failureHeading(phase: 'checking' | 'preparing' | 'downloading' | 'resta
       return 'Nod could not download the update';
     case 'restart':
       return 'Nod could not restart to update';
+    case 'install':
+      return 'Nod could not install the update';
   }
 }
 
@@ -75,34 +77,27 @@ export function DesktopUpdateToast() {
         {failed && failed.key === activeKey && <p role="alert">{failed.message}</p>}
         <div className="desktop-update-toast-actions">
           <Button
-            size="sm"
             disabled={busy || status.checking}
             onClick={() => run('retry', () => retryDesktopUpdate(failure.id))}
           >
             {retrying || status.checking ? 'Please wait…' : 'Try again'}
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            render={
-              <a
-                href={DESKTOP_DOWNLOAD_URL}
-                target="_blank"
-                rel="noreferrer"
-                onClick={(event) => {
-                  event.preventDefault();
-                  void downloadDesktopUpdate().catch((error) =>
-                    setFailed({ key: `failure:${failure.id}`, message: error.message }),
-                  );
-                }}
-              />
-            }
+          <ButtonLink
+            variant="secondary"
+            href={DESKTOP_DOWNLOAD_URL}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => {
+              event.preventDefault();
+              void downloadDesktopUpdate().catch((error) =>
+                setFailed({ key: `failure:${failure.id}`, message: error.message }),
+              );
+            }}
           >
             Download manually
-          </Button>
+          </ButtonLink>
           <Button
-            size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={dismissing}
             onClick={() => run('dismiss', () => dismissDesktopUpdate(failure.id))}
           >

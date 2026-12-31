@@ -12,7 +12,8 @@ import { botIdOf } from './lib/bots';
 import { useAppState } from './hooks/use-app-state';
 import { prefetchPageData } from './hooks/use-page-data';
 import { useBrowserNotifications } from './hooks/use-browser-notifications';
-import { Button, Notice } from './ui/controls';
+import { Button } from './ui/button';
+import { Notice } from './ui/notice';
 import { SetupProgress } from './components/setup-progress';
 import { ServerAccess } from './components/server-access';
 import { ChromeActivityBanner } from './components/chrome-activity-banner';
@@ -46,11 +47,7 @@ let workspace: Promise<typeof import('./workspace')> | undefined;
 export const loadWorkspace = () =>
   (workspace ??= Promise.all([
     import('./workspace'),
-    location.pathname === '/'
-      ? import('./pages/chat')
-      : botIdOf(location.pathname)
-        ? import('./pages/bot-chat')
-        : undefined,
+    location.pathname === '/' || botIdOf(location.pathname) ? import('./pages/chat') : undefined,
   ]).then(([view]) => view));
 const WorkspaceView = lazy(loadWorkspace);
 const Payment = lazy(() => import('./pages/payment').then((m) => ({ default: m.Payment })));
@@ -317,11 +314,10 @@ function AuthenticatedApp({
   const account: AccountControls = {
     user: session.user!,
     analyticsId: session.analyticsId,
+    appVersion: session.analytics?.appVersion,
     theme: session.settings!.theme,
     usageData: session.settings!.usageData,
     traces: session.capabilities.traces ? session.settings!.traces : undefined,
-    teamBotsNotified: session.settings!.teamBotsNotified,
-    teamBotsDismissed: session.settings!.teamBotsDismissed,
     botsIntroSeen: session.settings!.botsIntroSeen,
     toolOutputRetentionDays: session.settings!.toolOutputRetentionDays ?? 0,
     saving,
@@ -329,8 +325,6 @@ function AuthenticatedApp({
     onTheme: (theme) => onAccountUpdate({ theme }),
     onUsageData: (usageData) => onAccountUpdate({ usageData }),
     onTraces: (traces) => onAccountUpdate({ traces }),
-    onTeamBotsNotify: () => onAccountUpdate({ teamBotsNotified: true }),
-    onTeamBotsDismiss: () => onAccountUpdate({ teamBotsDismissed: true }),
     onBotsIntroSeen: () => onAccountUpdate({ botsIntroSeen: true }),
     onToolOutputRetention: (toolOutputRetentionDays) =>
       onAccountUpdate({ toolOutputRetentionDays }),
@@ -342,7 +336,7 @@ function AuthenticatedApp({
       {!allowed ? (
         <main className="empty-state">
           <h1>This page isn’t here.</h1>
-          <Button variant="outline" onClick={() => navigate('/')}>
+          <Button variant="secondary" onClick={() => navigate('/')}>
             Back to chat
           </Button>
         </main>
@@ -537,7 +531,7 @@ function AccountApp({
           <div className="notice-actions">
             {path !== '/' && (
               <Button
-                variant="outline"
+                variant="secondary"
                 onClick={() => {
                   window.history.replaceState(null, '', '/');
                   setPath('/');
@@ -547,7 +541,7 @@ function AccountApp({
                 Back to chat
               </Button>
             )}
-            <Button variant="outline" onClick={() => void sessionState.refresh()}>
+            <Button variant="secondary" onClick={() => void sessionState.refresh()}>
               Try again
             </Button>
           </div>
@@ -558,7 +552,7 @@ function AccountApp({
     return (
       <main className="initial-loading">
         <Notice>{sessionState.error || 'Nod could not be opened.'}</Notice>
-        <Button variant="outline" onClick={() => void sessionState.refresh()}>
+        <Button variant="secondary" onClick={() => void sessionState.refresh()}>
           Try again
         </Button>
       </main>

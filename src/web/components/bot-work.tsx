@@ -2,14 +2,15 @@ import { useContext, type ReactNode } from 'react';
 import { ChatBots } from '../lib/bots';
 import { BotAvatar } from './bot-avatar';
 import Markdown from 'react-markdown';
-import type { Schedule, Task } from '../../shared/contracts';
+import type { Activity, Schedule, Task } from '../../shared/contracts';
 import { taskHeadline, taskLabels } from '../../shared/task-status';
 import { usePageData } from '../hooks/use-page-data';
 import { useDateFormat } from '../lib/date-format';
 import { newPlanPrompt, scheduleDate, scheduleLabel } from '../lib/schedules';
 import { schedulesPath } from '../lib/schedule-reconciliation';
 import { CalendarDotsIcon, CheckIcon, CaretRightIcon, ListChecksIcon } from '../ui/common-icons';
-import { Loading, Notice } from '../ui/ui';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
 import './bot-work.css';
 
 export type WorkView =
@@ -17,6 +18,17 @@ export type WorkView =
   | { kind: 'task'; id: string; back?: WorkView }
   | { kind: 'schedules' }
   | { kind: 'schedule'; id: string; back?: WorkView };
+
+export type WorkDialogProps = {
+  view: WorkView;
+  name: string;
+  botId?: string;
+  tasks: Task[];
+  activity: Activity[];
+  onView(view: WorkView): void;
+  onAsk(text: string): void;
+  onClose(): void;
+};
 
 const closed = (task: Task) => task.status === 'done' || task.status === 'cancelled';
 const rank = (task: Task) =>

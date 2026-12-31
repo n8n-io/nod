@@ -1,13 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Collapsible } from '@base-ui/react/collapsible';
 import { NumberField } from '@base-ui/react/number-field';
-import {
-  ArrowLeftIcon,
-  CaretRightIcon,
-  DownloadSimpleIcon,
-  CircleNotchIcon,
-  PencilSimpleIcon,
-} from '../ui/icons';
+import { CaretRightIcon, DownloadSimpleIcon, CircleNotchIcon, PencilSimpleIcon } from '../ui/icons';
 import {
   becauseText,
   type TrustEntry,
@@ -33,16 +27,18 @@ import {
   type DateFormat,
 } from '../lib/date-format';
 import { SettingRow } from '../ui/setting-row';
+import { Button } from '../ui/button';
 import {
-  Button,
   Dialog,
+  DialogActions,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-  Loading,
-  Notice,
-} from '../ui/ui';
+} from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SubpageHeading } from '../components/settings-subpage';
 import { VaultUse } from '../components/vault-activity';
 import { money } from '../lib/money';
 import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../components/workspace-command';
@@ -251,7 +247,7 @@ function LimitForm({
           </NumberField.Root>
         </div>
         {error && <Notice>{error}</Notice>}
-        <div className="usage-limit-actions">
+        <DialogActions className="usage-limit-actions">
           {optional && saved !== null && (
             <Button type="button" variant="ghost" disabled={busy} onClick={() => void save(null)}>
               Remove limit
@@ -263,7 +259,7 @@ function LimitForm({
           <Button type="submit" disabled={busy}>
             {busy ? 'Saving…' : 'Save'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </>
   );
@@ -283,7 +279,7 @@ function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown
         }}
       >
         <DialogTrigger
-          render={<Button type="button" variant="ghost" size="sm" className="usage-limit-value" />}
+          render={<Button type="button" variant="ghost" className="usage-limit-value" />}
           aria-label={`Edit ${label.toLowerCase()}: ${amount}`}
         >
           {amount}
@@ -561,7 +557,7 @@ function TrustLog({
       {entry.messageId && (
         <button
           type="button"
-          className="usage-log-link"
+          className="text-link"
           onClick={() =>
             window.dispatchEvent(
               new CustomEvent('nod:focus-message', { detail: { messageId: entry.messageId } }),
@@ -822,7 +818,7 @@ function SessionStatement({
     <>
       <p className="usage-filter">
         One task or run.{' '}
-        <button type="button" onClick={onClear}>
+        <button type="button" className="text-link" onClick={onClear}>
           Show all
         </button>
       </p>
@@ -901,22 +897,15 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
   return (
     <div ref={page} hidden={hidden}>
       {history ? (
-        <header className="usage-history-heading">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Back to Usage"
-            onClick={() => navigate('/usage')}
-          >
-            <ArrowLeftIcon aria-hidden="true" />
-          </Button>
-          <h2 ref={title} className="settings-page-title" id={titleId} tabIndex={-1}>
-            Spending history
-          </h2>
+        <SubpageHeading
+          title="Spending history"
+          titleId={titleId}
+          titleRef={title}
+          parent="Usage"
+          parentPath="/usage"
+        >
           <Button
             variant="ghost"
-            size="sm"
             onClick={() =>
               Object.assign(document.createElement('a'), {
                 href: `/api/trust/export${session ? `?session=${session}` : ''}`,
@@ -927,7 +916,7 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
             <DownloadSimpleIcon aria-hidden="true" />
             Export
           </Button>
-        </header>
+        </SubpageHeading>
       ) : (
         <h2 className="settings-page-title" id={titleId} tabIndex={-1}>
           Usage

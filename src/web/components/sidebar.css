@@ -1,3 +1,11 @@
+@keyframes startup-unghost {
+  from {
+    opacity: 0.4;
+  }
+}
+.shell-entering .sidebar {
+  animation: startup-unghost 0.4s ease-out backwards;
+}
 .sidebar-rail {
   width: 86px;
   padding-right: 8px;
@@ -34,6 +42,15 @@
 }
 .is-resizing-sidebar :is(iframe, video) {
   pointer-events: none;
+}
+@media (pointer: coarse) {
+  .sidebar-resize {
+    width: 24px;
+    margin: 0 -12px;
+  }
+  .sidebar-resize::after {
+    inset: 0 11.5px;
+  }
 }
 @media (max-width: 760px) {
   .sidebar-resize {

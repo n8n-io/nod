@@ -11,17 +11,18 @@ import {
   LinkBreakIcon,
 } from '../ui/icons';
 import { ServiceLogo } from './service-logo';
+import { Button } from '../ui/button';
 import {
   AlertDialog,
-  Button,
   Dialog,
+  DialogActions,
   DialogContent,
   DialogDescription,
   DialogTitle,
-  Field,
-  Input,
-  Notice,
-} from '../ui/ui';
+} from '../ui/dialog';
+import { Field } from '../ui/field';
+import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import './app-account-manager.css';
 
 function accountLabel(account: Connection) {
@@ -226,7 +227,7 @@ export function AppAccountManager({
                     {account.canReconnect && (
                       <Button
                         variant="ghost"
-                        size="icon"
+                        square
                         className="account-reconnect"
                         aria-label={`Reconnect ${label} to ${account.name}`}
                         title={`Reconnect ${label}`}
@@ -238,7 +239,7 @@ export function AppAccountManager({
                     )}
                     <Button
                       variant="ghost"
-                      size="icon"
+                      square
                       className="account-disconnect"
                       data-disconnect-account={account.connectionId}
                       aria-label={`Disconnect ${label} from ${account.name}`}
@@ -277,10 +278,10 @@ export function AppAccountManager({
                   <Notice>{renameError}</Notice>
                 </div>
               )}
-              <div className="dialog-actions">
+              <DialogActions>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   disabled={savingName}
                   onClick={finishRenaming}
                 >
@@ -292,15 +293,15 @@ export function AppAccountManager({
                 >
                   {savingName ? 'Saving…' : 'Save'}
                 </Button>
-              </div>
+              </DialogActions>
             </form>
           )}
           {!editingName && (onRename || showAddAccount) && (
-            <div className="dialog-actions app-manage-actions">
+            <DialogActions className="app-manage-actions">
               {onRename && group && (
                 <Button
                   ref={renameButton}
-                  variant="outline"
+                  variant="secondary"
                   disabled={busy}
                   onClick={() => setNameDraft(group.service.name)}
                 >
@@ -310,7 +311,6 @@ export function AppAccountManager({
               )}
               {showAddAccount && (
                 <Button
-                  data-add-account
                   disabled={busy || addAccount?.status === 'not_configured'}
                   onClick={() => addAccount && onConnect(addAccount, true)}
                 >
@@ -322,7 +322,7 @@ export function AppAccountManager({
                   Add account
                 </Button>
               )}
-            </div>
+            </DialogActions>
           )}
         </DialogContent>
       </Dialog>
@@ -357,11 +357,10 @@ export function AppAccountManager({
               <Notice>{disconnectError}</Notice>
             </div>
           )}
-          <div className="app-disconnect-actions">
+          <DialogActions>
             <Button
               ref={keepAccount}
-              data-keep-account
-              variant="outline"
+              variant="secondary"
               disabled={disconnecting}
               onClick={() => setSelected(undefined)}
             >
@@ -374,7 +373,7 @@ export function AppAccountManager({
             >
               {disconnecting ? 'Disconnecting…' : 'Disconnect'}
             </Button>
-          </div>
+          </DialogActions>
         </DialogContent>
       </AlertDialog>
     </>

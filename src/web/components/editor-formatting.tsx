@@ -18,7 +18,6 @@ import {
 import { formatSelectedText } from '../lib/editor-formatting';
 import { EditorLink } from './editor-link';
 import { Tooltip } from '../ui/tooltip';
-import { useUnmountOnClose } from '../ui/unmount-on-close';
 import { isPrimaryModifier, shortcutLabel } from '../lib/navigation';
 import './editor-formatting.css';
 
@@ -56,7 +55,6 @@ export function FormattingMenu({
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const toolbar = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  const styleMenu = useUnmountOnClose(panel === 'styles');
   const actions = useRef({
     open: (_command: FormattingCommand) => {},
     escape: () => {},
@@ -236,11 +234,7 @@ export function FormattingMenu({
       }
     }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      panel ? closePanel() : dismiss();
-    } else if (event.key === 'Tab') {
+    if (event.key === 'Tab') {
       const controls = [
         ...(toolbar.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input') ?? []),
       ];
@@ -311,7 +305,6 @@ export function FormattingMenu({
           <Menu.Root
             open={panel === 'styles'}
             modal={false}
-            actionsRef={styleMenu}
             onOpenChange={(next, details) => {
               if (next) {
                 setKeyboardFocus(

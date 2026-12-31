@@ -7,7 +7,7 @@ import {
 } from '../lib/analytics';
 import { BrandMark } from './brand';
 import { XIcon } from '../ui/common-icons';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import './survey-card.css';
 
 function withBrand(text: string) {
@@ -48,7 +48,7 @@ export function SurveyCard() {
   );
 }
 
-function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClose(): void }) {
+export function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClose(): void }) {
   const card = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const shown = useRef(false);
@@ -172,7 +172,7 @@ function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClose(): v
           </label>
           <div className="survey-card-footer">
             <span>Your answer goes to the Nod team.</span>
-            <Button type="submit" size="sm" disabled={!question.optional && !text.trim()}>
+            <Button type="submit" disabled={!question.optional && !text.trim()}>
               {last ? 'Send' : 'Next'}
             </Button>
           </div>
