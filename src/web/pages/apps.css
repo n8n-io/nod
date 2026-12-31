@@ -17,13 +17,6 @@
   gap: 12px;
   margin-bottom: var(--secondary-section-gap);
 }
-.page-header-search input::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-}
-.app-category-trigger {
-  min-height: var(--control-height);
-  padding: 8px 12px;
-}
 .app-category-filters {
   display: flex;
   flex-wrap: wrap;
@@ -52,7 +45,7 @@
 }
 .apps-empty h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--font-size-title);
   font-weight: 500;
   line-height: 1.5;
 }
@@ -60,7 +53,7 @@
   max-width: 360px;
   margin: 0 0 12px;
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   line-height: 1.6;
 }
 .app-connection-help {
@@ -77,6 +70,9 @@
     grid-column: 2;
   }
 }
+.apps-page[data-reveal] .app-grid {
+  animation: startup-fade 180ms ease-out;
+}
 .apps-page .app-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -84,13 +80,6 @@
 }
 .apps-page .integration-card-actions .app-manage {
   position: relative;
-  width: 56px;
-  gap: 6px;
-}
-.app-account-count {
-  min-width: 2ch;
-  font-size: 12px;
-  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 .app-account-attention {

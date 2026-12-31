@@ -8,6 +8,8 @@ export interface ReplyDelivery {
   delivered: boolean;
   presentation: 'none' | 'original';
   withheld?: true;
+  quiet?: true;
+  held?: true;
 }
 
 export interface Turn {
@@ -27,7 +29,7 @@ export interface Turn {
     message?: string,
     answerChoices?: AnswerChoices,
     options?: { presentation?: Presentation; replyToMessageId?: string },
-  ): Promise<boolean>;
+  ): Promise<void>;
   checkInCost?(): { spent: string; plan: string } | undefined;
   confirm(result: unknown): Promise<unknown>;
   visited(browserId: string, url: string): void;

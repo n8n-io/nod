@@ -152,6 +152,10 @@ const fields: Record<ChannelProvider, Set<string>> = {
     'WHATSAPP_PAIRING_EXPIRES_AT',
   ]),
 };
+export const withoutChannels = (environment: Record<string, string | undefined>) =>
+  Object.fromEntries(
+    Object.entries(environment).filter(([name]) => !/^(?:TELEGRAM|WHATSAPP)_/.test(name)),
+  );
 export function managedChannelEnvironment(environment: Record<string, string | undefined>) {
   const managed: Partial<Record<ChannelProvider, Record<string, string>>> = {};
   for (const provider of ['telegram', 'whatsapp'] as const) {
@@ -351,11 +355,6 @@ export async function createChannelSettings(
       throw error;
     });
     return key;
-  }
-  function accountId(provider: ChannelProvider, configured: Record<string, string>) {
-    return provider === 'telegram'
-      ? configured.TELEGRAM_BOT_TOKEN?.split(':')[0]
-      : configured.WHATSAPP_PHONE_NUMBER_ID;
   }
   async function environment() {
     const rows = await store.read();
@@ -594,7 +593,8 @@ export async function createChannelSettings(
         !(Number(configured[`${prefix}_PAIRING_EXPIRES_AT`]) > Date.now()) ||
         expected.length !== actual.length ||
         !timingSafeEqual(expected, actual) ||
-        (provider.data === 'telegram' && accountId('telegram', configured) !== request.accountId)
+        (provider.data === 'telegram' &&
+          configured.TELEGRAM_BOT_TOKEN?.split(':')[0] !== request.accountId)
       )
         return false;
       const {
@@ -759,6 +759,5 @@ export async function createChannelSettings(
     status,
     recover,
     pair,
-    disable: (provider: ChannelProvider) => change(provider),
   };
 }

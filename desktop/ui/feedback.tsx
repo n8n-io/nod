@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FeedbackReceipt, StartupFeedbackContext } from '../../src/shared/feedback';
 import { feedbackLimits } from '../../src/shared/feedback';
-import { Button, Dialog, DialogContent, DialogTitle } from '../../src/web/ui/ui';
-import { Checkbox } from '../../src/web/ui/check-controls';
+import { Button } from '../../src/web/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../../src/web/ui/dialog';
+import { Checkbox } from '../../src/web/ui/checkbox';
 import './feedback.css';
 
 export type StartupFeedbackDesktop = {
@@ -181,7 +182,7 @@ export function StartupFeedback({
         )}
         {error && <p role="alert">{error}</p>}
         <div className="startup-feedback-actions">
-          <Button type="button" variant="outline" disabled={busy} onClick={close}>
+          <Button type="button" variant="secondary" disabled={busy} onClick={close}>
             Close
           </Button>
           {(!context || context.recovery) && !busy && (

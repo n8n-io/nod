@@ -531,9 +531,8 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     note = '',
     missed: Date[] = [],
   ) {
-    const channel = row.botId ? 'web' : ((await dependencies.ownerChannel?.(client)) ?? 'web');
-    const paired =
-      channel === 'web' && !row.botId ? (dependencies.channelPaired?.() ?? false) : false;
+    const channel = (await dependencies.ownerChannel?.(client)) ?? 'web';
+    const paired = channel === 'web' ? (dependencies.channelPaired?.() ?? false) : false;
     const noticed = channel === 'web' && !paired;
     const turnId = await enqueueTurn(
       `Scheduled task: ${row.title}\n${row.prompt}\nDo this run now; the schedule already decided its timing. Deliver what this schedule asks for in this run with send_message (or ask_user when blocked on a necessary question), even when an earlier message covered the same ground. The owner sees only what you send with it, never your final text. When it asks for nothing to be sent, message the owner only about a useful result, a problem or a necessary question, and otherwise reply with NO_REPLY.${note}`,
@@ -637,7 +636,13 @@ export function createSchedules(dependencies: ScheduleDependencies) {
         )
       ).rows[0];
       if (!run) throw Object.assign(new Error('Schedule run not found.'), { statusCode: 404 });
-      return cancelTurns(client, thread.id, { sessionId: run.sessionId }, capture, 'owner');
+      return cancelTurns(
+        client,
+        thread.id,
+        { sessionId: run.sessionId, reason: 'owner_stopped' },
+        capture,
+        'owner',
+      );
     }, pool);
     abortTurns(cancelled.ids);
     await Promise.allSettled(cancelled.browsers.map((id) => dependencies.clearBrowser?.(id)));
@@ -667,7 +672,13 @@ export function createSchedules(dependencies: ScheduleDependencies) {
          WHERE u.id=a.turn_id AND u.owner_id=a.owner_id AND a.owner_id=$1 AND u.session_id=$2 AND a.status='pending'`,
         [ownerId, session],
       );
-      return cancelTurns(client, thread.id, { sessionId: session }, capture, 'agent');
+      return cancelTurns(
+        client,
+        thread.id,
+        { sessionId: session, reason: 'schedule_changed' },
+        capture,
+        'agent',
+      );
     }, pool);
     abortTurns(cancelled.ids);
     await Promise.allSettled(cancelled.browsers.map((id) => dependencies.clearBrowser?.(id)));

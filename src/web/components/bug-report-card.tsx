@@ -8,9 +8,9 @@ import { sessionStore } from '../lib/session';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import { ActionCard } from './action-card';
 import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics';
-import { AlertCircle, Bug, Check, CircleAlert, Send } from '../ui/icons';
+import { WarningCircleIcon, BugIcon, CheckIcon, PaperPlaneTiltIcon } from '../ui/icons';
 import { NoticeDetails } from './model-failure';
-import { Button } from '../ui/ui';
+import { Button } from '../ui/button';
 import './feedback.css';
 import './bug-report-card.css';
 
@@ -143,19 +143,19 @@ export function BugReportCard({
     <ActionCard
       label={title}
       title={title}
-      logo={<Bug size={20} className="bug-report-card-icon" aria-hidden="true" />}
+      logo={<BugIcon className="bug-report-card-icon" aria-hidden="true" />}
       settled={!!sent}
       footer={
         sent?.status === 'unknown' ? (
           <div className="action-card-note" role="status">
             <p className="action-card-note-title">
-              <AlertCircle size={16} aria-hidden="true" />
+              <WarningCircleIcon aria-hidden="true" />
               Delivery not confirmed yet
             </p>
             {sent.message && <p>{sent.message}</p>}
             <button
               type="button"
-              className="feedback-text-action"
+              className="text-link bug-report-card-link"
               disabled={busy}
               onClick={async () => {
                 setBusy(true);
@@ -174,7 +174,7 @@ export function BugReportCard({
         ) : sent?.status === 'partial' ? (
           <div className="action-card-note" role="status">
             <p className="action-card-note-title">
-              <AlertCircle size={16} aria-hidden="true" />
+              <WarningCircleIcon aria-hidden="true" />
               Sent without the diagnostic report
             </p>
             {sent.message && <p>{sent.message}</p>}
@@ -185,7 +185,7 @@ export function BugReportCard({
             )}
             {sent.issueUrl && (
               <a
-                className="bug-report-card-link"
+                className="text-link bug-report-card-link"
                 href={sent.issueUrl}
                 target="_blank"
                 rel="noreferrer"
@@ -196,7 +196,7 @@ export function BugReportCard({
             {sent.canRetryAttachments && (
               <button
                 type="button"
-                className="feedback-text-action"
+                className="text-link bug-report-card-link"
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -222,12 +222,12 @@ export function BugReportCard({
         ) : sent ? (
           <div className="action-card-footer">
             <span className="action-card-status" data-state="done" role="status">
-              <Check size={16} aria-hidden="true" />
+              <CheckIcon aria-hidden="true" />
               Sent to the Nod team
             </span>
             {sent.issueUrl && (
               <a
-                className="bug-report-card-link"
+                className="text-link bug-report-card-link"
                 href={sent.issueUrl}
                 target="_blank"
                 rel="noreferrer"
@@ -247,7 +247,7 @@ export function BugReportCard({
               <p className="bug-report-card-note">Sending isn’t enabled in this build.</p>
             )}
             <Button type="button" disabled={busy || !draft?.enabled} onClick={() => void send()}>
-              <Send size={16} aria-hidden="true" />
+              <PaperPlaneTiltIcon aria-hidden="true" />
               {busy ? 'Sending…' : 'Send report'}
             </Button>
           </div>
@@ -295,12 +295,12 @@ export function BugReportNotice({
   return (
     <section className="chat-notice" aria-label="Something broke on Nod's side">
       <header className="chat-notice-header">
-        <CircleAlert size={16} className="chat-notice-icon" aria-hidden="true" />
+        <WarningCircleIcon className="chat-notice-icon" aria-hidden="true" />
         <span className="chat-notice-title">Something broke on Nod's side.</span>
       </header>
       <p className="chat-notice-text">Ask again, or send us a report so we can fix it.</p>
       <div className="chat-notice-actions">
-        <Button type="button" size="sm" variant="secondary" onClick={() => setReporting(true)}>
+        <Button type="button" variant="secondary" onClick={() => setReporting(true)}>
           Send report
         </Button>
       </div>

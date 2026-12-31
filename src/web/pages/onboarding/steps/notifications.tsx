@@ -1,8 +1,8 @@
 import { useNotificationChoice } from '../../../components/browser-notifications';
 import { useDesktopSettings } from '../../../components/desktop-settings';
-import { Ellipsis, X } from '../../../ui/icons';
+import { DotsThreeIcon, XIcon } from '../../../ui/icons';
 import { Rise } from '../../../ui/motion';
-import { Button } from '../../../ui/ui';
+import { Button } from '../../../ui/button';
 import { desktopSettingsAvailable } from '../../../lib/desktop';
 import type { StepProps } from '..';
 import { Bubble, Footer, Messages, useReveal, type RevealStep } from '../motion';
@@ -28,8 +28,8 @@ function SampleBanner() {
         <span className="ob-notify-app">
           <img src="/nod-logo.png" alt="" />
           <span>Nod</span>
-          <Ellipsis size={14} />
-          <X size={14} />
+          <DotsThreeIcon size="sm" />
+          <XIcon size="sm" />
         </span>
         <span className="ob-notify-content">
           <img src="/nod-logo.png" alt="" />
@@ -124,7 +124,7 @@ function NotificationsStep({
       </Rise>
       <Rise show={done} className="ob-choices">
         {choice.on ? (
-          <Button autoFocus onClick={onNext}>
+          <Button variant="brand" autoFocus onClick={onNext}>
             Continue
           </Button>
         ) : (
@@ -141,6 +141,7 @@ function NotificationsStep({
               Not now
             </Button>
             <Button
+              variant="brand"
               disabled={choice.busy}
               aria-busy={choice.busy}
               onClick={() => void choice.enable()}

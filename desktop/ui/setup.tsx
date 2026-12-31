@@ -18,7 +18,10 @@ import {
 import '../../src/web/theme.css';
 import '../../src/web/ui/motion.css';
 import '../../src/web/components/setup-progress.css';
-import '../../src/web/ui/controls.css';
+import '../../src/web/ui/focus.css';
+import '../../src/web/ui/button.css';
+import '../../src/web/ui/password-input.css';
+import '../../src/web/ui/text-link.css';
 import '../../src/web/ui/dialog.css';
 import '../../src/web/components/data-sharing.css';
 import '../../src/web/pages/onboarding/onboarding.css';
@@ -268,7 +271,6 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
   const [recovering, setRecovering] = useState(false);
   const [reportError, setReportError] = useState('');
   const [welcomeStep, setWelcomeStep] = useState<'welcome' | 'waiting'>('welcome');
-  const [handingOff, setHandingOff] = useState(false);
   const [welcomeError, setWelcomeError] = useState('');
   const pending = useRef(false);
   const recoveryPending = useRef(false);
@@ -305,7 +307,6 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
     pending.current = true;
     setBusy(true);
     setWelcomeError('');
-    if (choice.continued) setHandingOff(true);
     try {
       const saved = await desktop.saveSettings({ welcome: choice });
       launcher.update({ welcome: saved.welcome ?? choice, localChoiceSaved: true });
@@ -313,7 +314,6 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
     } catch (cause) {
       const message =
         cause instanceof Error ? cause.message : 'Your choice could not be saved. Try again.';
-      setHandingOff(false);
       setWelcomeError(message);
       if (choice.continued) launcher.update({ status: { phase: 'error', error: message } });
       throw cause;
@@ -326,17 +326,7 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
   const working = busy || recovering;
   const { failure, updating, content } = launcher.progressView(state, working);
   if (updating) return <Progress updating {...content} />;
-  if (
-    firstSetup &&
-    welcome &&
-    welcomeStep !== 'waiting' &&
-    (!welcome.continued ||
-      (handingOff &&
-        status.engineReady &&
-        status.phase !== 'error' &&
-        status.runtime?.phase !== 'error' &&
-        !status.windowError))
-  )
+  if (firstSetup && welcome && welcomeStep !== 'waiting' && !welcome.continued)
     return (
       <>
         <div className="titlebar" aria-hidden="true" />
@@ -355,7 +345,7 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
             </>
           }
         >
-          <div className="ob-screen" inert={busy && !handingOff} aria-busy={busy || handingOff}>
+          <div className="ob-screen" inert={busy} aria-busy={busy}>
             <Welcome
               local
               note={false}
@@ -442,7 +432,7 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
           >
             Show startup log
           </button>
-          {(failure.needsWsl || runtime?.needsWsl) && (
+          {runtime?.needsWsl && (
             <button
               type="button"
               disabled={working}
@@ -451,7 +441,7 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
               Install WSL
             </button>
           )}
-          {(failure.needsStorage || runtime?.needsStorage) && (
+          {runtime?.needsStorage && (
             <button
               type="button"
               disabled={working}
@@ -466,10 +456,12 @@ function Startup({ state, launcher }: { state: StartupState; launcher: Launcher 
               disabled={working}
               onClick={() => void run(() => desktop.resetComputer())}
             >
-              Reset private computer…
+              {runtime.dataInComputer
+                ? 'Start fresh and keep the old data…'
+                : 'Reset private computer…'}
             </button>
           )}
-          {(failure.needsRuntimeArchive || runtime?.needsRuntimeArchive) && (
+          {runtime?.needsRuntimeArchive && (
             <button
               type="button"
               disabled={working}

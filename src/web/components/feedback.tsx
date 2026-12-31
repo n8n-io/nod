@@ -8,7 +8,7 @@ import {
   type FormEvent,
 } from 'react';
 import { Toast } from '@base-ui/react/toast';
-import { Bug, Check, Copy, Lightbulb, MessageCircle, Paperclip, Send, X } from '../ui/icons';
+import { CheckIcon, CopyIcon, PaperclipIcon, PaperPlaneTiltIcon, XIcon } from '../ui/icons';
 import {
   feedbackAttachmentAccept,
   feedbackAttachmentMimeType,
@@ -24,7 +24,7 @@ import { desktopFeedbackContext } from '../lib/desktop';
 import { feedbackActivitySnapshot } from '../lib/feedback-activity';
 import { feedbackClientState } from '../lib/feedback-client';
 import { feedbackErrorsAvailable, feedbackErrorsSnapshot } from '../lib/feedback-errors';
-import { clipboardFiles } from '../lib/composer-editor';
+import { clipboardFiles } from './composer/editor';
 import type { FeedbackAttachment } from '../lib/feedback-attachment';
 import {
   hasFeedbackDraft,
@@ -38,14 +38,17 @@ import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import { FeedbackAttachments } from './feedback-attachments';
 import { FeedbackDiagnostics, feedbackReportData } from './feedback-diagnostics';
 import { FeedbackEditor, type FeedbackEditorHandle } from './feedback-editor';
-import { Button, Dialog, DialogContent, DialogTitle } from '../ui/ui';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import './feedback.css';
 import './editor-formatting.css';
 
 const categories = [
-  { id: 'bug', title: 'Bug', icon: Bug },
-  { id: 'feature', title: 'Idea', icon: Lightbulb },
-  { id: 'other', title: 'Other', icon: MessageCircle },
+  { id: 'bug', title: 'Bug' },
+  { id: 'feature', title: 'Idea' },
+  { id: 'other', title: 'Other' },
 ] as const;
 
 async function encodeAttachment(file: File): Promise<SubmittedAttachment> {
@@ -84,10 +87,10 @@ function FeedbackToasts() {
   const { toasts } = Toast.useToastManager();
   return toasts.map((toast) => (
     <Toast.Root key={toast.id} toast={toast} className="feedback-toast">
-      <Check size={16} aria-hidden="true" />
+      <CheckIcon aria-hidden="true" />
       <Toast.Description render={<span />} />
       <Toast.Close aria-label="Dismiss notification">
-        <X size={16} aria-hidden="true" />
+        <XIcon aria-hidden="true" />
       </Toast.Close>
     </Toast.Root>
   ));
@@ -744,7 +747,7 @@ function FeedbackDraftDialog({
       disabled={frozen || copyStatus === 'copying'}
       onClick={() => void copyReport()}
     >
-      <Copy size={16} aria-hidden="true" />
+      <CopyIcon aria-hidden="true" />
       {copyStatus === 'copying' ? 'Copying…' : copyStatus === 'copied' ? 'Copied' : 'Copy report'}
     </Button>
   );
@@ -762,6 +765,7 @@ function FeedbackDraftDialog({
         }}
       >
         <DialogContent
+          bare
           className="feedback-dialog"
           data-busy={(!!busy && busy !== 'checking') || discarding}
           initialFocus={() => {
@@ -801,28 +805,22 @@ function FeedbackDraftDialog({
             >
               {(!pendingId || feedback) && (
                 <>
-                  <div
+                  <ToggleGroup
                     className="feedback-category-options"
-                    role="group"
                     aria-label="Feedback type"
+                    disabled={frozen}
+                    value={[kind]}
+                    onValueChange={([next = kind]) => {
+                      setKind(next);
+                      setPreview(false);
+                    }}
                   >
                     {categories.map((item) => (
-                      <button
-                        type="button"
-                        key={item.id}
-                        className={`feedback-category-option ${kind === item.id ? 'selected' : ''}`}
-                        aria-pressed={kind === item.id}
-                        disabled={frozen}
-                        onClick={() => {
-                          setKind(item.id);
-                          setPreview(false);
-                        }}
-                      >
-                        <item.icon size={16} aria-hidden="true" />
+                      <Toggle key={item.id} value={item.id} className="feedback-category-option">
                         {item.title}
-                      </button>
+                      </Toggle>
                     ))}
-                  </div>
+                  </ToggleGroup>
                   <div className="feedback-composer">
                     <FeedbackEditor
                       ref={detailsInput}
@@ -873,13 +871,13 @@ function FeedbackDraftDialog({
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon"
+                        square
                         aria-label="Attach files"
                         title="Attach files"
                         disabled={frozen}
                         onClick={() => fileInput.current?.click()}
                       >
-                        <Paperclip size={16} aria-hidden="true" />
+                        <PaperclipIcon aria-hidden="true" />
                       </Button>
                     </div>
                   </div>
@@ -916,7 +914,7 @@ function FeedbackDraftDialog({
                 <span>{draftError}</span>
                 <button
                   type="button"
-                  className="feedback-text-action"
+                  className="text-link"
                   disabled={!!busy || discarding || savingDraft}
                   onClick={() => {
                     if (receipt?.status === 'submitted') complete();
@@ -942,7 +940,6 @@ function FeedbackDraftDialog({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={discarding}
                     onClick={() => setConfirmDiscard(false)}
                   >
@@ -950,7 +947,6 @@ function FeedbackDraftDialog({
                   </Button>
                   <Button
                     type="button"
-                    size="sm"
                     disabled={discarding || (!!busy && busy !== 'checking')}
                     onClick={() => void clearDraft(false)}
                   >
@@ -971,7 +967,7 @@ function FeedbackDraftDialog({
                 {contextError && (
                   <button
                     type="button"
-                    className="feedback-text-action"
+                    className="text-link"
                     disabled={!!busy}
                     onClick={() => setContextAttempt((value) => value + 1)}
                   >
@@ -1003,7 +999,7 @@ function FeedbackDraftDialog({
                 {receipt.status === 'unknown' ? (
                   <button
                     type="button"
-                    className="feedback-text-action"
+                    className="text-link"
                     disabled={!!busy}
                     onClick={() => void checkStatus()}
                   >
@@ -1014,7 +1010,7 @@ function FeedbackDraftDialog({
                     {receipt.canRetryAttachments && (
                       <button
                         type="button"
-                        className="feedback-text-action"
+                        className="text-link"
                         disabled={!!busy}
                         onClick={() => void retryAttachments()}
                       >
@@ -1023,7 +1019,7 @@ function FeedbackDraftDialog({
                     )}
                     <button
                       type="button"
-                      className="feedback-text-action"
+                      className="text-link"
                       disabled={!!busy}
                       onClick={complete}
                     >
@@ -1045,7 +1041,6 @@ function FeedbackDraftDialog({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     disabled={(!!busy && busy !== 'checking') || discarding}
                     onClick={() => setConfirmDiscard(true)}
                   >
@@ -1062,7 +1057,7 @@ function FeedbackDraftDialog({
                   (includeReport && (!report || reportLoading))
                 }
               >
-                <Send size={16} aria-hidden="true" />
+                <PaperPlaneTiltIcon aria-hidden="true" />
                 {busy === 'sending' ? 'Sending…' : 'Send feedback'}
               </Button>
             </footer>

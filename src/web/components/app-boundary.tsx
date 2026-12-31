@@ -1,9 +1,10 @@
 import { Component, Suspense, createRef, type ReactNode } from 'react';
-import { hideOpening } from '../lib/opening';
+import { hideOpening } from './composer/opening';
 import { useSession } from '../hooks/use-session';
 import { desktopRendererReady } from '../lib/desktop';
 import { captureAnalytics } from '../lib/analytics';
 import { recordFeedbackError } from '../lib/feedback-errors';
+import { Button } from '../ui/button';
 import { FeedbackDialog } from './feedback-dialog';
 
 class AppBoundary extends Component<
@@ -27,21 +28,16 @@ class AppBoundary extends Component<
         <main className="empty-state">
           <h1>Let’s try that again.</h1>
           <p>The workspace could not be displayed.</p>
-          <button
-            className="button button-primary button-default"
-            onClick={() => window.location.reload()}
-          >
-            Reload Nod
-          </button>
+          <Button onClick={() => window.location.reload()}>Reload Nod</Button>
           {this.props.ownerId && (
             <>
-              <button
+              <Button
                 ref={this.feedbackTrigger}
-                className="button button-outline button-default"
+                variant="secondary"
                 onClick={() => this.setState({ feedbackOpen: true })}
               >
                 Report bug
-              </button>
+              </Button>
               <Suspense fallback={null}>
                 <FeedbackDialog
                   ownerId={this.props.ownerId}

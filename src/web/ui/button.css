@@ -1,0 +1,75 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--size-control);
+  padding: 0 var(--size-control-padding);
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-control);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.button-square {
+  flex-shrink: 0;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+}
+.button-primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.button-primary:hover:not([data-disabled]) {
+  background: var(--primary-hover);
+}
+.button-primary:active:not([data-disabled]) {
+  background: var(--primary-pressed);
+}
+.button-brand {
+  background: var(--brand);
+  color: var(--brand-foreground);
+}
+.button-brand:hover:not([data-disabled]) {
+  background: var(--brand-hover);
+}
+.button-brand:active:not([data-disabled]) {
+  background: var(--brand-pressed);
+}
+.button-secondary {
+  background: var(--fill);
+  color: var(--control-foreground);
+}
+.button-secondary:is(:hover, :where([aria-haspopup][aria-expanded='true'])):not([data-disabled]) {
+  background: var(--fill-hover);
+  color: var(--color-text);
+}
+.button-ghost {
+  background: transparent;
+  color: var(--color-text-tertiary);
+}
+.button-ghost:is(:hover, :where([aria-haspopup][aria-expanded='true'])):not([data-disabled]) {
+  background: var(--fill-hover);
+  color: var(--color-text);
+}
+.button-secondary:active:not([data-disabled]),
+.button-ghost:active:not([data-disabled]) {
+  background: var(--fill-pressed);
+}
+.button-destructive {
+  background: var(--destructive);
+  color: var(--on-solid);
+}
+.button-destructive:hover:not([data-disabled]) {
+  background: var(--destructive-hover);
+}
+.button[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}

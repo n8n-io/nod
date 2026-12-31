@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { choiceAnswerText } from '../../shared/answer-text';
 import type { AnswerChoices as AnswerChoicesValue } from '../../shared/answer-choices';
 import type { Message } from '../../shared/contracts';
-import { PenLine } from '../ui/common-icons';
+import { PencilSimpleIcon } from '../ui/common-icons';
 import './choice.css';
 
 export function ChoiceBadge({
@@ -39,7 +39,7 @@ export function ChoiceAnswer({
   title: ReactNode;
 }) {
   return (
-    <section className="action-card action-card-settled choice-card" data-analytics-private>
+    <section className="action-card action-card-settled" data-analytics-private>
       {title && (
         <div className="choice-card-heading">
           <div className="choice-card-title">{title}</div>
@@ -58,7 +58,7 @@ export function ChoiceAnswer({
         {answer.text && (
           <div className="choice-card-row choice-card-chosen">
             <ChoiceBadge on>
-              <PenLine size={14} />
+              <PencilSimpleIcon size="sm" />
             </ChoiceBadge>
             <span className="choice-card-written">{answer.text}</span>
           </div>

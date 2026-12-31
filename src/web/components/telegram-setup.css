@@ -23,15 +23,15 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--control);
+  background: var(--fill);
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   font-weight: 500;
 }
 
 .telegram-setup-steps > li[data-state='active'] .telegram-setup-marker {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: var(--brand);
+  color: var(--brand-foreground);
 }
 
 .telegram-setup-steps > li[data-state='done'] .telegram-setup-marker {
@@ -41,7 +41,7 @@
 
 .telegram-setup-step > strong {
   display: block;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   font-weight: 500;
   line-height: 24px;
 }
@@ -69,7 +69,7 @@
 
 .telegram-setup p {
   color: var(--color-text-tertiary);
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -78,11 +78,6 @@
 .telegram-setup p code {
   color: var(--color-text);
   font-weight: 500;
-}
-
-.telegram-setup a:not(.button) {
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .telegram-setup-link {
@@ -95,7 +90,7 @@
 .telegram-setup-qr {
   flex: 0 0 auto;
   overflow: hidden;
-  border: 1px solid var(--color-border-secondary);
+  border: 1px solid var(--border);
   border-radius: var(--input-radius);
   line-height: 0;
 }
@@ -122,47 +117,4 @@
 .telegram-setup-waiting > svg {
   flex-shrink: 0;
   animation: spin 1s linear infinite;
-}
-
-.telegram-setup-manual {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-text-tertiary);
-  font-size: var(--text-control);
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.telegram-setup-manual:hover:not(:disabled) {
-  color: var(--color-text);
-}
-
-.telegram-setup-identity {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--color-border-secondary);
-  border-radius: var(--card-radius);
-  font-size: var(--text-control);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.telegram-setup-identity strong {
-  font-weight: 500;
-}
-
-.telegram-setup-identity span {
-  color: var(--color-text-tertiary);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .telegram-setup-waiting > svg {
-    animation: none;
-  }
 }

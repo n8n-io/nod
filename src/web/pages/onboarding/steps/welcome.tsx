@@ -1,7 +1,7 @@
 import { useEffect, type CSSProperties } from 'react';
 import { dataSharingDetailsUrl } from '../../../components/data-sharing';
-import { LockKeyhole, MousePointerClick, ShieldCheck, Sparkles } from '../../../ui/icons';
-import { Button } from '../../../ui/ui';
+import { LockKeyIcon, CursorIcon, ShieldCheckIcon, PaperPlaneTiltIcon } from '../../../ui/icons';
+import { Button } from '../../../ui/button';
 import { appPages } from '../../../../shared/app-links';
 import { desktopRuntimeAvailable } from '../../../lib/desktop';
 import { legalLinks } from '../../../../shared/onboarding';
@@ -11,22 +11,22 @@ import './welcome.css';
 function differentiators(local: boolean) {
   return [
     {
-      icon: MousePointerClick,
+      icon: CursorIcon,
       title: 'Gets tasks done',
       text: 'Nod uses your apps and its own browser to complete tasks.',
     },
     {
-      icon: Sparkles,
+      icon: PaperPlaneTiltIcon,
       title: 'Works proactively',
-      text: `Turn on proactive work in ${appPages['/settings/notifications']} and Nod prepares useful work when your apps change, within its own monthly limit.`,
+      text: `Turn on proactive work in ${appPages['/settings']} > General and Nod prepares useful work when your apps change, within its own monthly limit.`,
     },
     {
-      icon: LockKeyhole,
+      icon: LockKeyIcon,
       title: `Runs on your ${local ? 'computer' : 'server'}`,
       text: 'Nod works in a private workspace. Sign in with your AI provider or use your own key.',
     },
     {
-      icon: ShieldCheck,
+      icon: ShieldCheckIcon,
       title: 'Keeps you in control',
       text: 'Nod asks you before taking potentially dangerous actions.',
     },
@@ -67,7 +67,7 @@ export function Welcome({
               style={{ '--point-delay': `${200 + index * 90}ms` } as CSSProperties}
             >
               <span className="ob-welcome-point-icon" aria-hidden="true">
-                <Icon size={18} />
+                <Icon />
               </span>
               <span>
                 <strong>{title}</strong>
@@ -76,7 +76,9 @@ export function Welcome({
             </li>
           ))}
         </ul>
-        <Button onClick={onNext}>{actionLabel}</Button>
+        <Button variant="brand" onClick={onNext}>
+          {actionLabel}
+        </Button>
       </div>
       {note && <WelcomeNote actionLabel={actionLabel} />}
     </section>
@@ -87,15 +89,15 @@ export function WelcomeNote({ actionLabel = 'Get started' }: { actionLabel?: str
   return (
     <p className="ob-welcome-note">
       By clicking {actionLabel}, you agree to the{' '}
-      <a className="ob-link" href={legalLinks.terms} target="_blank" rel="noreferrer">
+      <a className="text-link" href={legalLinks.terms} target="_blank" rel="noreferrer">
         Nod Terms of Use
       </a>
       . Our{' '}
-      <a className="ob-link" href={legalLinks.privacy} target="_blank" rel="noreferrer">
+      <a className="text-link" href={legalLinks.privacy} target="_blank" rel="noreferrer">
         Privacy Policy
       </a>{' '}
       explains{' '}
-      <a className="ob-link" href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
+      <a className="text-link" href={dataSharingDetailsUrl} target="_blank" rel="noreferrer">
         how Nod uses your data
       </a>
       .

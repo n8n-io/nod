@@ -11,6 +11,7 @@ const parent = (
   process as NodeJS.Process & {
     parentPort?: {
       on(event: 'message', listener: (event: { data: unknown }) => void): void;
+      postMessage(message: unknown): void;
     };
   }
 ).parentPort;
@@ -23,15 +24,20 @@ const computerEnvironment = [
   'TEMP',
   'TMP',
 ];
-const computer = desktopMode && parent ? createComputerReadiness() : undefined;
+const computer =
+  desktopMode && parent
+    ? createComputerReadiness((need) => parent.postMessage({ type: 'nod-runtime-request', need }))
+    : undefined;
 if (computer && parent) {
   parent.on('message', (event) => {
     const message = event.data as {
       type?: string;
       environment?: Record<string, unknown>;
       error?: { code?: unknown; message?: unknown };
+      preparing?: unknown;
     } | null;
     if (message?.type !== 'nod-runtime') return;
+    if (message.preparing) return computer.update({ preparing: true });
     if (message.error)
       return computer.update({
         error: {
@@ -50,24 +56,22 @@ if (computer && parent) {
   });
 }
 const starting = (step: string) => {
-  if (desktopMode)
-    (
-      process as NodeJS.Process & { parentPort?: { postMessage(message: unknown): void } }
-    ).parentPort?.postMessage({ type: 'nod-starting', step });
+  if (desktopMode) parent?.postMessage({ type: 'nod-starting', step });
 };
 starting('loaded');
 if (!managedAddress(new URL(publicOrigin))) console.warn(managedAddressError);
 const { app } = await createApplication(createDefaultAdapters(process.env, computer), {
   starting,
+  modelRefresh: true,
 });
 closeApplication = () => app.close();
-if (!desktopMode && process.env.NODE_ENV !== 'production') {
+if (process.env.NODE_ENV !== 'production') {
   const { createServer } = await import('vite');
   const vite = await createServer({
     server: {
       middlewareMode: true,
       ws: { server: app.server },
-      watch: { ignored: ['**/.local/**', '**/.env*'] },
+      watch: { ignored: ['**/.local/**', '**/.env*', '**/dist/**'] },
       fs: {
         deny: [
           '.env',

@@ -26,7 +26,8 @@ import { activeThread, cancelTurns, lockThread } from './thread.ts';
 import { waitingTurnSql } from './turn-chain.ts';
 import { refresh } from './events.ts';
 import { localArtifacts } from './artifacts.ts';
-import { logFailure } from './failure-log.ts';
+import { logFailure, logRepeatedFailure } from './failure-log.ts';
+import { firstBotUser } from '../ports/thread-identity.ts';
 import { snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
 
 type Queryable = Pick<PoolClient, 'query'>;
@@ -105,6 +106,24 @@ const line = (text: string, limit: number) => {
   const flat = plainText(text.slice(0, 4000));
   return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
 };
+
+export const replaceBotUser = (
+  pool: Pool,
+  ownerId: string,
+  bot: { id: string; uid: number },
+): Promise<number> =>
+  transaction(async (client) => {
+    await lockThread(client, ownerId);
+    const { rows } = await client.query<{ uid: number }>(
+      `UPDATE bots SET uid=CASE WHEN uid=$3 THEN (
+         SELECT u FROM generate_series($4::int,65533) u
+         WHERE NOT EXISTS (SELECT 1 FROM bots taken WHERE taken.owner_id=$2 AND taken.uid=u) ORDER BY u LIMIT 1
+       ) ELSE uid END WHERE id=$1 AND owner_id=$2 RETURNING uid`,
+      [bot.id, ownerId, bot.uid, firstBotUser],
+    );
+    if (!rows[0]) throw failure('This bot was removed.', 404);
+    return rows[0].uid;
+  }, pool);
 
 export function createBots(options: {
   pool: Pool;
@@ -327,13 +346,13 @@ export function createBots(options: {
       )
     ).rows[0];
     if (!current) throw failure('This bot was already removed.', 404);
-    const { browsers } = await cancelTurns(client, threadId, { botId: id });
+    const { browsers } = await cancelTurns(client, threadId, { botId: id, reason: 'bot_removed' });
     await client.query(
       'UPDATE bots SET archived_at=now(),updated_at=now() WHERE id=$1 AND owner_id=$2',
       [id, ownerId],
     );
     await client.query(
-      "UPDATE tasks SET state='cancelled',closed_at=now(),updated_at=now() WHERE bot_id=$1 AND owner_id=$2 AND state='open'",
+      "UPDATE tasks SET state='cancelled',cancel_reason='bot_removed',closed_at=now(),updated_at=now() WHERE bot_id=$1 AND owner_id=$2 AND state='open'",
       [id, ownerId],
     );
     await client.query(
@@ -377,7 +396,7 @@ export function createBots(options: {
           ownerId,
         ]);
       } catch (error) {
-        logFailure('bot_retire_failed', error);
+        logRepeatedFailure('bot_retire_failed', bot.id, error);
       }
   }
 

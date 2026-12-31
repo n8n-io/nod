@@ -716,6 +716,7 @@ export function createPiAgent(options: {
       const runtimeOptions: Parameters<typeof createPiModelRuntime>[1] = {
         automatic: input.automatic,
         sharedSystemPrompt: input.sharedSystemPrompt,
+        sharedDelivery: input.tools.some((tool) => tool.name === 'send_message' && tool.shared),
         helperContext: ephemeral ? () => input.ownerContext : undefined,
         trace:
           traces &&
@@ -797,6 +798,28 @@ export function createPiAgent(options: {
         keepRecentTokens: Math.round(tokens * scale),
       });
       let streamGuardReason: string | undefined;
+      const fitsOutput = (name: string, content: AgentToolResult['content'], isError = false) => {
+        const text = content
+          .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+          .join('\n');
+        const room = contextUsed
+          ? Math.max(0, model.contextWindow - budget.margin - contextUsed)
+          : Infinity;
+        const previewCharacters = Math.floor(budget.toolOutput.previewCharacters / toolCallCount);
+        return (
+          (content.every((part) => part.type === 'text') && text.length <= previewCharacters) ||
+          (Buffer.byteLength(text) <= budget.toolOutput.maxBytes / toolCallCount &&
+            estimateTokens({
+              role: 'toolResult',
+              toolCallId: '',
+              toolName: name,
+              content,
+              isError,
+              timestamp: 0,
+            }) <=
+              Math.min(budget.toolOutput.maxTokens, room) / toolCallCount)
+        );
+      };
       const boundedOutput = async (
         name: string,
         run: () => ReturnType<ToolDefinition['execute']>,
@@ -811,29 +834,19 @@ export function createPiAgent(options: {
               part.type === 'text' ? { ...part, text: compactToolText(part.text) } : part,
             );
         const result = { ...raw, content };
-        const text = result.content
-          .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-          .join('\n');
-        const room = contextUsed
-          ? Math.max(0, model.contextWindow - budget.margin - contextUsed)
-          : Infinity;
+        if (fitsOutput(name, content, result.isError)) return result;
         const previewCharacters = Math.floor(budget.toolOutput.previewCharacters / toolCallCount);
-        if (
-          (result.content.every((part) => part.type === 'text') &&
-            text.length <= previewCharacters) ||
-          (Buffer.byteLength(text) <= budget.toolOutput.maxBytes / toolCallCount &&
-            estimateTokens({
-              role: 'toolResult',
-              toolCallId: '',
-              toolName: name,
-              content: result.content,
-              isError: result.isError ?? false,
-              timestamp: 0,
-            }) <=
-              Math.min(budget.toolOutput.maxTokens, room) / toolCallCount)
-        )
-          return result;
-        const saved = await output.save(result.content, previewCharacters, signal);
+        const saved = await output.save(
+          result.content,
+          !input.restricted &&
+            result.content.every((part) => part.type === 'text') &&
+            input.workspace.available?.() !== false
+            ? Math.floor(budget.toolOutput.savedTextPreviewCharacters / toolCallCount)
+            : previewCharacters,
+          signal,
+          'outputs',
+          name === 'bash',
+        );
         return {
           ...result,
           content: [
@@ -948,7 +961,9 @@ export function createPiAgent(options: {
         if (prior.some(isOwnerContext)) dropSupersededContext(manager, input.ownerContext);
         startRequest(manager);
       }
-      const sandboxTools = input.restricted ? [] : createSandbox(input.workspace, input.timeZone);
+      const sandboxTools = input.restricted
+        ? []
+        : createSandbox(input.workspace, input.timeZone, budget.compact);
       const byName = new Map(input.tools.map((tool) => [tool.name, tool]));
       const activate = (names: string[]) => {
         if (!activation || !names.length) return;
@@ -1040,7 +1055,12 @@ export function createPiAgent(options: {
                 () =>
                   (
                     started ??
-                    tool.execute(args as Record<string, unknown>, { nested: id.includes('/') })
+                    tool.execute(args as Record<string, unknown>, {
+                      nested: id.includes('/'),
+                      fitsOutput: id.includes('/')
+                        ? undefined
+                        : (text) => fitsOutput(tool.name, [{ type: 'text', text }]),
+                    })
                   ).then((result) => ({ ...result, details: result.details ?? {} })),
                 signal,
                 id.includes('/'),
@@ -1196,10 +1216,7 @@ export function createPiAgent(options: {
                     };
                   }
                 }
-              } catch {
-                compactModel = selected;
-                compactStream = session.agent.streamFunction;
-              }
+              } catch {}
               const ledgerMessages = [
                 ...convertToLlm(preparation.messagesToSummarize),
                 ...convertToLlm(preparation.turnPrefixMessages),
@@ -1228,7 +1245,6 @@ export function createPiAgent(options: {
                 } catch (lightError) {
                   if (compactModel === selected || signal.aborted) throw lightError;
                   compactModel = selected;
-                  compactStream = session.agent.streamFunction;
                   result = await runCompact(selected, session.agent.streamFunction);
                 }
                 return {

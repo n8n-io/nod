@@ -62,8 +62,11 @@ import { localeRegion, timeZoneRegion } from '../shared/date-locale.ts';
 import type { ObservationProvider, ObservationSource } from '../ports/proactivity.ts';
 import {
   ScheduledAppReadError,
+  ScheduledEmailError,
   awaitScheduledReadRetry,
   randomScheduledReadRetryDelayMs,
+  refusedBeforeForwarding,
+  sendsEmail,
   connectionCode,
   type IntegrationProvider,
 } from '../ports/integrations.ts';
@@ -129,7 +132,7 @@ import { createIntegrationIdentityCheckpoint } from './integration-identity.ts';
 import { createFeedbackActivity, parseFeedbackActivity } from '../shared/feedback-activity.ts';
 import { createFeedbackLog } from './feedback-log.ts';
 import { createFeedbackRedactor } from './feedback-redaction.ts';
-import { withFailureLog, type FailureLogSink } from './failure-log.ts';
+import { testFailureLog, withFailureLog, type FailureLogSink } from './failure-log.ts';
 import { createPublicLinkPreviewProvider } from '../providers/public-web/link-preview.ts';
 import { createGoogleFlights } from '../providers/google-flights.ts';
 import type { FlightSearch } from '../ports/flights.ts';
@@ -170,9 +173,13 @@ import {
 import { localArtifacts } from './artifacts.ts';
 import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
 import { channelReplyBot, createChannels } from './channels.ts';
-import { channelConnected, createPhoneOffer } from './phone-offer.ts';
+import { createPhoneOffer } from './phone-offer.ts';
 import { createSleepNotice } from './sleep-notice.ts';
-import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
+import {
+  createChannelSettings,
+  managedChannelEnvironment,
+  withoutChannels,
+} from './channel-settings.ts';
 import { createChannelMedia } from './channel-media.ts';
 import { createChannelSessionStore } from './channel-session.ts';
 import {
@@ -193,7 +200,7 @@ import { createPostgresObjectStore } from './object-storage.ts';
 import { loadPrivacyNoticeFile, registerPrivacyNotice } from './privacy.ts';
 import { createDocumentation } from './documentation.ts';
 import { cancellationTransaction, initializeDatabase, pool } from './db.ts';
-import { events, refresh } from './events.ts';
+import { events, refresh, type ServerEvent } from './events.ts';
 import { createIntegrations } from './integrations.ts';
 import { createApprovalTargetVerifier } from './approval-targets.ts';
 import { createTurnManage } from './turn-manage.ts';
@@ -208,7 +215,7 @@ import { createLedger, limitsInput, spendingLimitReached } from './ledger.ts';
 import { createActivityLog } from './activity-log.ts';
 import { actionTarget, objectIds } from './action-presentation.ts';
 import { usageFileName, usagePdf } from './usage-report.ts';
-import { buildFeedbackReport, type FeedbackReportOptions } from './bug-report.ts';
+import { buildFeedbackReport, failureFacts, type FeedbackReportOptions } from './bug-report.ts';
 import { registerFeedback } from './feedback.ts';
 import { feedbackContext } from './feedback-context.ts';
 import { createPersonalService } from './personal.ts';
@@ -237,7 +244,6 @@ import {
   startThreadWorkers,
   stopSignal,
   abortTurns,
-  stopThread,
   stopThreadWorkers,
   sweepTurns,
   turnStreamedReply,
@@ -249,7 +255,7 @@ import {
 import type { VaultActivityReason } from '../shared/contracts.ts';
 import { createTriage, getPreferences } from './triage.ts';
 import { createTasks } from './tasks.ts';
-import { botAction, botChange, botCreate, botDelete, createBots } from './bots.ts';
+import { botAction, botChange, botCreate, botDelete, createBots, replaceBotUser } from './bots.ts';
 import { createActivity, createActivityLine } from './activity.ts';
 import {
   checkedKeyStore,
@@ -293,7 +299,6 @@ export interface ApplicationAdapters {
   trustModel?: 'selected' | 'llm' | 'decision';
   trustDecisions?: DecisionModel;
   trustCurator?: MemoryCurator;
-  messaging?: MessagingTransport;
   linkPreviews?: LinkPreviewProvider;
   flights?: FlightSearch;
   feedback?: FeedbackDelivery;
@@ -388,14 +393,14 @@ function lazyPiModelBackend(): ModelBackend {
         throw error;
       }));
   return {
-    connectKey: (provider, credential) =>
+    connectKey: (provider, credential, saved) =>
       load().then((backend) => {
         if (!backend.connectKey) throw new Error('Key connection is unavailable.');
-        return backend.connectKey(provider, credential);
+        return backend.connectKey(provider, credential, saved);
       }),
     signIn: (input) => load().then((backend) => backend.signIn(input)),
-    catalog: (provider, method, credential) =>
-      load().then((backend) => backend.catalog(provider, method, credential)),
+    catalog: (provider, method, credential, saved) =>
+      load().then((backend) => backend.catalog(provider, method, credential, saved)),
     authorize: authorizeOpenRouter,
     exchange: (provider, secret, callback) =>
       load().then((backend) => backend.exchange(provider, secret, callback)),
@@ -521,6 +526,8 @@ function lazyComposio(
     ownsConnectionUrl: (url) =>
       loaded?.provider.ownsConnectionUrl?.(url) ?? proxyOptions.browser?.owns(url) ?? false,
     connectionBackoff: () => loaded?.provider.connectionBackoff?.(),
+    unavailable: () => load().then(({ provider }) => provider.unavailable!()),
+    renew: () => load().then(({ provider }) => provider.renew!()),
     listServices: () => load().then(({ provider }) => provider.listServices!()),
     webhooksConfigured: false,
     supportsSubscriptions: [],
@@ -559,22 +566,29 @@ function lazyComposio(
       loaded ? loaded.provider.matchesSubscription(service, trigger) : false,
   };
   return {
-    initialize: () => load().then(({ proxy }) => proxy.initialize()),
+    initialize: () =>
+      load().then(({ proxy }) =>
+        proxy.initialize().catch((error: unknown) => logFailure('app_identity_unavailable', error)),
+      ),
     provider,
   };
 }
 
 export function createDefaultAdapters(
   env: Record<string, string | undefined> = process.env,
-  computer?: { ready(signal?: AbortSignal): Promise<void>; available(): boolean },
+  computer?: { ready(signal?: AbortSignal): Promise<void>; lost(): void; available(): boolean },
 ): ApplicationAdapters {
+  if (testCopy) env = withoutChannels(env);
   const bootstrap = modelEnvironment(env);
   const { provider } = bootstrap;
   const model = bootstrap.model || agentModels[provider];
   const keyStore = checkedKeyStore(
     pool,
     env.NOD_VAULT_KEY
-      ? createEnvironmentKeyStore(env.NOD_VAULT_KEY)
+      ? {
+          ...createEnvironmentKeyStore(env.NOD_VAULT_KEY),
+          replaced: desktopMode && env.NOD_VAULT_KEY_REPLACED === 'true',
+        }
       : desktopMode
         ? createEnvironmentKeyStore()
         : process.platform === 'darwin'
@@ -754,6 +768,7 @@ export function createDefaultAdapters(
       dataRoot,
       container: env.BROWSER_CONTAINER,
       ready: computer?.ready,
+      lost: computer?.lost,
     }),
     trash: desktopMode ? desktopTrash() : undefined,
     desktop: desktopMode ? desktopControl() : undefined,
@@ -763,7 +778,9 @@ export function createDefaultAdapters(
       container: env.WORKSPACE_CONTAINER || 'nod-workspace',
       workspaceRoot: join(dataRoot, 'workspaces'),
       ready: computer?.ready,
+      lost: computer?.lost,
       available: computer?.available,
+      replaceBotUser: (bot) => replaceBotUser(pool, ownerId, bot),
     }),
     localSpeech,
     speechInputFormat: (voice) => {
@@ -907,7 +924,26 @@ function transientAppFailure(error: unknown): { coded: boolean } | undefined {
   return { coded: connectionCode(failure.data.code) !== undefined };
 }
 
+function emailNotSent(error: unknown) {
+  const failure = z
+    .object({
+      upstreamStatus: z.number().optional(),
+      status: z.number().optional(),
+      code: z.string().optional(),
+      notRun: z.boolean().optional(),
+    })
+    .safeParse(error);
+  if (!failure.success) return false;
+  const status = failure.data.upstreamStatus ?? failure.data.status;
+  return (
+    failure.data.notRun === true ||
+    refusedBeforeForwarding(failure.data.code) ||
+    (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 409)
+  );
+}
+
 const devTools = developmentMode && !desktopMode;
+const testCopy = developmentMode && desktopMode && process.env.NOD_TEST_COPY === 'true';
 
 function alternativeModel(models: ApplicationAdapters['models']) {
   const view = models?.view();
@@ -936,20 +972,26 @@ export async function createApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
+    modelRefresh?: boolean;
     starting?: (step: string) => void;
   } = {},
 ) {
+  const secrets = environmentSecrets(process.env);
+  const testLog = testCopy ? testFailureLog(secrets) : undefined;
   const diagnostics: {
     log?: Awaited<ReturnType<typeof createFeedbackLog>>;
     failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
     failure: FailureLogSink;
   } = {
-    failure: (event, error, context) =>
-      diagnostics.failures?.record('failure', { event, error, context }, context),
+    failure: (event, error, context) => {
+      const saved = diagnostics.failures?.record('failure', { event, error, context }, context);
+      testLog?.(event, error, context);
+      return saved;
+    },
   };
   try {
     return await withFailureLog(diagnostics.failure, () =>
-      initializeApplication(adapters, options, diagnostics),
+      initializeApplication(adapters, options, diagnostics, secrets),
     );
   } catch (error) {
     await diagnostics.log?.close().catch(() => {});
@@ -971,6 +1013,7 @@ async function initializeApplication(
     channels?: boolean;
     heartbeat?: boolean;
     rateLimit?: boolean;
+    modelRefresh?: boolean;
     starting?: (step: string) => void;
   },
   diagnostics: {
@@ -978,6 +1021,7 @@ async function initializeApplication(
     failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
     failure: FailureLogSink;
   },
+  secrets: string[],
 ) {
   let traceKeyFailure: unknown;
   if (adapters.traces) {
@@ -1067,7 +1111,6 @@ async function initializeApplication(
     }
   }
   await sweepArtifacts();
-  const secrets = environmentSecrets(process.env);
   const redactIntegrationFailure = createErrorRedactor(secrets);
   const safeIntegrationFailure = (error: unknown, limit = 600) => {
     const status =
@@ -1138,6 +1181,7 @@ async function initializeApplication(
       ...[...bundledApps.values()].flatMap((app) => (app.skills ? [app.skills] : [])),
     ],
     coreSkills,
+    (error) => logFailure('skill_skipped', error),
   );
   const analyzeImages =
     adapters.imageCurator && createImageAnalysis(ledger.curator(adapters.imageCurator));
@@ -2351,6 +2395,7 @@ async function initializeApplication(
     ownerId,
     name: 'failures',
     sanitize: sanitizeDiagnostics,
+    facts: failureFacts,
   });
   if (traceKeyFailure !== undefined)
     logFailure('trace_conversation_key_unavailable', traceKeyFailure);
@@ -2429,7 +2474,7 @@ async function initializeApplication(
     pool,
     ownerId,
     review: async (instructions, input, signal, question, responseSchema) => {
-      if (question) {
+      if (question && question.name !== 'readOnly') {
         const values = question.choices.map(({ value }) => JSON.stringify(value)).join(', ');
         instructions +=
           question.name === 'retiredReply' || question.name === 'repeatedAction'
@@ -3207,6 +3252,7 @@ async function initializeApplication(
           input: Record<string, unknown>,
           binding: string | undefined,
           work: 'read' | 'background' | 'action',
+          validate?: (client: import('pg').PoolClient) => Promise<void>,
         ) => {
           try {
             return await integrations.execute(
@@ -3219,6 +3265,43 @@ async function initializeApplication(
               work,
             );
           } catch (error) {
+            if (scheduled && work === 'action' && sendsEmail(action)) {
+              if (options.signal?.aborted) throw error;
+              const emailFailure = (cause: unknown) =>
+                new ScheduledEmailError(
+                  safeIntegrationFailure(cause, 2_000),
+                  emailNotSent(cause),
+                  transientAppFailure(cause) ? 'later' : 'correct',
+                );
+              const fenceToken = runningTurnFence(turn.turnId);
+              if (!emailNotSent(error) || !transientAppFailure(error) || fenceToken === undefined)
+                throw emailFailure(error);
+              await awaitScheduledReadRetry(
+                adapters.scheduledReadRetryDelayMs?.() ?? randomScheduledReadRetryDelayMs(),
+                options.signal,
+              );
+              try {
+                return await integrations.execute(
+                  ownerId,
+                  action,
+                  input,
+                  turn,
+                  options.signal,
+                  binding,
+                  'read',
+                  false,
+                  () =>
+                    withTurnLock(
+                      { turnId: turn.turnId, signal: options.signal, fenceToken },
+                      async (client) => {
+                        await validate?.(client);
+                      },
+                    ),
+                );
+              } catch (resent) {
+                throw options.signal?.aborted ? resent : emailFailure(resent);
+              }
+            }
             const interactiveFailure =
               work === 'read' && action !== 'SEARCH_TOOLS' ? transientAppFailure(error) : undefined;
             if (
@@ -3325,12 +3408,14 @@ async function initializeApplication(
         if (isLocalFilesAction(action) && localFiles.available && !(await localFiles.enabled())) {
           await localFiles.assertStartedByOwner(turn);
           const input = { localFilesEnabled: true };
-          const verdict = await trust.check(turn, 'NOD_notification_preferences_update', input);
-          return approvals.request(turn, 'NOD_notification_preferences_update', input, {
+          const update = 'NOD_notification_preferences_update';
+          const verdict = await trust.check(turn, update, input);
+          const { admit } = options;
+          return approvals.request(turn, update, input, {
             allowed: !verdict.confirm,
             ...(verdict.confirm ? {} : { basis: verdict.basis }),
             signal: options.signal,
-            admit: options.admit,
+            admit: admit && ((asks, read) => admit(asks, read, update)),
             details: {
               ...(verdict.confirm ? askedBecause(verdict) : {}),
               ...(typeof args.path === 'string' ? { requestedPath: args.path } : {}),
@@ -3339,7 +3424,15 @@ async function initializeApplication(
             },
           });
         }
-        await integrations.assertOffered(ownerId, action, options.signal);
+        await integrations
+          .assertOffered(ownerId, action, options.signal)
+          .catch((error: Error & { notRun?: boolean }) => {
+            if (!scheduled || !error.notRun) throw error;
+            const reason = safeIntegrationFailure(error, 2_000);
+            throw sendsEmail(action)
+              ? new ScheduledEmailError(reason, true, 'owner')
+              : new ScheduledAppReadError(reason);
+          });
         const prepare = async () => {
           if (hasWorkspaceFiles(args)) {
             const ref = options.signal
@@ -3397,35 +3490,37 @@ async function initializeApplication(
           signal: options.signal,
           httpDetails: connectedDetails,
         });
+        const validate = async (client: import('pg').PoolClient) => {
+          if (confirmationSession.verifiedInstructionRevision)
+            await validateInstructionRevision(
+              client,
+              ownerId,
+              confirmationSession.verifiedInstructionRevision,
+            );
+          if (
+            confirmationSession.connected &&
+            (await discovered.binding(String(prepared.connectionId), client)) !==
+              confirmationSession.connected.verifiedBinding
+          )
+            throw Object.assign(
+              new Error(
+                `This connected account changed before ${verdict.confirm ? 'confirmation' : 'execution'}.`,
+              ),
+              { notRun: true },
+            );
+        };
         const result = await approvals.request(turn, action, prepared, {
           allowed: !verdict.confirm,
           ...(verdict.confirm ? {} : { basis: verdict.basis }),
           admit: options.admit,
           signal: options.signal,
-          validate: async (client) => {
-            if (confirmationSession.verifiedInstructionRevision)
-              await validateInstructionRevision(
-                client,
-                ownerId,
-                confirmationSession.verifiedInstructionRevision,
-              );
-            if (
-              confirmationSession.connected &&
-              (await discovered.binding(String(prepared.connectionId), client)) !==
-                confirmationSession.connected.verifiedBinding
-            )
-              throw Object.assign(
-                new Error(
-                  `This connected account changed before ${verdict.confirm ? 'confirmation' : 'execution'}.`,
-                ),
-                { notRun: true },
-              );
-          },
+          validate,
           run: async () => {
             const result = await executeApp(
               prepared,
               confirmationSession.executionBinding,
               !verdict.confirm && verdict.basis.kind === 'read' ? readWork : 'action',
+              validate,
             );
             await ledger.action(
               turn.turnId,
@@ -3573,7 +3668,7 @@ async function initializeApplication(
     analytics: captureAnalytics,
   });
   registerPrivacyNotice(app, privacyNotice);
-  if (turnTraceIds.has(ownerId)) {
+  if (testCopy || turnTraceIds.has(ownerId)) {
     const turnTraces = createTurnTraces({ pool, ownerId });
     turnTraces.registerRoutes(app);
     adapters.traces?.configure({ capture: turnTraces.record });
@@ -3606,56 +3701,52 @@ async function initializeApplication(
   triage.registerRoutes(app);
   let channelSettings: Awaited<ReturnType<typeof createChannelSettings>> | undefined;
   let lastChannelObservation: { consentVersion: number; signature: string } | undefined;
-  if (options.channels !== false && (adapters.messaging || adapters.messagingSetup)) {
+  if (options.channels !== false && adapters.messagingSetup) {
     const setup = adapters.messagingSetup;
-    if (setup) {
-      channelSettings = await createChannelSettings(pool, {
-        ownerId,
-        keyStore: adapters.keyStore,
-        verifier: setup.verifier,
-        managed: setup.managed,
-        linkStatus: async () => {
-          if (!channels) throw new Error('Messaging is not ready.');
-          return channels.pairing();
-        },
-        unlink: async () => {
-          await channels?.unlink();
-        },
-        cancelPairing: async (pairingId, restart) =>
-          (await channels?.cancelPairing(pairingId, restart)) ?? false,
-        apply: async (environment) => {
-          if (!channels) throw new Error('Messaging is not ready.');
-          await channels.replaceTransport(await setup.create(environment));
-        },
-        observed: () => {
-          const consent = analytics.consent(ownerId);
-          return (states) => {
-            if (
-              !consent.enabled ||
-              consent.signal.aborted ||
-              consent.version !== analytics.consent(ownerId).version
-            )
-              return;
-            const signature = JSON.stringify(states);
-            if (
-              lastChannelObservation?.consentVersion === consent.version &&
-              lastChannelObservation.signature === signature
-            )
-              return;
-            for (const properties of states)
-              captureAnalytics(
-                { event: 'channel_connection_observed', properties },
-                { consentRevision: consent.revision },
-              );
-            lastChannelObservation = { consentVersion: consent.version, signature };
-          };
-        },
-      });
-      channelSettings.registerRoutes(app);
-    }
-    const messaging = setup
-      ? await setup.create(await channelSettings!.environment())
-      : adapters.messaging!;
+    channelSettings = await createChannelSettings(pool, {
+      ownerId,
+      keyStore: adapters.keyStore,
+      verifier: setup.verifier,
+      managed: setup.managed,
+      linkStatus: async () => {
+        if (!channels) throw new Error('Messaging is not ready.');
+        return channels.pairing();
+      },
+      unlink: async () => {
+        await channels?.unlink();
+      },
+      cancelPairing: async (pairingId, restart) =>
+        (await channels?.cancelPairing(pairingId, restart)) ?? false,
+      apply: async (environment) => {
+        if (!channels) throw new Error('Messaging is not ready.');
+        await channels.replaceTransport(await setup.create(environment));
+      },
+      observed: () => {
+        const consent = analytics.consent(ownerId);
+        return (states) => {
+          if (
+            !consent.enabled ||
+            consent.signal.aborted ||
+            consent.version !== analytics.consent(ownerId).version
+          )
+            return;
+          const signature = JSON.stringify(states);
+          if (
+            lastChannelObservation?.consentVersion === consent.version &&
+            lastChannelObservation.signature === signature
+          )
+            return;
+          for (const properties of states)
+            captureAnalytics(
+              { event: 'channel_connection_observed', properties },
+              { consentRevision: consent.revision },
+            );
+          lastChannelObservation = { consentVersion: consent.version, signature };
+        };
+      },
+    });
+    channelSettings.registerRoutes(app);
+    const messaging = await setup.create(await channelSettings.environment());
     const relayBot = (channel: string, id?: string, client: Pick<typeof pool, 'query'> = pool) =>
       channelReplyBot(client, ownerId, channel, id);
     channels = await createChannels(pool, {
@@ -3667,12 +3758,13 @@ async function initializeApplication(
       modelConfigured: () => adapters.model.configured,
       verificationPending: async (channel) => (await chatVerification.pending(channel)).length > 0,
       attributeMediaUsage: ledger.attributeMediaUsage,
-      ...(channelSettings ? { pair: channelSettings.pair } : {}),
+      pair: channelSettings.pair,
       transport: messaging,
       isRetirableScheduleConfirmation: approvals.isRetirableScheduleConfirmation,
       classifyRetiredReply: (reply, expired) =>
         ledger.forOwner(() => trust.classifyRetiredReply(reply, expired)),
       acceptVerification: (text, input) => chatVerification.accept(text, input),
+      withReaction: reactions.withReaction,
       reacted: (messageId, reaction) => reactToMessage(messageId, reaction),
       activeThread: (client) => lockThread(client),
       activity: activity.read,
@@ -3718,9 +3810,10 @@ async function initializeApplication(
         };
       },
       refresh,
-      subscribe(listener) {
-        const onEvent = (event: { type?: string }) => {
+      subscribe(listener, onActivity) {
+        const onEvent = (event: ServerEvent) => {
           if (event.type === 'refresh') listener();
+          if (event.type === 'activity' && event.ownerId === ownerId) onActivity();
         };
         events.on('event', onEvent);
         return () => {
@@ -3788,14 +3881,12 @@ async function initializeApplication(
         ).turnId,
     });
     channels.registerRoutes(app);
-    await channelSettings?.recover();
-    if (channelSettings) {
-      const settings = channelSettings;
-      observeChannels = async () => {
-        await settings.status().catch(() => {});
-      };
-      void observeChannels();
-    }
+    await channelSettings.recover();
+    const settings = channelSettings;
+    observeChannels = async () => {
+      await settings.status().catch(() => {});
+    };
+    void observeChannels();
   }
   if (options.workers !== false) {
     await personal.startWorkers();
@@ -3824,6 +3915,7 @@ async function initializeApplication(
       clearTimeout(timer);
     }
   }
+  if (options.modelRefresh) adapters.models?.startCatalogRefresh();
   app.addHook('onReady', async () => {
     void discovered.servers().catch((error) => logFailure('mcp_tool_list_preload', error));
     return activity.start();
@@ -3865,14 +3957,11 @@ async function initializeApplication(
   });
   return {
     app,
-    runtime,
     personal,
     memory,
     triage,
     proactivity,
     integrations,
-    vault,
     channels,
-    channelSettings,
   };
 }

@@ -3,7 +3,6 @@ import {
   areaEntries,
   areas,
   noteActiveOn,
-  pathOf,
   same,
   type Entry,
   type Tree,
@@ -40,7 +39,7 @@ export function repair(tree: Tree, now: Date, today = now.toISOString().slice(0,
         keep.quote ??= drop.quote;
         keep.expires =
           keep.expires && drop.expires ? [keep.expires, drop.expires].sort().at(-1) : undefined;
-        archive(tree, drop, 'duplicate', iso, pathOf(keep));
+        archive(tree, drop, 'duplicate', iso, keep, 'merge');
         changes++;
       }
     }

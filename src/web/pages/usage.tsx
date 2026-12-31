@@ -1,18 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Collapsible } from '@base-ui/react/collapsible';
 import { NumberField } from '@base-ui/react/number-field';
-import {
-  ArrowLeft,
-  CalendarClock,
-  ChevronRight,
-  Download,
-  LoaderCircle,
-  MessageCircle,
-  PenLine,
-  ScanSearch,
-  Undo2,
-  Zap,
-} from '../ui/icons';
+import { CaretRightIcon, DownloadSimpleIcon, CircleNotchIcon, PencilSimpleIcon } from '../ui/icons';
 import {
   becauseText,
   type TrustEntry,
@@ -38,16 +27,18 @@ import {
   type DateFormat,
 } from '../lib/date-format';
 import { SettingRow } from '../ui/setting-row';
+import { Button } from '../ui/button';
 import {
-  Button,
   Dialog,
+  DialogActions,
   DialogContent,
   DialogDescription,
   DialogTitle,
   DialogTrigger,
-  Loading,
-  Notice,
-} from '../ui/ui';
+} from '../ui/dialog';
+import { Loading } from '../ui/loading';
+import { Notice } from '../ui/notice';
+import { SubpageHeading } from '../components/settings-subpage';
 import { VaultUse } from '../components/vault-activity';
 import { money } from '../lib/money';
 import { WorkspaceCommandDialog, WorkspaceCommandLine } from '../components/workspace-command';
@@ -56,14 +47,14 @@ import './usage.css';
 import '../components/vault-details.css';
 
 const day = 86_400_000;
-const sources: Record<TrustSource, { icon: typeof Zap; label: string }> = {
-  chat: { icon: MessageCircle, label: '' },
-  task: { icon: MessageCircle, label: 'Task' },
-  started: { icon: ScanSearch, label: 'Task Nod started' },
-  schedule: { icon: CalendarClock, label: 'Schedule' },
-  event: { icon: Zap, label: '' },
-  check: { icon: ScanSearch, label: 'Activity check' },
-  resume: { icon: Undo2, label: '' },
+const sources: Record<TrustSource, string> = {
+  chat: '',
+  task: 'Task',
+  started: 'Task Nod started',
+  schedule: 'Schedule',
+  event: '',
+  check: 'Activity check',
+  resume: '',
 };
 
 function date(ms: number, format: DateFormat, month: 'long' | 'short' = 'long') {
@@ -256,7 +247,7 @@ function LimitForm({
           </NumberField.Root>
         </div>
         {error && <Notice>{error}</Notice>}
-        <div className="usage-limit-actions">
+        <DialogActions className="usage-limit-actions">
           {optional && saved !== null && (
             <Button type="button" variant="ghost" disabled={busy} onClick={() => void save(null)}>
               Remove limit
@@ -268,7 +259,7 @@ function LimitForm({
           <Button type="submit" disabled={busy}>
             {busy ? 'Saving…' : 'Save'}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </>
   );
@@ -288,11 +279,11 @@ function LimitRow({ limit, onSaved }: { limit: Limit; onSaved(): Promise<unknown
         }}
       >
         <DialogTrigger
-          render={<Button type="button" variant="ghost" size="sm" className="usage-limit-value" />}
+          render={<Button type="button" variant="ghost" className="usage-limit-value" />}
           aria-label={`Edit ${label.toLowerCase()}: ${amount}`}
         >
           {amount}
-          <PenLine size={16} aria-hidden="true" />
+          <PencilSimpleIcon size="nav" aria-hidden="true" />
         </DialogTrigger>
         <DialogContent className="usage-limit-dialog">
           <LimitForm
@@ -326,7 +317,7 @@ function UsageOverview({
   const history = (
     <button type="button" className="usage-history-open" onClick={onHistory}>
       Spending history
-      <ChevronRight size={16} aria-hidden="true" />
+      <CaretRightIcon aria-hidden="true" />
     </button>
   );
   return (
@@ -566,7 +557,7 @@ function TrustLog({
       {entry.messageId && (
         <button
           type="button"
-          className="usage-log-link"
+          className="text-link"
           onClick={() =>
             window.dispatchEvent(
               new CustomEvent('nod:focus-message', { detail: { messageId: entry.messageId } }),
@@ -590,18 +581,20 @@ function TrustRow({
   showCosts: boolean;
   format: DateFormat;
 }) {
-  const { icon: Icon, label } = sources[entry.source];
   const changes = [
     ...new Set(entry.actions.filter((action) => !action.read).map((action) => action.label)),
   ];
   return (
     <Collapsible.Root>
       <Collapsible.Trigger className="vault-use usage-row">
-        <Icon size={16} aria-hidden="true" />
         <span className="vault-use-text">
           <b>{entry.title}</b>
           <span className={entry.error ? 'is-error' : undefined}>
-            {[formatTime(entry.at, format), label, entry.error ?? changes.join(', ')]
+            {[
+              formatTime(entry.at, format),
+              sources[entry.source],
+              entry.error ?? changes.join(', '),
+            ]
               .filter(Boolean)
               .join(' · ')}
           </span>
@@ -624,7 +617,7 @@ function TrustRow({
         ) : (
           <span />
         )}
-        <ChevronRight size={16} className="usage-chevron" aria-hidden="true" />
+        <CaretRightIcon className="usage-chevron" aria-hidden="true" />
       </Collapsible.Trigger>
       <Collapsible.Panel>
         <TrustLog entry={entry} showCosts={showCosts} format={format} />
@@ -792,7 +785,7 @@ function Statement({
         <div ref={sentinel} className="usage-load-more" role="status" aria-live="polite">
           {loading && (
             <>
-              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+              <CircleNotchIcon className="spin" aria-hidden="true" />
               <span>Loading activity…</span>
             </>
           )}
@@ -825,7 +818,7 @@ function SessionStatement({
     <>
       <p className="usage-filter">
         One task or run.{' '}
-        <button type="button" onClick={onClear}>
+        <button type="button" className="text-link" onClick={onClear}>
           Show all
         </button>
       </p>
@@ -904,22 +897,15 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
   return (
     <div ref={page} hidden={hidden}>
       {history ? (
-        <header className="usage-history-heading">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Back to Usage"
-            onClick={() => navigate('/usage')}
-          >
-            <ArrowLeft size={16} aria-hidden="true" />
-          </Button>
-          <h2 ref={title} className="settings-page-title" id={titleId} tabIndex={-1}>
-            Spending history
-          </h2>
+        <SubpageHeading
+          title="Spending history"
+          titleId={titleId}
+          titleRef={title}
+          parent="Usage"
+          parentPath="/usage"
+        >
           <Button
             variant="ghost"
-            size="sm"
             onClick={() =>
               Object.assign(document.createElement('a'), {
                 href: `/api/trust/export${session ? `?session=${session}` : ''}`,
@@ -927,10 +913,10 @@ export function Usage({ hidden = false, titleId }: { hidden?: boolean; titleId?:
               }).click()
             }
           >
-            <Download size={16} aria-hidden="true" />
+            <DownloadSimpleIcon aria-hidden="true" />
             Export
           </Button>
-        </header>
+        </SubpageHeading>
       ) : (
         <h2 className="settings-page-title" id={titleId} tabIndex={-1}>
           Usage

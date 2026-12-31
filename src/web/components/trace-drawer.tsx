@@ -2,10 +2,19 @@ import { trackResize } from '../lib/track-resize';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, errorMessage } from '../lib/api';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
-import { Tabs } from '../ui/tabs';
-import { Button, Loading, SearchField } from '../ui/ui';
+import { Tabs, TabsList, TabsPanel } from '../ui/tabs';
+import { Button } from '../ui/button';
+import { Loading } from '../ui/loading';
+import { SearchField } from '../ui/search-field';
 import Select from '../ui/select';
-import { Check, Copy, Maximize2, Minimize2, RefreshCw, X } from '../ui/icons';
+import {
+  CheckIcon,
+  CopyIcon,
+  ArrowsOutSimpleIcon,
+  ArrowsInSimpleIcon,
+  ArrowsClockwiseIcon,
+  XIcon,
+} from '../ui/icons';
 import './trace-drawer.css';
 import './artifact-drawer.css';
 
@@ -16,23 +25,19 @@ type Block = {
   name?: string;
   id?: string;
   arguments?: unknown;
-  mimeType?: string;
 };
 type TraceMessage = {
   role: string;
   content?: string | Block[];
   toolName?: string;
-  toolCallId?: string;
   isError?: boolean;
   [key: string]: unknown;
 };
 type TraceTool = { name: string; description: string; parameters: unknown };
-export type TraceCall = {
+type TraceCall = {
   id: string;
   source: string;
   task?: string;
-  turnId: string;
-  runId?: string;
   parentRunId?: string;
   provider: string;
   model: string;
@@ -46,27 +51,20 @@ export type TraceCall = {
     inputTokens: number;
     outputTokens: number;
     cacheReadTokens: number;
-    cacheWriteTokens: number;
     costUsd: number | null;
   };
   stopReason: string;
-  requestKind?: string;
   error?: string;
 };
 type TraceStep = {
   id: string;
   type: string;
   summary: string;
-  detail: string | null;
-  runId: string | null;
   createdAt: string;
 };
 type TurnTrace = {
   turn: {
     id: string;
-    source: string;
-    status: string;
-    prompt: string;
     createdAt: string;
     startedAt: string | null;
     finishedAt: string | null;
@@ -122,7 +120,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
   return (
     <Button
       variant="ghost"
-      size="icon"
+      square
       aria-label={copied ? 'Copied' : label}
       title={copied ? 'Copied' : label}
       onClick={() =>
@@ -132,7 +130,7 @@ function Copyable({ text, label }: { text: string; label: string }) {
         )
       }
     >
-      {copied ? <Check size={16} /> : <Copy size={16} />}
+      {copied ? <CheckIcon /> : <CopyIcon />}
     </Button>
   );
 }
@@ -459,16 +457,6 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
       window.removeEventListener('nod:trace', updated);
     };
   }, [current, load]);
-  useEffect(() => {
-    const open = (event: Event) => {
-      const turn = (event as CustomEvent<{ turnId: string }>).detail?.turnId;
-      if (!turn) return;
-      setFollow(turn === recent[0]?.id);
-      setTurnId(turn);
-    };
-    window.addEventListener('nod:open-trace', open);
-    return () => window.removeEventListener('nod:open-trace', open);
-  }, [recent]);
   const shown = trace && trace.turn.id === current ? trace : undefined;
   const selected =
     shown?.calls.find((call) => call.id === selectedId) ??
@@ -551,7 +539,7 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
             Call {shown.calls.indexOf(selected) + 1} · {callLabel(selected)} · {selected.provider} ·{' '}
             {selected.model} · {selected.messages.length} messages sent
           </span>
-          <Button variant="ghost" size="sm" onClick={() => setMessagesOpen(!messagesOpen)}>
+          <Button variant="ghost" onClick={() => setMessagesOpen(!messagesOpen)}>
             {messagesOpen ? 'Collapse all' : 'Expand all'}
           </Button>
         </div>
@@ -638,6 +626,8 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
           <div className="artifact-drawer-title">
             <h2>Trace</h2>
             <Select
+              filter="turns"
+              plain
               className="trace-turn-picker"
               aria-label="Turn"
               options={[
@@ -660,32 +650,26 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
           <div className="artifact-drawer-actions">
             <Button
               variant="ghost"
-              size="icon"
+              square
               aria-label={expanded ? 'Exit full screen' : 'Full screen'}
               title={expanded ? 'Exit full screen' : 'Full screen'}
               aria-pressed={expanded}
               onClick={() => setExpanded(!expanded)}
             >
-              {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              {expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}
             </Button>
             <Button
               variant="ghost"
-              size="icon"
+              square
               aria-label="Reload trace"
               title="Reload"
               disabled={!current || loading}
               onClick={() => current && void load(current)}
             >
-              <RefreshCw size={16} />
+              <ArrowsClockwiseIcon />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Close trace"
-              title="Close"
-              onClick={onClose}
-            >
-              <X size={16} />
+            <Button variant="ghost" square aria-label="Close trace" title="Close" onClick={onClose}>
+              <XIcon />
             </Button>
           </div>
         </header>
@@ -720,20 +704,18 @@ export function TraceDrawer({ changed, onClose }: { changed: unknown; onClose():
             </div>
           </dl>
         )}
-        <Tabs
-          id={id}
-          panelId={`${id}-panel`}
-          label="Trace view"
-          items={views}
-          value={view}
-          onValueChange={setView}
-          variant="underline"
-          size="compact"
-          className="trace-tabs"
-        />
-        <div id={`${id}-panel`} role="tabpanel" className="artifact-drawer-body trace-body">
-          {body}
-        </div>
+        <Tabs value={view} onValueChange={setView}>
+          <TabsList
+            label="Trace view"
+            items={views}
+            variant="underline"
+            size="sm"
+            className="trace-tabs"
+          />
+          <TabsPanel value={view} className="artifact-drawer-body trace-body">
+            {body}
+          </TabsPanel>
+        </Tabs>
       </div>
     </aside>
   );

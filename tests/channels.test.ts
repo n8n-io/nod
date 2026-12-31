@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import Fastify from 'fastify';
+import makeWASocket, { BufferJSON, initAuthCreds } from '@whiskeysockets/baileys';
 import pg from 'pg';
 import { markdownToPlainText } from 'chat';
 import { channelReply, channelReplyBot, createChannels } from '../src/server/channels.ts';
@@ -14,7 +15,11 @@ import { channelConnected } from '../src/server/phone-offer.ts';
 import { createCommunication } from '../src/server/communication.ts';
 import { locksTable } from '../src/server/locks.ts';
 import { createChatSdkTransport } from '../src/providers/chat-sdk/index.ts';
-import { MessagingAttachmentError, type MessagingTransport } from '../src/ports/messaging.ts';
+import {
+  MessagingAttachmentError,
+  MessagingRefusedError,
+  type MessagingTransport,
+} from '../src/ports/messaging.ts';
 import { telegramAttachments, telegramMessage } from '../src/providers/chat-sdk/telegram.ts';
 import {
   createWhatsAppLinkedTransport,
@@ -1658,6 +1663,16 @@ test('WhatsApp keeps a linked device through outages and stops after repeated 40
   });
   assert.equal((await linked.transport.pairing!()).state, 'disconnected');
   assert.equal(linked.transport.channels[0].available, false);
+  await assert.rejects(
+    linked.transport.react!({
+      channelId: 'whatsapp',
+      accountId: linked.transport.channels[0].accountId!,
+      threadId: '12025550102@s.whatsapp.net',
+      messageId: 'incoming',
+      reaction: '👀',
+    }),
+    (error) => error instanceof MessagingRefusedError && !error.sentIds.length,
+  );
   await fiveMinutes();
   assert.notEqual(linked.events, original);
   assert.equal((await linked.transport.pairing!()).state, 'connecting');
@@ -1763,6 +1778,78 @@ test('WhatsApp rotates the pairing secret when the server retires it before the 
   assert.equal(handleCompanionRegRefresh(notification, context), 'ignored_registered');
   assert.equal(creds.advSecretKey, rotated);
   assert.equal(updates.length, 1);
+});
+
+test('WhatsApp acknowledges the statuses and group messages it ignores without reporting an error', async (t) => {
+  const server = createServer();
+  server.on('upgrade', (request, connection) => {
+    t.after(() => connection.destroy());
+    const accept = createHash('sha1')
+      .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    connection.on('error', () => {});
+    connection.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    connection.resume();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const saved = JSON.stringify(
+    { ...initAuthCreds(), me: { id: '12025550102:1@s.whatsapp.net', lid: '77777777:1@lid' } },
+    BufferJSON.replacer,
+  );
+  const acknowledged: Record<string, string | undefined>[] = [];
+  let socket!: ReturnType<typeof makeWASocket>;
+  const transport = createWhatsAppLinkedTransport({
+    store: {
+      open: async () => ({
+        get: async (slot) => (slot === 'creds' ? saved : undefined),
+        set: async () => {},
+        clear: async () => {},
+        close: async () => {},
+      }),
+    },
+    createSocket: (configuration) => {
+      const logger = {
+        ...configuration.logger!,
+        child: () => logger,
+        debug(entry: unknown, message?: string) {
+          if (message === 'sent ack')
+            acknowledged.push((entry as { sent: Record<string, string | undefined> }).sent);
+        },
+      };
+      socket = makeWASocket({
+        ...configuration,
+        logger,
+        connectTimeoutMs: 1000,
+        waWebSocketUrl: `ws://127.0.0.1:${address.port}`,
+      });
+      return socket;
+    },
+  });
+  t.after(() => transport.close());
+  await transport.pairing!();
+  await socket.waitForSocketOpen();
+  const ignored = [
+    ['status', 'status@broadcast'],
+    ['message', 'status@broadcast'],
+    ['message', '120363000000000001@g.us'],
+    ['message', '120363000000000002@newsletter'],
+  ];
+  for (const [tag, from] of ignored)
+    socket.ws.emit(`CB:${tag}`, {
+      tag,
+      attrs: { id: 'AC01', from, type: 'text', participant: '88888888@lid', t: '1' },
+      content: [],
+    });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(
+    acknowledged.map((sent) => [sent.class, sent.to, sent.error]),
+    ignored.map(([tag, from]) => [tag, from, undefined]),
+  );
 });
 
 test('WhatsApp accepts the linked phone by a confirmed private ID when mapping lookups miss', async (t) => {
@@ -2446,7 +2533,15 @@ test('Telegram refusing a file still delivers the reply and passes on its reason
           );
           assert.equal(result.ids?.length, messages.length, method);
         } else {
-          await assert.rejects(post, /delivery was not confirmed/, method);
+          await assert.rejects(post, (error: unknown) => {
+            if (method !== 'sendPhoto' || status === 502)
+              return /delivery was not confirmed/.test(String(error));
+            assert.ok(error instanceof MessagingRefusedError);
+            assert.equal(error.message, `Bad Request: fixture refusal (HTTP ${status})`);
+            assert.equal(error.retryAfterMs, status === 429 ? 30_000 : undefined);
+            assert.deepEqual(error.sentIds, []);
+            return true;
+          });
           assert.deepEqual(notices, [], method);
           assert.ok(
             sent.every((call) => call.method !== 'sendMessage' || !call.text?.includes('in Nod')),
@@ -4141,7 +4236,6 @@ test('OpenRouter transcribes with its own current key, bounds responses, and rep
     },
   });
   const service = createSpeech({
-    id: 'fixture',
     configured: false,
     get transcriptionConfigured() {
       return provider.configured;
@@ -4610,6 +4704,136 @@ test(
           assert.equal(approvalStatus, 'confirmed');
         },
       );
+
+      await t.test(
+        "a bot's scheduled run keeps its chat app after an answer in Nod, and a new request in Nod stays in Nod",
+        async () => {
+          await db.pool.query('CREATE TABLE schedule_runs(owner_id text,turn_id uuid)');
+          const say = async (turnId: string, text: string) => {
+            const id = randomUUID();
+            await db.pool.query(
+              `INSERT INTO messages(id,owner_id,thread_id,turn_id,role,text,bot_id)
+               SELECT $1,owner_id,thread_id,id,'assistant',$3,$4 FROM turns WHERE id=$2`,
+              [id, turnId, text, botA],
+            );
+            return id;
+          };
+          const settle = (turnId: string, waiting?: 'question' | 'approval') =>
+            db.pool.query(
+              'UPDATE turns SET status=$2,waiting_reason=$3,started_at=COALESCE(started_at,now()),finished_at=now() WHERE id=$1',
+              [turnId, waiting ? 'waiting' : 'succeeded', waiting ?? null],
+            );
+          const run = async (state: 'open' | 'done') => {
+            const turnId = await thread.enqueueTurn('Synthetic bills', {
+              source: 'schedule',
+              channel: tgInbox.channel,
+              background: true,
+              botId: botA,
+            });
+            const taskId = randomUUID();
+            await db.pool.query('INSERT INTO schedule_runs VALUES($1,$2)', [ownerId, turnId]);
+            await db.pool.query(
+              `INSERT INTO tasks(id,owner_id,turn_id,session_id,bot_id,title,done_when,now_text,state)
+               VALUES($1,$2,$3,$3,$4,'Synthetic bills','Done','Working',$5)`,
+              [taskId, ownerId, turnId, botA, state],
+            );
+            await db.pool.query('UPDATE turns SET task_id=$2 WHERE id=$1', [turnId, taskId]);
+            return turnId;
+          };
+          const write = async (
+            session: string,
+            text: string,
+            replyToMessageId: string,
+            approvalId?: string,
+          ) => {
+            const { turnId } = await userMessages.submit(text, [], {
+              botId: botA,
+              replyToMessageId,
+              ...(approvalId ? { approvalAnswer: { approvalId, approved: true } } : {}),
+            });
+            assert.deepEqual(
+              (await db.pool.query('SELECT session_id,channel FROM turns WHERE id=$1', [turnId]))
+                .rows,
+              [{ session_id: session, channel: 'web' }],
+            );
+            return turnId;
+          };
+          const approve = async (session: string, turnId: string, text: string) => {
+            const card = await say(turnId, text);
+            const approvalId = randomUUID();
+            await db.pool.query(
+              `INSERT INTO approvals(id,owner_id,thread_id,turn_id,action,args,confirmation_message_id,status)
+               SELECT $1,owner_id,thread_id,id,'NOD_schedule_fixture','{}',$3,'pending' FROM turns WHERE id=$2`,
+              [approvalId, turnId, card],
+            );
+            await settle(turnId, 'approval');
+            return write(session, 'Yes', card, approvalId);
+          };
+          const delivered = async () => {
+            const before = posted.length;
+            await channels.drain();
+            await channels.drain();
+            return posted.slice(before).map((item) => item.text);
+          };
+          await delivered();
+
+          const finished = await run('done');
+          const result = await say(finished, 'Bills are due');
+          await settle(finished);
+          assert.deepEqual(await delivered(), ['Penny: Bills are due']);
+          const request = await write(finished, 'Send me the private statement', result);
+          await say(request, 'Private statement');
+          const shared = await approve(finished, request, 'Open the private folder?');
+          const which = await say(shared, 'Which private page?');
+          await settle(shared, 'question');
+          const paged = await write(finished, 'The first one', which);
+          await say(paged, 'Private page');
+          await settle(paged);
+          await thread.resumeTurn(paged, 'fixture-private-check', 'Synthetic check');
+          const checked = (
+            await db.pool.query("SELECT id FROM turns WHERE source_id='fixture-private-check'")
+          ).rows[0].id as string;
+          await say(checked, 'Private check');
+          await settle(checked);
+          assert.deepEqual(await delivered(), []);
+
+          const asking = await run('open');
+          const progress = await say(asking, 'Two bills found');
+          const question = await say(asking, 'Which card should I use?');
+          await settle(asking, 'question');
+          assert.deepEqual(await delivered(), [
+            'Penny: Two bills found',
+            'Penny: Which card should I use?',
+          ]);
+          const answered = await write(asking, 'The blue one', question);
+          await say(answered, 'Using the blue card');
+          const paying = await approve(asking, answered, 'Pay the bill of 40?');
+          await say(paying, 'Paid the first bill');
+          await db.pool.query("UPDATE turns SET status='running',started_at=now() WHERE id=$1", [
+            paying,
+          ]);
+          await write(asking, 'Also send me the private receipt', progress);
+          assert.equal((await thread.takeQueuedMessages(paying, asking, 'web')).length, 1);
+          await say(paying, 'Private receipt');
+          const receipt = await approve(asking, paying, 'Open the private receipt?');
+          await say(receipt, 'Private receipt opened');
+          await settle(receipt);
+          assert.deepEqual(await delivered(), [
+            'Penny: Using the blue card',
+            'Penny: Paid the first bill',
+          ]);
+
+          const waiting = await run('open');
+          const found = await say(waiting, 'One bill found');
+          await say(waiting, 'Pay it now?');
+          await settle(waiting, 'question');
+          assert.equal((await delivered()).length, 2);
+          const aside = await write(waiting, 'Show me the private invoice', found);
+          await say(aside, 'Private invoice');
+          await settle(aside);
+          assert.deepEqual(await delivered(), []);
+        },
+      );
       assert.equal(executed, 0);
     } finally {
       await channels.close();
@@ -4660,7 +4884,6 @@ test(
     let speechConfigured = true;
     let transcript = '483729';
     const speech = createSpeech({
-      id: 'fixture',
       get configured() {
         return speechConfigured;
       },
@@ -5936,7 +6159,7 @@ test(
       const aborted = new AbortController();
       aborted.abort();
       const beforeCancel = reacting.length;
-      await assert.rejects(channels.react(ownerMessage, '👍', aborted.signal));
+      assert.equal(await channels.react(ownerMessage, '👍', aborted.signal), 'cancelled');
       assert.equal(reacting.length, beforeCancel);
 
       await sendWhatsApp(

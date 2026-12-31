@@ -9,22 +9,19 @@ import {
   type PointerEvent,
 } from 'react';
 import {
-  FileJson,
-  FileSpreadsheet,
-  FileText,
-  Hand,
-  Highlighter,
-  MessageSquare,
-  MousePointer2,
-  Minus,
-  PenLine,
-  Plus,
-  Pencil,
-  Redo2,
-  Square,
-  Trash2,
-  Undo2,
-  X,
+  FileTextIcon,
+  HandIcon,
+  HighlighterIcon,
+  ChatCircleIcon,
+  CursorIcon,
+  MinusIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  ArrowUUpRightIcon,
+  StopIcon,
+  TrashIcon,
+  ArrowUUpLeftIcon,
+  XIcon,
 } from '../ui/icons';
 import { feedbackLimits } from '../../shared/feedback';
 import {
@@ -36,15 +33,10 @@ import {
   type FeedbackMark as Mark,
   type FeedbackPoint as Point,
 } from '../lib/feedback-attachment';
-import {
-  AlertDialog,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Toggle,
-  ToggleGroup,
-} from '../ui/ui';
+import { Button } from '../ui/button';
+import { AlertDialog, Dialog, DialogActions, DialogContent, DialogTitle } from '../ui/dialog';
+import { Toggle } from '@base-ui/react/toggle';
+import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { isPrimaryModifier } from '../lib/navigation';
 import './feedback-attachments.css';
 
@@ -1016,6 +1008,7 @@ function AttachmentEditor({
         }}
       >
         <DialogContent
+          bare
           className="feedback-image-dialog"
           aria-describedby={description}
           data-busy={saving}
@@ -1093,7 +1086,7 @@ function AttachmentEditor({
           <header className="feedback-image-heading">
             <DialogTitle>Annotate image</DialogTitle>
           </header>
-          <div className="feedback-image-toolbar">
+          <div className="feedback-image-toolbar" data-size="sm">
             <ToggleGroup
               className="feedback-image-tools"
               aria-label="Image tools"
@@ -1103,14 +1096,14 @@ function AttachmentEditor({
             >
               {(
                 [
-                  ['move', 'Move', <MousePointer2 size={15} aria-hidden="true" />],
-                  ['pen', 'Pen', <PenLine size={16} aria-hidden="true" />],
-                  ['highlight', 'Highlight', <Highlighter size={16} aria-hidden="true" />],
-                  ['redact', 'Cover', <Square size={14} fill="currentColor" aria-hidden="true" />],
-                  ['comment', 'Comment', <MessageSquare size={15} aria-hidden="true" />],
+                  ['move', 'Move', <CursorIcon size="sm" aria-hidden="true" />],
+                  ['pen', 'Pen', <PencilSimpleIcon size="sm" aria-hidden="true" />],
+                  ['highlight', 'Highlight', <HighlighterIcon size="sm" aria-hidden="true" />],
+                  ['redact', 'Cover', <StopIcon size="sm" aria-hidden="true" />],
+                  ['comment', 'Comment', <ChatCircleIcon size="sm" aria-hidden="true" />],
                 ] as const
               ).map(([value, label, icon]) => (
-                <Toggle key={value} value={value} render={<Button variant="ghost" size="sm" />}>
+                <Toggle key={value} value={value} render={<Button variant="ghost" />}>
                   {icon}
                   {label}
                 </Toggle>
@@ -1142,7 +1135,6 @@ function AttachmentEditor({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               disabled={
                 locked ||
                 !!draft ||
@@ -1154,27 +1146,25 @@ function AttachmentEditor({
               }
               onClick={deleteSelected}
             >
-              <Trash2 size={16} aria-hidden="true" />
+              <TrashIcon size="sm" aria-hidden="true" />
               Delete
             </Button>
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               disabled={locked || !!draft || !!movePreview || panning || !historySize}
               onClick={() => navigateHistory()}
             >
-              <Undo2 size={16} aria-hidden="true" />
+              <ArrowUUpLeftIcon size="sm" aria-hidden="true" />
               Undo
             </Button>
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               disabled={locked || !!draft || !!movePreview || panning || !futureSize}
               onClick={() => navigateHistory(true)}
             >
-              <Redo2 size={16} aria-hidden="true" />
+              <ArrowUUpRightIcon size="sm" aria-hidden="true" />
               Redo
             </Button>
             <span id={description} className="feedback-image-help">
@@ -1550,7 +1540,6 @@ function AttachmentEditor({
                       {draft.index !== undefined && (
                         <Button
                           type="button"
-                          size="sm"
                           variant="ghost"
                           disabled={locked}
                           onClick={() => {
@@ -1562,17 +1551,11 @@ function AttachmentEditor({
                           Delete
                         </Button>
                       )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => requestClose('comment')}
-                      >
+                      <Button type="button" variant="ghost" onClick={() => requestClose('comment')}>
                         Cancel
                       </Button>
                       <Button
                         type="button"
-                        size="sm"
                         disabled={locked || !draft.mark.text.trim() || !draftLayout?.fits}
                         onClick={saveComment}
                       >
@@ -1590,7 +1573,12 @@ function AttachmentEditor({
             </p>
           )}
           <footer className="feedback-image-footer">
-            <div className="feedback-image-zoom" role="group" aria-label="Image zoom">
+            <div
+              className="feedback-image-zoom"
+              data-size="sm"
+              role="group"
+              aria-label="Image zoom"
+            >
               <Toggle
                 aria-label="Pan image"
                 pressed={panMode}
@@ -1599,53 +1587,45 @@ function AttachmentEditor({
                   setPanMode(pressed);
                   canvas.current?.focus({ preventScroll: true });
                 }}
-                render={<Button variant="ghost" size="icon" />}
+                render={<Button variant="ghost" square />}
               >
-                <Hand size={15} aria-hidden="true" />
+                <HandIcon size="sm" aria-hidden="true" />
               </Toggle>
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                square
                 aria-label="Zoom out"
                 disabled={locked || !!draft || !!movePreview || panning || zoom <= minZoom}
                 onClick={() => changeZoom(zoomValue.current * 0.8)}
               >
-                <Minus size={15} aria-hidden="true" />
+                <MinusIcon size="sm" aria-hidden="true" />
               </Button>
               <output aria-label="Zoom level">{Math.round(fitScale * zoom * 100)}%</output>
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                square
                 aria-label="Zoom in"
                 disabled={locked || !!draft || !!movePreview || panning || zoom >= maxZoom}
                 onClick={() => changeZoom(zoomValue.current * 1.25)}
               >
-                <Plus size={15} aria-hidden="true" />
+                <PlusIcon size="sm" aria-hidden="true" />
               </Button>
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 disabled={locked || !!draft || !!movePreview || panning}
                 onClick={() => changeZoom(1)}
               >
                 Fit
               </Button>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={saving}
-              onClick={() => requestClose()}
-            >
+            <Button type="button" variant="ghost" disabled={saving} onClick={() => requestClose()}>
               Cancel
             </Button>
             <Button
               type="button"
-              size="sm"
               disabled={locked || !!draft || !!movePreview || panning || !dirty}
               onClick={() => void save()}
             >
@@ -1672,7 +1652,7 @@ function AttachmentEditor({
                   ? 'Your comment has unsaved changes.'
                   : 'Your image has unsaved changes.'}
               </p>
-              <div>
+              <DialogActions>
                 <Button type="button" variant="ghost" onClick={() => setDiscard(undefined)}>
                   Keep editing
                 </Button>
@@ -1687,7 +1667,7 @@ function AttachmentEditor({
                 >
                   Discard changes
                 </Button>
-              </div>
+              </DialogActions>
             </DialogContent>
           </AlertDialog>
         </DialogContent>
@@ -1707,7 +1687,7 @@ function Thumbnail({ file, onOpen }: { file: File; onOpen(): void }) {
     >
       {url && <img src={url} alt="" draggable={false} />}
       <span className="feedback-thumbnail-edit">
-        <Pencil size={13} aria-hidden="true" />
+        <PencilSimpleIcon size="sm" aria-hidden="true" />
         Annotate
       </span>
     </button>
@@ -1723,14 +1703,13 @@ function DocumentPreview({ file }: { file: File }) {
         : file.type === 'text/csv'
           ? 'CSV'
           : 'Text';
-  const Icon = type === 'JSON' ? FileJson : type === 'CSV' ? FileSpreadsheet : FileText;
   const size =
     file.size >= 1024 * 1024
       ? `${(file.size / 1024 / 1024).toFixed(1)} MB`
       : `${Math.max(1, Math.round(file.size / 1024))} KB`;
   return (
     <div className="feedback-document">
-      <Icon size={25} strokeWidth={1.5} aria-hidden="true" />
+      <FileTextIcon size="lg" aria-hidden="true" />
       <Tooltip content={file.name}>
         <span className="feedback-document-name">{file.name}</span>
       </Tooltip>
@@ -1770,13 +1749,14 @@ export function FeedbackAttachments({
             <Button
               type="button"
               variant="ghost"
-              size="icon"
+              square
+              size="sm"
               className="feedback-thumbnail-remove"
               disabled={disabled}
               aria-label={`Remove ${file.name}`}
               onClick={() => onRemove(index)}
             >
-              <X size={14} aria-hidden="true" />
+              <XIcon size="sm" aria-hidden="true" />
             </Button>
           </div>
         ))}

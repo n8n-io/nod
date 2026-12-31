@@ -10,12 +10,19 @@ import {
 } from '../../shared/presentation';
 import { copyContent } from '../lib/clipboard';
 import { CardPickContext, type CardPick } from './card-pick-context';
-import { AlertCircle, Check, ChevronDown, Copy, ExternalLink, PenLine, Send } from '../ui/icons';
+import {
+  WarningCircleIcon,
+  CheckIcon,
+  CaretDownIcon,
+  CopyIcon,
+  ArrowSquareOutIcon,
+  PencilSimpleIcon,
+  PaperPlaneTiltIcon,
+} from '../ui/icons';
+import { ButtonLink } from '../ui/button';
 import './presentation-places.css';
 import './presentation-cards.css';
 import './action-card.css';
-
-export { CardPickContext, type CardPick };
 
 const hostLabel = (link: string) => new URL(link).hostname.replace(/^www\./, '');
 
@@ -49,7 +56,7 @@ export function CardPickSend({
         referrerPolicy="no-referrer"
       >
         Open on {hostLabel(link)}
-        <ExternalLink size={14} aria-hidden="true" />
+        <ArrowSquareOutIcon size="sm" aria-hidden="true" />
       </a>
     ));
   const open = pick && !pick.sent;
@@ -72,7 +79,7 @@ export function CardPickSend({
             data-on={written ? true : undefined}
             aria-hidden="true"
           >
-            <PenLine size={14} />
+            <PencilSimpleIcon size="sm" />
           </span>
           <input
             className="card-pick-write"
@@ -92,11 +99,6 @@ export function CardPickSend({
       )}
       <div className="card-pick-footer">
         {extra}
-        {open && pick.multiple && (
-          <p className="card-pick-hint" aria-live="polite">
-            {selectedCount ? `${selectedCount} selected` : 'Pick one or more'}
-          </p>
-        )}
         {open && (
           <div className="card-pick-actions">
             <button
@@ -140,9 +142,18 @@ export function CardHead({
 }: {
   visual: Visual<'items' | 'schedule' | 'facts' | 'compare'>;
 }) {
+  const pick = useContext(CardPickContext);
+  const choosable = visual.type === 'items' || visual.type === 'compare';
   return (
     <header className="card-head">
-      <strong>{visual.title}</strong>
+      <div className="card-heading">
+        <strong>{visual.title}</strong>
+        {choosable && pick?.multiple && !pick.sent && (
+          <p className="card-pick-hint" aria-live="polite">
+            {pick.chosen.length ? `${pick.chosen.length} selected` : 'Pick one or more'}
+          </p>
+        )}
+      </div>
       {visual.type === 'facts' && visual.status && (
         <em className="card-status" data-tone={visual.status.tone}>
           {visual.status.label}
@@ -156,12 +167,11 @@ export function CardNote({ note }: { note?: string }) {
   return note ? <p className="card-band card-note">{note}</p> : null;
 }
 
-function Chips({ badge, tags }: { badge?: string; tags?: string[] }) {
-  if (!badge && !tags?.length) return null;
+function Chips({ tags }: { tags?: string[] }) {
+  if (!tags?.length) return null;
   return (
     <span className="card-chips">
-      {badge && <span className="card-badge">{badge}</span>}
-      {tags?.map((tag, index) => (
+      {tags.map((tag, index) => (
         <span key={index} className="card-tag">
           {tag}
         </span>
@@ -289,7 +299,7 @@ function Tiles({ visual }: { visual: Visual<'items'> }) {
                     data-multiple={pick.multiple || undefined}
                     data-on={pick.chosen.includes(index) || undefined}
                   >
-                    {pick.chosen.includes(index) && <Check size={12} aria-hidden="true" />}
+                    {pick.chosen.includes(index) && <CheckIcon size="xs" aria-hidden="true" />}
                   </span>
                 )}
               </span>
@@ -401,7 +411,7 @@ function List({ visual }: { visual: Visual<'items'> }) {
                   data-multiple={pick?.multiple || undefined}
                   data-on={chosen || undefined}
                 >
-                  {chosen && <Check size={12} aria-hidden="true" />}
+                  {chosen && <CheckIcon size="xs" aria-hidden="true" />}
                 </span>
               )}
               {gutter === 'dot' && (
@@ -419,6 +429,7 @@ function List({ visual }: { visual: Visual<'items'> }) {
                     <span className="card-title-line">
                       <span className="card-title">{item.title}</span>
                       {item.badge && <span className="card-badge">{item.badge}</span>}
+                      {item.tags && <Chips tags={item.tags} />}
                     </span>
                     {(item.status || item.sub) && (
                       <span className="card-sub">
@@ -429,12 +440,11 @@ function List({ visual }: { visual: Visual<'items'> }) {
                         {item.sub}
                       </span>
                     )}
-                    {item.tags && <Chips tags={item.tags} />}
                   </>
                 )}
                 {item.warning && (
                   <span className="card-warning">
-                    <AlertCircle size={13} aria-hidden="true" />
+                    <WarningCircleIcon size="sm" aria-hidden="true" />
                     {item.warning}
                   </span>
                 )}
@@ -447,9 +457,9 @@ function List({ visual }: { visual: Visual<'items'> }) {
               )}
               {!item.route && <Picture item={item} className="card-thumb" />}
               {pick ? null : expandable ? (
-                <ChevronDown size={14} className="card-chevron" aria-hidden="true" />
+                <CaretDownIcon size="sm" className="card-chevron" aria-hidden="true" />
               ) : (
-                link && <ExternalLink size={13} className="card-chevron" aria-hidden="true" />
+                link && <ArrowSquareOutIcon size="sm" className="card-chevron" aria-hidden="true" />
               )}
             </>
           );
@@ -461,7 +471,7 @@ function List({ visual }: { visual: Visual<'items'> }) {
               aria-label={open === index ? 'Hide details' : 'Show details'}
               onClick={() => setOpen(open === index ? null : index)}
             >
-              <ChevronDown size={14} aria-hidden="true" />
+              <CaretDownIcon size="sm" aria-hidden="true" />
             </button>
           );
           return (
@@ -515,16 +525,17 @@ function List({ visual }: { visual: Visual<'items'> }) {
                   ))}
                   {item.facts && <Facts items={item.facts} />}
                   {link && !(pick?.chosen.length === 1 && pick.chosen[0] === index) && (
-                    <a
-                      className="button button-outline button-sm card-open"
+                    <ButtonLink
+                      variant="secondary"
+                      className="card-open"
                       href={link}
                       target="_blank"
                       rel="noopener noreferrer"
                       referrerPolicy="no-referrer"
                     >
                       Open on {hostLabel(link)}
-                      <ExternalLink size={13} aria-hidden="true" />
-                    </a>
+                      <ArrowSquareOutIcon size="sm" aria-hidden="true" />
+                    </ButtonLink>
                   )}
                 </div>
               )}
@@ -798,9 +809,9 @@ function CopyValueButton({ value, label }: { value: string; label: string }) {
       onClick={() => copy(value)}
     >
       {state === 'copied' ? (
-        <Check size={13} aria-hidden="true" />
+        <CheckIcon size="sm" aria-hidden="true" />
       ) : (
-        <Copy size={13} aria-hidden="true" />
+        <CopyIcon size="sm" aria-hidden="true" />
       )}
     </button>
   );
@@ -874,17 +885,17 @@ function FactReference({ reference }: { reference: NonNullable<Visual<'facts'>['
       >
         {state === 'copied' ? (
           <>
-            <Check size={13} aria-hidden="true" />
+            <CheckIcon size="sm" aria-hidden="true" />
             Copied
           </>
         ) : state === 'failed' ? (
           <>
-            <Copy size={13} aria-hidden="true" />
+            <CopyIcon size="sm" aria-hidden="true" />
             Could not copy
           </>
         ) : (
           <>
-            <Copy size={13} aria-hidden="true" />
+            <CopyIcon size="sm" aria-hidden="true" />
             Copy
           </>
         )}
@@ -902,25 +913,26 @@ export function FactAction({ action }: { action?: Visual<'facts'>['action'] }) {
       : 'Nod';
     return (
       <div className="card-band card-action-bar">
-        <a className="button button-outline button-sm card-action-link" href={appPath}>
+        <ButtonLink variant="secondary" className="card-action-link" href={appPath}>
           <span className="card-action-label">{action.label ?? `Open ${pageName}`}</span>
-        </a>
+        </ButtonLink>
       </div>
     );
   }
   const host = hostLabel(action.url);
   return (
     <div className="card-band card-action-bar">
-      <a
-        className="button button-outline button-sm card-action-link"
+      <ButtonLink
+        variant="secondary"
+        className="card-action-link"
         href={action.url}
         target="_blank"
         rel="noopener noreferrer"
         referrerPolicy="no-referrer"
       >
         <span className="card-action-label">{action.label ?? `Open on ${host}`}</span>
-        <ExternalLink size={13} aria-hidden="true" />
-      </a>
+        <ArrowSquareOutIcon size="sm" aria-hidden="true" />
+      </ButtonLink>
       <span className="card-action-host">{host}</span>
     </div>
   );
@@ -995,7 +1007,7 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
                           data-multiple={pick.multiple || undefined}
                           data-on={chosen || undefined}
                         >
-                          {chosen && <Check size={12} aria-hidden="true" />}
+                          {chosen && <CheckIcon size="xs" aria-hidden="true" />}
                         </span>
                       )}
                     </>
@@ -1033,7 +1045,7 @@ export function Compare({ visual }: { visual: Visual<'compare'> }) {
                       >
                         <span className="card-cell">
                           {row.best === index && (
-                            <Check size={12} className="card-best" aria-label="Better" />
+                            <CheckIcon size="xs" className="card-best" aria-label="Better" />
                           )}
                           {value}
                         </span>
@@ -1087,7 +1099,10 @@ export function Draft({ visual }: { visual: Visual<'draft'> }) {
       )}
       <CardPickSend
         placeholder="Ask for a change"
-        action={{ label: draftSendLabel, icon: <Send size={14} aria-hidden="true" /> }}
+        action={{
+          label: draftSendLabel,
+          icon: <PaperPlaneTiltIcon size="sm" aria-hidden="true" />,
+        }}
       >
         {visual.open && (
           <a
@@ -1098,7 +1113,7 @@ export function Draft({ visual }: { visual: Visual<'draft'> }) {
             referrerPolicy="no-referrer"
           >
             Open{visual.via ? ` in ${visual.via}` : ''}
-            <ExternalLink size={14} aria-hidden="true" />
+            <ArrowSquareOutIcon size="sm" aria-hidden="true" />
           </a>
         )}
       </CardPickSend>

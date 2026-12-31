@@ -1,5 +1,5 @@
 export interface CredentialKeyStore {
-  id: string;
   configured: boolean;
+  replaced?: boolean;
   getKey(): Promise<Buffer>;
 }

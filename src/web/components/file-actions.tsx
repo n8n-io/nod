@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
-import { Copy, Download, List, Plus } from '../ui/icons';
+import { CopyIcon, DownloadSimpleIcon, ListBulletsIcon, PlusIcon } from '../ui/icons';
 import type { Artifact } from '../../shared/contracts';
 import type { Bot } from '../lib/bots';
 import type { ImagePreview } from './attachment-images';
@@ -9,10 +9,10 @@ import { ownedArtifactUrl } from '../lib/attachment-url';
 import { copyImage, selectedText } from '../lib/clipboard';
 import { desktopFileAction, desktopFilesAvailable, nativeFileMenu } from '../lib/desktop';
 import { errorMessage } from '../lib/api';
-import { Button, PopoverPositioner, PopoverRoot } from '../ui/ui';
+import { Button, ButtonLink } from '../ui/button';
 import { analyticsForCurrentSession } from '../lib/analytics';
 import { attachmentKind, textPreviewBytes } from '../lib/attachment-kind';
-import { ActionMenu, ActionMenuItem, actionMenuTabTarget } from '../ui/action-menu';
+import { ActionMenu, ActionMenuItem } from '../ui/action-menu';
 import { exportFile, exportFormats, tabSeparated } from '../lib/convert';
 
 export const AttachTargets = createContext<{
@@ -52,7 +52,6 @@ export function FileActions({
   const kind = attachmentKind(item.mimeType ?? '', item.name) ?? 'file';
   const actions = useRef<HTMLSpanElement>(null);
   const noticePanel = useRef<HTMLDivElement>(null);
-  const noticeTabTarget = useRef<HTMLElement | null>(null);
   const focusNotice = useRef(false);
   const focusOrigin = useRef<HTMLElement | null>(null);
   const returnFocus = useRef(true);
@@ -110,19 +109,11 @@ export function FileActions({
   }, [notice]);
   useEffect(() => {
     if (!notice) return;
-    const leave = (event: FocusEvent) => {
-      if (noticePanel.current?.contains(event.target as Node)) return;
-      returnFocus.current = false;
-      noticeTabTarget.current = null;
-      setNotice('');
-    };
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing) event.preventDefault();
     };
-    document.addEventListener('focusin', leave);
     document.addEventListener('keydown', escape, true);
     return () => {
-      document.removeEventListener('focusin', leave);
       document.removeEventListener('keydown', escape, true);
     };
   }, [notice]);
@@ -207,14 +198,12 @@ export function FileActions({
     }
   }
   return (
-    <PopoverRoot
+    <Popover.Root
       open={Boolean(notice)}
       onOpenChange={(open, details) => {
         if (open) return;
-        if (['outside-press', 'focus-out'].includes(details.reason)) {
+        if (details.reason === 'outside-press' || details.reason === 'focus-out')
           returnFocus.current = false;
-          noticeTabTarget.current = null;
-        }
         setNotice('');
       }}
     >
@@ -223,104 +212,74 @@ export function FileActions({
           <ActionMenu
             label={`Use ${item.name} in message`}
             trigger={
-              <Button variant="ghost" size="icon" title="Add to message">
-                <Plus size={15} />
+              <Button variant="ghost" square title="Add to message">
+                <PlusIcon />
               </Button>
             }
           >
-            {(close) => (
-              <>
-                <ActionMenuItem
-                  onClick={() => {
-                    close();
-                    attach();
-                  }}
-                >
-                  Nod
-                </ActionMenuItem>
-                {attachTargets.bots.map((bot) => (
-                  <ActionMenuItem
-                    key={bot.id}
-                    onClick={() => {
-                      close();
-                      attach(bot.id);
-                    }}
-                  >
-                    {bot.name}
-                  </ActionMenuItem>
-                ))}
-              </>
-            )}
+            <ActionMenuItem onClick={() => attach()}>Nod</ActionMenuItem>
+            {attachTargets.bots.map((bot) => (
+              <ActionMenuItem key={bot.id} onClick={() => attach(bot.id)}>
+                {bot.name}
+              </ActionMenuItem>
+            ))}
           </ActionMenu>
         ) : (
           <Button
             variant="ghost"
-            size="icon"
+            square
             aria-label={`Use ${item.name} in message`}
             title="Add to message"
             onClick={() => attach()}
           >
-            <Plus size={15} />
+            <PlusIcon />
           </Button>
         )}
         {image && (
           <Button
             variant="ghost"
-            size="icon"
+            square
             disabled={busy}
             aria-label={`Copy image ${item.name}`}
             title="Copy image"
             onClick={() => void run('copy')}
           >
-            <Copy size={15} />
+            <CopyIcon />
           </Button>
         )}
         {converted ? (
           <ActionMenu
             label={`Download ${item.name}`}
-            disabled={busy}
             trigger={
-              <Button variant="ghost" size="icon" title="Download">
-                <Download size={15} />
+              <Button variant="ghost" square title="Download" disabled={busy}>
+                <DownloadSimpleIcon />
               </Button>
             }
           >
-            {(close) => (
-              <>
-                <ActionMenuItem
-                  onClick={() => {
-                    close();
-                    if (desktopFilesAvailable()) void run('save');
-                    else {
-                      const link = document.createElement('a');
-                      link.href = artifact.url;
-                      link.download = item.name;
-                      link.click();
-                      analyticsForCurrentSession()('artifact_action', {
-                        kind,
-                        location,
-                        action: 'download_requested',
-                      });
-                    }
-                  }}
-                >
-                  {original}
-                </ActionMenuItem>
-                <ActionMenuItem
-                  onClick={() => {
-                    close();
-                    void run('export');
-                  }}
-                >
-                  {converted.label}
-                </ActionMenuItem>
-              </>
-            )}
+            <ActionMenuItem
+              onClick={() => {
+                if (desktopFilesAvailable()) void run('save');
+                else {
+                  const link = document.createElement('a');
+                  link.href = artifact.url;
+                  link.download = item.name;
+                  link.click();
+                  analyticsForCurrentSession()('artifact_action', {
+                    kind,
+                    location,
+                    action: 'download_requested',
+                  });
+                }
+              }}
+            >
+              {original}
+            </ActionMenuItem>
+            <ActionMenuItem onClick={() => void run('export')}>{converted.label}</ActionMenuItem>
           </ActionMenu>
         ) : desktopFilesAvailable() ? (
           <Button
             variant="ghost"
-            size="icon"
+            square
             disabled={busy}
             aria-label={`Save ${item.name}`}
             title="Save to Downloads"
@@ -328,36 +287,35 @@ export function FileActions({
               void run('save', event.detail === 0 ? event.currentTarget : undefined)
             }
           >
-            <Download size={15} />
+            <DownloadSimpleIcon />
           </Button>
         ) : (
-          <Button
+          <ButtonLink
             variant="ghost"
-            size="icon"
+            square
             title="Download file"
-            render={
-              <a href={artifact.url} download={item.name} aria-label={`Download ${item.name}`} />
-            }
+            href={artifact.url}
+            download={item.name}
+            aria-label={`Download ${item.name}`}
           >
-            <Download size={15} />
-          </Button>
+            <DownloadSimpleIcon />
+          </ButtonLink>
         )}
         {desktopFilesAvailable() && (
           <Button
             variant="ghost"
-            size="icon"
+            square
             disabled={busy}
             aria-label={`File actions for ${item.name}`}
             title="More file actions"
             onClick={() => void menu()}
           >
-            <List size={15} />
+            <ListBulletsIcon />
           </Button>
         )}
       </span>
       <Popover.Portal>
-        <PopoverPositioner
-          className="file-action-notice-positioner"
+        <Popover.Positioner
           anchor={actions}
           side="bottom"
           align="end"
@@ -370,7 +328,6 @@ export function FileActions({
             className="file-action-notice"
             data-analytics-private
             initialFocus={() => {
-              noticeTabTarget.current = null;
               returnFocus.current = true;
               const origin = focusOrigin.current;
               const focus =
@@ -383,35 +340,8 @@ export function FileActions({
                 ? (noticePanel.current?.querySelector<HTMLElement>('button') ?? noticePanel.current)
                 : false;
             }}
-            onKeyDownCapture={(event) => {
-              if (
-                event.key !== 'Tab' ||
-                event.altKey ||
-                event.ctrlKey ||
-                event.metaKey ||
-                event.nativeEvent.isComposing
-              )
-                return;
-              const items = Array.from(
-                noticePanel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),a') ?? [],
-              );
-              if (document.activeElement !== (event.shiftKey ? items[0] : items.at(-1))) return;
-              event.preventDefault();
-              event.stopPropagation();
-              const controls = Array.from(
-                actions.current?.querySelectorAll<HTMLElement>('button:not(:disabled),a') ?? [],
-              );
-              noticeTabTarget.current = actionMenuTabTarget(
-                event.shiftKey ? controls[0] : controls.at(-1),
-                event.shiftKey,
-                noticePanel.current,
-              );
-              setNotice('');
-            }}
             finalFocus={() => {
               if (!returnFocus.current) return false;
-              const target = noticeTabTarget.current;
-              if (target?.isConnected) return target;
               const focused = document.activeElement;
               if (focused !== document.body && !focused?.closest('.file-action-notice'))
                 return false;
@@ -423,17 +353,17 @@ export function FileActions({
             {notice}
             {notice === 'Saved to Downloads' && (
               <>
-                <Button type="button" variant="ghost" size="sm" onClick={() => void run('open')}>
+                <Button type="button" variant="ghost" onClick={() => void run('open')}>
                   Open
                 </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => void run('show')}>
+                <Button type="button" variant="ghost" onClick={() => void run('show')}>
                   Show in folder
                 </Button>
               </>
             )}
           </Popover.Popup>
-        </PopoverPositioner>
+        </Popover.Positioner>
       </Popover.Portal>
-    </PopoverRoot>
+    </Popover.Root>
   );
 }

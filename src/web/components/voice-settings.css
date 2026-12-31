@@ -2,9 +2,8 @@
   min-width: 0;
 }
 .voice-settings .voice-settings-choice {
-  width: 280px;
+  width: auto;
   max-width: 100%;
-  gap: 8px;
 }
 .voice-microphone-control {
   width: 280px;
@@ -13,26 +12,16 @@
   display: flex;
   justify-content: flex-end;
 }
-@container account-settings (max-width: 560px) {
+@container account-settings (max-width: 480px) {
   .voice-microphone-control {
     justify-content: flex-start;
   }
 }
-.voice-microphone-picker {
-  width: 100%;
-}
-.voice-access-button {
-  min-width: 142px;
-}
 .voice-settings .voice-picker-trigger {
   display: flex;
+  flex: 0 1 auto;
   align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 38px;
-  height: 38px;
-  padding: 8px 13px;
-  gap: 12px;
+  gap: 8px;
   font-weight: 400;
 }
 .voice-picker-trigger > span {
@@ -44,34 +33,35 @@
   flex: none;
   color: var(--color-text-tertiary);
 }
-.voice-settings .voice-sample {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0;
-}
 .voice-choice-menu.action-menu-surface {
   width: 340px;
   max-width: calc(100vw - 24px);
   max-height: min(480px, var(--available-height, calc(100dvh - 24px)));
   height: min(440px, var(--available-height, calc(100dvh - 24px)));
-  padding: 6px;
+  padding: 0 6px 6px;
   border-radius: 18px;
 }
 .voice-choice-menu > .search-field {
   position: sticky;
-  top: -6px;
+  top: 0;
   z-index: 2;
   margin: 0 -6px 6px;
-  padding: 8px 10px;
+  padding: 6px;
+  border-bottom: 1px solid var(--border);
   border-radius: 18px 18px 0 0;
-  background: var(--color-bg-overlay);
+  background: var(--surface-overlay);
+}
+.voice-choice-menu > .search-field > svg {
+  left: 18px;
+}
+.voice-choice-menu > .search-field > .button {
+  right: 10px;
 }
 .voice-choice-group + .voice-choice-group,
 .voice-download-panel {
   margin-top: 5px;
   padding-top: 5px;
-  border-top: 1px solid var(--color-border-secondary);
+  border-top: 1px solid var(--border);
 }
 .voice-choice-heading {
   display: flex;
@@ -79,15 +69,9 @@
   gap: 7px;
   min-height: 30px;
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   font-weight: 500;
   color: var(--color-text-tertiary);
-}
-.voice-choice-heading .model-provider-logo,
-.voice-provider-option .model-provider-logo {
-  width: 16px;
-  height: 16px;
-  flex: none;
 }
 .voice-choice-menu .voice-picker-option {
   gap: 3px;
@@ -100,7 +84,7 @@
 .voice-choice-menu .voice-choice {
   padding: 8px 10px;
   gap: 8px;
-  font-size: var(--text-control);
+  font-size: var(--font-size-body);
 }
 .voice-choice-menu .voice-picker-label > span {
   display: block;
@@ -108,21 +92,10 @@
   white-space: nowrap;
 }
 .voice-choice-menu .voice-picker-label > small {
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   line-height: 1.4;
 }
-.voice-choice-menu .voice-choice[aria-checked='true'] {
-  color: var(--accent);
-}
-.voice-choice-menu .voice-choice > svg {
-  flex: none;
-  color: var(--accent);
-}
 .voice-choice-menu .voice-sample {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0;
   background: transparent;
 }
 .voice-choice-menu .voice-sample[data-active='true'] {
@@ -139,7 +112,7 @@
 }
 .voice-provider-option > small {
   flex: none;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: var(--color-text-tertiary);
 }
 .voice-download-panel {
@@ -167,11 +140,11 @@
   padding: 5px 10px;
   gap: 5px;
   border-radius: var(--radius-full);
-  background: var(--color-bg-subtle);
-  font-size: 12px;
+  background: var(--fill);
+  font-size: var(--font-size-caption);
 }
-.voice-choice-menu .voice-download-action:hover:not(:disabled) {
-  background: var(--hover);
+.voice-choice-menu .voice-download-action:hover:not([data-disabled]) {
+  background: var(--fill-hover);
 }
 .voice-download-progress {
   height: 4px;
@@ -191,21 +164,17 @@
 }
 .voice-choice-menu .voice-refresh-option {
   margin-top: 5px;
-  border-top: 1px solid var(--color-border-secondary);
-  font-size: 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--font-size-caption);
   color: var(--color-text-tertiary);
 }
 .voice-picker-error {
   margin: 0;
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   line-height: 1.5;
-  color: var(--destructive);
+  color: var(--error);
   overflow-wrap: anywhere;
-}
-.voice-connection-dialog .voice-connect-option {
-  padding: 0;
-  border: 0;
 }
 .voice-connection-dialog .voice-connect-actions {
   margin-top: 12px;
@@ -214,7 +183,6 @@
   margin-top: 16px;
 }
 .voice-connection-dialog .voice-connection-entry {
-  align-items: center;
   gap: 12px;
   padding-block: 10px;
 }
@@ -228,38 +196,12 @@
 }
 .voice-connection-identity > small {
   color: var(--color-text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-caption);
 }
 .voice-settings > .field-hint {
   margin-top: -6px;
 }
-.voice-spoken-row .voice-reply-options {
-  max-width: 100%;
-}
-@container account-settings (max-width: 560px) {
-  .voice-settings .voice-reply-options {
-    width: auto;
-  }
-  .voice-settings .voice-reply-options button {
-    padding-inline: 9px;
-    font-size: 12px;
-  }
-}
-@container account-settings (max-width: 380px) {
-}
 @media (pointer: coarse) {
-  .voice-settings .voice-picker-trigger,
-  .voice-settings .voice-sample,
-  .voice-access-button {
-    min-height: 44px;
-    height: 44px;
-  }
-  .voice-settings .voice-sample,
-  .voice-choice-menu .voice-sample {
-    width: 44px;
-    height: 44px;
-    min-height: 44px;
-  }
   .voice-choice-menu .action-menu-item {
     min-height: 44px;
   }

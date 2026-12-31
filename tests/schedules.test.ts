@@ -1822,9 +1822,23 @@ test(
           };
           const stuck = await started();
           await wait(stuck);
+          const stuckTask = randomUUID();
+          await db.pool.query(
+            `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+             SELECT $1,owner_id,id,session_id,'Synthetic run task','Synthetic result','Working' FROM turns WHERE id=$2`,
+            [stuckTask, stuck],
+          );
+          await db.pool.query('UPDATE turns SET task_id=$1 WHERE id=$2', [stuckTask, stuck]);
           assert.equal((await active())?.status, 'waiting');
           const next = await started();
           assert.equal(await status(stuck), 'cancelled');
+          assert.deepEqual(
+            (await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [stuckTask]))
+              .rows[0],
+            { state: 'cancelled', cancel_reason: 'schedule_changed' },
+          );
+          await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [stuckTask]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [stuckTask]);
           await wait(next);
           const renamed = await request('PATCH', `/api/schedules/${schedule.id}`, {
             title: 'Synthetic renamed check',
@@ -1978,11 +1992,28 @@ test(
               times[0].scheduled_for.toISOString(),
               times[1].scheduled_for.toISOString(),
             );
+            const laterTask = randomUUID();
+            await db.pool.query(
+              `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+               SELECT $1,owner_id,id,session_id,'Synthetic run task','Synthetic result','Working' FROM turns WHERE id=$2`,
+              [laterTask, later],
+            );
+            await db.pool.query('UPDATE turns SET task_id=$1 WHERE id=$2', [laterTask, later]);
             const response = await request(
               'POST',
               `/api/schedules/${schedule.id}/runs/${later}/stop`,
             );
             assert.equal(response.statusCode, 200, response.body);
+            assert.deepEqual(
+              (
+                await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [
+                  laterTask,
+                ])
+              ).rows[0],
+              { state: 'cancelled', cancel_reason: 'owner_stopped' },
+            );
+            await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [laterTask]);
+            await db.pool.query('DELETE FROM tasks WHERE id=$1', [laterTask]);
             const nextJob = await jobFor(schedule.id);
             clock = new Date(nextJob.data.scheduledFor);
             await deliver([nextJob]);
@@ -2514,7 +2545,27 @@ test(
             channels: providers,
           });
 
+          const clearedTask = randomUUID();
+          await db.pool.query(
+            `INSERT INTO tasks(id,owner_id,turn_id,session_id,title,done_when,now_text)
+             SELECT $1,owner_id,id,session_id,'Synthetic chat task','Synthetic result','Working' FROM turns WHERE id=$2`,
+            [clearedTask, folded.turnId],
+          );
+          await db.pool.query('UPDATE turns SET task_id=$1 WHERE id=$2', [
+            clearedTask,
+            folded.turnId,
+          ]);
           await thread.clearChatContext(undefined, randomUUID(), { channel: 'web' });
+          assert.deepEqual(
+            (
+              await db.pool.query('SELECT state,cancel_reason FROM tasks WHERE id=$1', [
+                clearedTask,
+              ])
+            ).rows[0],
+            { state: 'cancelled', cancel_reason: 'chat_cleared' },
+          );
+          await db.pool.query('UPDATE turns SET task_id=NULL WHERE task_id=$1', [clearedTask]);
+          await db.pool.query('DELETE FROM tasks WHERE id=$1', [clearedTask]);
           assert.equal(await phoneOffer.pending(), undefined);
 
           const second = await thread.submitUserMessage('Second web question.', [], {
@@ -3288,6 +3339,12 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     assert.ok(button);
     await act(async () => button.click());
   };
+  const switchState = () => {
+    const control = dom.window.document.querySelector<HTMLButtonElement>('[role="switch"]');
+    assert.ok(control);
+    if (control.disabled) return 'disabled';
+    return control.getAttribute('aria-readonly') === 'true' ? 'saving' : 'ready';
+  };
   const release = async () => {
     const commit = heldMutations.shift();
     assert.ok(commit);
@@ -3303,50 +3360,30 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     }
   };
   await click('[role="switch"]');
-  assert.equal(
-    dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled'),
-    true,
-  );
-  await waitFor(
-    () =>
-      mutations.length === 1 &&
-      dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled') === false,
-    'initial pause',
-  );
+  assert.equal(switchState(), 'saving');
+  await waitFor(() => mutations.length === 1 && switchState() === 'ready', 'initial pause');
   assert.match(
     dom.window.document.querySelector('.plan-toast')?.textContent ?? '',
     /Paused Delayed schedule/,
   );
-  assert.equal(
-    dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled'),
-    false,
-  );
+  assert.equal(switchState(), 'ready');
   await click('button[aria-label="Delete schedule Delayed schedule"]');
-  await click('.delete-plan-actions button.button-destructive');
-  assert.match(
-    dom.window.document.querySelector('.delete-plan-dialog')?.textContent ?? '',
-    /Deleting/,
-  );
+  await click('.dialog-actions button.button-destructive');
+  assert.match(dom.window.document.querySelector('.dialog-content')?.textContent ?? '', /Deleting/);
   await waitFor(
-    () => dom.window.document.querySelector('.delete-plan-dialog') === null,
+    () => dom.window.document.querySelector('.dialog-content') === null,
     'initial deletion',
   );
-  assert.equal(dom.window.document.querySelector('.delete-plan-dialog'), null);
+  assert.equal(dom.window.document.querySelector('.dialog-content'), null);
   assert.deepEqual(mutations, ['PATCH', 'DELETE']);
   current = schedule;
   mutationDelay = 1200;
   finishAfterAbort = true;
   const beforeReads = reads;
   await click('[role="switch"]');
-  assert.equal(
-    dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled'),
-    true,
-  );
+  assert.equal(switchState(), 'saving');
   await waitFor(
-    () =>
-      current?.enabled === false &&
-      reads > beforeReads &&
-      dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled') === false,
+    () => current?.enabled === false && reads > beforeReads && switchState() === 'ready',
     'pause after client timeout',
   );
   assert.equal(current.enabled, false);
@@ -3354,51 +3391,48 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
     dom.window.document.querySelector('.plan-toast')?.textContent ?? '',
     /Paused Delayed schedule/,
   );
-  assert.equal(
-    dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled'),
-    false,
-  );
+  assert.equal(switchState(), 'ready');
   assert.ok(reads > beforeReads);
   assert.deepEqual(mutations, ['PATCH', 'DELETE', 'PATCH']);
   await click('button[aria-label="Delete schedule Delayed schedule"]');
-  await click('.delete-plan-actions button.button-destructive');
+  await click('.dialog-actions button.button-destructive');
   await waitFor(
-    () => current === null && dom.window.document.querySelector('.delete-plan-dialog') === null,
+    () => current === null && dom.window.document.querySelector('.dialog-content') === null,
     'deletion after client timeout',
   );
-  assert.equal(dom.window.document.querySelector('.delete-plan-dialog'), null);
+  assert.equal(dom.window.document.querySelector('.dialog-content'), null);
   assert.equal(current, null);
   assert.deepEqual(mutations, ['PATCH', 'DELETE', 'PATCH', 'DELETE']);
   current = schedule;
   holdNextMutation = true;
   await click('button[aria-label="Delete schedule Delayed schedule"]');
-  await click('.delete-plan-actions button.button-destructive');
+  await click('.dialog-actions button.button-destructive');
   await waitFor(
     () =>
       dom.window.document
-        .querySelector('.delete-plan-dialog')
+        .querySelector('.dialog-content')
         ?.textContent?.includes('The deletion may still finish.') === true,
     'unresolved deletion',
   );
   assert.match(
-    dom.window.document.querySelector('.delete-plan-dialog')?.textContent ?? '',
+    dom.window.document.querySelector('.dialog-content')?.textContent ?? '',
     /deletion may still finish/i,
   );
   assert.equal(
     dom.window.document
-      .querySelector('.delete-plan-actions button.button-destructive')
+      .querySelector('.dialog-actions button.button-destructive')
       ?.hasAttribute('disabled'),
     true,
   );
   assert.deepEqual(mutations, ['PATCH', 'DELETE', 'PATCH', 'DELETE']);
   assert.equal(current, schedule);
   await release();
-  await click('.delete-plan-actions button.button-outline');
+  await click('.dialog-actions button.button-secondary');
   await waitFor(
-    () => dom.window.document.querySelector('.delete-plan-dialog') === null,
+    () => dom.window.document.querySelector('.dialog-content') === null,
     'confirmed late deletion',
   );
-  assert.equal(dom.window.document.querySelector('.delete-plan-dialog'), null);
+  assert.equal(dom.window.document.querySelector('.dialog-content'), null);
   assert.equal(current, null);
   assert.deepEqual(mutations, ['PATCH', 'DELETE', 'PATCH', 'DELETE', 'DELETE']);
   current = schedule;
@@ -3411,10 +3445,7 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
         ?.textContent?.includes('may still finish') === true,
     'unresolved pause',
   );
-  assert.equal(
-    dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled'),
-    true,
-  );
+  assert.equal(switchState(), 'disabled');
   assert.equal(buttonByText('Try again'), undefined);
   assert.equal(current, schedule);
   assert.equal(attempts.filter((method) => method === 'PATCH').length, 3);
@@ -3423,28 +3454,20 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   assert.ok(dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled'));
   mutationDelay = 650;
   await clickButton('Try again');
-  await waitFor(
-    () =>
-      current?.enabled === false &&
-      dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled') === false,
-    'retried pause',
-  );
+  await waitFor(() => current?.enabled === false && switchState() === 'ready', 'retried pause');
   assert.equal(current.enabled, false);
-  assert.equal(
-    dom.window.document.querySelector('[role="switch"]')?.hasAttribute('disabled'),
-    false,
-  );
+  assert.equal(switchState(), 'ready');
   await release();
   assert.deepEqual(mutations, ['PATCH', 'DELETE', 'PATCH', 'DELETE', 'DELETE', 'PATCH']);
   assert.equal(attempts.filter((method) => method === 'PATCH').length, 4);
   current = schedule;
   holdNextMutation = true;
   await click('button[aria-label="Delete schedule Delayed schedule"]');
-  await click('.delete-plan-actions button.button-destructive');
+  await click('.dialog-actions button.button-destructive');
   await waitFor(
     () =>
       dom.window.document
-        .querySelector('.delete-plan-dialog')
+        .querySelector('.dialog-content')
         ?.textContent?.includes('The deletion may still finish.') === true,
     'unresolved deletion before retry',
   );
@@ -3453,7 +3476,7 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   await clickButton('Check status');
   await waitFor(() => Boolean(buttonByText('Try deleting again')), 'qualified deletion retry');
   assert.equal(
-    [...dom.window.document.querySelectorAll<HTMLButtonElement>('.delete-plan-actions button')]
+    [...dom.window.document.querySelectorAll<HTMLButtonElement>('.dialog-actions button')]
       .find((button) => button.textContent?.trim() === 'Delete schedule')
       ?.hasAttribute('disabled'),
     true,
@@ -3461,11 +3484,11 @@ test('scheduled controls reconcile pause and delete after a client timeout', asy
   mutationDelay = 650;
   await clickButton('Try deleting again');
   await waitFor(
-    () => current === null && dom.window.document.querySelector('.delete-plan-dialog') === null,
+    () => current === null && dom.window.document.querySelector('.dialog-content') === null,
     'retried deletion',
   );
   assert.equal(current, null);
-  assert.equal(dom.window.document.querySelector('.delete-plan-dialog'), null);
+  assert.equal(dom.window.document.querySelector('.dialog-content'), null);
   await release();
   assert.deepEqual(mutations, ['PATCH', 'DELETE', 'PATCH', 'DELETE', 'DELETE', 'PATCH', 'DELETE']);
   assert.equal(attempts.filter((method) => method === 'DELETE').length, 5);
@@ -3724,7 +3747,7 @@ test('waiting scheduled runs open their pending question without starting anothe
       `button[aria-label$=" for ${schedule.title}"][aria-live="polite"]`,
     );
     assert.ok(button);
-    assert.equal(button.disabled, true);
+    assert.equal(button.getAttribute('aria-disabled'), 'true');
     await act(async () => button.click());
   }
   assert.deepEqual(mutations, expectedMutations);

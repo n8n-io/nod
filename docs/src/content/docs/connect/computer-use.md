@@ -13,11 +13,11 @@ Nod uses computer use last. When a [connected app](/connect/apps/) can do the wo
 
 ## Turn it on
 
-1. Open **Settings**, **Computer use**, and turn on **Let Nod use apps on this Mac** (**on this computer** on Windows and Linux).
-2. On macOS, select **Allow** next to **Accessibility**. macOS opens **System Settings**, **Privacy & Security**, **Accessibility**. Turn on Nod there.
-3. On macOS, optionally select **Allow** next to **Screen Recording** the same way. Nod then can take a picture of one app window when its controls don't show what it needs, for example formatting.
+1. Open **Settings**, **Computer use**, and turn on **Use apps on this Mac** (**Use apps on this computer** on Windows and Linux).
+2. On macOS, select **Open settings** next to **Accessibility**. macOS opens **System Settings**, **Privacy & Security**, **Accessibility**. Turn on Nod there.
+3. On macOS, optionally select **Open settings** next to **Screen Recording** the same way, then reopen Nod. Nod then can take a picture of one app window when its controls don't show what it needs, for example formatting.
 
-Windows needs no permission. On Linux, the desktop's accessibility service must be running; Settings tells you when Nod can't reach it.
+Settings shows only the permissions that are still missing. Windows needs no permission. On Linux, the desktop's accessibility service must be running; Settings tells you when Nod can't reach it.
 
 Turning computer use off stops it at once and forgets every app Nod opened.
 
@@ -63,7 +63,7 @@ Nod refuses these, without a judgment call. It recognizes apps by their ID and p
 - System shortcuts, such as Spotlight, Force Quit, Log Out and Lock Screen, any shortcut with the Windows or Super key, Alt+Tab, Ctrl+Alt+Delete and Ctrl+Alt+T.
 - Any app you keep Nod out of.
 
-Web browsers, such as Chrome and Safari, and code editors, such as VS Code, are view-only: Nod can read them but never presses, types or chooses anything there. For websites Nod uses [its own browser](/use/browser/), with your Vault and its safety checks.
+Through computer use, Nod can only view browsers and code editors such as Chrome, Safari and VS Code. It can click and type in [its own browser](/use/browser/) or, if you connect it separately, [your Chrome browser](#your-chrome-browser). If a public lookup is blocked, Nod can try your connected Chrome or another public source. If a page never loads and nothing could have been submitted, Nod can use an existing sign-in in Chrome. If a sign-in, form or checkout gets stuck partway through, Nod hands you the current page instead of starting over.
 
 Nod never reads or types into password fields: it checks the field again right before input, and sends no shortcut and takes no picture of an app while a password field has focus. To sign in somewhere, Nod uses [Vault](/trust/vault/) in its own browser.
 
@@ -94,7 +94,7 @@ The checks and refusals on Windows and Linux are the same as on macOS. What diff
 
 ## Keep Nod out of an app
 
-Tell Nod, for example "never use Messages", in a chat or a task you started. Nod adds the app to a list of up to 100 apps it always refuses. Only you can take an app off the list again, in **Settings**, **Computer use**. Nod can't remove one.
+Tell Nod, for example "never use Messages", in a chat or a task you started. Nod adds the app to a list of up to 100 apps it always refuses. Only you can take an app off the list again, in **Settings > Computer use > Blocked apps**. Nod can't remove one.
 
 ## Only work you started
 
@@ -111,11 +111,18 @@ Nod uses apps only in work you started: a message you sent, a task that started 
 
 ## Your Chrome browser
 
-In the Nod desktop app, you can connect your existing Google Chrome browser through the Nod Chrome extension under **Settings > Computer use**.
+In the Nod desktop app, you can connect your existing Google Chrome browser through the Nod Chrome extension. The extension comes with the app and isn't in the Chrome Web Store, so you add it to Chrome yourself once:
 
-- Nod Desktop registers the native messaging host automatically; install the extension once to pair with no manual setup.
+1. In Nod, go to **Settings > Computer use**, turn on **Use your Chrome**, then select **Connect Chrome**. Nod opens a folder that contains **Nod for Chrome**.
+2. In Chrome, go to `chrome://extensions` and turn on **Developer mode**.
+3. Drag the **Nod for Chrome** folder onto that page, or select **Load unpacked** and choose the folder. Nod connects by itself.
+
+Keep **Developer mode** on, because Chrome can turn off extensions added this way without it, and leave the folder where it is. Nod updates the files in that folder along with the app, and Chrome uses the new version after you restart it. If an update fails, Nod keeps the previous version and shows the reason in **Settings > Computer use**.
+
+To connect again after you disconnect in Nod, select **Connect Chrome**, then open the Nod extension in Chrome and select **Reconnect**. If you disconnected in the extension, you only need **Reconnect**.
+
 - Personal Chrome access runs only in requests you start, never in scheduled or background runs.
-- Nod opens new tabs in its **Nod** tab group and can read and act in any open public tab (within your allowed sites when you turn off **Allow all public websites**), blocks local and private network addresses, and never reads password fields or cookies.
+- Nod opens new tabs in its **Nod** tab group and can read and act in any open public tab (only your allowed sites when you choose **Only ones I allow** in **Settings > Computer use > Websites**), blocks local and private network addresses, and never reads password fields or cookies.
 - Any step that sends, submits, changes, or deletes something goes through the same [trust check and approval flow](/trust/approvals/).
 
 ## Related resources
