@@ -188,14 +188,17 @@ function sticky(pattern, text, at) {
   return pattern.exec(text)?.[0] ?? '';
 }
 
-function tokensOf(text, jsx) {
-  const tokens = [];
+function readTokens(text, jsx, each) {
+  const held = [];
   const failed = new Set();
+  let elements = 0;
   let at = 0;
   let last;
   const push = (type, value = type) => {
-    tokens.push({ type, value });
-    if (type !== 'comment') last = tokens.at(-1);
+    const token = { type, value };
+    if (elements) held.push(token);
+    else each(token);
+    if (type !== 'comment') last = token;
   };
   const skipPast = (end, from) => {
     const found = text.indexOf(end, from);
@@ -247,7 +250,7 @@ function tokensOf(text, jsx) {
     if (name === 'script' || name === 'style') {
       const end = text.indexOf(`</${name}`, at);
       const inner = text.slice(at, end < 0 ? text.length : end);
-      if (name === 'script') for (const token of tokensOf(inner, false)) tokens.push(token);
+      if (name === 'script') readTokens(inner, false, (token) => held.push(token));
       at += inner.length;
     }
     while (at < text.length) {
@@ -293,15 +296,21 @@ function tokensOf(text, jsx) {
   function element() {
     if (failed.has(at)) return false;
     const start = at;
-    const kept = tokens.length;
+    const kept = held.length;
     const before = last;
     at++;
     const name = sticky(tagPattern, text, at);
     at += name.length;
-    if (openTag(name)) return true;
+    elements++;
+    const closed = openTag(name);
+    elements--;
+    if (closed) {
+      if (!elements) for (const token of held.splice(0)) each(token);
+      return true;
+    }
     at = start;
     failed.add(start);
-    tokens.length = kept;
+    held.length = kept;
     last = before;
     return false;
   }
@@ -338,7 +347,6 @@ function tokensOf(text, jsx) {
     }
   }
   code(false);
-  return tokens;
 }
 
 const objectAfter = new Set([
@@ -382,28 +390,26 @@ function braceKind(last, pending) {
   return 'object';
 }
 
-function declares(tokens, index) {
-  let next = index + 1;
-  while (tokens[next]?.type === 'comment') next++;
-  return tokens[next]?.type === 'word' || ['{', '<'].includes(tokens[next]?.value);
-}
-
-function emptyBlocks(text, path) {
-  const tokens = tokensOf(text, !plainScript.test(path));
+function countEmptyBlocks(text, jsx) {
   const opened = [];
   const braces = [];
   let before;
   let last;
+  let named = false;
   let pending = false;
+  let opening = false;
   let caseAt;
   let count = 0;
-  for (const [index, token] of tokens.entries()) {
-    if (token.type === 'comment') continue;
+  readTokens(text, jsx, (token) => {
+    if (opening && token.value === '}') count++;
+    opening = false;
+    if (token.type === 'comment') return;
+    if (named && (token.type === 'word' || ['{', '<'].includes(token.value))) pending = true;
+    named = false;
     const inside = braces.at(-1)?.kind;
     if (token.type === 'word') {
       token.start = before?.value !== '.' && startsStatement(last, inside);
-      if (objectNext.has(token.value) && last?.value !== '.' && declares(tokens, index))
-        pending = true;
+      named = objectNext.has(token.value) && last?.value !== '.';
       if (token.value === 'case' && token.start) caseAt = opened.length;
     }
     if (token.value === ':') {
@@ -416,15 +422,26 @@ function emptyBlocks(text, path) {
       const block = opensBlock(before, last, inside) || startsStatement(last, inside);
       braces.push({ kind: block ? 'statements' : braceKind(last, pending), declares: pending });
       pending = false;
-      if (block && tokens[index + 1]?.value === '}') count++;
+      opening = block;
     }
     if (token.value === '}') {
       const brace = braces.pop();
       token.closes = brace?.declares ? 'statements' : brace?.kind;
     }
     [before, last] = [last, token];
-  }
+  });
   return count;
+}
+
+const emptyBraces = /\{\s*\}/;
+const countedTexts = new Map();
+
+function emptyBlocks(text, path) {
+  if (!emptyBraces.test(text)) return 0;
+  const jsx = !plainScript.test(path);
+  const key = `${jsx} ${createHash('sha256').update(text).digest('hex')}`;
+  if (!countedTexts.has(key)) countedTexts.set(key, countEmptyBlocks(text, jsx));
+  return countedTexts.get(key);
 }
 
 const hashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8);

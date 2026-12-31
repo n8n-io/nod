@@ -120,6 +120,11 @@ test('a new empty block is a rise, but not an empty function, a comment or a mov
   assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': text.replace(';', '; if (b) {}') })), [
     'src/web/pages/b.tsx',
   ]);
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': text, 'src/web/c.ts': text })), [
+    'src/web/c.ts',
+  ]);
+  const deep = `export const R = () => ${'<a>'.repeat(50_000)};\n`;
+  assert.deepEqual(risen({ 'src/web/pages/b.tsx': deep }), []);
   const generic = 'type Identity = <T>(value: T) => T;\ntry { run(); } catch {}\n';
   assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': generic })), ['src/web/pages/b.tsx']);
   const broken = `export const Q = () => ${'<a>'.repeat(200)};\ntry { run(); } catch {}\n`;
