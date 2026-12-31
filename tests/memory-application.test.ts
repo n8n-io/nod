@@ -49,6 +49,7 @@ import { extractEmails } from '../src/shared/text.ts';
 import { currentUserTime } from '../src/runtime/time-context.ts';
 import { delimit } from '../src/runtime/untrusted.ts';
 import { createWritingStyleLearning } from '../src/server/writing-style.ts';
+import { IntegrationError } from '../src/server/integration-connection.ts';
 import { withFailureLog } from '../src/server/failure-log.ts';
 import { createLearnedSkills } from '../src/server/learned-skills.ts';
 import { analyticsEvent, type AnalyticsEvent } from '../src/server/analytics-events.ts';
@@ -1556,7 +1557,7 @@ test('style learning sends only the owner’s own sent text and keeps one replac
     stop.abort();
     return { style: 'A synthetic late result.' };
   };
-  await learning.learn(async () => sent, stop.signal);
+  assert.deepEqual(await failures(() => learning.learn(async () => sent, stop.signal)), []);
   assert.deepEqual((await memory.load()).entries, tree.entries);
   curator.curate = curate;
 
@@ -1577,7 +1578,7 @@ test('style learning sends only the owner’s own sent text and keeps one replac
         },
         undefined,
         async () => {
-          if (!current) throw new Error('Synthetic revoked account.');
+          if (!current) throw new IntegrationError('Synthetic revoked account.', 404);
         },
       ),
     );
@@ -1585,6 +1586,47 @@ test('style learning sends only the owner’s own sent text and keeps one replac
     assert.deepEqual(logged, revokedDuring === 'never' ? ['writing_style_failed'] : []);
     assert.deepEqual((await memory.load()).entries, tree.entries);
   }
+  const failedRead = new Error('Synthetic Gmail failure.');
+  const loggedAfterFailedRead = async (recheck: () => void, stop?: AbortSignal) => {
+    const logged: unknown[] = [];
+    await withFailureLog(
+      (event, error) => logged.push([event, error]),
+      () =>
+        learning.learn(
+          async () => {
+            throw failedRead;
+          },
+          stop,
+          async () => recheck(),
+        ),
+    );
+    return logged;
+  };
+  for (const outage of [
+    new IntegrationError('Synthetic provider outage.', 503),
+    new Error('Synthetic database failure.'),
+    new DOMException('Synthetic recheck timeout.', 'TimeoutError'),
+  ])
+    assert.deepEqual(
+      await loggedAfterFailedRead(() => {
+        throw outage;
+      }),
+      [['writing_style_failed', failedRead]],
+    );
+  assert.deepEqual(
+    await loggedAfterFailedRead(() => {
+      throw new IntegrationError('Synthetic revoked account.', 404);
+    }),
+    [],
+  );
+  const stopDuringRecheck = new AbortController();
+  assert.deepEqual(
+    await loggedAfterFailedRead(() => {
+      stopDuringRecheck.abort();
+      throw new Error('Synthetic closed database.');
+    }, stopDuringRecheck.signal),
+    [],
+  );
   curator.curate = async () => {
     await memory.settings({ saving: false });
     return { style: 'Memory was disabled during curation.' };

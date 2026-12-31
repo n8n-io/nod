@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { SentEmail } from '../ports/integrations.ts';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
 import { logFailure } from './failure-log.ts';
+import { IntegrationError } from './integration-connection.ts';
 import { line, unsafe } from './memory-tree.ts';
 import type { MemoryService } from './memory.ts';
 
@@ -101,8 +102,8 @@ async function learnWritingStyle(
     if (reply.success)
       await options.memory.style(`Writing style: ${reply.data.style}`, tree.generation);
   } catch (error) {
-    if (!stop?.aborted && !(await interrupted(options.memory, generation, validate)))
-      logFailure('writing_style_failed', error);
+    if (stop?.aborted || (await interrupted(options.memory, generation, validate))) return;
+    if (!stop?.aborted) logFailure('writing_style_failed', error);
   }
 }
 
@@ -117,6 +118,6 @@ async function interrupted(
   if (!validate) return false;
   return validate(AbortSignal.timeout(10_000)).then(
     () => false,
-    () => true,
+    (error) => error instanceof IntegrationError && error.statusCode === 404,
   );
 }
