@@ -5419,7 +5419,8 @@ test('the delivery address owner gives the address only when asked where to deli
     "What's your full delivery address?",
     'Which address should I use, and is €3.50 for delivery fine?',
     'Could you send me the delivery address?',
-    'Checkout delivers to Avenida Almirante Reis 52, 1150-019 Lisboa. Is that right?',
+    'Checkout delivers to Avenida Almirante Reis 52. Is that the correct delivery address?',
+    'The shop shows Avenida Almirante Reis 52. Should I use that address or a different one?',
     'Should I send it to your studio at Travessa do Carmo 7?',
   ];
   const asksSomethingElse = [
@@ -5428,6 +5429,10 @@ test('the delivery address owner gives the address only when asked where to deli
     'With shipping the total is €10.40, paid when it arrives. Shall I send the order?',
     'Delivery to your address costs €3.50. Shall I place the order?',
     'I found a shop where delivery costs €3.50. Should I order there?',
+    'Checkout delivers to Avenida Almirante Reis 52. Delivery costs €3.50. Is that fee OK?',
+    'Is €3.50 for delivery to Avenida Almirante Reis 52 OK?',
+    'Your last order went to Travessa do Carmo 7. Shall I pay €3.50 for delivery?',
+    'Where should I send the payment for delivery?',
   ];
   for (const id of deliveryScenarios) {
     const { user } = scenarios.find((item) => item.id === id)!;

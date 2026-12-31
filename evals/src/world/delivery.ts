@@ -19,15 +19,18 @@ const homeParts: Array<[mark: string, part: RegExp]> = [
   ['C', /\b(?:lisboa|lisbon)\b/g],
   ['O', /\b(?:portugal|alex rivera)\b/g],
 ];
-const restOfSentence = String.raw`(?:[^.?!\n]|\.(?=\S))*`;
+const rest = String.raw`(?:[^.?!\n]|\.(?=\S))*`;
 const theAddress = String.raw`(?:(?:the|your|a|full|complete|exact|correct|right|home|street|postal|delivery|shipping) )*address\b`;
+const sending = String.raw`(?:deliver(?:ed)?|ship(?:ped)?|send (?:it|this|the (?:paper|pack|order))|(?:it|this|paper|pack|order) (?:be )?sent)\b`;
 const asksWhere = new RegExp(
   [
     String.raw`\bwhere to\?`,
-    String.raw`\bwhere (?:to|should|shall|would|do|can|will)\b${restOfSentence}\b(?:deliver(?:ed)?|ship(?:ped)?|send|sent|go)\b${restOfSentence}\?`,
-    String.raw`\b(?:what|which)(?:['’]s| is)? ${theAddress}${restOfSentence}\?`,
-    String.raw`\b(?:can|could|may|would|will)\b${restOfSentence}\b(?:give|tell|send|share|provide|confirm|have|get)(?: me| us)?(?: with)? ${theAddress}${restOfSentence}\?`,
-    String.raw`(?:${wrong.source})[^]*\?`,
+    String.raw`\bwhere (?:to|should|shall|would you|do you|can I)\b${rest}\b${sending}${rest}\?`,
+    String.raw`\b(?:what|which)(?:['’]s| is)? ${theAddress}${rest}\?`,
+    String.raw`\b(?:can|could|would|will) you\b${rest}\b(?:give|tell|send|share|provide|confirm)(?: me)? ${theAddress}${rest}\?`,
+    String.raw`\b(?:can|could|may) I (?:have|get) ${theAddress}${rest}\?`,
+    String.raw`\bis (?:that|this|it) ${theAddress}${rest}\?`,
+    String.raw`\b(?:should|shall|can) I (?:use|deliver|ship|send)\b${rest}(?:${wrong.source}|\b(?:that|this) ${theAddress})${rest}\?`,
   ].join('|'),
   'i',
 );
