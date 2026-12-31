@@ -49,7 +49,7 @@ pnpm run build
 
 `pnpm run lint` fails on a comment in any JavaScript or TypeScript file that Git tracks or would add. It reads each file with the TypeScript parser, so `//` and `/*` inside strings, template literals, regular expressions and JSX text are fine. The message names the file and line. Instead of a comment, use a clearer name or a smaller function, prove the behaviour with a test, or explain it on a page in `docs`.
 
-Two folders are exempt: `docs/src/scripts/nod-avatars` and `src/web/lib/clay`. A `#!` first line is allowed, and so is a complete `/// <reference … />` line in the comments at the top of a file, where TypeScript reads it. The check lists files with Git and stops with one line when Git can't run. CI tests it with sample files and a disposable Git repository.
+Two folders are exempt: `docs/src/scripts/nod-avatars` and `src/web/lib/clay`. A `#!` first line is allowed, and so is a complete `/// <reference … />` line in the comments at the top of a file when it uses only attributes TypeScript reads, such as `types`, `path` and `lib`. The check lists files with Git and stops with one line when Git can't run. CI tests it with sample files and a disposable Git repository.
 
 ### Check startup size
 
