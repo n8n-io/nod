@@ -3,10 +3,19 @@ import assert from 'node:assert/strict';
 const title = 'SELECT title FROM tasks';
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const focused = (name) => `document.activeElement.ariaLabel === '${name}'`;
+const failNextRename = () => {
+  const send = window.fetch;
+  window.fetch = async (path, options) => {
+    if (options?.method !== 'PATCH' || !path.startsWith('/api/tasks/')) return send(path, options);
+    window.fetch = send;
+    return Response.json({ error: 'The name could not be saved.' }, { status: 500 });
+  };
+};
 
 export default {
   title: 'Find a task in the chat and rename it',
-  expected: 'Show in chat closes the task. A new name is saved, and focus returns to it.',
+  expected:
+    'Show in chat closes the task. A new name is saved, and focus returns to it. A failed save keeps the edit open.',
   steps: {
     'Start a task': async ({ send, see }) => {
       await send(
@@ -44,6 +53,20 @@ export default {
       await nod('press', 'Escape');
       await nod('wait', '--fn', focused('Edit task title: Plan the balcony'));
       assert.deepEqual(await rows(title), [{ title: 'Plan the balcony' }]);
+    },
+    'Try again after a failed save': async ({ nod, see, rows }) => {
+      await nod('eval', `(${failNextRename})()`);
+      await nod('press', 'Enter');
+      await nod('wait', '--fn', focused('task title'));
+      await nod('keyboard', 'type', 'Plan the roof');
+      await nod('press', 'Enter');
+      await see('The name could not be saved.');
+      await nod('wait', '--fn', focused('task title'));
+      assert.match(await nod('eval', 'document.activeElement.value'), /Plan the roof/);
+      assert.deepEqual(await rows(title), [{ title: 'Plan the balcony' }]);
+      await nod('press', 'Enter');
+      await nod('wait', '--fn', focused('Edit task title: Plan the roof'));
+      assert.deepEqual(await rows(title), [{ title: 'Plan the roof' }]);
     },
   },
 };
