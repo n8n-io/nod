@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { CheckIcon, XIcon } from '../ui/common-icons';
-import type { VaultListEntry } from '../../shared/contracts';
+import { vaultListSchema } from '../../shared/vault-entries';
 import { pageDataCache } from '../lib/page-data-cache';
 import { Button } from '../ui/button';
 import './private-entry.css';
@@ -57,10 +57,11 @@ function NewPaymentCard({ onClose }: { onClose(): void }) {
           kind="card"
           onCancel={onClose}
           onSaved={(entry) => {
-            pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => [
-              entry,
-              ...(current ?? []).filter((value) => value.id !== entry.id),
-            ]);
+            pageDataCache.update(
+              '/api/vault',
+              (current) => [entry, ...(current ?? []).filter((value) => value.id !== entry.id)],
+              vaultListSchema,
+            );
             setSaved(true);
           }}
         />

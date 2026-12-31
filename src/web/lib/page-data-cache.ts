@@ -54,8 +54,9 @@ function createPageDataCache(
     }
     return value;
   }
-  function publish(value: Entry, snapshot: PageDataSnapshot<unknown>) {
+  function publish(path: string, value: Entry, snapshot: PageDataSnapshot<unknown>) {
     value.snapshot = snapshot;
+    for (const schema of value.checked.keys()) checked(path, value, schema);
     for (const listener of value.listeners) listener();
   }
   function schedule(path: string, value: Entry) {
@@ -79,7 +80,7 @@ function createPageDataCache(
     value.controller = controller;
     const generation = ++value.generation;
     value.lastStarted = Date.now();
-    publish(value, {
+    publish(path, value, {
       ...value.snapshot,
       loading: value.snapshot.data === null,
       refreshing: true,
@@ -99,11 +100,17 @@ function createPageDataCache(
       .then((data) => {
         if (generation !== value.generation || signal.aborted) return;
         value.fetchedAt = Date.now();
-        publish(value, { data, error: '', loading: false, refreshing: false, received: true });
+        publish(path, value, {
+          data,
+          error: '',
+          loading: false,
+          refreshing: false,
+          received: true,
+        });
       })
       .catch((cause) => {
         if (generation !== value.generation) return;
-        publish(value, {
+        publish(path, value, {
           ...value.snapshot,
           error: errorMessage(cause),
           status: cause instanceof ApiError ? cause.status : undefined,
@@ -122,10 +129,15 @@ function createPageDataCache(
     value.pending = pending;
     return pending;
   }
-  function expirePrefetch(value: Entry) {
+  function expirePrefetch(path: string, value: Entry) {
     if (!value.visited && value.fetchedAt !== undefined && Date.now() - value.fetchedAt >= 30_000) {
       value.fetchedAt = undefined;
-      value.snapshot = { data: null, error: '', loading: true, refreshing: !!value.pending };
+      publish(path, value, {
+        data: null,
+        error: '',
+        loading: true,
+        refreshing: !!value.pending,
+      });
     }
   }
   function checked(path: string, value: Entry, schema: ZodType) {
@@ -146,12 +158,12 @@ function createPageDataCache(
   return {
     getSnapshot<T>(path: string, schema?: ZodType<T>) {
       const value = entry(path);
-      expirePrefetch(value);
+      expirePrefetch(path, value);
       return (schema ? checked(path, value, schema) : value.snapshot) as PageDataSnapshot<T>;
     },
     subscribe(path: string, listener: () => void) {
       const value = entry(path);
-      expirePrefetch(value);
+      expirePrefetch(path, value);
       const prefetched = !value.visited && !value.snapshot.error && value.fetchedAt !== undefined;
       value.visited = true;
       if (!value.listeners.size) {
@@ -170,7 +182,7 @@ function createPageDataCache(
     },
     refresh,
     clear() {
-      for (const value of entries.values()) {
+      for (const [path, value] of entries) {
         value.generation++;
         value.controller?.abort();
         clearTimeout(value.timer);
@@ -178,7 +190,7 @@ function createPageDataCache(
         value.pending = undefined;
         value.timer = undefined;
         value.needsRefresh = false;
-        publish(value, { data: null, error: '', loading: true, refreshing: false });
+        publish(path, value, { data: null, error: '', loading: true, refreshing: false });
       }
       entries.clear();
     },
@@ -192,8 +204,7 @@ function createPageDataCache(
             value.controller = undefined;
             value.pending = undefined;
             value.fetchedAt = undefined;
-            value.checked.clear();
-            publish(value, { data: null, error: '', loading: true, refreshing: false });
+            publish(path, value, { data: null, error: '', loading: true, refreshing: false });
           }
           continue;
         }
@@ -201,8 +212,9 @@ function createPageDataCache(
         schedule(path, value);
       }
     },
-    update<T>(path: string, update: (current: T | null) => T | null) {
+    update<T>(path: string, update: (current: T | null) => T | null, schema?: ZodType<T>) {
       const value = entry(path);
+      if (schema) expirePrefetch(path, value);
       value.generation++;
       value.controller?.abort();
       value.controller = undefined;
@@ -210,16 +222,11 @@ function createPageDataCache(
       clearTimeout(value.timer);
       value.timer = undefined;
       value.needsRefresh = false;
-      const view = [...value.checked.values()].find(
-        (checked) =>
-          checked.mismatch &&
-          value.snapshot.received &&
-          checked.source.data === value.snapshot.data,
-      );
-      const data = update((view ? view.snapshot.data : value.snapshot.data) as T | null);
+      const current = schema ? checked(path, value, schema) : value.snapshot;
+      const data = update(current.data as T | null);
       value.fetchedAt = Date.now();
       const received = data !== null || value.snapshot.received;
-      publish(value, {
+      publish(path, value, {
         data,
         error: '',
         loading: false,

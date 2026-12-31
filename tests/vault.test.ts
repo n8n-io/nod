@@ -12,6 +12,7 @@ import { messageSetupLinks } from '../src/web/lib/message-links.ts';
 import { paymentInvitation } from '../src/runtime/communication.ts';
 import { VaultItemForm } from '../src/web/components/vault-item-form.tsx';
 import { VaultDetails } from '../src/web/components/vault-details.tsx';
+import { PrivateEntryWorkspace, usePrivateEntry } from '../src/web/components/private-entry.tsx';
 import { pageDataCache } from '../src/web/lib/page-data-cache.ts';
 import { ApiError, apiChecked, postChecked } from '../src/web/lib/api.ts';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -1942,10 +1943,14 @@ test('a Vault list that does not match its schema shows the route and field but 
     assert.match(text(), /Synthetic bank/);
     assert.match(text(), /GET \/api\/vault .*the response \(invalid_type, expected array\)/);
     await act(async () =>
-      pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => [
-        { ...login, id: 'synthetic-second', label: 'Synthetic shop' } as VaultListEntry,
-        ...(current ?? []),
-      ]),
+      pageDataCache.update(
+        '/api/vault',
+        (current) => [
+          { ...login, id: 'synthetic-second', label: 'Synthetic shop' } as VaultListEntry,
+          ...(current ?? []),
+        ],
+        vaultListSchema,
+      ),
     );
     assert.match(text(), /Synthetic shop/);
     assert.match(text(), /Synthetic bank/);
@@ -2004,24 +2009,42 @@ test('a Vault list change before the list loads shows no mismatch and never reus
   }
 });
 
+const bank = {
+  kind: 'login',
+  id: 'synthetic-login',
+  label: 'Synthetic bank',
+  origin: 'https://bank.example.test',
+  usernameHint: 's***',
+  updatedAt: '2026-12-01T10:00:00.000Z',
+  username: 'synthetic-user@example.test',
+} as VaultListEntry;
+const shop = { ...bank, id: 'synthetic-second', label: 'Synthetic shop' } as VaultListEntry;
+const card = {
+  kind: 'card',
+  id: 'synthetic-card',
+  label: 'Synthetic card',
+  brand: 'Visa',
+  last4: '4242',
+  expiryMonth: 12,
+  expiryYear: 2035,
+  updatedAt: '2026-12-01T10:00:00.000Z',
+} as VaultListEntry;
+const labels = () =>
+  pageDataCache.getSnapshot('/api/vault', vaultListSchema).data?.map((entry) => entry.label);
+const add = (entry: VaultListEntry) => {
+  let before: VaultListEntry[] | null | undefined;
+  pageDataCache.update(
+    '/api/vault',
+    (current) => {
+      before = current;
+      return [entry, ...(current ?? []).filter((value) => value.id !== entry.id)];
+    },
+    vaultListSchema,
+  );
+  return before;
+};
+
 test('a Vault list change after a bad response and a failed refresh with no page open starts from the last good list, never one from before a reset', async () => {
-  const bank = {
-    kind: 'login',
-    id: 'synthetic-login',
-    label: 'Synthetic bank',
-    origin: 'https://bank.example.test',
-    usernameHint: 's***',
-    updatedAt: '2026-12-01T10:00:00.000Z',
-    username: 'synthetic-user@example.test',
-  } as VaultListEntry;
-  const shop = { ...bank, id: 'synthetic-second', label: 'Synthetic shop' } as VaultListEntry;
-  const labels = () =>
-    pageDataCache.getSnapshot('/api/vault', vaultListSchema).data?.map((entry) => entry.label);
-  const addShop = () =>
-    pageDataCache.update<VaultListEntry[]>('/api/vault', (current) => [
-      shop,
-      ...(current ?? []).filter((value) => value.id !== shop.id),
-    ]);
   const fetch = globalThis.fetch;
   try {
     for (const bad of [{ entries: [] }, null]) {
@@ -2043,18 +2066,141 @@ test('a Vault list change after a bad response and a failed refresh with no page
       assert.deepEqual(labels(), ['Synthetic bank']);
       await failing;
       assert.equal(pageDataCache.getSnapshot('/api/vault').error, 'Synthetic outage');
-      addShop();
+      add(shop);
       assert.deepEqual(labels(), ['Synthetic shop', 'Synthetic bank']);
       responses.push(bad);
       pageDataCache.revalidateActive('/api/vault');
       await pageDataCache.refresh('/api/vault', true);
       assert.equal(labels(), undefined);
-      addShop();
+      add(shop);
       assert.deepEqual(labels(), ['Synthetic shop']);
     }
   } finally {
     globalThis.fetch = fetch;
     pageDataCache.clear();
+  }
+});
+
+test('a Vault list change never starts from a bad response that no page read', async (t) => {
+  const receive = async (body: unknown, status = 200, path = '/api/vault') => {
+    t.mock.method(globalThis, 'fetch', async () => Response.json(body, { status }));
+    await pageDataCache.refresh(path, true);
+  };
+  const readBank = async () => {
+    await receive([bank]);
+    assert.deepEqual(labels(), ['Synthetic bank']);
+  };
+  t.mock.timers.enable({ apis: ['Date'] });
+  t.after(() => pageDataCache.clear());
+  for (const bad of [{ entries: [] }, null]) {
+    const run = (name: string, check: () => Promise<void>) =>
+      t.test(`${name}: ${JSON.stringify(bad)}`, () => {
+        pageDataCache.clear();
+        return check();
+      });
+    await run('starts from the last good list', async () => {
+      await readBank();
+      await receive(bad);
+      assert.deepEqual(add(shop), [bank]);
+      assert.deepEqual(labels(), ['Synthetic shop', 'Synthetic bank']);
+    });
+    await run('starts from the last good list after a failed refresh', async () => {
+      await readBank();
+      await receive(bad);
+      await receive({ error: 'Synthetic outage' }, 503);
+      assert.deepEqual(add(shop), [bank]);
+    });
+    await run('keeps an earlier change and a good response no page read', async () => {
+      await readBank();
+      add(shop);
+      await receive(bad);
+      assert.deepEqual(add(card), [shop, bank]);
+      await receive([shop]);
+      await receive(bad);
+      assert.deepEqual(add(card), [shop]);
+    });
+    await run('starts from nothing without an earlier good list', async () => {
+      await receive(bad);
+      assert.equal(add(shop), null);
+      assert.deepEqual(labels(), ['Synthetic shop']);
+    });
+    await run('starts from nothing after a reset', async () => {
+      await readBank();
+      pageDataCache.revalidateActive('/api/vault');
+      await receive(bad);
+      assert.equal(add(shop), null);
+    });
+    await run('starts from nothing after a prefetch expires', async () => {
+      await readBank();
+      t.mock.timers.tick(30_000);
+      assert.equal(pageDataCache.getSnapshot('/api/vault').data, null);
+      await receive(bad);
+      assert.equal(labels(), undefined);
+      assert.equal(add(shop), null);
+      pageDataCache.clear();
+      await readBank();
+      t.mock.timers.tick(30_000);
+      assert.equal(add(shop), null);
+    });
+    await run('passes the response through on a path without a schema', async () => {
+      await receive(bad, 200, '/api/synthetic');
+      pageDataCache.update('/api/synthetic', (current) => {
+        assert.deepEqual(current, bad);
+        return current;
+      });
+    });
+  }
+});
+
+test('a card saved from chat or Vault after a bad list response is confirmed and joins the last good list', async () => {
+  function AddCard() {
+    const entry = usePrivateEntry();
+    return createElement('button', { onClick: () => entry!.open('/vault?add=card') });
+  }
+  for (const page of ['chat', 'vault']) {
+    pageDataCache.clear();
+    let body: unknown = [bank];
+    const view = await vaultPage(
+      page === 'vault' ? createElement(Vault) : null,
+      async (path, init) =>
+        Response.json(init.method === 'POST' ? card : path === '/api/vault' ? body : []),
+      `http://localhost:4310/${page === 'vault' ? 'vault?add=card' : ''}`,
+    );
+    const settle = async (ready: () => boolean) => {
+      for (let attempt = 0; attempt < 100 && !ready(); attempt++)
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+      assert.ok(ready(), `${page}: ${view.document.body.textContent}`);
+    };
+    const refresh = () => act(async () => pageDataCache.refresh('/api/vault', true));
+    try {
+      await refresh();
+      assert.deepEqual(labels(), ['Synthetic bank']);
+      body = { entries: [] };
+      await refresh();
+      if (page === 'chat') {
+        await view.render(createElement(PrivateEntryWorkspace, null, createElement(AddCard)));
+        await act(async () => view.document.querySelector('button')!.click());
+      }
+      await settle(() => Boolean(view.document.querySelector('form')));
+      for (const [name, value] of Object.entries({
+        label: 'Synthetic card',
+        cardholder: 'Synthetic cardholder',
+        cardNumber: '4242424242424242',
+        expiry: '12 / 2035',
+      }))
+        view.document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.value = value;
+      await act(async () =>
+        view.document
+          .querySelector('form')!
+          .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+      );
+      await settle(() => !view.document.querySelector('form'));
+      assert.doesNotMatch(view.document.body.textContent ?? '', /could not be saved/);
+      assert.deepEqual(labels(), ['Synthetic card', 'Synthetic bank']);
+    } finally {
+      await view.close();
+      pageDataCache.clear();
+    }
   }
 });
 

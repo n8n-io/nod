@@ -11,8 +11,8 @@ export function usePageData<T>(path: string, schema?: ZodType<T>) {
   const data = useSyncExternalStore(subscribe, snapshot, snapshot);
   const refresh = useCallback(() => pageDataCache.refresh(path, true), [path]);
   const update = useCallback(
-    (change: (current: T | null) => T | null) => pageDataCache.update(path, change),
-    [path],
+    (change: (current: T | null) => T | null) => pageDataCache.update(path, change, schema),
+    [path, schema],
   );
   return { ...data, refresh, update };
 }

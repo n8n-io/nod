@@ -167,7 +167,7 @@ Effects are counted per file. The ones already in a page or component stay, and 
 
 Timers and deferrals are counted the same way. The ones already there stay, and a pull request can't add one. A timer with no delay often hides an ordering problem, and the next change copies it. Run the work where its cause is known: in the event handler, or after the promise that finishes first.
 
-Direct requests are counted the same way. A direct call's type is a claim nothing checks. Pass a schema from `src/shared` to `usePageData`, or call `apiChecked` or `postChecked`, so a response that doesn't match fails with the route and the field.
+Direct requests are counted the same way. A direct call's type is a claim nothing checks. Pass a schema from `src/shared` to `usePageData`, or call `apiChecked` or `postChecked`, so a response that doesn't match fails with the route and the field. When you change that page's data with `pageDataCache.update`, pass the same schema, so the change starts from the last response that matched.
 
 The workflow compares each entry on its own. A new violation in one file fails even when the pull request removes one from another file. So does a comment that switches off a different check than the one it replaces. A renamed file keeps its count.
 
