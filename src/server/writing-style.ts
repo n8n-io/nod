@@ -57,10 +57,12 @@ async function learnWritingStyle(
   stop?: AbortSignal,
   validate?: (signal: AbortSignal) => Promise<void>,
 ) {
+  let generation: number | undefined;
   try {
     if (!options.curator.configured) return;
     const tree = await options.memory.load();
     if (!tree.enabled) return;
+    generation = tree.generation;
     const signal = AbortSignal.any([AbortSignal.timeout(90_000), ...(stop ? [stop] : [])]);
     signal.throwIfAborted();
     let total = 0;
@@ -99,6 +101,22 @@ async function learnWritingStyle(
     if (reply.success)
       await options.memory.style(`Writing style: ${reply.data.style}`, tree.generation);
   } catch (error) {
-    if (!stop?.aborted) logFailure('writing_style_failed', error);
+    if (!stop?.aborted && !(await interrupted(options.memory, generation, validate)))
+      logFailure('writing_style_failed', error);
   }
+}
+
+async function interrupted(
+  memory: MemoryService,
+  generation: number | undefined,
+  validate?: (signal: AbortSignal) => Promise<void>,
+) {
+  if (generation === undefined) return false;
+  const tree = await memory.load().catch(() => undefined);
+  if (tree && (!tree.enabled || tree.generation !== generation)) return true;
+  if (!validate) return false;
+  return validate(AbortSignal.timeout(10_000)).then(
+    () => false,
+    () => true,
+  );
 }

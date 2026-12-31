@@ -49,6 +49,7 @@ import { extractEmails } from '../src/shared/text.ts';
 import { currentUserTime } from '../src/runtime/time-context.ts';
 import { delimit } from '../src/runtime/untrusted.ts';
 import { createWritingStyleLearning } from '../src/server/writing-style.ts';
+import { withFailureLog } from '../src/server/failure-log.ts';
 import { createLearnedSkills } from '../src/server/learned-skills.ts';
 import { analyticsEvent, type AnalyticsEvent } from '../src/server/analytics-events.ts';
 import {
@@ -1428,6 +1429,11 @@ test('style learning sends only the owner’s own sent text and keeps one replac
   ];
   const learning = createWritingStyleLearning({ memory, curator });
   const learn = () => learning.learn(async () => sent);
+  const failures = async (run: () => Promise<void>) => {
+    const events: string[] = [];
+    await withFailureLog((event) => events.push(event), run);
+    return events;
+  };
   const entries = async () =>
     (await memory.load()).entries.map((entry) => [
       entry.area,
@@ -1504,9 +1510,14 @@ test('style learning sends only the owner’s own sent text and keeps one replac
     await learn();
     assert.deepEqual(await memory.load(), tree);
   }
-  await learning.learn(async () => {
-    throw new Error('Synthetic Gmail failure.');
-  });
+  assert.deepEqual(
+    await failures(() =>
+      learning.learn(async () => {
+        throw new Error('Synthetic Gmail failure.');
+      }),
+    ),
+    ['writing_style_failed'],
+  );
   assert.deepEqual(await memory.load(), tree);
 
   for (const disableDuringRead of [false, true]) {
@@ -1549,32 +1560,36 @@ test('style learning sends only the owner’s own sent text and keeps one replac
   assert.deepEqual((await memory.load()).entries, tree.entries);
   curator.curate = curate;
 
-  for (const revokedDuring of ['read', 'model']) {
+  for (const revokedDuring of ['read', 'model', 'never']) {
     let current = true;
     let modelCalls = 0;
     curator.curate = async () => {
       modelCalls++;
+      if (revokedDuring === 'never') throw new Error('The synthetic model is offline.');
       current = false;
       return { style: 'A revoked account result.' };
     };
-    await learning.learn(
-      async () => {
-        if (revokedDuring === 'read') current = false;
-        return sent;
-      },
-      undefined,
-      async () => {
-        if (!current) throw new Error('Synthetic revoked account.');
-      },
+    const logged = await failures(() =>
+      learning.learn(
+        async () => {
+          if (revokedDuring === 'read') current = false;
+          return sent;
+        },
+        undefined,
+        async () => {
+          if (!current) throw new Error('Synthetic revoked account.');
+        },
+      ),
     );
     assert.equal(modelCalls, revokedDuring === 'read' ? 0 : 1);
+    assert.deepEqual(logged, revokedDuring === 'never' ? ['writing_style_failed'] : []);
     assert.deepEqual((await memory.load()).entries, tree.entries);
   }
   curator.curate = async () => {
     await memory.settings({ saving: false });
     return { style: 'Memory was disabled during curation.' };
   };
-  await learning.learn(async () => sent);
+  assert.deepEqual(await failures(() => learning.learn(async () => sent)), []);
   await memory.settings({ saving: true });
   assert.deepEqual((await memory.load()).entries, tree.entries);
   curator.curate = curate;
@@ -1589,7 +1604,7 @@ test('style learning sends only the owner’s own sent text and keeps one replac
     await memory.control({ clear: true });
     return { style: 'A stale pre-clear result.' };
   };
-  await learning.learn(async () => sent);
+  assert.deepEqual(await failures(() => learning.learn(async () => sent)), []);
   assert.deepEqual(await entries(), []);
   curator.curate = curate;
   reply = { style: 'A fresh post-clear result.' };
