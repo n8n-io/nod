@@ -7,7 +7,8 @@ const disconnect = async () => {
   location.href = '/onboarding?replay=1';
 };
 const ready = (label) =>
-  `[...document.querySelectorAll('button:enabled')].some((button) => button.innerText.trim() === '${label}')`;
+  `[...document.querySelectorAll('button:enabled')].some((button) => button.checkVisibility() && button.innerText.trim() === '${label}')`;
+const providers = "!!document.querySelector('.ob-brain-card')";
 const cardFits = () => {
   const card = document.querySelector('.ob-brain-card');
   return (
@@ -26,11 +27,12 @@ export default {
       await nod('press', 'Enter');
       await nod('wait', '--fn', ready('Continue without email'));
       await click('Continue without email');
-      do {
-        await nod('wait', '--fn', ready('Not now'));
+      const arrived = `${providers} || ${ready('Not now')}`;
+      await nod('wait', '--fn', arrived);
+      while (!JSON.parse(await nod('eval', providers))) {
         await click('Not now');
-        await nod('wait', '500');
-      } while (!JSON.parse(await nod('eval', "Boolean(document.querySelector('.ob-brain-card'))")));
+        await nod('wait', '--fn', arrived);
+      }
     },
     'Search all providers': async ({ nod }) => {
       await nod('wait', '.ob-brain-more');
