@@ -1614,6 +1614,79 @@ export async function createDiscoveredConnections(
     );
     return loaded.filter((server) => server !== undefined);
   }
+  async function watchRows(connectionIds: string[], client?: PoolClient) {
+    return (
+      await (client ?? pool).query<AccountRow & { reconnect_required: boolean }>(
+        'SELECT * FROM discovered_connections WHERE owner_id=$1 AND id=ANY($2::uuid[]) ORDER BY id',
+        [owner, connectionIds],
+      )
+    ).rows;
+  }
+  async function connected(connectionIds: string[], client?: PoolClient) {
+    return (await watchRows(connectionIds, client)).map((row) => row.id);
+  }
+  async function changesTool(row: AccountRow, signal: AbortSignal) {
+    for (const path of row.paths) {
+      if (path.kind !== 'mcp') continue;
+      const { tools } = await catalog(row, path, signal, true);
+      const tool = tools.find(({ name, annotations, inputSchema }) => {
+        const { required } = Object(inputSchema) as { required?: unknown };
+        return (
+          /^(?:[a-z0-9]+_)*changes$/.test(name) &&
+          annotations?.readOnlyHint === true &&
+          !(Array.isArray(required) && required.length)
+        );
+      });
+      if (tool) return { path, name: tool.name };
+    }
+    return undefined;
+  }
+  async function watchable(connectionIds: string[], client?: PoolClient) {
+    const rows = await watchRows(connectionIds, client);
+    if (rows.length !== new Set(connectionIds).size) return false;
+    if (rows.some((row) => row.reconnect_required)) return false;
+    const signal = AbortSignal.timeout(10_000);
+    const tools = await Promise.all(
+      rows.map((row) => changesTool(row, signal).catch(() => undefined)),
+    );
+    return tools.every(Boolean);
+  }
+  async function changeMarker(row: AccountRow, signal: AbortSignal) {
+    const tool = await changesTool(row, signal);
+    if (!tool) return undefined;
+    const token = await tokenFor(row, tool.path, signal);
+    await assertBinding(row);
+    const result = Object(
+      await via(tool.path).transport.callTool(
+        tool.path.endpoint,
+        headers(tool.path, token),
+        tool.name,
+        {},
+        signal,
+      ),
+    ) as { structuredContent?: unknown; content?: unknown };
+    const texts = (Array.isArray(result.content) ? result.content : []).flatMap((block) => {
+      try {
+        return block?.type === 'text' ? [JSON.parse(block.text) as unknown] : [];
+      } catch {
+        return [];
+      }
+    });
+    const marker = [result.structuredContent, ...texts]
+      .map((answer) => Object(answer).marker as unknown)
+      .find((value) => typeof value === 'string' && value && value.length <= 2048);
+    return marker && [row.id, row.account_id, tool.path.id, tool.name, marker];
+  }
+  async function watchState(connectionIds: string[]) {
+    const rows = await watchRows(connectionIds);
+    if (rows.length !== new Set(connectionIds).size) return null;
+    if (rows.some((row) => row.reconnect_required)) return null;
+    const signal = AbortSignal.timeout(10_000);
+    const markers = await Promise.all(rows.map((row) => changeMarker(row, signal)));
+    return markers.every(Boolean)
+      ? createHash('sha256').update(JSON.stringify(markers)).digest('hex')
+      : null;
+  }
   async function selected(action: string, args: Record<string, unknown>, client?: PoolClient) {
     const connectionId = z.uuid().safeParse(args.connectionId);
     const pathId = z.uuid().safeParse(args.pathId);
@@ -2025,6 +2098,9 @@ export async function createDiscoveredConnections(
     reconnect,
     search,
     servers,
+    connected,
+    watchable,
+    watchState,
     validate: async (action: string, args: Record<string, unknown>, client?: PoolClient) => {
       await selected(action, args, client);
     },
