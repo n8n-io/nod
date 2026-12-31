@@ -38,6 +38,22 @@ rest=size-min(size,half)
 if rest>half: out(b'\\n\\n[... %d bytes omitted ...]\\n\\n'%(rest-half))
 out(tail[-half:] if rest>half else tail)
 `;
+const readStep = 8 * 1024 * 1024;
+const readProgram = `import os,stat,sys
+f=os.open(sys.argv[1],os.O_RDONLY)
+s=os.fstat(f)
+identity='%d:%d:%d:%d:%d'%(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+if sys.argv[3] not in ('',identity): sys.exit(3)
+offset=int(sys.argv[2])
+left=min(${readStep},s.st_size-offset) if stat.S_ISREG(s.st_mode) and s.st_size else -1
+if offset: os.lseek(f,offset,os.SEEK_SET)
+sys.stdout.buffer.write(identity.encode()+b'\\n')
+while left:
+ chunk=os.read(f,65536 if left<0 else min(left,65536))
+ if not chunk: break
+ sys.stdout.buffer.write(chunk)
+ left-=len(chunk)
+`;
 const helperPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 const rawCommand =
   /[|&;<>\n\r`$\\]|^\s*\w+=\S*|(?:^|\s)["']?(?:--(?:json|porcelain|raw|format|pretty|output|outfile|output-file|null|zero)(?:[-=\s"']|$)|-[oO]|-(?:0|z|print0)(?:[\s"']|$))/;
@@ -286,11 +302,30 @@ export function createSandbox(workspace: WorkspaceSession, timeZone?: string, co
   async function check(script: string) {
     return (await run(workspace, script)).exitCode === 0;
   }
-  async function readBytes(path: string) {
+  async function* readChunks(path: string, signal?: AbortSignal) {
     path = workspacePath(path);
-    const { exitCode, output } = await run(workspace, `cat -- ${quote(path)}`);
-    if (exitCode) throw new Error(`File not found or not readable: ${path}`);
-    return output;
+    let identity = '';
+    for (let offset = 0, size = Infinity; offset < size;) {
+      const { exitCode, output } = await run(
+        workspace,
+        `/usr/bin/python3 -I -c ${quote(readProgram)} ${quote(path)} ${offset} ${quote(identity)}`,
+        { signal },
+      );
+      if (exitCode === 3) throw new Error(`The file changed while it was read: ${path}`);
+      const line = output.indexOf(10);
+      if (exitCode || line < 0) throw new Error(`File not found or not readable: ${path}`);
+      identity = output.subarray(0, line).toString();
+      const data = output.subarray(line + 1);
+      if (!data.length) return;
+      yield data;
+      offset += data.length;
+      size = Number(identity.split(':')[2]);
+    }
+  }
+  async function readBytes(path: string) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of readChunks(path)) chunks.push(chunk);
+    return Buffer.concat(chunks);
   }
   const writeBytes = (path: string, bytes: Buffer) =>
     writeWorkspaceFile(workspace, workspacePath(path), bytes);
@@ -370,6 +405,7 @@ export function createSandbox(workspace: WorkspaceSession, timeZone?: string, co
     createReadToolDefinition(cwd, {
       operations: {
         readFile: readBytes,
+        createReadStream: (path, { signal }) => readChunks(path, signal),
         access: async () => {},
         detectImageMimeType: async (path) => imageTypes[posix.extname(path).toLowerCase()] ?? null,
       },

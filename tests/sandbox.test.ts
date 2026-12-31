@@ -1815,6 +1815,10 @@ if (process.env.NOD_TEST_WORKSPACE_IMAGE)
       ];
       for (const file of files)
         await workspace.writeArtifact(threadId, file.name, Buffer.from(file.text));
+      const line = (n: number) => `${String(n).padStart(8, '0')} ${'synthetic'.padEnd(90, '.')}`;
+      const lines = Array.from({ length: 180_000 }, (_, index) => line(index + 1));
+      const large = `${lines.join('\n')}\n`;
+      await workspace.writeArtifact(threadId, 'large.log', Buffer.from(large));
       const bot = { id: randomUUID(), uid: 100_007 };
       for (const account of [undefined, bot]) {
         const chat = workspace.open({
@@ -1850,6 +1854,55 @@ if (process.env.NOD_TEST_WORKSPACE_IMAGE)
               file.text,
             );
           }
+          assert.equal(
+            await call('read', { path: `${base}/large.log`, offset: 83_886, limit: 3 }),
+            `${lines.slice(83_885, 83_888).join('\n')}\n\n[96113 more lines in file. Use offset=83889 to continue.]`,
+          );
+          assert.equal(
+            await call('read', { path: `${base}/large.log`, offset: 179_999 }),
+            `${line(179_999)}\n${line(180_000)}\n`,
+          );
+          if (account || session !== chat) continue;
+          const sha = async (name: string) =>
+            (await docker('exec', container, 'sha256sum', `${base}/${name}`)).split(' ')[0];
+          const edited = large.replace(line(179_990), 'synthetic edit');
+          await call('edit', {
+            path: `${base}/large.log`,
+            edits: [{ oldText: line(179_990), newText: 'synthetic edit' }],
+          });
+          assert.equal(await sha('large.log'), createHash('sha256').update(edited).digest('hex'));
+          assert.equal(
+            (await chat.exec(`cp -- '${base}/large.log' '${base}/race.log'`)).exitCode,
+            0,
+          );
+          let raced = false;
+          const racing = createSandbox({
+            ...chat,
+            exec: async (script, options) => {
+              const result = await chat.exec(script, options);
+              if (!raced) {
+                raced = true;
+                await chat.exec(`printf 'synthetic append\\n' >> '${base}/race.log'`);
+              }
+              return result;
+            },
+          });
+          await assert.rejects(
+            racing
+              .find((tool) => tool.name === 'edit')!
+              .execute(
+                randomUUID(),
+                { path: `${base}/race.log`, edits: [{ oldText: line(1), newText: 'lost' }] },
+                new AbortController().signal,
+                undefined,
+                {} as never,
+              ),
+            /changed while it was read/,
+          );
+          assert.equal(
+            await sha('race.log'),
+            createHash('sha256').update(`${edited}synthetic append\n`).digest('hex'),
+          );
         }
       }
     },
