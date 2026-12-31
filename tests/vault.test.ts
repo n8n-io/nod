@@ -13,6 +13,7 @@ import { paymentInvitation } from '../src/runtime/communication.ts';
 import { VaultItemForm } from '../src/web/components/vault-item-form.tsx';
 import { VaultDetails } from '../src/web/components/vault-details.tsx';
 import { pageDataCache } from '../src/web/lib/page-data-cache.ts';
+import { ApiError, apiChecked, postChecked } from '../src/web/lib/api.ts';
 import Fastify, { type FastifyInstance } from 'fastify';
 import pg, { DatabaseError } from 'pg';
 import { BrowserActionError, type CredentialInput } from '../src/ports/computer.ts';
@@ -2054,6 +2055,59 @@ test('a Vault list change after a bad response and a failed refresh with no page
   } finally {
     globalThis.fetch = fetch;
     pageDataCache.clear();
+  }
+});
+
+test('checked requests return the response unchanged, name the route and field of a mismatch without its value, and keep the HTTP reason', async () => {
+  const card = {
+    kind: 'card',
+    id: 'synthetic-card',
+    label: 'Synthetic card',
+    brand: 'visa',
+    last4: '4242',
+    expiryMonth: 12,
+    expiryYear: 2030,
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    addedLater: { kept: true },
+  };
+  const id = '00000000-0000-4000-8000-000000000706';
+  const requests: Array<[string, string | undefined, unknown]> = [];
+  const replies = [
+    Response.json([card]),
+    Response.json({ ...card, expiryMonth: 'private-synthetic-month' }),
+    Response.json({ error: 'Synthetic refusal', code: 'synthetic_code' }, { status: 409 }),
+  ];
+  const fetch = globalThis.fetch;
+  globalThis.fetch = async (path, init) => {
+    requests.push([String(path), init?.method, init?.body]);
+    return replies.shift()!;
+  };
+  try {
+    assert.deepEqual(await apiChecked('/api/vault', vaultListSchema), [card]);
+    const mismatch = await postChecked(`/api/vault/${id}`, vaultListSchema.element, {
+      label: 'Synthetic card',
+    }).catch((error: unknown) => error);
+    assert.ok(mismatch instanceof ApiError);
+    assert.equal(mismatch.status, 200);
+    assert.match(
+      mismatch.message,
+      /^POST \/api\/vault\/:id .*expiryMonth \(invalid_type, expected number\)/,
+    );
+    assert.doesNotMatch(mismatch.message, /private-synthetic-month|0000-4000/);
+    const refused = await apiChecked('/api/vault', vaultListSchema).catch(
+      (error: unknown) => error,
+    );
+    assert.ok(refused instanceof ApiError);
+    assert.equal(refused.status, 409);
+    assert.equal(refused.code, 'synthetic_code');
+    assert.equal(refused.message, 'Synthetic refusal');
+    assert.deepEqual(requests, [
+      ['/api/vault', undefined, undefined],
+      [`/api/vault/${id}`, 'POST', JSON.stringify({ label: 'Synthetic card' })],
+      ['/api/vault', undefined, undefined],
+    ]);
+  } finally {
+    globalThis.fetch = fetch;
   }
 });
 
