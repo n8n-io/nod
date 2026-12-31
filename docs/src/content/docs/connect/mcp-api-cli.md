@@ -75,6 +75,16 @@ Nod keeps the token encrypted in Vault, and the server adds it to each call. Res
 
 Nod doesn't execute regular-expression constraints from an external MCP input schema. It removes `pattern` and `patternProperties` before local structural validation. When `patternProperties` is removed, local validation allows all dynamic property names. Nod also relaxes rules that depend on the removed patterns. These include exclusive alternatives, negation, conditional rules, and upper limits on matching array items. This includes rules that refer to shared definitions. Unrelated rules keep their checks. Literal values, defaults, and examples stay unchanged. The MCP server remains responsible for enforcing its complete input contract.
 
+### Always ask before a tool runs
+
+If you run your own MCP server, it can make Nod ask you every time before a tool runs. Add this to the tool's `_meta` in the tool list:
+
+```json
+{ "io.n8n.nod/always-confirm": true }
+```
+
+Nod still runs the checker, then asks you even when your words or rules cover the action. Your yes runs that one call. In Telegram, the question has [buttons](/use/channels/#answer-approval-questions). Work that Nod starts on its own to look for useful information skips the tool. The mark can only add a question: any other value changes nothing, and a server can't use it to skip the checker. Nod can take up to 10 minutes to notice a new mark on a connected server.
+
 ## How connected CLIs keep the token safe
 
 A CLI path declares where to install the tool from:
@@ -111,16 +121,6 @@ MCP servers, APIs and CLIs use their own upload methods.
 ## Every action goes through the trust check
 
 The [checker](/trust/approvals/) sees each call's arguments as Nod sends them: the method, path and body, the MCP tool and input, or the CLI arguments. For a saved API or MCP server it sees the path or tool, not the server's address. It runs reads and drafts, and anything else only when your words ask for it. Otherwise Nod asks you first. A call to an access path you haven't saved is refused before that, so Nod never asks you about it.
-
-### Always ask before a tool runs
-
-If you run your own MCP server, it can make Nod ask you every time before a tool runs. Add this to the tool's `_meta` in the tool list:
-
-```json
-{ "io.n8n.nod/always-confirm": true }
-```
-
-Nod still runs the checker, then asks you even when your words or rules cover the action. Your yes runs that one call. In Telegram, the question has [buttons](/use/channels/#answer-approval-questions). Work that Nod starts on its own to look for useful information skips the tool. The mark can only add a question: any other value changes nothing, and a server can't use it to skip the checker. Nod can take up to 10 minutes to notice a new mark on a connected server.
 
 ## Related resources
 
