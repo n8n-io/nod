@@ -263,6 +263,9 @@ export function createMemoryLearning(options: {
         (fresh) => {
           if (fresh.generation !== tree.generation)
             throw new Error('Memory changed while this note was being prepared. Save it again.');
+          const others = new Set(
+            fresh.entries.filter((entry) => (entry.bot ?? null) !== chat).map(pathOf),
+          );
           const { applied, rejected } = applyOps(
             fresh,
             reply.data.ops,
@@ -272,9 +275,11 @@ export function createMemoryLearning(options: {
             tree.entries,
           );
           if (rejected.length) throw new Error(`Nothing was saved. ${notSaved(rejected)}`);
-          return applied;
+          return applied.filter(
+            ({ operation, path }) => operation !== 'archive' || !others.has(path),
+          );
         },
-        { chat, client },
+        { chat, client, restore: true },
       ),
     );
     report(changes, 'agent');
