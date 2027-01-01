@@ -54,20 +54,56 @@ try {
       settings.NOD_APP_VERSION,
     );
     const environment = {
-      ...localDatabaseEnvironment(database),
+      ...(database
+        ? localDatabaseEnvironment(database)
+        : {
+            ...process.env,
+            ...(process.env.DATABASE_URL || settings.DATABASE_URL
+              ? { DATABASE_URL: process.env.DATABASE_URL || settings.DATABASE_URL }
+              : {}),
+          }),
       NOD_BROWSER_CPUS: cpuLimit('NOD_BROWSER_CPUS', 6),
       NOD_WORKSPACE_CPUS: cpuLimit('NOD_WORKSPACE_CPUS', 4),
       NOD_DATA_ROOT: resolve(process.env.NOD_DATA_ROOT || settings.NOD_DATA_ROOT || '.local'),
       ...(appVersion !== undefined ? { NOD_APP_VERSION: appVersion } : {}),
     };
+    // Compose interpolates variables for every service, including services whose
+    // profile is disabled. This value is only a placeholder when PostgreSQL is unused.
+    const composeEnvironment = {
+      ...environment,
+      NOD_POSTGRES_PASSWORD:
+        database?.password || settings.NOD_POSTGRES_PASSWORD || 'external-database-not-used',
+    };
     await prepareLocalDirectories(environment.NOD_DATA_ROOT);
-    await run('docker', ['compose', 'up', '-d', '--wait', 'postgres'], environment);
-    await rotateLocalDatabase(database, { environment });
-    await verifyLocalDatabase(database);
+    if (database) {
+      await run(
+        'docker',
+        ['compose', '--profile', 'local-database', 'up', '-d', '--wait', 'postgres'],
+        composeEnvironment,
+      );
+      await rotateLocalDatabase(database, { environment: composeEnvironment });
+      await verifyLocalDatabase(database);
+    } else {
+      // Do not leave a previously used bundled database running after switching
+      // DATABASE_URL to an external server.
+      await run(
+        'docker',
+        ['compose', '--profile', 'local-database', 'stop', 'postgres'],
+        composeEnvironment,
+      );
+    }
     await run(
       'docker',
-      ['compose', 'up', '-d', '--build', '--wait', '--remove-orphans'],
-      environment,
+      [
+        'compose',
+        ...(database ? ['--profile', 'local-database'] : []),
+        'up',
+        '-d',
+        '--build',
+        '--wait',
+        '--remove-orphans',
+      ],
+      composeEnvironment,
     );
     return environment;
   });
