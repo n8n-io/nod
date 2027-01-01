@@ -67,7 +67,7 @@ awk -v profiles="$profiles" '
   /^COMPOSE_PROFILES=/ { if (!written) print "COMPOSE_PROFILES=" profiles; written=1; next }
   { print }
   END { if (!written) print "COMPOSE_PROFILES=" profiles }
-' .env > "$tmp_file"
+' .env >| "$tmp_file"
 mv -f "$tmp_file" .env
 chmod 600 .env
 
