@@ -489,7 +489,7 @@ img:is(.card-thumb[data-logo], .card-contender-image) {
   font-variant-numeric: tabular-nums;
 }
 .card-times sup {
-  margin-left: 1px;
+  margin-left: 4px;
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
 }
