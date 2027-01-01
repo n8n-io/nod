@@ -75,7 +75,7 @@ function replaceSetting(source: string, name: string, value: string) {
 async function prepareDatabase(
   directory: string,
   environment: NodeJS.ProcessEnv = process.env,
-): Promise<LocalDatabase> {
+): Promise<LocalDatabase | null> {
   const path = join(directory, '.env');
   let source: string;
   try {
@@ -93,6 +93,9 @@ async function prepareDatabase(
     throw new Error('The local .env file must be a regular private file.');
   }
   const saved = parseEnv(source);
+  const currentUrl = environment.DATABASE_URL || saved.DATABASE_URL;
+  if (currentUrl && !localDatabaseUrl(currentUrl)) return null;
+
   const configured = environment.NOD_POSTGRES_PASSWORD || saved.NOD_POSTGRES_PASSWORD;
   if (configured && !/^[A-Za-z0-9_-]{43,128}$/.test(configured))
     throw new Error(
@@ -100,8 +103,7 @@ async function prepareDatabase(
     );
   const password = configured || randomBytes(32).toString('base64url');
   const databaseUrl = `postgresql://nod:${password}@127.0.0.1:54329/nod`;
-  const currentUrl = environment.DATABASE_URL || saved.DATABASE_URL;
-  const local = !currentUrl || localDatabaseUrl(currentUrl);
+  const local = true;
   const serverUrl = new URL(databaseUrl);
   if (currentUrl && local) {
     serverUrl.search = new URL(currentUrl).search;
@@ -190,7 +192,7 @@ async function withSetupLock<T>(directory: string, action: () => Promise<T>): Pr
 
 export function withLocalDatabase<T>(
   directory: string,
-  action: (database: LocalDatabase) => Promise<T>,
+  action: (database: LocalDatabase | null) => Promise<T>,
   environment: NodeJS.ProcessEnv = process.env,
 ) {
   return withSetupLock(directory, async () =>
