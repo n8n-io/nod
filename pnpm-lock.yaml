@@ -169,8 +169,8 @@ importers:
         specifier: 11.0.0
         version: 11.0.0
       tar:
-        specifier: 8.1.12
-        version: 8.1.12
+        specifier: 8.2.1
+        version: 8.2.1
       tldts:
         specifier: 7.5.5
         version: 7.5.5
@@ -4031,8 +4031,8 @@ packages:
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
 
-  tar@8.1.12:
-    resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
+  tar@8.2.1:
+    resolution: {integrity: sha512-UEFA/1FvBZJDftJjqng+aNGmjCOno9kKg2dpKeXDFwn08CwPCfkPOsVj1ChABiMDs/BMPvRMo11KAsKAxh+C5A==}
     engines: {node: '>=22'}
 
   temml@0.13.5:
@@ -8615,7 +8615,7 @@ snapshots:
 
   tailwindcss@4.3.5: {}
 
-  tar@8.1.12: {}
+  tar@8.2.1: {}
 
   temml@0.13.5:
     optional: true
