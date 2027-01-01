@@ -17,6 +17,16 @@ export function fileName(name: string) {
   return stem + extension;
 }
 
+export function responseFileName(disposition: string | null, url: string) {
+  const name =
+    /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(disposition ?? '')?.[1] ?? new URL(url).pathname;
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 const mimeTypes: Record<string, string> = {
   '.txt': 'text/plain',
   '.md': 'text/markdown',

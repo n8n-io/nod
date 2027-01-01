@@ -890,7 +890,7 @@ export function createBridgeComputer(options: {
           name: z
             .string()
             .min(1)
-            .max(200)
+            .max(255)
             .regex(/^[^/\\\u0000-\u001f\u007f]+$/),
           mimeType: z
             .string()

@@ -11,19 +11,11 @@ import { isPublicAddress, publicUrl } from '../agent-browser/network.ts';
 import type { DiscoveredTool, DiscoveredTransport } from '../../ports/discovered.ts';
 import { appFile, mcpFiles } from '../app-files.ts';
 import { abortable } from '../../shared/abortable.ts';
-import { fileBytes } from '../../shared/files.ts';
+import { fileBytes, responseFileName } from '../../shared/files.ts';
 import { withoutSchemaPatterns } from '../../shared/json-schema.ts';
 
 const textType =
   /^$|^text\/|[/+]json\b|[/+]xml\b|^application\/(x-www-form-urlencoded|javascript)\b/i;
-
-function decoded(name: string) {
-  try {
-    return decodeURIComponent(name);
-  } catch {
-    return name;
-  }
-}
 
 function failureText(content: unknown) {
   const blocks = Array.isArray(content) ? (content as Array<{ text?: string }>) : [];
@@ -494,10 +486,10 @@ export function createDiscoveredTransport(
           /^\s*attachment/i.test(disposition) ||
           (parsed === undefined && content.length > 18_000))
       ) {
-        const name =
-          /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(disposition)?.[1] ??
-          new URL(endpoint).pathname;
-        return { status: response.status, file: appFile(decoded(name), type, bytes) };
+        return {
+          status: response.status,
+          file: appFile(responseFileName(disposition, endpoint), type, bytes),
+        };
       }
       return { status: response.status, body: parsed === undefined ? content : parsed };
     },

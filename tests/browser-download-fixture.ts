@@ -6,6 +6,11 @@ export const browserDownloadPdf = Buffer.from(
   '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R>>endobj\n4 0 obj<</Length 0>>stream\n\nendstream\nendobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
 );
 
+export const browserDownloadReport = {
+  name: `${'quarterly '.repeat(20)}report.csv`,
+  bytes: Buffer.from('month,total\nJanuary,42\n'),
+};
+
 export async function createBrowserDownloadFixture() {
   const cookie = randomUUID();
   let authenticated = 0;
@@ -30,7 +35,15 @@ export async function createBrowserDownloadFixture() {
         <a id="cross-origin" href="${crossOrigin}/invoice.pdf">Download hosted invoice</a>
         <button id="large" onclick="window.location='/large.pdf'">Download large invoice</button>
         <button id="slow" onclick="window.location='/slow.pdf'">Download slow invoice</button>
+        <button id="report" onclick="window.location='/report.csv'">Download report</button>
         </body></html>`);
+    } else if (url.pathname === '/report.csv') {
+      response.writeHead(200, {
+        'content-type': 'text/csv',
+        'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(browserDownloadReport.name)}`,
+        'cache-control': 'no-store',
+      });
+      response.end(browserDownloadReport.bytes);
     } else if (url.pathname === '/redirect.pdf') {
       response.writeHead(302, { location: `${crossOrigin}/invoice.pdf` });
       response.end();

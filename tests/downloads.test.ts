@@ -31,7 +31,7 @@ import {
   downloadFile,
   readDownload,
 } from '../src/providers/agent-browser/downloads.ts';
-import { fileBytes, fileMimeType } from '../src/shared/files.ts';
+import { fileBytes, fileMimeType, responseFileName } from '../src/shared/files.ts';
 import {
   applyCsvEdits,
   applyWorkbookEdits,
@@ -49,7 +49,11 @@ import { runBrowserBridge } from '../src/providers/container-browser/bridge.ts';
 import { startContainerBrowserWorker } from '../src/providers/container-browser/worker.ts';
 import { createArtifactService } from '../src/server/artifacts.ts';
 import { createPostgresObjectStore } from '../src/server/object-storage.ts';
-import { browserDownloadPdf, createBrowserDownloadFixture } from './browser-download-fixture.ts';
+import {
+  browserDownloadPdf,
+  browserDownloadReport,
+  createBrowserDownloadFixture,
+} from './browser-download-fixture.ts';
 
 async function createDownloadBrowser(root: string) {
   const socketPath = join(root, 'control.sock');
@@ -140,6 +144,33 @@ test('browser file validation bounds bytes and rejects unsafe metadata', async (
   assert.throws(() => downloadFile(Buffer.from('text'), 'file', 'text/html\r\nX-Header: value'));
 });
 
+test('browser downloads without a chosen name keep the website name and type', () => {
+  const bytes = Buffer.from('month,total\n');
+  for (const [source, name, mimeType] of [
+    [
+      responseFileName("attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.txt", 'https://a.test/f/42'),
+      'résumé.txt',
+      'text/plain',
+    ],
+    [
+      responseFileName('attachment; filename="report.csv"', 'https://a.test/f/42'),
+      'report.csv',
+      'text/csv',
+    ],
+    [responseFileName(null, 'https://a.test/exports/summary.csv'), 'summary.csv', 'text/csv'],
+    ['../../private/passwd.csv', 'passwd.csv', 'text/csv'],
+    ['folder\\report.csv', 'report.csv', 'text/csv'],
+    ['report\u0007.csv', 'report.csv', 'text/csv'],
+    [' .. ', 'file', 'application/octet-stream'],
+  ])
+    assert.deepEqual(downloadFile(bytes, undefined, undefined, source), { bytes, name, mimeType });
+  assert.equal(
+    downloadFile(browserDownloadPdf, undefined, undefined, 'statement').name,
+    'statement.pdf',
+  );
+  assert.equal(downloadFile(bytes, 'chosen.csv', undefined, 'report.txt').name, 'chosen.csv');
+});
+
 test('browser captures refuse symlinks, partial files, multiple links and excessive file size', async () => {
   const root = await mkdtemp(join(tmpdir(), 'sk-download-files-'));
   try {
@@ -182,11 +213,16 @@ test(
         const computer = bridge.computer;
         try {
           assert.equal((await fetch(`${fixture.origin}/invoice.pdf`)).status, 403);
-          for (const [id, input, control] of [
-            ['attachment', { selector: '#download', name: 'invoice.pdf' }, false],
-            ['inline-url', { url: `${fixture.origin}/inline.pdf`, name: 'invoice.pdf' }, false],
-            ['blob', { selector: '#blob', name: 'invoice.pdf' }, true],
-            ['blob-anchor', { selector: '#blob-anchor', name: 'invoice.pdf' }, true],
+          for (const [id, input, control, name] of [
+            ['attachment', { selector: '#download' }, false, 'invoice.pdf'],
+            [
+              'inline-url',
+              { url: `${fixture.origin}/inline.pdf`, name: 'chosen.pdf' },
+              false,
+              'chosen.pdf',
+            ],
+            ['blob', { selector: '#blob' }, true, 'invoice.pdf'],
+            ['blob-anchor', { selector: '#blob-anchor' }, true, 'invoice.pdf'],
           ] as const) {
             await computer.act(id, { action: 'open', url: `${fixture.origin}/session` });
             const before = fixture.authenticatedDownloads();
@@ -206,8 +242,20 @@ test(
             assert.equal(fixture.authenticatedDownloads(), before + 1);
             assert.deepEqual(file, {
               bytes: browserDownloadPdf,
-              name: 'invoice.pdf',
+              name,
               mimeType: 'application/pdf',
+            });
+          }
+          for (const [id, input, clicked] of [
+            ['report-url', { url: `${fixture.origin}/report.csv` }, false],
+            ['report-control', { selector: '#report', expectOrigin: fixture.origin }, false],
+            ['report-clicked', {}, true],
+          ] as const) {
+            await computer.act(id, { action: 'open', url: `${fixture.origin}/session` });
+            if (clicked) await computer.act(id, { action: 'click', selector: '#report' });
+            assert.deepEqual(await computer.download!(id, input), {
+              ...browserDownloadReport,
+              mimeType: 'text/csv',
             });
           }
           await computer.act('cross-inline', { action: 'open', url: `${fixture.origin}/session` });

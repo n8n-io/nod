@@ -21,7 +21,7 @@ import type {
   TypedLogin,
 } from '../../ports/computer.ts';
 import { BrowserActionError } from '../../ports/computer.ts';
-import { fileBytes } from '../../shared/files.ts';
+import { fileBytes, responseFileName } from '../../shared/files.ts';
 import { isEnterKey } from '../../shared/browser-keys.ts';
 import type { BrowserHandoffInput } from '../../shared/browser-handoff.ts';
 import { threadIdentity } from '../../ports/thread-identity.ts';
@@ -1795,7 +1795,12 @@ export function createAgentBrowserComputer(options: {
           const file =
             (await completedDownloads(directory))[0] ??
             (await nextDownload(directory, new Set(), signal));
-          const result = await readDownload(directory, file, input.name);
+          const result = await readDownload(
+            directory,
+            file,
+            input.name,
+            owner.watch?.downloadName(file),
+          );
           await rm(resolve(directory, file), { force: true });
           signal?.throwIfAborted();
           return result;
@@ -1809,7 +1814,11 @@ export function createAgentBrowserComputer(options: {
         const key = `nod-download-${randomUUID()}`;
         try {
           const fetched = z
-            .object({ size: z.number().int().min(0).max(fileBytes), mimeType: z.string() })
+            .object({
+              size: z.number().int().min(0).max(fileBytes),
+              mimeType: z.string(),
+              disposition: z.string().nullable(),
+            })
             .nullable()
             .parse(await evaluate(state, fetchDownloadScript(url, key), signal));
           if (!fetched) throw new Error('The browser file is unavailable.');
@@ -1821,7 +1830,12 @@ export function createAgentBrowserComputer(options: {
           const bytes = Buffer.concat(chunks);
           if (bytes.length !== fetched.size) throw new Error('The browser file is unavailable.');
           signal?.throwIfAborted();
-          return downloadFile(bytes, input.name, fetched.mimeType);
+          return downloadFile(
+            bytes,
+            input.name,
+            fetched.mimeType,
+            responseFileName(fetched.disposition, url),
+          );
         } finally {
           if (!state.closed && !state.closing)
             await evaluate(state, `delete window[${JSON.stringify(key)}]`).catch(() => {});
@@ -1846,7 +1860,13 @@ export function createAgentBrowserComputer(options: {
             signal,
           );
         await command(state, { action: 'click', selector: target ?? `#${anchor}` }, { signal });
-        const result = await readDownload(directory, await capture.next(signal), input.name);
+        const file = await capture.next(signal);
+        const result = await readDownload(
+          directory,
+          file,
+          input.name,
+          owner.watch?.downloadName(file),
+        );
         signal?.throwIfAborted();
         return result;
       } finally {

@@ -3,27 +3,34 @@ import { lstat, open, readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { BrowserDownload } from '../../ports/computer.ts';
-import { fileBytes, fileName } from '../../shared/files.ts';
+import { fileBytes, fileMimeType, fileName } from '../../shared/files.ts';
+import { appFile } from '../app-files.ts';
 
-export function downloadName(value: string | undefined, pdf = false): string {
-  const name = value ?? (pdf ? 'download.pdf' : 'download');
+export function downloadName(name: string): string {
   if (!name.trim() || /[/\\\u0000-\u001f\u007f]/.test(name) || name === '.' || name === '..')
     throw new Error('A plain download filename is required.');
   return fileName(name);
 }
 
-export function downloadFile(bytes: Buffer, name?: string, mimeType?: string): BrowserDownload {
+export function downloadFile(
+  bytes: Buffer,
+  name?: string,
+  mimeType?: string,
+  source = 'download',
+): BrowserDownload {
   if (!bytes.length || bytes.length > fileBytes)
     throw new Error(
       `Browser downloads must be between one byte and ${fileBytes / 1024 / 1024} MiB.`,
     );
   const pdf = bytes.subarray(0, 5).toString('ascii') === '%PDF-';
-  const type = pdf
-    ? 'application/pdf'
-    : (mimeType?.split(';')[0].trim() ?? 'application/octet-stream');
+  const type = pdf ? 'application/pdf' : (mimeType?.split(';')[0].trim() ?? fileMimeType(source));
   if (type.length > 100 || !/^[a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+$/.test(type))
     throw new Error('The browser download type is unavailable.');
-  return { bytes, name: downloadName(name, pdf), mimeType: type };
+  return {
+    bytes,
+    name: name === undefined ? appFile(source, type, bytes).name : downloadName(name),
+    mimeType: type,
+  };
 }
 
 export function decodeDownloadChunk(value: unknown): Buffer {
@@ -54,7 +61,12 @@ export async function completedDownloads(directory: string): Promise<string[]> {
   return files.sort((a, b) => b.modified - a.modified).map((file) => file.name);
 }
 
-export async function readDownload(directory: string, file: string, name?: string) {
+export async function readDownload(
+  directory: string,
+  file: string,
+  name?: string,
+  source?: string,
+) {
   if (!file || file.includes('/') || file.includes('\\') || file === '.' || file === '..')
     throw new Error('The browser file is unavailable.');
   const root = await lstat(directory).catch(() => undefined);
@@ -87,7 +99,7 @@ export async function readDownload(directory: string, file: string, name?: strin
       path.isSymbolicLink()
     )
       throw new Error('The browser download changed while reading.');
-    return downloadFile(bytes, name);
+    return downloadFile(bytes, name, undefined, source);
   } catch {
     throw new Error(`The browser file is unavailable or exceeds ${fileBytes / 1024 / 1024} MiB.`);
   } finally {
@@ -160,7 +172,11 @@ export function fetchDownloadScript(url: string, key: string) {
       let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
       window[${JSON.stringify(key)}] = bytes;
-      return { size, mimeType: response.headers.get('content-type') || 'application/octet-stream' };
+      return {
+        size,
+        mimeType: response.headers.get('content-type') || 'application/octet-stream',
+        disposition: response.headers.get('content-disposition'),
+      };
     } catch { return null; }
   })()`;
 }

@@ -8,7 +8,11 @@ const target = z.object({
   openerId: z.string().optional(),
 });
 const parent = z.object({ targetInfo: z.object({ parentFrameId: z.string().optional() }) });
-const started = z.object({ guid: z.uuid(), frameId: z.string() });
+const started = z.object({
+  guid: z.uuid(),
+  frameId: z.string(),
+  suggestedFilename: z.string().optional(),
+});
 const progress = z.object({
   guid: z.uuid(),
   state: z.enum(['inProgress', 'completed', 'canceled']),
@@ -91,11 +95,15 @@ export async function watchBrowser(options: {
     return options.sessions().find((session) => session.root === root)?.directory;
   };
   const downloads = new Map<string, Promise<string | undefined>>();
+  const names = new Map<string, string>();
   const settle = async (guid: string, completed: boolean) => {
     const directory = completed ? await downloads.get(guid) : undefined;
     downloads.delete(guid);
     const file = resolve(options.incoming, guid);
-    if (!directory) return rm(file, { force: true });
+    if (!directory) {
+      names.delete(guid);
+      return rm(file, { force: true });
+    }
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await rename(file, resolve(directory, guid));
   };
@@ -169,17 +177,20 @@ export async function watchBrowser(options: {
       if (tracked) options.changed?.();
     } else if (message.method === 'Browser.downloadWillBegin') {
       const download = started.safeParse(message.params).data;
-      if (download)
+      if (download) {
+        if (download.suggestedFilename) names.set(download.guid, download.suggestedFilename);
         downloads.set(
           download.guid,
           directoryFor(download.frameId).catch(() => undefined),
         );
+      }
     } else if (message.method === 'Browser.downloadProgress') {
       const download = progress.safeParse(message.params).data;
       if (download && download.state !== 'inProgress')
-        void settle(download.guid, download.state === 'completed').catch(() =>
-          rm(resolve(options.incoming, download.guid), { force: true }),
-        );
+        void settle(download.guid, download.state === 'completed').catch(() => {
+          names.delete(download.guid);
+          return rm(resolve(options.incoming, download.guid), { force: true });
+        });
     }
   });
   let closing = false;
@@ -209,6 +220,11 @@ export async function watchBrowser(options: {
       socket.close();
     },
     tabs,
+    downloadName: (guid: string) => {
+      const name = names.get(guid);
+      names.delete(guid);
+      return name;
+    },
     openTabs: async (root: string) => {
       const open = new Set(
         z
