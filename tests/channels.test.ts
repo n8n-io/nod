@@ -1985,6 +1985,44 @@ test('WhatsApp accepts the linked phone by a confirmed private ID when mapping l
   );
 });
 
+test('Telegram keeps a long table as rows in every part of a split reply', async (t) => {
+  const texts: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const target = input instanceof Request ? input.url : String(input);
+    if (target.endsWith('/getMe'))
+      return Response.json({
+        ok: true,
+        result: { id: 987, is_bot: true, first_name: 'Fixture', username: 'fixture_bot' },
+      });
+    assert.ok(target.endsWith('/sendMessage'));
+    texts.push(String(JSON.parse(String(init?.body)).text));
+    return Response.json({
+      ok: true,
+      result: { message_id: texts.length + 500, date: 1, chat: { id: 123456, type: 'private' } },
+    });
+  });
+  const empty = { rows: [], rowCount: 0 };
+  const pool = {
+    query: async () => empty,
+    connect: async () => ({ query: async () => empty, release() {} }),
+    on() {},
+    end: async () => {},
+  } as unknown as pg.Pool;
+  const transport = createChatSdkTransport(pool, fixtureEnv);
+  const rows = Array.from({ length: 300 }, (_, index) => `| Hotel ${index} | €${100 + index} |`);
+  await transport.post({
+    channelId: 'telegram',
+    accountId: '987',
+    threadId: 'telegram:123456',
+    text: `Options:\n\n| Hotel | Price |\n| --- | --- |\n${rows.join('\n')}`,
+  });
+  assert.ok(texts.length > 1);
+  for (const text of texts) assert.ok(!text.includes('\\|'), text);
+  const delivered = texts.join('\n\n');
+  for (let index = 0; index < 300; index++)
+    assert.ok(delivered.includes(`*Hotel ${index}*\n• Price: €${100 + index}`), String(index));
+});
+
 test('Telegram approval callbacks accept only taps on the paired bot message', async () => {
   const acknowledgements: Record<string, unknown>[] = [];
   const edits: Array<{ chat_id: number; reply_markup: { inline_keyboard: unknown[][] } }> = [];
@@ -6190,6 +6228,23 @@ test(
       assert.ok(parts.length > 1 && parts.every((part) => part.length <= 4096));
       assert.ok(paragraphs.every((paragraph) => parts.some((part) => part.includes(paragraph))));
 
+      const script = Array.from({ length: 400 }, (_, index) => `  const value${index} = ${index};`);
+      const fencedReply = `Script:\n\n\`\`\`ts\n${script.join('\n')}\n\`\`\`\n\nDone.`;
+      const beforeFenced = sent.length;
+      await addReply('channel:telegram:987:123456:10', fencedReply);
+      await channels.drain();
+      const fencedParts = sent.slice(beforeFenced).map(({ body }) => String(body.text));
+      const fencedCode = fencedParts.filter((part) => part.includes('const value'));
+      assert.ok(fencedCode.length > 1 && fencedParts.every((part) => part.length <= 4096));
+      for (const part of fencedCode) {
+        const blocks = part.match(/^```ts\n[\s\S]*?\n```$/gm) ?? [];
+        assert.equal(blocks.length, 1, part.slice(0, 80));
+        assert.equal((part.match(/^```/gm) ?? []).length, 2);
+      }
+      const fencedText = fencedParts.join('\n').replace(/\\([^\p{L}\p{N}\s])/gu, '$1');
+      const fencedOrder = ['Script:', ...script, 'Done.'].map((line) => fencedText.indexOf(line));
+      assert.ok(fencedOrder.every((at, index) => at >= 0 && at > (fencedOrder[index - 1] ?? -1)));
+
       const captionText =
         'Flight (economy) - 123.45 EUR. '.repeat(30) + '\nFinal cancellation deadline: 2026-10-31.';
       const beforeCaption = sent.length;
@@ -6338,6 +6393,26 @@ test(
       assert.ok(paragraphs.every((paragraph) => bodies.some((body) => body.includes(paragraph))));
       assert.match(bodies.join('\n'), /Flight 23/);
       assert.match(bodies.at(-1)!, /https:\/\/example.com\/flights/);
+      const beforeWhatsAppCode = sent.length;
+      await addReply(
+        'channel:whatsapp:555000:wamid.good',
+        `Script:\n\n\`\`\`py\n${script.join('\n')}\n\`\`\`\n\nDone.`,
+      );
+      await channels.drain();
+      const whatsappBodies = sent
+        .slice(beforeWhatsAppCode)
+        .map(({ body }) => (body.text as { body: string }).body);
+      const whatsappCode = whatsappBodies.filter((body) => body.includes('const value'));
+      assert.ok(whatsappCode.length > 1 && whatsappCode.every((body) => body.length <= 4096));
+      for (const body of whatsappCode) assert.match(body, /```\n[\s\S]*\n```(?:\n\nDone\.)?$/);
+      for (const body of whatsappCode) assert.equal((body.match(/```/g) ?? []).length, 2);
+      const whatsappText = whatsappBodies.join('\n');
+      const whatsappOrder = ['Script:', ...script, 'Done.'].map((line) =>
+        whatsappText.indexOf(line),
+      );
+      assert.ok(
+        whatsappOrder.every((at, index) => at >= 0 && at > (whatsappOrder[index - 1] ?? -1)),
+      );
       const providerIds = whatsappParts.map(
         (_, index) => `wamid.fixture-out-${beforeWhatsApp + index + 1}`,
       );
