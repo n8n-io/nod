@@ -1398,6 +1398,17 @@ test(
           const daily = await create({ cron: '0 9 * * *' });
           const dailyUsd = (await projection(daily.id))!;
           assert.ok(dailyUsd > 0);
+          for (const start of ['2036-01-21T08:00:00.000Z', '2036-01-25T08:00:00.000Z']) {
+            clock = new Date(start);
+            for (const [cron, runsPerDay] of [
+              ['*/5 9-17 * * 1-5', (108 * 5) / 7],
+              ['*/5 * * * 1', 288 / 7],
+            ] as const) {
+              const windowed = await create({ cron });
+              const ratio = (await projection(windowed.id))! / dailyUsd;
+              assert.ok(Math.abs(ratio / runsPerDay - 1) < 0.01, `${cron} ${start} ${ratio}`);
+            }
+          }
           for (const start of ['2036-01-02T12:00:00.000Z', '2036-01-15T12:00:00.000Z']) {
             clock = new Date(start);
             const monthlyRun = await create({ cron: '0 9 15 * *' });
