@@ -1,3 +1,4 @@
+import { listenForCallback, validLoopback } from './loopback-callback.ts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { bundledApps, appAccessPath, type BundledApp } from './app-catalog.ts';
 import { appRequestUrl, appRequestHeaders as headers } from './app-requests.ts';
@@ -189,6 +190,7 @@ export async function createDiscoveredConnections(
     analytics?: CaptureAnalytics;
     analyticsConsent?: () => { enabled: boolean; revision?: string };
     baseUrl: string;
+    desktop?: boolean;
     grantVault: Awaited<ReturnType<typeof createAppGrantVault>>;
     transport: DiscoveredTransport;
     oauth: DiscoveredOAuth;
@@ -214,6 +216,7 @@ export async function createDiscoveredConnections(
 ) {
   const owner = options.ownerId;
   const apps = options.apps ?? bundledApps;
+  const listeners = new Map<string, () => void>();
   const callback = new URL('/api/apps/callback', options.baseUrl);
   if (callback.hostname === 'localhost') callback.hostname = '127.0.0.1';
   const clientDocument = httpsDomain(callback)
@@ -699,7 +702,10 @@ export async function createDiscoveredConnections(
       for (const row of rows) await options.grantVault.remove(row.id, client);
       return rows;
     }, pool);
-    for (const row of abandoned) track(row, 'failed', reason, { step: 'authorize' });
+    for (const row of abandoned) {
+      listeners.get(row.id)?.();
+      track(row, 'failed', reason, { step: 'authorize' });
+    }
     return abandoned.length > 0;
   }
   async function proposal(id: string, client: Pool | PoolClient = pool, lock = false) {
@@ -900,10 +906,11 @@ export async function createDiscoveredConnections(
     }
   }
   async function beginOAuth(id: string, input: unknown, expectedStateHash?: string) {
-    const { clientId, returnTo, restart, restartAttempt } = z
+    const { clientId, loopback, returnTo, restart, restartAttempt } = z
       .object({
         clientId: z.string().trim().min(1).max(500).optional(),
         returnTo: z.enum(['apps', 'onboarding', 'window', 'desktop']).optional(),
+        loopback: z.string().max(500).optional(),
         restart: z.boolean().default(false),
         restartAttempt: z
           .string()
@@ -917,6 +924,7 @@ export async function createDiscoveredConnections(
       ? createHash('sha256').update(restartAttempt).digest('hex')
       : restartAttempt;
     let attempt: ProposalRow | undefined;
+    let stop: (() => void) | undefined;
     let authorizationFailed = false;
     let authorizationError: unknown;
     try {
@@ -963,6 +971,17 @@ export async function createDiscoveredConnections(
           }
         }
         const selectedClientId = clientId ?? saved?.clientId;
+        if (
+          loopback !== undefined &&
+          (!options.desktop ||
+            !manualMcpService.test(pending.service) ||
+            path.kind !== 'mcp' ||
+            !selectedClientId ||
+            !validLoopback(loopback))
+        )
+          throw error(
+            'Use a public client ID and a desktop callback such as http://127.0.0.1:33418 with a port from 1024 to 65535.',
+          );
         if (path.clientIdRequired && !selectedClientId) throw error('Enter the client ID.');
         return {
           pending,
@@ -978,7 +997,7 @@ export async function createDiscoveredConnections(
       try {
         started = await via(prepared.path).oauth.begin(
           prepared.path.endpoint,
-          callback.href,
+          loopback ?? callback.href,
           state,
           prepared.path.scope,
           prepared.selectedClientId,
@@ -1001,6 +1020,18 @@ export async function createDiscoveredConnections(
         checkState(pending);
         if ((pending.oauth_state_hash ?? null) !== prepared.priorStateHash)
           throw error('This sign-in changed. Use the newest window or try again.', 409);
+        listeners.get(id)?.();
+        if (loopback) {
+          stop = await listenForCallback(loopback, state, callback, () =>
+            listeners.delete(id),
+          ).catch((cause: NodeJS.ErrnoException) => {
+            throw error(
+              `Could not open callback port ${new URL(loopback).port}: ${cause.message}`,
+              409,
+            );
+          });
+          listeners.set(id, stop);
+        }
         const updated = await client.query(
           `UPDATE discovered_connection_proposals
          SET account_name=$3,oauth_state_hash=$4,oauth_status='pending',oauth_error=NULL,link_hash=$5,callback_return_to=$6
@@ -1031,6 +1062,7 @@ export async function createDiscoveredConnections(
       if (attempt) track(attempt, 'started');
       return result;
     } catch (error) {
+      stop?.();
       if (attempt) {
         track(attempt, 'started');
         track(attempt, 'failed', authorizationFailed ? 'authorization_failed' : 'unknown', {
@@ -1812,6 +1844,9 @@ export async function createDiscoveredConnections(
     return rows.rows.flatMap((row) => row.paths.map(connection));
   }
   function registerRoutes(app: FastifyInstance) {
+    app.addHook('onClose', async () => {
+      for (const stop of listeners.values()) stop();
+    });
     if (clientDocument)
       app.get(clientDocument.pathname, async () => ({
         client_id: clientDocument.href,
@@ -1948,6 +1983,7 @@ export async function createDiscoveredConnections(
         oauthError: row.oauth_error ?? undefined,
         authorizationUrl,
         attempt,
+        allowLoopback: options.desktop && manualMcpService.test(row.service),
         callbackUrl:
           address ||
           row.paths.some(
