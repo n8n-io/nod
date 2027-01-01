@@ -6446,6 +6446,9 @@ test(
           read,
         );
         assert.equal(published.name, 'report.html');
+        await writeFile(join(workspace, 'plan.md'), '# Plan');
+        const plan = await artifacts.publishArtifact(id, 'plan.md', 'Sales plan 2025/26', read);
+        assert.equal(plan.name, 'Sales plan 2025-26.md');
         await writeFile(join(workspace, 'alert.n8n.json'), '{"nodes":[],"connections":{}}');
         const workflow = await artifacts.publishArtifact(id, 'alert.n8n.json', 'Rain alert', read);
         assert.equal(workflow.name, 'Rain alert.n8n.json');
