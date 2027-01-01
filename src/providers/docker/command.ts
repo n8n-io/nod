@@ -68,6 +68,7 @@ try:
    os.symlink(os.path.relpath(chosen,prefix+'/bin'),executable)
    os.remove(download)
  if not os.access(executable,os.X_OK): raise ValueError(f'The source has no {command} command.')
+ run('chmod','-R','go-w',prefix)
  open(prefix+'/.installed','x').close()
 except Exception as error:
  shutil.rmtree(prefix,ignore_errors=True)

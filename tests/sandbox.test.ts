@@ -708,6 +708,83 @@ test('connected CLIs run only their sealed install with a clean environment', as
   }
 });
 
+if (process.env.NOD_TEST_WORKSPACE_IMAGE)
+  test(
+    'a connected CLI zip built with group-writable folders installs sealed and runs',
+    { timeout: 120_000 },
+    async (t) => {
+      const container = `nod-workspace-cli-${randomUUID().slice(0, 8)}`;
+      const docker = async (...args: string[]) =>
+        (await promisify(execFile)('docker', args, { timeout: 30_000 })).stdout.trim();
+      t.after(() => docker('rm', '-f', container).catch(() => {}));
+      await docker(
+        'run',
+        '-d',
+        '--init',
+        '--network',
+        'none',
+        '--cap-drop',
+        'ALL',
+        '--security-opt',
+        'no-new-privileges:true',
+        '--name',
+        container,
+        '--entrypoint',
+        '/usr/bin/sleep',
+        process.env.NOD_TEST_WORKSPACE_IMAGE!,
+        'infinity',
+      );
+      await docker(
+        'exec',
+        '--user',
+        '0',
+        container,
+        'sh',
+        '-c',
+        'printf \'#!/bin/sh\\nwhile [ $# -gt 2 ]; do shift; done\\ncp /tmp/cli.zip "$1"\\n\' > /usr/local/bin/curl && chmod 755 /usr/local/bin/curl',
+      );
+      await docker(
+        'exec',
+        '--user',
+        'node',
+        container,
+        'sh',
+        '-c',
+        'umask 002 && cd "$(mktemp -d)" && mkdir -p tool/share && printf \'#!/bin/sh\\necho "ran $*"\\n\' > tool/fixturecli && chmod +x tool/fixturecli && echo synthetic > tool/share/README && zip -qr /tmp/cli.zip tool',
+      );
+      const cli = {
+        id: randomUUID(),
+        command: 'fixturecli',
+        source: { url: 'https://downloads.synthetic-nod.dev/fixturecli.zip' },
+      };
+      const result = await runWorkspaceCommand({
+        container,
+        threadId: 'fixture',
+        args: ['status'],
+        environment: { FIXTURE_TOKEN: 'synthetic-connected-token' },
+        cli,
+      });
+      assert.equal(result.exitCode, 0, result.stderr.toString());
+      assert.equal(result.stdout.toString(), 'ran status\n');
+      assert.equal(
+        await docker(
+          'exec',
+          '--user',
+          `${connectedUser(cli)}:1002`,
+          container,
+          'find',
+          `/var/tmp/nod-cli-${cli.id}`,
+          '-perm',
+          '/022',
+          '!',
+          '-type',
+          'l',
+        ),
+        '',
+      );
+    },
+  );
+
 function fakeDocker(
   check: (args: string[]) => Promise<{ code: number; stderr?: string }>,
   ready?: (signal?: AbortSignal) => Promise<void>,
