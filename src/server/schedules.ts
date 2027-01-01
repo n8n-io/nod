@@ -461,8 +461,11 @@ export function createSchedules(dependencies: ScheduleDependencies) {
 
   function spreadStart(schedule: ScheduleRow, due: Date) {
     if (schedule.kind !== 'recurring') return due;
-    const offset =
-      createHash('sha256').update(schedule.id).digest().readUInt32BE(0) % scheduleStartSpreadMs;
+    const spread = Math.min(
+      scheduleStartSpreadMs,
+      nextOccurrence(schedule, due)!.getTime() - due.getTime() - 30_000,
+    );
+    const offset = createHash('sha256').update(schedule.id).digest().readUInt32BE(0) % spread;
     return new Date(due.getTime() + offset);
   }
 
