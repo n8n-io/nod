@@ -1050,6 +1050,7 @@ test('a card goes only into the approved fields on the approved sites and stays 
     text: 'Checkout\nTotal €43.20, order 737-12',
   };
   let swapPayFrameTo: string | undefined;
+  let frozenFocuses = 0;
   let documents = 0;
   let clicks = 0;
   const devtools = await fakeDevtools(model);
@@ -1083,6 +1084,14 @@ test('a card goes only into the approved fields on the approved sites and stays 
               success: false,
               error: 'Element detached after frame navigation',
             }),
+            stderr: '',
+            exitCode: 1,
+          };
+        }
+        if (frozenFocuses && command[1] === '#expiry' && model.values.get('@e4')) {
+          frozenFocuses--;
+          return {
+            stdout: JSON.stringify({ success: false, error: 'Element is not focusable' }),
             stderr: '',
             exitCode: 1,
           };
@@ -1155,7 +1164,9 @@ test('a card goes only into the approved fields on the approved sites and stays 
     assert.equal(model.values.size, 0);
     await computer.act('shop', { action: 'reload' });
     entry = { ...entry, ...(await computer.cardDestinations('shop', fields)) };
+    frozenFocuses = 2;
     await computer.fillCard(entry);
+    assert.equal(frozenFocuses, 0);
     const seen = (await computer.act('shop', { action: 'snapshot' })).text;
     const beforeFailure = snapshots;
     model.failMasks = true;
