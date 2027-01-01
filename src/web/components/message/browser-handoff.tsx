@@ -33,11 +33,26 @@ const namedKeys = new Set([
   'PageUp',
   'PageDown',
 ]);
+const macCommandKeys: Record<string, [boolean, string]> = {
+  ArrowLeft: [false, 'Home'],
+  ArrowRight: [false, 'End'],
+  ArrowUp: [true, 'Home'],
+  ArrowDown: [true, 'End'],
+  Enter: [true, 'Enter'],
+};
 const buttons = ['left', 'middle', 'right'] as const;
 const batchBytes = 64 * 1024;
 const textPiece = 2000;
 const encoder = new TextEncoder();
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const emoji = /\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u20e3\ufe0f]/u;
 const revealed = new Set<string>();
+
+function characters(text: string) {
+  return Array.from(graphemes.segment(text), ({ segment }) =>
+    emoji.test(segment) ? [segment] : Array.from(segment),
+  ).flat();
+}
 
 async function post<T = unknown>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   try {
@@ -256,8 +271,8 @@ export function BrowserHandoff({
   }
 
   function retype(next: string) {
-    const before = Array.from(typed.current);
-    const after = Array.from(next);
+    const before = characters(typed.current);
+    const after = characters(next);
     let same = 0;
     while (same < before.length && same < after.length && before[same] === after[same]) same++;
     for (let index = same; index < before.length; index++) queue({ type: 'key', key: 'Backspace' });
@@ -313,9 +328,9 @@ export function BrowserHandoff({
     if (at) queue({ type: 'mouse', event: 'up', ...at, button });
   }
 
-  function copy() {
+  function copy(cut = false) {
     if (!live || returning || loading) return;
-    const input: BrowserHandoffInput = { type: 'copy' };
+    const input: BrowserHandoffInput = { type: 'copy', ...(cut ? { cut } : {}) };
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
       let resolve!: (value: Blob) => void;
       let reject!: (reason: unknown) => void;
@@ -337,7 +352,6 @@ export function BrowserHandoff({
     if (event.target !== event.currentTarget) {
       if (event.target !== keyboard.current) return;
       if (namedKeys.has(event.key)) {
-        if (event.altKey || event.ctrlKey || event.metaKey) return event.preventDefault();
         if (event.key === 'Backspace' && keyboard.current?.value) return;
         forget();
       } else if ((!event.ctrlKey && !event.metaKey) || event.getModifierState('AltGraph')) return;
@@ -350,6 +364,23 @@ export function BrowserHandoff({
     ) {
       event.preventDefault();
       return queue({ type: 'text', text: event.key });
+    }
+    if (namedKeys.has(event.key)) {
+      const { altKey, ctrlKey, metaKey } = event;
+      const [control, name] =
+        mac && metaKey ? (macCommandKeys[event.key] ?? []) : [mac ? altKey : ctrlKey, event.key];
+      if (
+        name &&
+        !(mac ? ctrlKey || (altKey && (metaKey || event.key === 'Enter')) : altKey || metaKey)
+      ) {
+        event.preventDefault();
+        return queue({
+          type: 'key',
+          key: `${control ? 'Control+' : ''}${event.shiftKey ? 'Shift+' : ''}${name}`,
+        });
+      }
+      if (event.target !== event.currentTarget) event.preventDefault();
+      return;
     }
     if (event.altKey) return;
     const letter = event.key.toLowerCase();
@@ -374,21 +405,14 @@ export function BrowserHandoff({
         return;
       }
       event.preventDefault();
-      if (letter === 'c' && !event.shiftKey) return copy();
+      if ((letter === 'c' || letter === 'x') && !event.shiftKey) return copy(letter === 'x');
       return queue({ type: 'key', key: `Control+${event.shiftKey ? 'Shift+' : ''}${letter}` });
-    }
-    if (namedKeys.has(event.key)) {
-      event.preventDefault();
-      return queue({
-        type: 'key',
-        key: `${event.shiftKey ? 'Shift+' : ''}${event.key}`,
-      });
     }
   }
 
   function pasteText(raw: string) {
     const text = raw.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-    for (const piece of text.match(/[\s\S]{1,2000}/gu) ?? []) queue({ type: 'text', text: piece });
+    for (const piece of text.match(/[\s\S]{1,2000}/gu) ?? []) queue({ type: 'paste', text: piece });
   }
 
   function paste(event: ClipboardEvent | React.ClipboardEvent<HTMLDivElement>) {

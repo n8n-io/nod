@@ -2566,7 +2566,7 @@ export function createAgentBrowserComputer(options: {
       if (input.type === 'copy') {
         const devtools = await inspector(state, signal);
         try {
-          return await devtools.copySelection();
+          return await devtools.copySelection(input.cut);
         } finally {
           devtools.close();
         }
@@ -2599,9 +2599,15 @@ export function createAgentBrowserComputer(options: {
           { action: 'keyboard', subaction: 'type', text: input.text },
           signal,
         );
+      if (input.type === 'paste')
+        await requestDaemon(
+          socket,
+          { action: 'keyboard', subaction: 'insertText', text: input.text },
+          signal,
+        );
       if (input.type === 'key')
         await requestDaemon(socket, { action: 'press', key: input.key }, signal);
-      if (input.type !== 'text' && input.type !== 'key') return;
+      if (input.type === 'mouse' || input.type === 'wheel') return;
       const read = z
         .tuple([z.string(), z.string(), z.number().nullable()])
         .nullable()

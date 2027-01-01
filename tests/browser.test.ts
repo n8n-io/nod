@@ -6787,6 +6787,13 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
         });
         assert.deepEqual(received, [{ type: 'text', text: '你' }]);
         received.length = 0;
+        for (const value of ['fixture你👍🏽', 'fixture你'])
+          await act(async () => {
+            input.value = value;
+            input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true }));
+          });
+        assert.deepEqual(received, [{ type: 'text', text: '👍🏽' }, { type: 'key', key: 'Backspace' }]);
+        received.length = 0;
         await act(async () => {
           input.value += 'hello';
           input.dispatchEvent(new dom.window.InputEvent('input', { bubbles: true, isComposing: true }));
@@ -6836,6 +6843,17 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
             { type: 'text', text: 'A' },
           ]);
           received.length = 0;
+          const word = platform === 'MacIntel' ? { altKey: true } : { ctrlKey: true };
+          assert.equal(await key('Backspace', word), true);
+          assert.equal(await key('ArrowRight', { ...word, shiftKey: true }), true);
+          assert.equal(await key('Enter', primary), true);
+          assert.equal(await key('Enter', { altKey: true }), false);
+          assert.deepEqual(received, [
+            { type: 'key', key: 'Control+Backspace' },
+            { type: 'key', key: 'Control+Shift+ArrowRight' },
+            { type: 'key', key: 'Control+Enter' },
+          ]);
+          received.length = 0;
           assert.equal(await key('z', other), false);
           assert.equal(await key('z', { ctrlKey: true, metaKey: true }), false);
           assert.equal(await key('v', primary), false);
@@ -6845,6 +6863,11 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           assert.equal(await key('c', primary), true);
           assert.deepEqual(clipboardWrites, ['Synthetic selected text']);
           assert.deepEqual(received, [{ type: 'copy' }]);
+          received.length = 0;
+          clipboardWrites.length = 0;
+          assert.equal(await key('x', primary), true);
+          assert.deepEqual(clipboardWrites, ['Synthetic selected text']);
+          assert.deepEqual(received, [{ type: 'copy', cut: true }]);
           received.length = 0;
           clipboardWrites.length = 0;
           copiedText = undefined;
@@ -6857,14 +6880,14 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           Object.defineProperty(pasted, 'clipboardData', { value: { getData: () => 'First\r\nSecond\n' } });
           await act(async () => screen.dispatchEvent(pasted));
           assert.equal(pasted.defaultPrevented, true);
-          assert.deepEqual(received, [{ type: 'text', text: 'First\nSecond' }]);
+          assert.deepEqual(received, [{ type: 'paste', text: 'First\nSecond' }]);
           received.length = 0;
           screen.focus();
           const bodyPasted = new Event('paste', { bubbles: true, cancelable: true });
           Object.defineProperty(bodyPasted, 'clipboardData', { value: { getData: () => 'FromBody\n' } });
           await act(async () => document.body.dispatchEvent(bodyPasted));
           assert.equal(bodyPasted.defaultPrevented, true);
-          assert.deepEqual(received, [{ type: 'text', text: 'FromBody' }]);
+          assert.deepEqual(received, [{ type: 'paste', text: 'FromBody' }]);
           received.length = 0;
           let readTextCalls = 0;
           navigator.clipboard.readText = async () => {
@@ -6874,7 +6897,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           assert.equal(await key('v', primary), false);
           await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
           assert.equal(readTextCalls, 1);
-          assert.deepEqual(received, [{ type: 'text', text: 'FromClipboardApi' }]);
+          assert.deepEqual(received, [{ type: 'paste', text: 'FromClipboardApi' }]);
           received.length = 0;
           readTextCalls = 0;
           navigator.clipboard.readText = async () => {
@@ -6887,7 +6910,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
           await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
           assert.equal(nativeAfterKey.defaultPrevented, true);
           assert.equal(readTextCalls, 0);
-          assert.deepEqual(received, [{ type: 'text', text: 'FromNativePaste' }]);
+          assert.deepEqual(received, [{ type: 'paste', text: 'FromNativePaste' }]);
           received.length = 0;
           readTextCalls = 0;
           let resolveReadText;
@@ -6908,7 +6931,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
             await new Promise(resolve => setTimeout(resolve, 10));
           });
           assert.equal(lateNativePaste.defaultPrevented, true);
-          assert.deepEqual(received, [{ type: 'text', text: 'FromLateNative' }]);
+          assert.deepEqual(received, [{ type: 'paste', text: 'FromLateNative' }]);
           delete navigator.clipboard.readText;
           received.length = 0;
           if (platform === 'MacIntel') {
@@ -7022,7 +7045,7 @@ describe('interface components', { concurrency: interfaceLanes }, () => {
             { key: 'Backspace', isComposing: true }, { key: 'Backspace' },
           ]) field.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
         });
-        assert.deepEqual(received, [{ type: 'key', key: 'Backspace' }]);
+        assert.deepEqual(received, [{ type: 'key', key: 'Home' }, { type: 'key', key: 'Backspace' }]);
         copiedText = 'Stale selected text';
         let releaseClosedCopy;
         copyResponseGate = new Promise(resolve => { releaseClosedCopy = resolve; });
