@@ -85,7 +85,7 @@ export function createSpeechRouter({
       signal?.throwIfAborted();
       return local
         ? localSpeech.transcribe!(audio, signal, report)
-        : voice?.startsWith('elevenlabs-direct:')
+        : voice?.startsWith('elevenlabs-direct:') && elevenLabsSpeech.configured
           ? elevenLabsSpeech.transcribe!(audio, signal, report)
           : openAISpeech.configured
             ? openAISpeech.transcribe!(audio, signal, report)
