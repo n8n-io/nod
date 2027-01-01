@@ -38,6 +38,50 @@ else
     esac
   ) > .env
 fi
+# Select the bundled database profile from the effective DATABASE_URL.
+# Preserve other profiles (for example, https) already configured in .env.
+database_url=${DATABASE_URL-}
+if [ -z "$database_url" ]; then
+  database_url=$(sed -n 's/^DATABASE_URL=//p' .env | tail -n 1)
+fi
+profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' .env | tail -n 1)
+profiles=$(printf '%s' "$profiles" | tr -d '"')
+if [ -z "$database_url" ]; then
+  case ",$profiles," in
+    *,local-database,*) ;;
+    *) profiles=${profiles:+$profiles,}local-database ;;
+  esac
+else
+  profiles=$(printf '%s' "$profiles" | awk -F, '{
+    result = ""
+    for (i = 1; i <= NF; i++) {
+      if ($i != "" && $i != "local-database") {
+        result = result (result == "" ? "" : ",") $i
+      }
+    }
+    print result
+  }')
+fi
+tmp_file=$(mktemp .env.XXXXXX)
+awk -v profiles="$profiles" '
+  /^COMPOSE_PROFILES=/ { if (!written) print "COMPOSE_PROFILES=" profiles; written=1; next }
+  { print }
+  END { if (!written) print "COMPOSE_PROFILES=" profiles }
+' .env > "$tmp_file"
+cat "$tmp_file" > .env
+rm -f "$tmp_file"
 chmod 600 .env
-docker compose --file compose.yaml --env-file .env config --quiet
-printf '%s\n' 'Ready. Run: docker compose --file compose.yaml --env-file .env up -d --build --wait' 'Open the configured NOD_PUBLIC_URL and enter NOD_AUTH_TOKEN from .env. For a remote server, open an SSH tunnel first.' 'For HTTPS on port 443, set NOD_PUBLIC_URL and run: docker compose --file compose.yaml --env-file .env --profile https up -d --build --wait'
+
+# The inactive PostgreSQL service is still interpolated by Compose. Supply a
+# harmless value when an external DATABASE_URL makes the bundled DB unused.
+compose_env=$(mktemp)
+trap 'rm -f "$compose_env"' EXIT HUP INT TERM
+if [ -n "$database_url" ] && [ -z "${NOD_POSTGRES_PASSWORD-}" ]; then
+  printf '%s\n' 'NOD_POSTGRES_PASSWORD=external-database-not-used' > "$compose_env"
+  docker compose --file compose.yaml --env-file .env --env-file "$compose_env" config --quiet
+else
+  docker compose --file compose.yaml --env-file .env config --quiet
+fi
+rm -f "$compose_env"
+trap - EXIT HUP INT TERM
+printf '%s\n' 'Ready. Run: docker compose --file compose.yaml --env-file .env up -d --build --wait' 'The local-database profile is enabled only when DATABASE_URL is unset. Set DATABASE_URL in .env to use an external PostgreSQL server.' 'Open the configured NOD_PUBLIC_URL and enter NOD_AUTH_TOKEN from .env. For a remote server, open an SSH tunnel first.' 'For HTTPS on port 443, set NOD_PUBLIC_URL and run: docker compose --file compose.yaml --env-file .env up -d --build --wait'
