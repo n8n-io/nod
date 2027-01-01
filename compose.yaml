@@ -1,6 +1,7 @@
 name: nod-local
 services:
   postgres:
+    profiles: [local-database]
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
