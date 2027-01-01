@@ -25,6 +25,7 @@ const out = resolve(outArg);
 mkdirSync(out, { recursive: true });
 const fixtures = join(mkdtempSync(join(tmpdir(), 'nod-capture-fixtures-')), 'fixtures.json');
 copyFileSync(fixtureSource, fixtures);
+const chrome = findChrome();
 const here = dirname(fileURLToPath(import.meta.url));
 copyFileSync(join(here, 'vite.capture.config.ts'), join(worktree, 'vite.capture.config.ts'));
 
@@ -56,7 +57,7 @@ const log = join(out, 'api.log');
 writeFileSync(log, '');
 const vite = spawn(
   join(worktree, 'node_modules/.bin/vite'),
-  ['--config', 'vite.capture.config.ts'],
+  ['--config', 'vite.capture.config.ts', '--logLevel', 'error'],
   {
     cwd: worktree,
     env: {
@@ -65,15 +66,20 @@ const vite = spawn(
       NOD_CAPTURE_LOG: log,
       NOD_CAPTURE_PORT: String(vitePort),
     },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   },
 );
+vite.stderr.pipe(process.stderr);
+vite.on('close', (code, signal) => {
+  console.error(`Vite exited with ${code ?? signal} before the capture finished.`);
+  process.exit(1);
+});
 const port = 9300 + Math.floor(Math.random() * 600);
 const profile = mkdtempSync(join(tmpdir(), 'nod-capture-chrome-'));
 const vw = plan.viewport?.width ?? 900,
   vh = plan.viewport?.height ?? 700;
 const browser = spawn(
-  findChrome(),
+  chrome,
   [
     '--headless=new',
     `--remote-debugging-port=${port}`,
@@ -102,12 +108,14 @@ const cleanup = () => {
 process.on('exit', cleanup);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-for (let i = 0; i < 150; i++) {
+let ready = false;
+for (let i = 0; i < 150 && !ready; i++) {
   try {
-    if ((await fetch(`http://127.0.0.1:${vitePort}/`)).ok) break;
+    ready = (await fetch(`http://127.0.0.1:${vitePort}/`)).ok;
   } catch {}
-  await sleep(200);
+  if (!ready) await sleep(200);
 }
+if (!ready) throw new Error(`Vite did not serve Nod on port ${vitePort} within 30 seconds.`);
 let wsUrl;
 for (let i = 0; i < 75 && !wsUrl; i++) {
   try {
