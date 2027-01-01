@@ -79,6 +79,8 @@ trap 'rm -f "$compose_env"' EXIT HUP INT TERM
 if [ -n "$database_url" ] && [ -z "${NOD_POSTGRES_PASSWORD-}" ]; then
   printf '%s\n' 'NOD_POSTGRES_PASSWORD=external-database-not-used' > "$compose_env"
   docker compose --file compose.yaml --env-file .env --env-file "$compose_env" config --quiet
+  # Stop a previously enabled bundled database when switching to an external URL.
+  docker compose --profile local-database --file compose.yaml --env-file .env --env-file "$compose_env" stop postgres
 else
   docker compose --file compose.yaml --env-file .env config --quiet
 fi
