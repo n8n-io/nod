@@ -71,18 +71,11 @@ awk -v profiles="$profiles" '
 mv -f "$tmp_file" .env
 chmod 600 .env
 
-# The inactive PostgreSQL service is still interpolated by Compose. Supply a
-# harmless value when an external DATABASE_URL makes the bundled DB unused.
-compose_env=$(mktemp)
-trap 'rm -f "$compose_env"' EXIT HUP INT TERM
-if [ -n "$database_url" ] && [ -z "${NOD_POSTGRES_PASSWORD-}" ]; then
-  printf '%s\n' 'NOD_POSTGRES_PASSWORD=external-database-not-used' > "$compose_env"
-  docker compose --file compose.yaml --env-file .env --env-file "$compose_env" config --quiet
+# Validate the selected Compose configuration. The inactive PostgreSQL service
+# uses a harmless password default so Compose can interpolate it without a secret.
+docker compose --file compose.yaml --env-file .env config --quiet
+if [ -n "$database_url" ]; then
   # Stop a previously enabled bundled database when switching to an external URL.
-  docker compose --profile local-database --file compose.yaml --env-file .env --env-file "$compose_env" stop postgres
-else
-  docker compose --file compose.yaml --env-file .env config --quiet
+  docker compose --profile local-database --file compose.yaml --env-file .env stop postgres
 fi
-rm -f "$compose_env"
-trap - EXIT HUP INT TERM
 printf '%s\n' 'Ready. Run: docker compose --file compose.yaml --env-file .env up -d --build --wait' 'The local-database profile is enabled only when DATABASE_URL is unset. Set DATABASE_URL in .env to use an external PostgreSQL server.' 'Open the configured NOD_PUBLIC_URL and enter NOD_AUTH_TOKEN from .env. For a remote server, open an SSH tunnel first.' 'For HTTPS on port 443, set NOD_PUBLIC_URL and run: docker compose --file compose.yaml --env-file .env up -d --build --wait'
