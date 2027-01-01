@@ -48,6 +48,7 @@ import { useAppSignIn } from '../../hooks/use-app-sign-in';
 import { navigate } from '../../lib/navigation';
 import { usePresentations } from '../../hooks/use-presentations';
 import { classifyVerificationReply, securityCodeIn } from '../../../shared/verification-code';
+import { useIOSChat } from '../../lib/ios';
 import { ChatTools } from './chat-tools';
 import { ServiceLogo } from '../../components/service-logo';
 import { Composer, type ComposerHandle, type ComposerSendResult } from '../../components/composer';
@@ -3073,6 +3074,14 @@ export function Chat({
       if (threadRef.current === stoppedThread) setStopping(false);
     }
   }
+  useIOSChat(visible, chat?.id, async (text) => {
+    if (!state.configuration.llmReady) throw new Error('Set up a model before sending a message.');
+    if (welcoming || recovering || historyPending)
+      throw new Error('Wait for this chat to finish loading before sending.');
+    if (replyTo || composer.current?.hasDraft())
+      throw new Error('Finish your draft in the chat composer first.');
+    return send(text, [], null);
+  });
   const chatActions = (
     <>
       <ChatTools

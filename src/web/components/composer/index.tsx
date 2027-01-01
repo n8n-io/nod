@@ -27,6 +27,7 @@ import {
 } from '../../ui/common-icons';
 import type { Artifact, Message } from '../../../shared/contracts';
 import { fileBytes } from '../../../shared/files';
+import { useIOSComposer } from '../../lib/ios';
 import { messageTextLimit, messageTooLongError } from '../../../shared/message-limits';
 import { api, errorMessage } from '../../lib/api';
 import { isEditingTarget, shortcutLabel } from '../../lib/navigation';
@@ -817,6 +818,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         displayText,
         mentions,
       );
+      if (result.sent) ios.done?.();
     } catch (cause) {
       if (mounted.current && !(cause instanceof DOMException && cause.name === 'AbortError'))
         setError(errorMessage(cause));
@@ -1023,6 +1025,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     : hasRecording
       ? 'Send audio message'
       : 'Send message';
+  const ios = useIOSComposer(
+    active,
+    Boolean(text || replyTo || attachments.length || hasRecording),
+  );
   const sendDisabled =
     !ready ||
     Boolean(lengthError) ||
@@ -1040,7 +1046,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     return () => setDrafts([]);
   }, [images, setDrafts]);
   return (
-    <div className="composer-wrap">
+    <div className="composer-wrap" hidden={ios.hidden}>
+      {ios.done && !text && !attachments.length && !replyTo && !hasRecording && (
+        <Button variant="ghost" type="button" onClick={ios.done}>
+          Done
+        </Button>
+      )}
       {(lengthError || error || audioSetupError) && (
         <Notice>{lengthError || error || audioSetupError}</Notice>
       )}

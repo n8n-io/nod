@@ -5,7 +5,7 @@ import { attachmentKind } from '../lib/attachment-kind';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import { loadAttachmentStyles } from './attachment-files';
 import { PreviewLoading, PreviewUnavailable } from './attachment-status';
-import { ArtifactDrawerContext } from './artifact-context';
+import { ArtifactDrawerContext, ArtifactWorkspaceReadOnly } from './artifact-context';
 import { Button } from '../ui/button';
 import type { Artifact } from '../../shared/contracts';
 import type { AttachmentTrigger, ImagePreview } from './attachment-images';
@@ -36,9 +36,11 @@ export function ArtifactWorkspace({
   fullView,
   besideLabel,
   onArtifactSaved,
+  readOnly = false,
 }: {
   files: ImagePreview[];
   fullView?: boolean;
+  readOnly?: boolean;
   besideLabel?: string;
   className: string;
   children: ReactNode;
@@ -144,63 +146,65 @@ export function ArtifactWorkspace({
     [current?.id, open],
   );
   return (
-    <ArtifactDrawerContext.Provider value={value}>
-      <div
-        className={className}
-        onClick={(event) => {
-          if (event.defaultPrevented || !(event.target instanceof Element)) return;
-          const link = event.target.closest<HTMLAnchorElement>('a[download]');
-          const url = link?.getAttribute('href');
-          if (!url || !ownedArtifactUrl(url)) return;
-          const file = [...items, ...files, ...drafts].find(
-            (item) => item.url === url || item.downloadUrl === url,
-          );
-          if (!file) return;
-          captureAnalytics('artifact_action', {
-            kind: attachmentKind(file.mimeType ?? '', file.name) ?? 'file',
-            location: link?.closest('.artifact-drawer') ? 'drawer' : 'message',
-            action: 'download_requested',
-          });
-        }}
-      >
-        {children}
-        {current && !Drawer && (
-          <aside
-            className="artifact-drawer is-overlay"
-            aria-label={current.name}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                close();
-              }
-            }}
-          >
-            <div className="artifact-empty">
-              {failure ? (
-                <PreviewUnavailable item={current} message={failure} />
-              ) : (
-                <PreviewLoading />
-              )}
-              <Button variant="secondary" autoFocus onClick={close}>
-                Close preview
-              </Button>
-            </div>
-          </aside>
-        )}
-        {Drawer && displayed && (
-          <Drawer
-            visible={Boolean(current)}
-            fullView={fullView}
-            besideLabel={besideLabel}
-            items={items}
-            current={displayed}
-            onSelect={(id) => setState({ id, source: state?.source })}
-            onClose={close}
-            onSaved={state?.source === 'drafts' ? undefined : handleSaved}
-          />
-        )}
-        {!current && aside}
-      </div>
-    </ArtifactDrawerContext.Provider>
+    <ArtifactWorkspaceReadOnly.Provider value={readOnly}>
+      <ArtifactDrawerContext.Provider value={value}>
+        <div
+          className={className}
+          onClick={(event) => {
+            if (event.defaultPrevented || !(event.target instanceof Element)) return;
+            const link = event.target.closest<HTMLAnchorElement>('a[download]');
+            const url = link?.getAttribute('href');
+            if (!url || !ownedArtifactUrl(url)) return;
+            const file = [...items, ...files, ...drafts].find(
+              (item) => item.url === url || item.downloadUrl === url,
+            );
+            if (!file) return;
+            captureAnalytics('artifact_action', {
+              kind: attachmentKind(file.mimeType ?? '', file.name) ?? 'file',
+              location: link?.closest('.artifact-drawer') ? 'drawer' : 'message',
+              action: 'download_requested',
+            });
+          }}
+        >
+          {children}
+          {current && !Drawer && (
+            <aside
+              className="artifact-drawer is-overlay"
+              aria-label={current.name}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  close();
+                }
+              }}
+            >
+              <div className="artifact-empty">
+                {failure ? (
+                  <PreviewUnavailable item={current} message={failure} />
+                ) : (
+                  <PreviewLoading />
+                )}
+                <Button variant="secondary" autoFocus onClick={close}>
+                  Close preview
+                </Button>
+              </div>
+            </aside>
+          )}
+          {Drawer && displayed && (
+            <Drawer
+              visible={Boolean(current)}
+              fullView={fullView}
+              besideLabel={besideLabel}
+              items={items}
+              current={displayed}
+              onSelect={(id) => setState({ id, source: state?.source })}
+              onClose={close}
+              onSaved={readOnly || state?.source === 'drafts' ? undefined : handleSaved}
+            />
+          )}
+          {!current && aside}
+        </div>
+      </ArtifactDrawerContext.Provider>
+    </ArtifactWorkspaceReadOnly.Provider>
   );
 }

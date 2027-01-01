@@ -34,11 +34,12 @@ import {
 import { Tooltip } from '../ui/tooltip';
 import { NodAvatar, BotAvatar } from './bot-avatar';
 import { LiveLine } from './live-line';
-import { sidebarItems } from '../lib/navigation';
+import { navigate, sidebarItems } from '../lib/navigation';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { Loading } from '../ui/loading';
 import { ActionMenuItem, ActionMenuPopup } from '../ui/action-menu';
+import { IOSWorkspace } from '../lib/ios';
 import { sortSchedules, sortWork, type WorkDialogProps, type WorkView } from './bot-work';
 import { RemoveBotDialog } from './remove-bot-dialog';
 import { usePageData } from '../hooks/use-page-data';
@@ -46,6 +47,9 @@ import { schedulesPath } from '../lib/schedule-reconciliation';
 import { readUiPreference, writeUiPreference } from '../lib/ui-preferences';
 import { desktopSettingsAvailable } from '../lib/desktop';
 import './bots.css';
+const PairingPrompt = lazy(() =>
+  import('./phone-prompt').then((module) => ({ default: module.PairingPrompt })),
+);
 const DesktopUpdateButton = lazy(() =>
   import('./desktop-update-button').then((module) => ({ default: module.DesktopUpdateButton })),
 );
@@ -364,6 +368,11 @@ export function BotNav({
         </>
       )}
       <div className="bot-foot">
+        {!rail && window.nodPairing && (
+          <Suspense fallback={null}>
+            <PairingPrompt />
+          </Suspense>
+        )}
         {sidebarFootItems.map((item) => (
           <a
             key={item.path}
@@ -410,6 +419,8 @@ export function ChatTop({
   toolsRef?(element: HTMLDivElement | null): void;
 }) {
   const panel = useContext(PanelContext);
+  const ios = useContext(IOSWorkspace);
+  if (ios) return <div hidden ref={toolsRef} />;
   const summary = bot ? bot.job || 'No job yet' : 'Your main assistant';
   return (
     <header className="chat-top">
@@ -472,7 +483,15 @@ function PendingDialog({ onClose }: { onClose(): void }) {
   );
 }
 
-export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: Bot): void }) {
+export function NewBotDialog({
+  bots,
+  onCreated,
+  onClose,
+}: {
+  bots: Bot[];
+  onCreated(bot: Bot): void;
+  onClose?(): void;
+}) {
   const [initial, setInitial] = useState<{
     key: number;
     name: string;
@@ -494,8 +513,22 @@ export function NewBotDialog({ bots, onCreated }: { bots: Bot[]; onCreated(bot: 
     return () => window.removeEventListener('nod:new-bot', show);
   }, [bots]);
   return initial ? (
-    <Suspense fallback={<PendingDialog onClose={() => setInitial(undefined)} />}>
-      <CreateBotDialog key={initial.key} initial={initial} onCreated={onCreated} />
+    <Suspense
+      fallback={
+        <PendingDialog
+          onClose={() => {
+            setInitial(undefined);
+            onClose?.();
+          }}
+        />
+      }
+    >
+      <CreateBotDialog
+        key={initial.key}
+        initial={initial}
+        onCreated={onCreated}
+        onClose={onClose}
+      />
     </Suspense>
   ) : null;
 }
@@ -572,6 +605,8 @@ export function PanelProvider({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const ios = useContext(IOSWorkspace);
+  const embeddedPanel = ios && path === '/tasks' && available;
   const [leavingFrom, setLeavingFrom] = useState<string>();
   if (open && !available) setOpen(false);
   const shown = open && available;
@@ -580,6 +615,7 @@ export function PanelProvider({
     setOpen(false);
   };
   const toggle = () => {
+    if (ios) return navigate('/tasks');
     if (shown) return close();
     setLeavingFrom(undefined);
     setOpen(true);
@@ -589,7 +625,7 @@ export function PanelProvider({
   const plans = schedules.data && sortSchedules(schedules.data, bot?.id);
   useFirstWork(
     bot?.id ?? `nod-${threadId ?? ''}`,
-    available && Boolean(bot || threadId),
+    !ios && available && Boolean(bot || threadId),
     ready ? [...work.open, ...work.done].map((task) => task.id) : null,
     plans ? [...plans.upcoming, ...plans.inactive].map((item) => item.id) : null,
     () => {
@@ -602,6 +638,9 @@ export function PanelProvider({
   ).length;
   const [view, setView] = useState<WorkView | null>(null);
   if (view && !available) setView(null);
+  useEffect(() => {
+    if (ios) setView(null);
+  }, [ios?.route.section, ios?.route.botId]);
   useEffect(() => {
     if (!available) return;
     const openSchedules = (event: globalThis.MouseEvent) => {
@@ -639,7 +678,22 @@ export function PanelProvider({
       value={{ shown, toggle, needs, running: work.open.length - needs, open: work.open }}
     >
       {children}
-      {(shown || leavingFrom === path) && (
+      {embeddedPanel && (
+        <div className="ios-panel">
+          <Suspense fallback={<Loading />}>
+            <BotPanelContent
+              key={bot?.id}
+              close={null}
+              bot={bot}
+              tasks={tasks}
+              onOpen={setView}
+              onAsk={onAsk}
+              section={ios.route.section === 'agent' ? 'settings' : 'work'}
+            />
+          </Suspense>
+        </div>
+      )}
+      {!ios && (shown || leavingFrom === path) && (
         <BotPanel
           bot={bot}
           closing={!shown}

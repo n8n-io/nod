@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { IOSWorkspace } from '../lib/ios';
+import { Library } from './library';
+import { useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
   artifactSorts,
   artifactTypes,
@@ -73,7 +75,7 @@ function ArtifactCards({
   artifacts: ArtifactEntry[];
   list: boolean;
   onVersions(entry: ArtifactEntry, versions: ArtifactVersion[]): void;
-  onDelete(entry: ArtifactEntry): void;
+  onDelete?(entry: ArtifactEntry): void;
 }) {
   const drawer = useArtifactDrawer();
   const format = useDateFormat();
@@ -144,19 +146,21 @@ function ArtifactCards({
                   </span>
                 </span>
               </button>
-              <ActionMenu
-                label={`Options for ${entry.title}`}
-                trigger={
-                  <Button variant="ghost" square title="Options" className="artifacts-card-menu">
-                    <DotsThreeIcon aria-hidden="true" />
-                  </Button>
-                }
-              >
-                <ActionMenuItem destructive onClick={() => onDelete(entry)}>
-                  <TrashIcon size="nav" aria-hidden="true" />
-                  Delete
-                </ActionMenuItem>
-              </ActionMenu>
+              {onDelete && (
+                <ActionMenu
+                  label={`Options for ${entry.title}`}
+                  trigger={
+                    <Button variant="ghost" square title="Options" className="artifacts-card-menu">
+                      <DotsThreeIcon aria-hidden="true" />
+                    </Button>
+                  }
+                >
+                  <ActionMenuItem destructive onClick={() => onDelete(entry)}>
+                    <TrashIcon size="nav" aria-hidden="true" />
+                    Delete
+                  </ActionMenuItem>
+                </ActionMenu>
+              )}
             </div>
             {failed === entry.id && <Notice>This artifact could not be opened. Try again.</Notice>}
           </li>
@@ -166,11 +170,23 @@ function ArtifactCards({
   );
 }
 
-export function Artifacts({
+export function Artifacts(props: ComponentProps<typeof WebArtifacts>) {
+  const ios = useContext(IOSWorkspace);
+  if (!ios) return <WebArtifacts {...props} />;
+  return ios.route.scope === 'all' ? (
+    <WebArtifacts key="all" readOnly />
+  ) : (
+    <Library key={`chat:${ios.route.botId ?? 'main'}`} botId={ios.route.botId} />
+  );
+}
+
+function WebArtifacts({
   bots = [],
   onAttach,
+  readOnly = false,
 }: {
   bots?: Bot[];
+  readOnly?: boolean;
   onAttach?(artifact: Artifact, botId?: string): void;
 }) {
   const [query, setQuery] = useState('');
@@ -217,7 +233,7 @@ export function Artifacts({
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const remove = async () => {
-    if (!deleting) return;
+    if (readOnly || !deleting) return;
     setBusy(true);
     setDeleteError('');
     try {
@@ -238,11 +254,11 @@ export function Artifacts({
     }
   };
   useEffect(() => {
-    if (onAttach) return;
+    if (readOnly || onAttach) return;
     const attached = () => navigate('/');
     window.addEventListener('nod:attach-artifact', attached);
     return () => window.removeEventListener('nod:attach-artifact', attached);
-  }, [onAttach]);
+  }, [onAttach, readOnly]);
   const files: ImagePreview[] = (opened?.versions ?? []).map(({ version, artifact }, index) => ({
     id: artifact.id,
     url: artifact.url,
@@ -250,7 +266,7 @@ export function Artifacts({
     size: artifact.size,
     mimeType: artifact.mimeType,
     version: artifact.version,
-    readOnly: index > 0,
+    readOnly: readOnly || index > 0,
   }));
   const shown = [
     ...(data?.artifacts ?? []),
@@ -307,9 +323,10 @@ export function Artifacts({
     <ArtifactWorkspace
       files={files}
       className="artifacts-workspace"
+      readOnly={readOnly}
       fullView
       besideLabel="Show artifacts"
-      onArtifactSaved={handleArtifactSaved}
+      onArtifactSaved={readOnly ? undefined : handleArtifactSaved}
     >
       <div className="artifacts-scroll">
         <PageHeader path="/artifacts" large>
@@ -399,10 +416,14 @@ export function Artifacts({
                   artifacts={shown}
                   list={list}
                   onVersions={(entry, versions) => setOpened({ entry, versions })}
-                  onDelete={(entry) => {
-                    setDeleteError('');
-                    setDeleting(entry);
-                  }}
+                  onDelete={
+                    readOnly
+                      ? undefined
+                      : (entry) => {
+                          setDeleteError('');
+                          setDeleting(entry);
+                        }
+                  }
                 />
                 {olderFailed && <Notice>Older artifacts could not be loaded.</Notice>}
                 {next && (
@@ -444,7 +465,7 @@ export function Artifacts({
       </AlertDialog>
     </ArtifactWorkspace>
   );
-  return onAttach ? (
+  return !readOnly && onAttach ? (
     <AttachTargets.Provider value={{ bots, onAttach }}>{workspace}</AttachTargets.Provider>
   ) : (
     workspace

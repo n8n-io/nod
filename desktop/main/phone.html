@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>iPhone access</title>
+    <link rel="stylesheet" href="phone.css" />
+    <script src="phone.js" defer></script>
+  </head>
+  <body>
+    <main role="dialog" aria-modal="true" aria-label="Nod on iPhone">
+      <header>
+        <button class="icon" id="close" aria-label="Close iPhone pairing">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M3 3l10 10M13 3L3 13"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-width="1.6"
+            />
+          </svg>
+        </button>
+      </header>
+      <p id="error" role="alert" hidden></p>
+      <section id="loading" hidden>
+        <h1 tabindex="-1">Pair your iPhone</h1>
+        <p role="status">Preparing your code…</p>
+      </section>
+      <section id="scan" hidden>
+        <nav class="pairing-navigation" aria-label="Pairing">
+          <button id="help-back" class="nav-back" hidden>
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <path d="m10 3-5 5 5 5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            Back
+          </button>
+          <button
+            id="help-open"
+            class="icon"
+            aria-label="Help with pairing"
+            title="Help with pairing"
+            aria-controls="pairing-help"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <circle cx="10" cy="10" r="7.25" />
+              <path
+                d="M7.8 7.6a2.25 2.25 0 0 1 4.4.6c0 1.8-2.2 1.7-2.2 3.3"
+                stroke-linecap="round"
+              />
+              <circle cx="10" cy="14" r=".75" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+        </nav>
+        <div class="pairing-panels">
+          <div id="pairing-main" class="pairing-panel">
+            <h1 tabindex="-1">Pair your iPhone</h1>
+            <p id="instruction">
+              In Nod on your iPhone, choose <strong>Pair with a computer</strong>, then scan.
+            </p>
+            <div class="galaxy">
+              <canvas
+                width="1000"
+                height="1000"
+                role="img"
+                aria-label="Scan this Nod in the iPhone app, or enter the six-digit code below."
+              ></canvas>
+            </div>
+
+            <div class="pairing-code">
+              <output id="digits" aria-label="Pairing code" aria-live="polite" dir="ltr"></output>
+              <button
+                id="copy"
+                class="icon"
+                aria-label="Copy pairing code"
+                title="Copy pairing code"
+                disabled
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  aria-hidden="true"
+                >
+                  <rect class="copy-symbol" x="5.5" y="5.5" width="8" height="8" rx="2" />
+                  <path
+                    class="copy-symbol"
+                    d="M10.5 5.5v-1a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1"
+                  />
+                  <path
+                    class="check-symbol"
+                    d="m3 8 3 3 7-7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+              <span id="copy-status" class="copy-status" role="status"></span>
+            </div>
+            <p id="copy-error" role="alert" hidden></p>
+          </div>
+          <div id="pairing-help" class="pairing-panel" aria-hidden="true" inert>
+            <h1 id="help-title" tabindex="-1">Help connecting</h1>
+            <div class="help-topics">
+              <div class="help-topic">
+                <h2>Use the same Wi-Fi</h2>
+                <p>
+                  Connect both devices to the same network. In iPhone Settings, allow Local Network
+                  access for Nod.
+                </p>
+              </div>
+              <div class="help-topic">
+                <h2>Keep the whole character in view</h2>
+                <p>Fit Nod’s face and orbit inside the camera frame.</p>
+              </div>
+              <div class="help-topic">
+                <h2>Connect manually</h2>
+                <p id="manual-help">
+                  Open Connection details in Nod on your iPhone. Use an address below and the
+                  six-digit pairing code.
+                </p>
+                <div id="addresses"></div>
+                <button id="network" class="link" hidden></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <footer class="pairing-footer">
+          <span class="timer" role="timer" aria-live="off"
+            ><span id="remaining"></span> <span>remaining</span></span
+          >
+          <button id="cancel">Cancel</button>
+        </footer>
+      </section>
+      <section id="compare" hidden>
+        <h1 tabindex="-1">Compare the codes</h1>
+        <p>
+          Check every group against the code on your iPhone. If anything differs, reject this
+          request.
+        </p>
+        <div id="comparison"></div>
+        <p class="warning">
+          This iPhone can read chats, files, tasks, settings, apps and channels. It can create
+          agents and edit their names, avatars and saved instructions for future work. It can upload
+          files, rename or stop tasks, change the theme, date and time settings and quiet hours, and
+          send instructions as you, including requests to use connected apps and enabled desktop
+          tools. Nod’s approval rules still apply.
+        </p>
+        <label
+          ><input id="matches" type="checkbox" /> The codes match and I allow this access</label
+        >
+        <div class="actions">
+          <button id="reject">Reject</button>
+          <button class="primary" id="approve" disabled>Allow workspace access</button>
+        </div>
+        <div class="timer">Approve within <span id="deadline"></span></div>
+      </section>
+      <section id="result" hidden>
+        <h1 id="title" tabindex="-1"></h1>
+        <div class="actions">
+          <button id="start">Try again</button>
+          <button class="primary" id="done">Done</button>
+        </div>
+      </section>
+      <section id="confirm" hidden>
+        <h1 tabindex="-1">Revoke access?</h1>
+        <p id="device"></p>
+        <p>
+          This iPhone will lose access to Nod on this computer. To reconnect, you’ll need to pair it
+          again.
+        </p>
+        <div class="actions">
+          <button id="keep">Cancel</button>
+          <button id="revoke" class="destructive">Revoke access</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

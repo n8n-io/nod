@@ -52,7 +52,7 @@ import {
   taskMessageSql,
 } from './turn-chain.ts';
 import { dataRoot, databaseUrl, ownerId } from './config.ts';
-import { delta, refresh, working } from './events.ts';
+import { delta, refresh, working, queueCompletedDirectChatReply } from './events.ts';
 import {
   artifactView,
   localArtifacts,
@@ -2879,7 +2879,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
         touchProgress();
       }
     };
-  const replies: Array<{ id: string; text: string; source: string }> = [];
+  const replies: Array<{ id: string; text: string; source: string; streamId?: string }> = [];
   const filed: Array<{ id: string; name: string }> = [];
   let replyCommitted = false;
   let taskStarted = false;
@@ -3079,7 +3079,7 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       });
       const spoken = presentation && !text.trim() ? presentationText(presentation) : text;
       replyCommitted ||= Boolean(text.trim() || attachments.length || created.size || presentation);
-      if (spoken.trim()) replies.push({ id, text: spoken, source });
+      if (spoken.trim()) replies.push({ id, text: spoken, source, streamId });
       if (plain && spoken.trim())
         plainReplies.push({ id, text: spoken, sourceMessageId: postedFor, handoff });
       posted = id;
@@ -3837,6 +3837,30 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       if (result.status === 'succeeded') {
         await cardInteractions.fulfillSession(client, turn.session_id);
         if (!(await finishTurn(client, turnId, 'succeeded', { error: result.error }))) return;
+        const completedReply = result.completedReplyStreamId
+          ? replies.findLast((reply) => reply.streamId === result.completedReplyStreamId)
+          : undefined;
+        if (completedReply)
+          queueCompletedDirectChatReply(
+            client,
+            {
+              ownerId,
+              threadId,
+              botId: turn.bot_id ?? null,
+              sessionId: turn.session_id,
+              source: turn.source,
+              sourceId: turn.source_id ?? null,
+              channel: turn.channel,
+              sourceMessageId,
+              background: Boolean(turn.background),
+              status: result.status,
+              task: Boolean(taskContext || taskStarted),
+              scheduled: scheduledRun,
+              proactive: Boolean(proactivity),
+              completedReplyStreamId: result.completedReplyStreamId,
+            },
+            { ...completedReply, botName: loaded.context.bot?.name ?? 'Nod' },
+          );
         const notice = await scheduleRunNotice(client, turnId, { outcome: 'ran' });
         if (notice?.type === 'schedule-run')
           await insertAssistantMessage(

@@ -4,6 +4,8 @@ import { claimAccess, sessionStore } from './lib/session';
 import { recordFeedbackError } from './lib/feedback-errors';
 import './lib/fonts';
 
+export { iosHost } from './lib/ios-host';
+
 initializeTheme();
 initializeFocusVisibility();
 window.addEventListener('error', (event) =>

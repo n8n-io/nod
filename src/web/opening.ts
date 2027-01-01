@@ -1,4 +1,4 @@
-import { sessionReady } from './bootstrap';
+import { iosHost, sessionReady } from './bootstrap';
 import './theme.css';
 import { recordFeedbackError } from './lib/feedback-errors';
 import type { createChatEditor } from './components/composer/editor';
@@ -194,6 +194,7 @@ async function start() {
     const state = owner && sessionStore.initialChat(owner);
     if (
       ready &&
+      !iosHost &&
       owner &&
       session?.settings?.botsIntroSeen &&
       state &&

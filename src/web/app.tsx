@@ -37,6 +37,7 @@ import {
   desktopSettingsAvailable,
   desktopRendererReady,
   onFeedbackRequested,
+  iPhoneSettingsPath,
   subscribeDesktopSettings,
   subscribeDesktopNavigation,
   subscribeDesktopStatus,
@@ -201,7 +202,11 @@ function AuthenticatedApp({
     settingsSections.find((section) => section.path === path)?.label ?? 'General';
   const settingsPath = (tab: AccountTab) =>
     settingsSections.find((section) => section.label === tab)?.path ?? '/settings';
-  const openSettings = (tab: AccountTab, trigger?: HTMLElement) => {
+  const openSettings = (
+    tab: AccountTab,
+    trigger?: HTMLElement,
+    path: string = settingsPath(tab),
+  ) => {
     const current = window.location.pathname;
     if (!isSettingsPage(current) && current !== '/memory')
       settingsReturn.current = {
@@ -213,7 +218,7 @@ function AuthenticatedApp({
             : null),
       };
     setSettingsRequest((current) => current + 1);
-    navigate(settingsPath(tab));
+    navigate(path);
   };
   const openPage = (value: string, trigger?: HTMLElement) => {
     const destination = appPagePath(value);
@@ -231,7 +236,9 @@ function AuthenticatedApp({
   useEffect(
     () =>
       subscribeDesktopSettings((section) =>
-        openSettings(section === 'models' ? 'Models' : 'General'),
+        section === 'iphones' && window.nodPairing
+          ? openSettings('General', undefined, iPhoneSettingsPath)
+          : openSettings(section === 'models' ? 'Models' : 'General'),
       ),
     [],
   );

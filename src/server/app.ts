@@ -31,7 +31,7 @@ import {
   port,
   webRoot,
 } from './config.ts';
-import { events, refresh, type ServerEvent } from './events.ts';
+import { events, refresh, directChatReplyForOwner, type ServerEvent } from './events.ts';
 import { afterCommit, transaction } from './transaction.ts';
 import { artifactSorts, artifactTypes } from '../shared/attachment-kind.ts';
 import { artifactView, localArtifacts, type ArtifactService } from './artifacts.ts';
@@ -1116,6 +1116,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
     return restartChatContext(threadId, turnId);
   });
   app.post('/api/messages', textMessageOptions, async (request) => {
+    const fromPhone = Boolean(desktopAccess && request.headers['x-nod-phone'] === '1');
     const arrival = stopSignal();
     const input = messageInput
       .refine((value) => value.text.length > 0 || value.attachmentIds.length > 0)
@@ -1160,7 +1161,9 @@ export async function createApp(dependencies: AppDependencies = {}) {
     }
     const signal = await messageIntakeSignal(arrival, input);
     const verification =
-      (input.questionAnswer && !('custom' in input.questionAnswer)) || input.approvalAnswer
+      fromPhone ||
+      (input.questionAnswer && !('custom' in input.questionAnswer)) ||
+      input.approvalAnswer
         ? undefined
         : await dependencies.verification?.accept(input.text, {
             ...input,
@@ -1203,6 +1206,7 @@ export async function createApp(dependencies: AppDependencies = {}) {
         questionAnswer: input.questionAnswer,
         cardChoice: input.cardChoice,
         approvalAnswer: input.approvalAnswer,
+        ...(fromPhone ? { skipConfirmation: true } : {}),
         stopSignal: arrival,
       },
     );
@@ -1224,25 +1228,27 @@ export async function createApp(dependencies: AppDependencies = {}) {
     });
   });
   const clientEvent = (event: ServerEvent) =>
-    event.type === 'refresh'
-      ? { type: 'refresh' }
-      : event.type === 'activity' && event.ownerId === ownerId
-        ? { type: 'activity', items: event.items }
-        : event.type === 'delta' && event.ownerId === ownerId && event.channel === 'web'
-          ? {
-              type: 'delta',
-              threadId: event.threadId,
-              turnId: event.turnId,
-              ...(event.botId ? { botId: event.botId } : {}),
-              text: event.text,
-              streamId: event.streamId,
-              done: event.done,
-            }
-          : event.type === 'trace' && event.ownerId === ownerId
-            ? { type: 'trace', turnId: event.turnId }
-            : event.type === 'chrome' && event.ownerId === ownerId
-              ? { type: 'chrome' }
-              : undefined;
+    event.type === 'direct_chat_reply'
+      ? directChatReplyForOwner(event, ownerId)
+      : event.type === 'refresh'
+        ? { type: 'refresh' }
+        : event.type === 'activity' && event.ownerId === ownerId
+          ? { type: 'activity', items: event.items }
+          : event.type === 'delta' && event.ownerId === ownerId && event.channel === 'web'
+            ? {
+                type: 'delta',
+                threadId: event.threadId,
+                turnId: event.turnId,
+                ...(event.botId ? { botId: event.botId } : {}),
+                text: event.text,
+                streamId: event.streamId,
+                done: event.done,
+              }
+            : event.type === 'trace' && event.ownerId === ownerId
+              ? { type: 'trace', turnId: event.turnId }
+              : event.type === 'chrome' && event.ownerId === ownerId
+                ? { type: 'chrome' }
+                : undefined;
   const eventStreams = new Set<ServerResponse>();
   let keepalive: ReturnType<typeof setInterval> | undefined;
   const writable = (stream: ServerResponse) => !stream.destroyed && !stream.writableEnded;

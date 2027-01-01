@@ -1,5 +1,16 @@
+import { IOSWorkspace, useIOSAgentStatus, useIOSWorkspace } from './lib/ios';
+import './ios.css';
 import { plainText } from '../shared/plain-text';
-import { lazy, Suspense, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ArrowLeftIcon } from './ui/common-icons';
 import { ChatTop, BotNav, PanelProvider, NewBotDialog, newBot } from './components/bots';
 import { Toasts } from './components/bot-toast';
@@ -91,7 +102,18 @@ export type WorkspaceProps = {
   onReturnToMemory?(): void;
 };
 
-export default function WorkspaceView({
+type WorkspaceState = WorkspaceProps & { appState: ReturnType<typeof useAppState> };
+
+export default function WorkspaceView(props: WorkspaceState) {
+  const ios = useIOSWorkspace(props.path, Boolean(props.covered), Boolean(props.appState.state));
+  return (
+    <IOSWorkspace.Provider value={ios}>
+      <WorkspaceContent {...props} />
+    </IOSWorkspace.Provider>
+  );
+}
+
+function WorkspaceContent({
   appState,
   path,
   session,
@@ -103,7 +125,7 @@ export default function WorkspaceView({
   settings,
   covered = false,
   onReturnToMemory,
-}: WorkspaceProps & { appState: ReturnType<typeof useAppState> }) {
+}: WorkspaceState) {
   const { state, streams, error, connected, refresh, resetConversation, persistBotStreams } =
     appState;
   const unread = useChatUnread(session.user!.id, state);
@@ -138,7 +160,12 @@ export default function WorkspaceView({
   >([]);
   const ownerId = session.user!.id;
   const botPages = useMemo(() => new Map<string, MessageHistoryPage>(), [ownerId, state?.threadId]);
-  const openBotId = botIdOf(path);
+  const ios = useContext(IOSWorkspace);
+  const panel = ios && path === '/tasks';
+  const openBotId = panel ? (ios.route.botId ?? undefined) : botIdOf(path);
+  useEffect(() => {
+    if (ios?.route.section === 'newAgent') newBot('sidebar');
+  }, [ios?.route]);
   const [chatCursors, setChatCursors] = useState<Record<string, string>>(() =>
     readChatCursors(ownerId),
   );
@@ -182,6 +209,14 @@ export default function WorkspaceView({
   );
   const nodWorking = Boolean(
     connected && state?.activity?.some((item) => !item.background && !item.botId),
+  );
+  useIOSAgentStatus(
+    state?.bots,
+    chatCursors,
+    lastMain?.id,
+    nodLine,
+    nodWorking,
+    unread.count > 0 || unread.pending,
   );
   const [introClosed, setIntroClosed] = useState(false);
   const [attachmentRequests, setAttachmentRequests] = useState<
@@ -277,6 +312,7 @@ export default function WorkspaceView({
   }
   return (
     <div
+      data-ios={ios ? '' : undefined}
       ref={shell}
       data-tone={chatTone}
       className={`app-shell${entering ? ' shell-entering' : ''}`}
@@ -284,7 +320,7 @@ export default function WorkspaceView({
       <PanelProvider
         path={path}
         bot={path === '/' ? undefined : openBot}
-        available={path === '/' || Boolean(openBot)}
+        available={path === '/' || Boolean(openBot) || Boolean(panel && !openBotId)}
         ready={Boolean(state)}
         threadId={state?.threadId}
         tasks={state?.tasks ?? []}
@@ -295,32 +331,34 @@ export default function WorkspaceView({
         <a href="#workspace" className="skip-link">
           Skip to content
         </a>
-        <Sidebar
-          nav={
-            <BotNav
-              bots={bots}
-              activity={state?.activity}
-              activeId={openBotId}
-              mainActive={path === '/'}
-              nodLine={nodLine}
-              nodWorking={nodWorking}
-              nodUnread={path !== '/' && (unread.count > 0 || unread.pending)}
-              path={path}
-              unread={(bot) => chatUnread(bot, chatCursors)}
-              onNavigate={navigate}
-              onSettings={(trigger) => account.onSettings('General', trigger)}
-              rail={panelHidden}
-            />
-          }
-          panelHidden={panelHidden}
-          onToggle={toggleSidebar}
-          onNavigate={navigate}
-        />
+        {!ios && (
+          <Sidebar
+            nav={
+              <BotNav
+                bots={bots}
+                activity={state?.activity}
+                activeId={openBotId}
+                mainActive={path === '/'}
+                nodLine={nodLine}
+                nodWorking={nodWorking}
+                nodUnread={path !== '/' && (unread.count > 0 || unread.pending)}
+                path={path}
+                unread={(bot) => chatUnread(bot, chatCursors)}
+                onNavigate={navigate}
+                onSettings={(trigger) => account.onSettings('General', trigger)}
+                rail={panelHidden}
+              />
+            }
+            panelHidden={panelHidden}
+            onToggle={toggleSidebar}
+            onNavigate={navigate}
+          />
+        )}
         <ChatBots.Provider value={bots}>
           <div className="workspace-frame">
             <div className="workspace-body">
               <main id="workspace" className="main-workspace" tabIndex={-1}>
-                {!pagesWithOwnHeader.has(path) && <PageHeader path={path} />}
+                {!ios && !pagesWithOwnHeader.has(path) && <PageHeader path={path} />}
                 <Suspense fallback={<ChatSkeleton />}>
                   {(path === '/' || chatVisited) && (
                     <div className="chat-route chat-surface" hidden={path !== '/'}>
@@ -367,7 +405,7 @@ export default function WorkspaceView({
                   )}
                 </Suspense>
                 <Suspense fallback={<ChatSkeleton />}>
-                  {openBot && state && (
+                  {!panel && openBot && state && (
                     <BotChat
                       key={`${ownerId}:${state.threadId}:${openBot.id}`}
                       bot={openBot}
@@ -407,7 +445,7 @@ export default function WorkspaceView({
                   )}
                   {path === '/channels' && <Channels />}
                   {path === '/artifacts' && <Artifacts bots={bots} onAttach={attachInChat} />}
-                  {path === '/tasks' && (
+                  {!ios && path === '/tasks' && (
                     <Scheduled
                       onAsk={askInChat}
                       activity={connected ? state?.activity : undefined}
@@ -437,8 +475,14 @@ export default function WorkspaceView({
           </div>
         </ChatBots.Provider>
       </PanelProvider>
-      <NewBotDialog bots={bots} onCreated={(bot) => navigate(botPath(bot.id))} />
-      {state && !account.botsIntroSeen && !introClosed && (
+      {(!ios || ios.route.section === 'newAgent') && (
+        <NewBotDialog
+          bots={bots}
+          onClose={ios?.closeDialog}
+          onCreated={(bot) => navigate(botPath(bot.id))}
+        />
+      )}
+      {!ios && state && !account.botsIntroSeen && !introClosed && (
         <Suspense fallback={null}>
           <MeetNods
             onDone={() => {

@@ -1,0 +1,126 @@
+.phone-device .setting-row-text {
+  padding-inline-start: 26px;
+}
+.phone-label {
+  position: relative;
+  display: block;
+}
+.phone-label svg {
+  position: absolute;
+  inset-inline-start: -26px;
+  top: 0.15em;
+}
+.phone-upgrade {
+  display: block;
+  text-wrap: pretty;
+}
+.phone-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.phone-device + .phone-add {
+  border-top: 1px solid var(--border);
+  padding-block-start: 20px;
+}
+.dialog-content.phone-download {
+  display: grid;
+  gap: 24px;
+  width: min(384px, calc(100vw - 32px));
+  padding: 40px 32px 32px;
+  text-align: center;
+}
+.phone-download-heading {
+  display: grid;
+  gap: 8px;
+}
+.phone-download-heading h2 {
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.phone-download-heading p {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.phone-download-unavailable {
+  justify-self: center;
+  color: var(--color-text-secondary);
+}
+.phone-download-code {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.phone-download-code svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--card-radius);
+  box-shadow: var(--edge);
+}
+.phone-download-code figcaption {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+}
+.phone-download-link {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.phone-download-url {
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.phone-download .phone-download-copy {
+  min-height: 44px;
+  padding-block: 8px;
+  white-space: normal;
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.phone-download-copy:active:not([data-disabled]) {
+  transform: scale(0.96);
+}
+.phone-download-copy-icon {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.phone-download-copy-icon svg {
+  transition:
+    opacity 150ms cubic-bezier(0.2, 0, 0, 1),
+    transform 150ms cubic-bezier(0.2, 0, 0, 1),
+    filter 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.phone-download-copy-icon svg + svg {
+  position: absolute;
+  inset: 0;
+}
+.phone-download-copy-icon[data-copied='true'] svg:first-child,
+.phone-download-copy-icon[data-copied='false'] svg:last-child {
+  opacity: 0;
+  transform: scale(0.25);
+  filter: blur(4px);
+}
+.phone-download-error {
+  color: var(--error);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-download-copy,
+  .phone-download-copy-icon svg {
+    transition: none;
+  }
+  .phone-download-copy:active:not([data-disabled]) {
+    transform: none;
+  }
+}

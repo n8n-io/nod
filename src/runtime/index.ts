@@ -538,6 +538,9 @@ export function createAgentRuntime(dependencies: {
     const progress = toolProgress();
     let completed = false;
     let lastReply = '';
+    let lastReplyStreamId: string | undefined;
+    let lastStreamReplyId: string | undefined;
+    let completedReply: { streamId: string; revision: number } | undefined;
     let lastReplyTo: string | null | undefined;
     let lastPresentation = '';
     let fallbackNoted: string | undefined;
@@ -688,6 +691,7 @@ export function createAgentRuntime(dependencies: {
       lastReplyTo = replyToMessageId;
       if (id) persistedStreams.add(id);
       lastReply = trimmed;
+      lastReplyStreamId = id;
       return { delivered: true, presentation: outcome };
     };
     const answerFirst = (question = false) => {
@@ -750,15 +754,28 @@ export function createAgentRuntime(dependencies: {
       }
       bufferedText = '';
     };
-    const queueStreamReply = (text: string, id: string) => {
+    const queueStreamReply = (text: string, id: string, final = false) => {
+      const revision = requestRevision;
       streamSubmitted = true;
       if (!context.taskContext) {
         spoke = true;
       }
       pendingReplies = pendingReplies
         .then(async () => {
+          if (final) completedReply = undefined;
           if (mixesMarker(text)) heldText = text;
-          else await deliverReply(text, id);
+          else {
+            const delivery = await deliverReply(text, id);
+            if (delivery.delivered) lastStreamReplyId = id;
+            if (
+              final &&
+              lastReplyStreamId &&
+              lastStreamReplyId === lastReplyStreamId &&
+              stripToolMarkup(text) === lastReply &&
+              revision === requestRevision
+            )
+              completedReply = { streamId: lastReplyStreamId, revision };
+          }
         })
         .finally(() => {
           if (!persistedStreams.delete(id)) context.delta('', id, true);
@@ -2063,7 +2080,7 @@ export function createAgentRuntime(dependencies: {
               context.emit('final', '', { execution }).catch(() => {}),
             );
             if (taskStartRevision === requestRevision && !owed.length) streamSubmitted = true;
-            else queueStreamReply(event.text, streamId ?? randomUUID());
+            else queueStreamReply(event.text, streamId ?? randomUUID(), true);
           }
         },
       });
@@ -2383,6 +2400,17 @@ export function createAgentRuntime(dependencies: {
           : {}),
         ...(result ? { result } : {}),
         ...(spokenReply ? { spokenReply } : {}),
+        ...(status === 'succeeded' &&
+        !context.taskContext &&
+        !context.scheduledRun &&
+        !context.background &&
+        !context.automatic &&
+        !context.proactivity &&
+        !taskRecorded &&
+        completedReply?.streamId === lastReplyStreamId &&
+        completedReply?.revision === requestRevision
+          ? { completedReplyStreamId: completedReply.streamId }
+          : {}),
         ...(answer ? { completed: answer } : {}),
         ...(waitingFor ? { waitingFor } : {}),
         ...(waitingMessage ? { message: waitingMessage } : {}),

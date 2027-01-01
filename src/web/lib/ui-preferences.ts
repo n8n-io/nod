@@ -1,6 +1,7 @@
 type UiPreference =
   | 'nod.side-panel'
   | 'nod.sidebar-width'
+  | 'nod.iphone-download-dismissed'
   | 'nod.chat-layout'
   | 'nod.artifact-width'
   | 'nod.artifacts-view'

@@ -5,6 +5,7 @@ import type { Artifact } from '../../shared/contracts';
 import type { Bot } from '../lib/bots';
 import type { ImagePreview } from './attachment-images';
 import { artifactFromPreview, reuseFile } from './attachment-files';
+import { ArtifactWorkspaceReadOnly } from './artifact-context';
 import { ownedArtifactUrl } from '../lib/attachment-url';
 import { copyImage, selectedText } from '../lib/clipboard';
 import { desktopFileAction, desktopFilesAvailable, nativeFileMenu } from '../lib/desktop';
@@ -48,6 +49,7 @@ export function FileActions({
   location?: 'message' | 'drawer';
 }) {
   const attachTargets = useContext(AttachTargets);
+  const readOnly = useContext(ArtifactWorkspaceReadOnly);
   const artifact = artifactFromPreview(item);
   const kind = attachmentKind(item.mimeType ?? '', item.name) ?? 'file';
   const actions = useRef<HTMLSpanElement>(null);
@@ -88,7 +90,7 @@ export function FileActions({
       actions.current?.closest<HTMLElement>(
         '.attachment-card,.attachment-image-item,.artifact-drawer-panel',
       ) ?? actions.current;
-    if (!target || !desktopFilesAvailable()) return;
+    if (!target || readOnly || !desktopFilesAvailable()) return;
     const open = (event: MouseEvent) => {
       if (
         selectedText(target) ||
@@ -101,7 +103,7 @@ export function FileActions({
     };
     target.addEventListener('contextmenu', open);
     return () => target.removeEventListener('contextmenu', open);
-  }, [item.id, item.url, item.downloadUrl, image]);
+  }, [item.id, item.url, item.downloadUrl, image, readOnly]);
   useEffect(() => {
     if (!notice || notice === 'Saved to Downloads') return;
     const timer = setTimeout(() => setNotice(''), 5000);
@@ -131,6 +133,7 @@ export function FileActions({
           : `${tabSeparated(item.name, artifact.mimeType) ? 'TSV' : 'CSV'} file`;
   if (!ownedArtifactUrl(artifact.url)) return null;
   function attach(botId?: string, capture = analyticsForCurrentSession()) {
+    if (readOnly) return;
     if (attachTargets) {
       capture('artifact_action', {
         kind,
@@ -189,6 +192,7 @@ export function FileActions({
     }
   }
   async function menu() {
+    if (readOnly) return;
     const capture = analyticsForCurrentSession();
     try {
       const action = await nativeFileMenu(artifact.id, image);
@@ -208,33 +212,34 @@ export function FileActions({
       }}
     >
       <span className="file-actions" ref={actions}>
-        {attachTargets && attachTargets.bots.length > 0 ? (
-          <ActionMenu
-            label={`Use ${item.name} in message`}
-            trigger={
-              <Button variant="ghost" square title="Add to message">
-                <PlusIcon />
-              </Button>
-            }
-          >
-            <ActionMenuItem onClick={() => attach()}>Nod</ActionMenuItem>
-            {attachTargets.bots.map((bot) => (
-              <ActionMenuItem key={bot.id} onClick={() => attach(bot.id)}>
-                {bot.name}
-              </ActionMenuItem>
-            ))}
-          </ActionMenu>
-        ) : (
-          <Button
-            variant="ghost"
-            square
-            aria-label={`Use ${item.name} in message`}
-            title="Add to message"
-            onClick={() => attach()}
-          >
-            <PlusIcon />
-          </Button>
-        )}
+        {!readOnly &&
+          (attachTargets && attachTargets.bots.length > 0 ? (
+            <ActionMenu
+              label={`Use ${item.name} in message`}
+              trigger={
+                <Button variant="ghost" square title="Add to message">
+                  <PlusIcon />
+                </Button>
+              }
+            >
+              <ActionMenuItem onClick={() => attach()}>Nod</ActionMenuItem>
+              {attachTargets.bots.map((bot) => (
+                <ActionMenuItem key={bot.id} onClick={() => attach(bot.id)}>
+                  {bot.name}
+                </ActionMenuItem>
+              ))}
+            </ActionMenu>
+          ) : (
+            <Button
+              variant="ghost"
+              square
+              aria-label={`Use ${item.name} in message`}
+              title="Add to message"
+              onClick={() => attach()}
+            >
+              <PlusIcon />
+            </Button>
+          ))}
         {image && (
           <Button
             variant="ghost"
@@ -301,7 +306,7 @@ export function FileActions({
             <DownloadSimpleIcon />
           </ButtonLink>
         )}
-        {desktopFilesAvailable() && (
+        {!readOnly && desktopFilesAvailable() && (
           <Button
             variant="ghost"
             square

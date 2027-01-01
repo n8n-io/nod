@@ -20,8 +20,12 @@ import {
   systemPreferences,
   Tray,
   utilityProcess,
+  WebContentsView,
 } from 'electron';
 import { spawn } from 'node:child_process';
+import { createPhoneServer } from './phone-server.mjs';
+import { watchPhoneReplies } from './phone-notifications.mjs';
+import { showPhoneView } from './phone-window.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { access, appendFile, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -139,7 +143,12 @@ const testInstall =
 const development = !app.isPackaged && process.env.NOD_DESKTOP_DEV === 'true';
 const unseen = !app.isPackaged && process.env.NOD_DESKTOP_UNSEEN === 'true';
 if (unseen) stayUnseen();
-const appName = testInstall ? 'nod Setup Test' : 'Nod';
+const packagedConfiguration = app.isPackaged
+  ? JSON.parse(await readFile(join(desktopRoot, 'package.json'), 'utf8'))
+  : undefined;
+const pairingTest = testInstall && packagedConfiguration?.name === 'nod-pairing';
+const phoneBuild = pairingTest;
+const appName = pairingTest ? 'Nod Pairing' : testInstall ? 'nod Setup Test' : 'Nod';
 app.setName(process.platform === 'darwin' && app.isPackaged && !testInstall ? 'nod' : appName);
 if (process.platform === 'win32') app.setAppUserModelId(process.execPath);
 const developmentDataRoot =
@@ -148,7 +157,9 @@ if (developmentDataRoot && !isAbsolute(developmentDataRoot))
   throw new Error('The development profile path must be absolute.');
 app.setPath(
   'userData',
-  developmentDataRoot || join(app.getPath('appData'), testInstall ? 'nod Setup Test' : 'nod'),
+  pairingTest
+    ? join(app.getPath('appData'), appName)
+    : developmentDataRoot || join(app.getPath('appData'), testInstall ? 'nod Setup Test' : 'nod'),
 );
 if (development && developmentDataRoot) {
   const downloads = join(developmentDataRoot, 'downloads');
@@ -195,6 +206,7 @@ function ensureChromeBridge() {
   if (chromeBridge) return chromeBridge;
   try {
     chromeBridge = createChromeExtensionBridge({
+      registerManifest: !testInstall,
       stateDir: join(app.getPath('userData'), 'chrome-bridge'),
       extensionId: process.env.NOD_CHROME_EXTENSION_ID || undefined,
       extensionSource: join(engineRoot, 'extension/chrome'),
@@ -1903,10 +1915,15 @@ function showEngine({ focus = true } = {}) {
       preload: join(desktopRoot, 'preload', 'engine.cjs'),
       ...rendererSecurity,
       partition: clientPartition,
-      additionalArguments: remoteConnection ? ['--nod-remote'] : [],
+      additionalArguments: remoteConnection
+        ? ['--nod-remote']
+        : phoneBuild
+          ? ['--nod-pairing']
+          : [],
     },
   });
   engineWindows.add(engineWindow);
+  if (phoneBuild && !remoteConnection) bindPairing(engineWindow);
   if (process.platform === 'win32') overlayWindows.add(engineWindow);
   protectWindow(engineWindow, engineOrigin);
   const window = engineWindow;
@@ -2916,6 +2933,167 @@ async function updateWhenIdle(current) {
   await quit(installUpdate, undefined, true);
 }
 
+const phoneDirectory = join(app.getPath('userData'), 'paired-phones');
+let phones;
+let phoneView;
+let phoneStartup;
+let phoneReplies;
+
+async function hasPairedPhones() {
+  if (phones) return phones.snapshot().devices.length > 0;
+  const saved = await readFile(join(phoneDirectory, 'devices.json'), 'utf8').catch(() => '[]');
+  return saved !== '[]';
+}
+
+function bindPairing(window) {
+  const { ipc } = window.webContents;
+  const allowed = (event) =>
+    window === engineWindow && !quitting && !remoteConnection && engineBound && isEngine(event);
+  ipc.on('nod:pairing:available', (event) => {
+    event.returnValue = allowed(event);
+  });
+  ipc.handle('nod:pairing:open', (event) => {
+    if (!allowed(event)) throw new Error('This action is unavailable.');
+    return startPhones(true, window);
+  });
+  ipc.handle('nod:pairing:devices', async (event) => {
+    if (!allowed(event)) throw new Error('This action is unavailable.');
+    const server = phones ?? (await phoneStartup);
+    if (!server && (await hasPairedPhones()))
+      throw new Error('iPhone access is unavailable. Restart Nod and try again.');
+    if (!allowed(event) || server !== phones) throw new Error('This action is unavailable.');
+    return (
+      server
+        ?.snapshot()
+        .devices.map(({ id, pairedAt, workspace }) => ({ id, pairedAt, workspace })) ?? []
+    );
+  });
+  ipc.handle('nod:pairing:confirm-revoke', (event, id) => {
+    if (
+      !allowed(event) ||
+      typeof id !== 'string' ||
+      !phones?.snapshot().devices.some((device) => device.id === id)
+    )
+      throw new Error('This iPhone is no longer available. Refresh the list and try again.');
+    return startPhones(true, window, id);
+  });
+}
+
+function managePhones() {
+  if (!engineReady || remoteConnection || !engine) {
+    void dialog.showMessageBox({ message: 'Start the local Nod engine to manage iPhones.' });
+    return;
+  }
+  if (phoneView) return phoneView.focus();
+  showSettings('iphones');
+}
+
+async function startPhones(openWindow, window, revokeId) {
+  if (!phoneBuild || quitting || !engineReady || !engine || remoteConnection) {
+    if (openWindow)
+      void dialog.showMessageBox({
+        message: 'Start the local Nod engine before pairing an iPhone.',
+      });
+    return;
+  }
+  const current = engine;
+  const host = window && !window.isDestroyed() ? window.webContents : undefined;
+  const frame = host?.mainFrame;
+  try {
+    if (!phones) {
+      phoneStartup ??= import('./phone-discovery.mjs').then(({ advertisePhone }) =>
+        createPhoneServer({
+          directory: phoneDirectory,
+          engineOrigin,
+          authToken,
+          advertise: advertisePhone,
+          onChange: () => {
+            const host = engineWindow?.webContents;
+            if (
+              engine === current &&
+              !quitting &&
+              !remoteConnection &&
+              host &&
+              !host.isDestroyed() &&
+              !host.isCrashed() &&
+              trustedAppURL(host.mainFrame?.url)
+            )
+              host.send('nod:pairing:changed');
+          },
+        }),
+      );
+      const pending = phoneStartup;
+      const service = await pending;
+      if (
+        pending !== phoneStartup ||
+        quitting ||
+        engine !== current ||
+        remoteConnection ||
+        !engineReady
+      )
+        return;
+      phones = service;
+      if (!phoneReplies)
+        phoneReplies = watchPhoneReplies({
+          request: (path, options) => {
+            if (quitting || engine !== current || remoteConnection || phones !== service)
+              throw new Error('The paired notification stream stopped.');
+            return engineRequest(path, options);
+          },
+          onReply: async (event) => {
+            if (!quitting && engine === current && !remoteConnection && phones === service)
+              await service.notifyAssistantReply(event);
+          },
+        });
+    }
+    if (
+      !openWindow ||
+      !window ||
+      window !== engineWindow ||
+      window.isDestroyed() ||
+      !window.isVisible() ||
+      !host ||
+      host.isDestroyed() ||
+      host.isCrashed() ||
+      host.mainFrame !== frame ||
+      !trustedAppURL(frame?.url)
+    )
+      return;
+    if (phoneView) return phoneView.focus();
+    phoneView = showPhoneView({
+      window,
+      server: phones,
+      revokeId,
+      rendererSecurity,
+      WebContentsView,
+      onClose: () => {
+        phoneView = undefined;
+      },
+    });
+  } catch (error) {
+    if (!phones) phoneStartup = undefined;
+    if (!quitting)
+      void dialog.showMessageBox({
+        type: 'error',
+        message: 'Couldn’t start iPhone access.',
+        detail:
+          error.code === 'EADDRINUSE'
+            ? 'Port 47391 is already in use.'
+            : 'Check access to the pairing profile and network.',
+      });
+  }
+}
+
+async function stopPhones() {
+  phoneReplies?.close();
+  phoneReplies = undefined;
+  const pending = phoneStartup;
+  phoneStartup = undefined;
+  phones = undefined;
+  phoneView?.close();
+  if (pending) await pending.then((server) => server.close()).catch(() => {});
+}
+
 async function stopEngine() {
   void computerHelper.cancel().catch(() => {});
   void chromeBridge?.request({ op: 'cancel' }).catch(() => {});
@@ -2927,6 +3105,7 @@ async function stopEngine() {
   stopNotifications = undefined;
   unreadBadge?.stop();
   unreadBadge = undefined;
+  void stopPhones().catch(() => {});
   if (!engine) return;
   closingEngine = true;
   const child = engine;
@@ -3101,6 +3280,7 @@ async function finishEnginePreparation() {
   await reconcileLocalSetup();
   if (quitting || !engine) throw new Error(engineFailure || 'Nod is closing.');
   engineReady = true;
+  if (phoneBuild && (await hasPairedPhones())) void startPhones(false);
   sendComputerState();
   captureWslFailure();
   void explainWslFailure({ automatic: quietPrepare });
@@ -3341,6 +3521,7 @@ function refreshTray() {
     { type: 'separator' },
     { label: 'Open Nod', click: showEngine },
     { label: 'Settings…', click: () => showSettings() },
+    ...(phoneBuild ? [{ label: 'Manage iPhones…', click: managePhones }] : []),
     {
       label: 'Report bug…',
       click: process.platform === 'win32' ? showStartupFeedback : showFeedback,
@@ -4154,6 +4335,7 @@ async function startEngine({ database, signal }) {
         `Nod’s background service stopped${engineReady ? '' : ' before it was ready'}${Number.isInteger(code) ? ` (code ${windowsStatus ?? code})` : ''}. Nod starts it again by itself.`;
     stopNotifications?.({ clear: closingEngine || quitting });
     stopNotifications = undefined;
+    void stopPhones().catch(() => {});
     if (development && !closingEngine) console.error(`The server crashed with code ${code}.`);
     if (!closingEngine)
       void writeDiagnostic(
@@ -4783,6 +4965,15 @@ else {
             submenu: [
               { role: 'about' },
               { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => showSettings() },
+              ...(phoneBuild
+                ? [
+                    {
+                      label: 'Manage iPhones…',
+                      accelerator: 'CmdOrCtrl+Shift+I',
+                      click: managePhones,
+                    },
+                  ]
+                : []),
               { label: 'Report bug…', click: showFeedback },
               {
                 id: 'desktop-update',

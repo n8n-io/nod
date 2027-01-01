@@ -27,6 +27,8 @@ const electronChecksums = JSON.parse(
   await readFile(join(root, 'desktop/node_modules/electron/checksums.json')),
 );
 const signed = process.env.NOD_RELEASE_BUILD === 'true';
+const pairing = process.argv.includes('--pairing');
+if (pairing && signed) throw new Error('Pairing test builds cannot be released.');
 const buildOptions = desktopBuildOptions();
 const updateSourceUrl = process.env.NOD_DESKTOP_UPDATE_SOURCE_URL;
 if (
@@ -96,6 +98,11 @@ configuration.nodBuild = {
   ...(updateSourceUrl ? { updateSourceUrl } : {}),
   ...buildOptions,
 };
+if (pairing) {
+  configuration.name = 'nod-pairing';
+  configuration.productName = 'Nod Pairing';
+  configuration.nodBuild.testProfile = true;
+}
 delete configuration.devDependencies;
 delete configuration.scripts;
 await writeFile(join(source, 'package.json'), JSON.stringify(configuration, null, 2));
@@ -129,6 +136,14 @@ await writeFile(
   join(application, 'resources/files.json'),
   JSON.stringify(await installedFiles(application)),
 );
+if (pairing) {
+  await cp(
+    join(assets, 'guest.tar.gz'),
+    join(application, 'resources/engine/windows-runtime/guest.tar.gz'),
+  );
+  console.log(`Unpacked Windows pairing test app ready: ${application}`);
+  process.exit(0);
+}
 await cp(join(assets, 'guest.tar.gz'), join(output, 'nod-Runtime-win32-x64.tar.gz'));
 const installer = join(output, 'nod-Setup-x64.exe');
 const nsis =

@@ -284,10 +284,8 @@ export function AccountSettings({
                   aria-labelledby={`${id}-general`}
                   hidden={section !== 'general'}
                 >
-                  <h2 id={`${id}-general`} tabIndex={-1}>
-                    General
-                  </h2>
                   <GeneralPreferences
+                    titleId={`${id}-general`}
                     account={account}
                     native={native}
                     desktop={desktop}

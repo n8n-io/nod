@@ -1,0 +1,90 @@
+.bot-phone {
+  position: relative;
+  margin-bottom: 8px;
+  color: var(--color-text);
+}
+.bot-phone-action {
+  display: block;
+  width: 100%;
+  background: linear-gradient(in oklab, var(--accent-soft), var(--surface-base) 78%);
+  box-shadow: var(--edge);
+  border-radius: var(--card-radius);
+  padding: 12px 10px;
+  font-size: var(--font-size-body);
+  font-weight: 550;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+.bot-phone-preview {
+  position: relative;
+  display: block;
+  height: 144px;
+  margin: -12px -10px -12px;
+  padding-block-start: 12px;
+  mask-image: linear-gradient(to bottom, black 68%, transparent 90%);
+  overflow: hidden;
+  pointer-events: none;
+}
+.bot-phone-preview::before {
+  content: '';
+  display: block;
+  width: min(68%, 160px);
+  aspect-ratio: 516 / 449;
+  margin-inline: auto;
+  border: 3px solid var(--black);
+  border-bottom: 0;
+  border-radius: 16% 16% 0 0 / 18% 18% 0 0;
+  background: url('./iphone-light.webp') center top / 100% auto no-repeat;
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    0 4px 12px var(--border);
+}
+:root[data-theme='dark'] .bot-phone-preview::before {
+  border-color: var(--gray-85);
+  background-image: url('./iphone-dark.webp');
+}
+.bot-phone-preview::after {
+  content: '';
+  position: absolute;
+  inset: 19px 0 auto;
+  margin-inline: auto;
+  width: min(20%, 46px);
+  aspect-ratio: 3.5;
+  background: #000;
+  border-radius: var(--radius-full);
+}
+.bot-phone > .button {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  color: var(--color-text-secondary);
+}
+@media (hover: hover) and (pointer: fine) {
+  .bot-phone-action:hover {
+    box-shadow: var(--edge-focus);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-phone-preview::before,
+  .bot-phone-preview::after {
+    transition: transform 150ms var(--ease-enter);
+  }
+  .bot-phone-action:active .bot-phone-preview::before,
+  .bot-phone-action:active .bot-phone-preview::after {
+    transform: translateY(2px);
+  }
+}
+@media (max-width: 760px) {
+  .bot-foot .bot-phone {
+    display: none;
+  }
+}
+@media (max-height: 620px) {
+  .bot-phone-preview {
+    display: none;
+  }
+  .bot-phone-action {
+    padding-inline: 34px;
+  }
+}

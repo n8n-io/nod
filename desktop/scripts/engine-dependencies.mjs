@@ -20,6 +20,15 @@ export function copyBundleSource(source, target, filter = () => true) {
 export async function copyAppSource(root, target) {
   for (const path of ['main', 'preload', 'runtime/files.mjs'])
     await copyBundleSource(join(root, 'desktop', path), join(target, path));
+  const desktop = resolve(root, 'desktop');
+  const packages = await productionPackages(desktop);
+  for (const path of packages.keys()) {
+    await copyBundleSource(
+      path,
+      join(target, relative(desktop, path)),
+      (file) => !relative(path, file).split(sep).includes('node_modules'),
+    );
+  }
 }
 
 async function packageJson(directory) {
