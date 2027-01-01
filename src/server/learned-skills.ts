@@ -87,12 +87,13 @@ const orderInComment =
 export function skillSlug(title: string) {
   return visibleText(title)
     .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64)
-    .replace(/-+$/, '');
+    .replace(/[\uD800-\uDBFF]?-*$/, '');
 }
 
 export function visibleText(text: string) {
