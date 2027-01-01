@@ -34,8 +34,15 @@ export function isValidUtf8(buffer: ArrayBuffer): boolean {
   }
 }
 
+function elapsedUnit(format: unknown) {
+  if (typeof format !== 'string') return;
+  const tokens = format.replace(/"[^"]*"|\\./g, '');
+  return /\[(hh?|mm?|ss?)\]/i.exec(tokens)?.[1].toLowerCase();
+}
+
 export function isDateNumberFormat(format: unknown): boolean {
   if (typeof format !== 'string' || !format) return false;
+  if (elapsedUnit(format)) return true;
   const cleaned = format.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '');
   return /[ymdhs]/i.test(cleaned) && !/[#0?%]/.test(cleaned.replace(/[ymdhs]/gi, ''));
 }
@@ -179,6 +186,20 @@ export function formatExcelDate(value: number | Date, format: unknown, date1904 
   const hasDateFormat = /[yd]/i.test(formatText);
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return '';
+    const unit = elapsedUnit(format);
+    if (unit) {
+      const ms = Math.round(Math.abs(value) * 86_400_000);
+      const seconds = Math.floor(ms / 1000);
+      const minutes = Math.floor(seconds / 60);
+      const sign = value < 0 ? '-' : '';
+      const total = (n: number) => sign + String(n).padStart(unit.length, '0');
+      const fraction = ms % 1000 ? `.${String(ms % 1000).padStart(3, '0')}` : '';
+      if (unit[0] === 's') return total(seconds) + fraction;
+      const tail = pad(seconds % 60) + fraction;
+      if (unit[0] === 'm') return `${total(minutes)}:${tail}`;
+      const hm = `${total(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+      return seconds % 60 || fraction || /s/i.test(formatText) ? `${hm}:${tail}` : hm;
+    }
     if (value >= 0 && value < 1 && (hasTimeFormat || !hasDateFormat)) {
       const totalSeconds = Math.round(value * 86_400);
       const hours = Math.floor(totalSeconds / 3600) % 24;
@@ -211,8 +232,21 @@ export function formatExcelDate(value: number | Date, format: unknown, date1904 
   return `${ymd} ${hms}`;
 }
 
-function parseDateTimeSerial(value: string, date1904 = false): number | null {
+function parseDateTimeSerial(value: string, format: unknown, date1904 = false): number | null {
   const trimmed = value.trim();
+  const unit = elapsedUnit(format);
+  if (unit) {
+    const match = /^(-?)(\d+)(?::([0-5]\d))?(?::([0-5]\d))?(?:\.(\d{1,3}))?$/.exec(trimmed);
+    if (!match) return null;
+    const [, sign, first, second, third, fraction] = match;
+    const fields = [first, second, third].filter((n) => n !== undefined);
+    const count = unit[0] === 'h' ? 3 : unit[0] === 'm' ? 2 : 1;
+    if (fields.length > count || (fraction && fields.length !== count)) return null;
+    const seconds =
+      fields.reduce((n, part) => n * 60 + Number(part), 0) * 60 ** (count - fields.length);
+    if (!Number.isSafeInteger(seconds)) return null;
+    return ((sign ? -1 : 1) * (seconds + Number('0.' + (fraction ?? '0')))) / 86_400;
+  }
   const dt = isoDateTime.exec(trimmed);
   if (dt) {
     const year = Number(dt[1]);
@@ -310,7 +344,7 @@ export async function applyWorkbookEdits(
       const previousDate = previous?.t === 'd' || isDateNumberFormat(previousFormat);
       const previousPercent = isPercentNumberFormat(previousFormat);
       if (previousDate) {
-        const serial = parseDateTimeSerial(value, date1904);
+        const serial = parseDateTimeSerial(value, previousFormat, date1904);
         if (serial !== null) {
           const dateFormat = isDateNumberFormat(previousFormat)
             ? previousFormat

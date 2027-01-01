@@ -107,6 +107,8 @@ Native opening is limited to supported document and raster image types. Save oth
 
 Ask for a page, a specification, a runbook, a reference page, a weekly update or meeting notes to view on screen, and Nod writes one HTML file that follows your light or dark theme and prints cleanly. Ask for PowerPoint, Word or PDF when you plan to edit or forward the file. Slides come as PowerPoint.
 
+When you edit a duration in an Excel file, use the units shown in the cell. With `[h]:mm`, `36:30` means 36 hours and 30 minutes. With `[mm]:ss`, `12:30` means 12 minutes and 30 seconds. Nod keeps the duration as a number so formulas can still add it up.
+
 HTML files run in a sandbox, apart from Nod. Their scripts work, but they can't reach Nod or your accounts, load anything from the internet, send forms or open windows. If a page navigates to a website, its preview closes. Other files open without running any code.
 
 Previews have size limits: 4 MB for text, Markdown, HTML and spreadsheets, 25 MB for Word documents and 60 MB for presentations. Download larger files to open them.
