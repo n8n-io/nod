@@ -40,7 +40,7 @@ export type BundledApp = AppMetadata &
     | {
         kind: 'http';
         endpoint: string;
-        auth: 'oauth' | 'bearer' | 'x-api-key';
+        auth: 'oauth' | 'bearer' | 'x-api-key' | 'basic';
         apiKeyHeader?: string;
         oauth?: AppOAuthMetadata;
         clientIdRequired?: boolean;

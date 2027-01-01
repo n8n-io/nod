@@ -50,7 +50,7 @@ export const appAccessSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('http'),
       endpoint: z.url().max(2048),
-      auth: z.enum(['bearer', 'x-api-key', 'oauth']).default('bearer'),
+      auth: z.enum(['bearer', 'x-api-key', 'basic', 'oauth']).default('bearer'),
       testPath: z.string().min(1).max(2048),
       testMethod: z.enum(['GET', 'POST']).optional(),
       testBody: z.json().optional(),

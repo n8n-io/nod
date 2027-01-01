@@ -118,6 +118,7 @@ function credentialVariants(token: string) {
     variants.add(encodeURI(token));
     variants.add(new URLSearchParams({ value: token }).toString().slice(6));
   } catch {}
+  variants.add(Buffer.from(token, 'utf8').toString('base64'));
   for (const value of [...variants])
     variants.add(value.replace(/%[0-9A-F]{2}/g, (code) => code.toLowerCase()));
   return [...variants].sort((a, b) => b.length - a.length);
@@ -385,6 +386,8 @@ export async function createDiscoveredConnections(
       if (parsed.paths.length !== 1 || parsed.paths[0].kind === 'cli')
         throw error('OAuth needs one app access path.');
     }
+    if (parsed.paths.some((path) => path.auth === 'basic') && parsed.paths.length !== 1)
+      throw error('Basic authentication needs one app access path.');
     if (
       parsed.paths.some(
         (path) => path.kind !== 'cli' && path.clientIdRequired && path.auth !== 'oauth',
@@ -832,6 +835,11 @@ export async function createDiscoveredConnections(
         : names.length === 1
           ? entered[names[0]]
           : JSON.stringify(entered);
+    if (
+      pending.paths.some((path) => path.kind === 'http' && path.auth === 'basic') &&
+      !/^[^:]+:.+$/s.test(token)
+    )
+      throw error('Enter a username without a colon and a password.');
     track(pending, 'started');
     for (const path of pending.paths) {
       try {
