@@ -1,0 +1,24 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "source": "https://docs.upload-post.com/guides/mcp-server-integration",
+  "tool": {
+    "name": "get_account_info",
+    "description": "Return the connected Upload-Post account: email, plan and usage limits. Useful as a first call to confirm the connection works before doing real work.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  "input": {},
+  "output": {
+    "result": {
+      "success": true,
+      "message": "Token is valid",
+      "email": "synthetic@example.com",
+      "plan": "Default"
+    }
+  }
+}
