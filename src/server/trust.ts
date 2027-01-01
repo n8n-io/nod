@@ -307,7 +307,17 @@ export function createTrust(options: {
       : await review(instructions, input, signal, undefined, trustResponseSchema(sources)).catch(
           (error: unknown) => {
             failure = { error };
-            if (!signal?.aborted) logFailure('trust_check_failed', error);
+            if (!signal?.aborted) {
+              const details = checkFailure(error);
+              logFailure(
+                'trust_check_failed',
+                Object.assign(new Error('The trust check failed.'), {
+                  name: details.errorClass,
+                  ...(details.code ? { code: details.code } : {}),
+                  ...(details.status === undefined ? {} : { status: details.status }),
+                }),
+              );
+            }
             return undefined;
           },
         );

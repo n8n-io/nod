@@ -2424,6 +2424,127 @@ test(
         await finish(declined.turnId, 'cancelled');
       });
 
+      await t.test(
+        'a failed trust check logs bounded status and code without private text',
+        async () => {
+          const canary = 'PRIVATE_TRUST_LOG_CANARY';
+          const { withFailureLog } = await import('../src/server/failure-log.ts');
+          const { spendingLimitReached } = await import('../src/server/ledger.ts');
+          const logged: Array<{ event: string; error: unknown }> = [];
+          const sink = (event: string, error: unknown) => {
+            logged.push({ event, error });
+          };
+          const checkFailureLog = async (
+            answer: typeof aligned,
+            expectedTrustCheck: Record<string, unknown>,
+            expectedError: { name: string; code?: string; status?: number },
+          ) => {
+            logged.length = 0;
+            const lines: string[] = [];
+            const previousConsoleError = console.error;
+            const turn = await begin(`Email ana@example.test the ${canary} invoice.`);
+            aligned = answer;
+            let verdict: Awaited<ReturnType<typeof trust.check>>;
+            console.error = (...values: unknown[]) => {
+              lines.push(values.map(String).join(' '));
+            };
+            try {
+              verdict = await withFailureLog(sink, () =>
+                trust.check(turn, 'GMAIL_SEND_EMAIL', {
+                  ...email('ana@example.test'),
+                  body: canary,
+                }),
+              );
+            } finally {
+              console.error = previousConsoleError;
+              await finish(turn.turnId, 'cancelled');
+            }
+            compareVerdict(verdict, {
+              confirm: true,
+              reason: 'check_failed',
+              trustCheck: expectedTrustCheck,
+            });
+            const failures = logged.filter(({ event }) => event === 'trust_check_failed');
+            assert.equal(failures.length, 1);
+            const recorded = failures[0]?.error as Error & { code?: unknown; status?: unknown };
+            assert.ok(recorded instanceof Error);
+            assert.equal(recorded.message, 'The trust check failed.');
+            assert.equal(recorded.name, expectedError.name);
+            assert.equal(recorded.code, expectedError.code);
+            assert.equal(recorded.status, expectedError.status);
+            assert.deepEqual(
+              lines.map((line) => JSON.parse(line)),
+              [{ event: 'trust_check_failed', ...expectedError }],
+            );
+            assert.doesNotMatch(
+              JSON.stringify({
+                name: recorded.name,
+                message: recorded.message,
+                code: recorded.code,
+                status: recorded.status,
+                lines,
+              }),
+              /PRIVATE_TRUST_LOG_CANARY/,
+            );
+          };
+
+          await checkFailureLog(
+            () => {
+              throw Object.assign(
+                new Error(`The action review model is unavailable. The provider said: ${canary}`),
+                { providerModel: 'openrouter/synthetic/review', providerStatus: 404 },
+              );
+            },
+            { errorClass: 'Error', status: 404 },
+            { name: 'Error', status: 404 },
+          );
+          await checkFailureLog(
+            () => {
+              throw Object.assign(new Error(`${canary} for ana@example.test`), {
+                name: canary,
+                code: canary,
+                statusCode: 503,
+              });
+            },
+            { errorClass: 'Error', status: 503 },
+            { name: 'Error', status: 503 },
+          );
+          await checkFailureLog(
+            () => {
+              throw Object.assign(new ModelServiceError(canary, canary, 429, canary), {
+                code: 'decision_http',
+              });
+            },
+            { errorClass: 'ModelServiceError', status: 429, code: 'decision_http' },
+            { name: 'ModelServiceError', code: 'decision_http', status: 429 },
+          );
+          await checkFailureLog(
+            () => {
+              throw Object.assign(new Error('The decision service could not complete the check.'), {
+                code: 'decision_json',
+                status: 200,
+              });
+            },
+            { errorClass: 'Error', code: 'decision_json' },
+            { name: 'Error', code: 'decision_json' },
+          );
+          await checkFailureLog(
+            () => {
+              throw Object.assign(new Error(spendingLimitReached), { code: canary });
+            },
+            { errorClass: 'Error', code: 'spending_limit' },
+            { name: 'Error', code: 'spending_limit' },
+          );
+          await checkFailureLog(
+            () => {
+              throw new DOMException(canary, 'TimeoutError');
+            },
+            { errorClass: 'TimeoutError' },
+            { name: 'TimeoutError' },
+          );
+        },
+      );
+
       await t.test('an approval card says why the trust check asked', async () => {
         const canary = 'PRIVATE_TRUST_REASON_CANARY';
         const { spendingLimitReached } = await import('../src/server/ledger.ts');
