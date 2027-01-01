@@ -2314,6 +2314,27 @@ test(
           clock = before;
         },
       );
+      await t.test('a late run starts when its saved time zone cannot be formatted', async () => {
+        const before = clock;
+        for (const input of [
+          { cron: '0 * * * *' },
+          { kind: 'once', runAt: '2035-11-07T11:00:00Z' },
+        ]) {
+          clock = new Date('2035-11-07T10:00:00.000Z');
+          const schedule = await create(input);
+          await db.pool.query("UPDATE schedules SET time_zone='UTC+3' WHERE id=$1", [schedule.id]);
+          clock = new Date(new Date(schedule.nextRun!).getTime() + 20 * 60_000);
+          await deliver([await jobFor(schedule.id)]);
+          const [run] = await runs(schedule.id);
+          assert.match(
+            (await db.pool.query('SELECT prompt FROM turns WHERE id=$1', [run!.turnId])).rows[0]
+              .prompt,
+            /\nThis run was due at .* UTC and started at .* UTC\.$/,
+          );
+          await request('DELETE', `/api/schedules/${schedule.id}`);
+        }
+        clock = before;
+      });
       channels = await connect();
       const origin = await receive('Remind me in a minute.');
 
