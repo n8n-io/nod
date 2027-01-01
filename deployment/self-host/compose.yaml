@@ -58,7 +58,7 @@ services:
     restart: always
     environment:
       POSTGRES_USER: nod
-      POSTGRES_PASSWORD: ${NOD_POSTGRES_PASSWORD:?Run sh setup.sh first}
+      POSTGRES_PASSWORD: ${NOD_POSTGRES_PASSWORD:-external-database-not-used}
       POSTGRES_DB: nod
       NOD_OWN_DATABASE_URL: ${DATABASE_URL:+true}
     volumes:
