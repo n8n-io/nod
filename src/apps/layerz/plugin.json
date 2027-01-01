@@ -1,0 +1,18 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "layerz",
+  "version": "1.0.0",
+  "description": "One reliable place for your numbers. Nod and your other agents read and update the same spreadsheet you open in your browser, from a side project to your company's budget.",
+  "homepage": "https://layerz.cc",
+  "repository": "https://github.com/layerzlabs/layerz-mcp",
+  "license": "Apache-2.0",
+  "extensions": {
+    "io.n8n.nod": {
+      "app": "./io.n8n.nod/app.json"
+    }
+  },
+  "author": {
+    "name": "Layerz",
+    "url": "https://layerz.cc"
+  }
+}

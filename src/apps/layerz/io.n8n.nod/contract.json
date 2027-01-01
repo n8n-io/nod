@@ -1,0 +1,46 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/contract.schema.json",
+  "type": "mcp",
+  "source": "https://layerz.cc/docs/mcp/tools",
+  "tool": {
+    "name": "layerz_list_models",
+    "description": "List the financial models the user can access, most recently edited first, and the workspaces they belong to.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "q": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "writable": { "type": "boolean" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  "input": {
+    "q": "synthetic",
+    "limit": 5
+  },
+  "output": {
+    "workspaces": [
+      {
+        "id": "synthetic-workspace",
+        "name": "Personal",
+        "kind": "personal",
+        "role": "admin",
+        "plan": "individual",
+        "has_conventions": false
+      }
+    ],
+    "models": [
+      {
+        "id": "synthetic-model",
+        "name": "Synthetic budget 2027",
+        "workspace_id": "synthetic-workspace",
+        "can_write": true,
+        "updated_at": "2026-12-01T09:00:00Z"
+      }
+    ],
+    "total": 1
+  }
+}

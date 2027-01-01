@@ -1,0 +1,28 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Layerz",
+  "icon": "./io.n8n.nod/icon.svg",
+  "categories": ["Finance"],
+  "connection": {
+    "type": "mcp",
+    "server": "layerz",
+    "authentication": ["oauth2"],
+    "scopes": ["models:read", "models:write"]
+  },
+  "prompts": [
+    "Set up a Layerz spreadsheet for my house renovation: budget by room, what I've spent so far, and what's left.",
+    "Before you draft my investor update, read this month's cash and runway from my Layerz model.",
+    "Update my company's 2027 budget in Layerz with November actuals and list the three largest variances.",
+    "Open the cash forecast I built with Claude in Layerz, move the two sales hires to April and tell me what it does to cash."
+  ],
+  "requirements": [
+    "A Layerz account at layerz.cc. The free plan works.",
+    "Nod reads and edits only the models that account owns or that are shared with it."
+  ],
+  "limitations": [
+    "Sharing roles limit access: a model shared read-only can be read but not edited.",
+    "Nod can't manage billing, plans or workspace members in Layerz.",
+    "AI actions are counted per billing cycle; past the plan's cap, calls are refused until the reset date.",
+    "This app does not start automatic monitoring from its MCP connection alone."
+  ]
+}
