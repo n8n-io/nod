@@ -68,8 +68,7 @@ awk -v profiles="$profiles" '
   { print }
   END { if (!written) print "COMPOSE_PROFILES=" profiles }
 ' .env > "$tmp_file"
-cat "$tmp_file" > .env
-rm -f "$tmp_file"
+mv -f "$tmp_file" .env
 chmod 600 .env
 
 # The inactive PostgreSQL service is still interpolated by Compose. Supply a
