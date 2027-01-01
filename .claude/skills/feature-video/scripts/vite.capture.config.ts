@@ -1,6 +1,9 @@
 import { mergeConfig, defineConfig } from 'vite';
 import { readFileSync, appendFileSync, writeFileSync } from 'node:fs';
-import base from './vite.config';
+import config from './vite.config';
+
+const base =
+  typeof config === 'function' ? config({ command: 'serve', mode: 'development' }) : config;
 
 const fixtures = process.env.NOD_CAPTURE_FIXTURES!;
 const log = process.env.NOD_CAPTURE_LOG!;
