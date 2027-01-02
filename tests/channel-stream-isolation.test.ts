@@ -331,3 +331,100 @@ test(
     }
   },
 );
+
+test('notification completion publishes only after commit and projects only the authenticated owner', async () => {
+  const { events, queueCompletedDirectChatReply, directChatReplyForOwner } =
+    await import('../src/server/events.ts');
+  const { transaction } = await import('../src/server/transaction.ts');
+  const threadId = randomUUID();
+  const streamId = randomUUID();
+  const botId = randomUUID();
+  const context = {
+    ownerId: 'synthetic-owner',
+    threadId,
+    botId,
+    sessionId: botId,
+    source: 'user',
+    sourceId: null,
+    sourceMessageId: randomUUID(),
+    channel: 'web',
+    background: false,
+    status: 'succeeded',
+    task: false,
+    scheduled: false,
+    proactive: false,
+    completedReplyStreamId: streamId,
+  };
+  const reply = {
+    id: randomUUID(),
+    streamId,
+    text: 'Synthetic private reply.',
+    botName: 'Synthetic Owl',
+  };
+  const received: Parameters<typeof directChatReplyForOwner>[0][] = [];
+  const listener = (event: Parameters<typeof directChatReplyForOwner>[0]) => {
+    received.push(event);
+  };
+  events.on('event', listener);
+  try {
+    for (const outcome of ['commit', 'rollback', 'commit-failed']) {
+      received.length = 0;
+      const client = {
+        query: async (sql: string) => {
+          if (sql === 'COMMIT' && outcome === 'commit-failed')
+            throw new Error('Synthetic commit failure');
+          return { rows: [], rowCount: 0 };
+        },
+        release() {},
+      };
+      const pool = { connect: async () => client } as unknown as pg.Pool;
+      const work = transaction(async (tx) => {
+        queueCompletedDirectChatReply(tx, context, reply);
+        assert.equal(received.length, 0);
+        if (outcome === 'rollback') throw new Error('Synthetic rollback');
+      }, pool);
+      if (outcome !== 'commit') {
+        await assert.rejects(work);
+        assert.equal(received.length, 0);
+      } else {
+        await work;
+        assert.equal(received.length, 1);
+        const payload = directChatReplyForOwner(received[0]!, context.ownerId)!;
+        assert.equal(payload.messageId, reply.id);
+        assert.equal(payload.botId, botId);
+        assert.equal(payload.chatId, botId);
+        assert.equal(payload.text, reply.text);
+        assert.ok(!('ownerId' in payload));
+        assert.equal(directChatReplyForOwner(received[0]!, 'other-owner'), undefined);
+      }
+    }
+    for (const changed of [
+      { source: 'task' },
+      { source: 'schedule' },
+      { source: 'resume' },
+      { source: 'event' },
+      { sourceId: 'reaction-reply:synthetic' },
+      { channel: 'telegram' },
+      { background: true },
+      { status: 'failed' },
+      { status: 'waiting' },
+      { status: 'cancelled' },
+      { task: true },
+      { scheduled: true },
+      { proactive: true },
+      { sourceMessageId: null },
+      { sessionId: randomUUID() },
+      { completedReplyStreamId: undefined },
+      { completedReplyStreamId: randomUUID() },
+    ]) {
+      received.length = 0;
+      queueCompletedDirectChatReply({}, { ...context, ...changed }, reply);
+      assert.equal(received.length, 0, JSON.stringify(changed));
+    }
+    queueCompletedDirectChatReply({}, { ...context, botId: null, sessionId: threadId }, reply);
+    assert.equal(directChatReplyForOwner(received[0]!, context.ownerId)?.chatId, 'main');
+    assert.equal(directChatReplyForOwner({ type: 'refresh' }, context.ownerId), undefined);
+  } finally {
+    events.off('event', listener);
+  }
+});

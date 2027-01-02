@@ -87,6 +87,8 @@ export const lockPath =
 export const micPath =
   'M8 1C9.67 1 10.5 1.89 10.5 3.61V6.39C10.5 8.11 9.67 9 8 9C6.33 9 5.5 8.11 5.5 6.39V3.61C5.5 1.89 6.33 1 8 1ZM2.5 7.5C2.5 10.35 4.59 12 8 12C11.41 12 13.5 10.35 13.5 7.5M8 12V15';
 export const minusPath = 'M2.5 8H13.5';
+export const phonePath =
+  'M5.5 1h5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2ZM7 12.5h2';
 export const monitorPath =
   'M4.1 2H11.9C14.07 2 15 2.93 15 5.1V8.15C15 10.32 14.07 11.25 11.9 11.25H4.1C1.93 11.25 1 10.32 1 8.15V5.1C1 2.93 1.93 2 4.1 2ZM8 11.25V14M5 14H11';
 export const moonPath =

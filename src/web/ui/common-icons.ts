@@ -24,6 +24,7 @@ import {
   listPath,
   micPath,
   monitorPath,
+  phonePath,
   morePath,
   paperclipPath,
   pausePath,
@@ -80,6 +81,7 @@ export const ListChecksIcon = nodIcon(checklistPath);
 export const ListNumbersIcon = nodIcon(listNumberedPath);
 export const MagnifyingGlassIcon = nodIcon(searchPath);
 export const MicrophoneIcon = nodIcon(micPath);
+export const PhoneIcon = nodIcon(phonePath);
 export const MonitorIcon = nodIcon(monitorPath);
 export const PaperPlaneTiltIcon = nodIcon(sendPath);
 export const PaperclipIcon = nodIcon(paperclipPath);

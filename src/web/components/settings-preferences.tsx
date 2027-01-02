@@ -15,6 +15,7 @@ import { TimeZonePicker } from '../ui/time-zone-picker';
 import { TimePicker } from '../ui/time-picker';
 import { useSettingsDraft } from './settings-drafts';
 import { SettingRow } from '../ui/setting-row';
+import { PairingPage, PairingSetting, usePairingPage } from './phone-pairing';
 import { usePageData } from '../hooks/use-page-data';
 import { errorMessage } from '../lib/api';
 import {
@@ -164,12 +165,14 @@ function FontSizeControls() {
 }
 
 export function GeneralPreferences({
+  titleId,
   account,
   native,
   desktop,
   versionLabel,
   onReplayOnboarding,
 }: {
+  titleId: string;
   account: AccountControls;
   native: ReturnType<typeof useDesktopSettings>;
   desktop: boolean;
@@ -215,6 +218,9 @@ export function GeneralPreferences({
       }
     }
   }
+  const pairing = usePairingPage(titleId);
+  if (pairing && window.nodPairing)
+    return <PairingPage titleId={titleId} pairing={window.nodPairing} />;
   const theme = desktop ? native.settings?.theme : account.theme;
   const themeBusy = desktop ? native.busy || !native.settings : account.saving;
   const region = data ? (localeRegion(data.locale) ?? 'auto') : 'auto';
@@ -233,6 +239,9 @@ export function GeneralPreferences({
   const format = data ? dateFormatFrom(data) : null;
   return (
     <>
+      <h2 id={titleId} tabIndex={-1}>
+        General
+      </h2>
       <section className="account-region">
         <SettingRow
           label="Proactive work"
@@ -350,6 +359,7 @@ export function GeneralPreferences({
       {desktop && native.settings && (
         <section className="account-region" aria-labelledby={`${id}-desktop`}>
           <h3 id={`${id}-desktop`}>Desktop app</h3>
+          {window.nodPairing && <PairingSetting />}
           <SettingRow
             label="Open at login"
             description="Starts Nod in the background when you sign in."

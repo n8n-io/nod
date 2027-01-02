@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { IOSWorkspace } from '../../lib/ios';
+import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from '../../../shared/contracts';
 import { errorMessage } from '../../lib/api';
 import { desktopSettingsAvailable } from '../../lib/desktop';
@@ -20,6 +21,13 @@ export interface SearchItems {
 }
 
 export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?: boolean }) {
+  const ios = useContext(IOSWorkspace);
+  const search =
+    enabled && ios?.route.section === 'search' && ios.route.botId === (items.botId ?? null);
+  useEffect(() => {
+    if (search) open('find');
+    else if (ios) setOpened(false);
+  }, [search]);
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const desktop = desktopSettingsAvailable();
@@ -134,6 +142,7 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
         onOpenChange={setOpened}
         onOpenChangeComplete={(next) => {
           if (next) return;
+          if (search) ios.closeDialog();
           const action = pendingAction.current;
           pendingAction.current = null;
           if (action) action();
@@ -144,7 +153,7 @@ export function ChatTools({ enabled = true, ...items }: SearchItems & { enabled?
         <DialogContent
           bare
           className="chat-search-dialog"
-          closeButton={false}
+          closeButton={Boolean(ios)}
           data-analytics-private
           initialFocus={input}
           finalFocus={false}

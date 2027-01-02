@@ -191,6 +191,22 @@ When you return to Chat with unread replies, a **New messages** divider marks wh
 
 The web choice applies to this account in this browser. Turning it off does not revoke the browser’s site permission. Quiet hours apply to web and desktop notifications.
 
+### Artifacts in development iPhone pairing builds
+
+The iPhone **Artifacts** tab shows files and artifacts shared in the selected conversation. Filter by **All**, **Docs**, **Slides**, **Data**, **Images** or **Files**. In the Nods drawer, the fixed **Artifacts** entry above Settings opens the collection across all nods. Back returns to the same nod and tab.
+
+Previews are read-only on iPhone. Use the computer to edit or delete artifacts. Conversation favorites stay in the current web session. This requires the updated development iPhone client and matching web build, not the ordinary desktop release.
+
+### Reply alerts in development iPhone pairing builds
+
+The development iPhone client can register for optional Apple push notifications with its paired computer. This needs matching updated engine and desktop builds, an iPhone build provisioned for push and communication notifications, and an APNs signing key configured on the computer. It is not enabled by installing the ordinary desktop release.
+
+On iPhone, turn on **Reply notifications** in Notifications settings. Permission is requested only when you choose it. Names and message previews are off by default; enabling them sends that information through Apple push delivery. The computer must be awake and connected. The iPhone does not need to keep its chat stream open.
+
+iPhone reply notifications are separate from desktop notifications. Changing iPhone notification settings does not change desktop notifications, sounds or quiet hours. Desktop notification settings and quiet hours do not suppress iPhone replies. Use **Focus** and Nod’s notification settings in iOS to silence iPhone alerts. You can change the region and clock format from the iPhone; change Nod’s shared time zone and desktop quiet hours on the computer.
+
+Only a successfully completed, explicit final assistant response in a direct user chat qualifies. Task and schedule updates, tool messages, progress, failed turns and old history do not become communication alerts. Selecting an alert only opens an existing chat after connection validation. Locked or unavailable local snapshot and privacy data falls back to a generic alert; a missing thumbnail omits the avatar. Missed events are not replayed after a reconnect. Turning alerts off or unpairing revokes the registration; if the computer is unreachable, revoke the iPhone there too. Registration expires after 30 days without renewal.
+
 ### Notice new messages on macOS
 
 With desktop notifications enabled, Nod's Dock badge shows how many replies you haven't read, up to **99+**. It stays visible after a banner disappears, while the window is closed, and when you reopen Nod. Read the latest messages in Chat to clear it; opening another screen doesn't clear it.

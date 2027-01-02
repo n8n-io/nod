@@ -38,7 +38,7 @@ ipcRenderer.on('nod:focus-message', (_event, value) => {
 });
 
 ipcRenderer.on('nod:settings:focus', (_event, section) => {
-  if (!['general', 'models', 'preferences'].includes(section)) return;
+  if (!['general', 'models', 'preferences', 'iphones'].includes(section)) return;
   if (!settingsListeners.size) pendingSettings = section;
   else for (const listener of settingsListeners) listener(section);
 });
@@ -74,6 +74,23 @@ ipcRenderer.on('nod:check-responsiveness', () => {
 });
 
 const remote = process.argv.includes('--nod-remote');
+if (
+  !remote &&
+  process.isMainFrame &&
+  process.argv.includes('--nod-pairing') &&
+  ipcRenderer.sendSync('nod:pairing:available') === true
+) {
+  contextBridge.exposeInMainWorld('nodPairing', {
+    open: () => invoke('nod:pairing:open'),
+    devices: () => invoke('nod:pairing:devices'),
+    confirmRevoke: (id) => invoke('nod:pairing:confirm-revoke', id),
+    onChange: (listener) => {
+      const refresh = () => listener();
+      ipcRenderer.on('nod:pairing:changed', refresh);
+      return () => ipcRenderer.removeListener('nod:pairing:changed', refresh);
+    },
+  });
+}
 const localRuntime = remote
   ? undefined
   : {

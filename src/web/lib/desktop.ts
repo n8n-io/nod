@@ -79,7 +79,8 @@ export type DesktopSettingsChange = Partial<
   >
 >;
 
-type DesktopSettingsSection = 'general' | 'models' | 'preferences';
+type DesktopSettingsSection = 'general' | 'models' | 'preferences' | 'iphones';
+export const iPhoneSettingsPath = '/settings?view=iphones';
 
 type DesktopFeedbackContext = {
   appVersion: string;
@@ -98,6 +99,23 @@ type DesktopAppOpening = {
   loginItem?: 'registered' | 'not_registered' | 'unknown';
   sinceBoot?: 'under_5m' | 'under_1h' | 'over_1h';
 };
+
+export interface PairedIPhone {
+  id: string;
+  pairedAt: number;
+  workspace: boolean;
+}
+
+declare global {
+  interface Window {
+    nodPairing?: {
+      open(): Promise<void>;
+      devices(): Promise<PairedIPhone[]>;
+      confirmRevoke(id: string): Promise<void>;
+      onChange(listener: () => void): () => void;
+    };
+  }
+}
 
 type DesktopWindow = Window & {
   nodDesktop?: {
@@ -239,7 +257,12 @@ export function subscribeDesktopNavigation(listener: (path: string) => void) {
 export function subscribeDesktopSettings(listener: (section: DesktopSettingsSection) => void) {
   const receive = (event: Event) => {
     const section = (event as CustomEvent<unknown>).detail;
-    if (section === 'general' || section === 'models' || section === 'preferences')
+    if (
+      section === 'general' ||
+      section === 'models' ||
+      section === 'preferences' ||
+      section === 'iphones'
+    )
       listener(section);
   };
   window.addEventListener('nod:open-settings', receive);

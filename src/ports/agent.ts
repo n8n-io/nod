@@ -323,6 +323,7 @@ export interface RuntimeResult {
   handoffBrowserId?: string;
   result?: string;
   spokenReply?: string;
+  completedReplyStreamId?: string;
   completed?: string;
 }
 export interface AgentImage {

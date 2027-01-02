@@ -11,24 +11,48 @@ import { verifyApplicationRuntime } from './engine-source.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const name = 'nod Setup Test';
-const bundleId = 'dev.nod.desktop.setup-test';
 const application = join(homedir(), 'Applications', `${name}.app`);
 const work = join(root, '.local', 'desktop-test-install');
 const profiles = join(homedir(), 'Library', 'Application Support', name, 'test-profiles');
 
-export async function validateTestApplication(path) {
+const setup = {
+  name,
+  application,
+  work,
+  packageName: 'nod-setup-test',
+  bundleId: 'dev.nod.desktop.setup-test',
+};
+const pairing = {
+  name: 'Nod Pairing',
+  packageName: 'nod-pairing',
+  bundleId: 'dev.nod.desktop.pairing',
+  application: join(root, '.local', 'Nod Pairing.app'),
+  work: join(root, '.local', 'desktop-pairing'),
+};
+
+export async function validateTestApplication(path, target = setup) {
   if (!(await lstat(path)).isDirectory() || (await realpath(path)) !== resolve(path))
     throw new Error('The test application must be a real directory.');
   const configuration = JSON.parse(
     await readFile(join(path, 'Contents', 'Resources', 'app', 'package.json'), 'utf8'),
   );
   if (
-    configuration.name !== 'nod-setup-test' ||
-    configuration.productName !== name ||
+    configuration.name !== target.packageName ||
+    configuration.productName !== target.name ||
     configuration.nodBuild?.testProfile !== true ||
     configuration.nodBuild.release === true
   )
     throw new Error('This is not an isolated Nod test application.');
+  if (target === pairing) {
+    const identifier = await run('/usr/bin/plutil', [
+      '-extract',
+      'CFBundleIdentifier',
+      'raw',
+      join(path, 'Contents', 'Info.plist'),
+    ]);
+    if (identifier !== target.bundleId)
+      throw new Error('Unexpected Nod Pairing bundle identifier.');
+  }
   return configuration;
 }
 
@@ -88,7 +112,16 @@ async function stop() {
   throw new Error('Quit nod Setup Test before continuing. Its profile has been kept.');
 }
 
-async function build(source = '/Applications/Nod.app/Contents/Resources/engine') {
+async function build(source = '/Applications/Nod.app/Contents/Resources/engine', target = setup) {
+  const { name, application, work, bundleId } = target;
+  if (target === pairing) {
+    await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '/Applications/Nod.app']);
+    for (const directory of [dirname(work), work, join(work, 'home')]) {
+      await mkdir(directory, { recursive: true });
+      if ((await realpath(directory)) !== directory)
+        throw new Error('The pairing build directory must not be a link.');
+    }
+  }
   const release = await runtimeRelease(resolve(source));
   if (!release || release.platform !== `darwin-${process.arch}`)
     throw new Error('Choose an installed engine with a matching runtime-release.json.');
@@ -98,7 +131,16 @@ async function build(source = '/Applications/Nod.app/Contents/Resources/engine')
     if (error.code !== 'ENOENT') throw error;
     return null;
   });
-  if (installed) await stop();
+  if (installed) {
+    if (target === pairing) await validateTestApplication(application, target);
+    else await stop();
+  }
+  if (target === pairing) {
+    await run(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build'], {
+      cwd: root,
+      timeout: 10 * 60_000,
+    });
+  }
   const stage = join(work, 'stage');
   const output = join(work, 'build');
   const descriptor = join(resolve(source), 'runtime-release.json');
@@ -115,6 +157,7 @@ async function build(source = '/Applications/Nod.app/Contents/Resources/engine')
       cwd: root,
       env: {
         ...process.env,
+        ...(target === pairing ? { HOME: join(work, 'home') } : {}),
         NOD_RUNTIME_ASSETS: assets,
         NOD_DESKTOP_STAGE: stage,
         NOD_DESKTOP_OUTPUT: output,
@@ -132,7 +175,7 @@ async function build(source = '/Applications/Nod.app/Contents/Resources/engine')
     throw new Error('The test runtime descriptor failed its integrity check.');
   const sourceApp = join(stage, 'app');
   const configuration = JSON.parse(await readFile(join(sourceApp, 'package.json'), 'utf8'));
-  configuration.name = 'nod-setup-test';
+  configuration.name = target.packageName;
   configuration.productName = name;
   configuration.nodBuild.testProfile = true;
   configuration.nodBuild.runtime = release.id;
@@ -144,6 +187,7 @@ async function build(source = '/Applications/Nod.app/Contents/Resources/engine')
   const paths = await packager({
     dir: sourceApp,
     out: output,
+    ...(target === pairing ? { download: { cacheRoot: join(work, 'electron') } } : {}),
     name,
     executableName: 'nod',
     appBundleId: bundleId,
@@ -162,6 +206,28 @@ async function build(source = '/Applications/Nod.app/Contents/Resources/engine')
     },
   });
   const built = join(paths[0], `${name}.app`);
+  if (target === pairing) {
+    const plist = join(built, 'Contents', 'Info.plist');
+    await run('/usr/bin/plutil', [
+      '-replace',
+      'NSLocalNetworkUsageDescription',
+      '-string',
+      'Let a paired iPhone reach your Nod chats over a private network.',
+      plist,
+    ]);
+    await run('/usr/bin/plutil', [
+      '-replace',
+      'NSBonjourServices',
+      '-json',
+      '["_nod-pair._tcp"]',
+      plist,
+    ]);
+    await run('/usr/libexec/PlistBuddy', [
+      '-c',
+      `Set :CFBundleDisplayName ${name}`,
+      join(built, 'Contents', 'Info.plist'),
+    ]);
+  }
   await rename(join(stage, 'engine'), join(built, 'Contents', 'Resources', 'engine'));
   const licenses = join(built, 'Contents', 'Resources', 'licenses');
   await mkdir(licenses);
@@ -176,8 +242,8 @@ async function build(source = '/Applications/Nod.app/Contents/Resources/engine')
     },
   );
   await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', built]);
-  await verifyApplicationRuntime(built, desktop.devDependencies.electron);
-  await validateTestApplication(built);
+  if (target === setup) await verifyApplicationRuntime(built, desktop.devDependencies.electron);
+  await validateTestApplication(built, target);
   await mkdir(dirname(application), { recursive: true });
   const candidate = join(dirname(application), `.${name}-${randomUUID()}.app`);
   const previous = `${candidate}.previous`;
@@ -191,7 +257,7 @@ async function build(source = '/Applications/Nod.app/Contents/Resources/engine')
       verbatimSymlinks: true,
     });
   }
-  await validateTestApplication(candidate);
+  await validateTestApplication(candidate, target);
   if (installed) await rename(application, previous);
   try {
     await rename(candidate, application);
@@ -228,10 +294,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (process.platform !== 'darwin') throw new Error('This local test installer requires macOS.');
   const [command, argument] = process.argv.slice(2);
   if (command === 'build') await build(argument);
+  else if (command === 'pairing') await build(undefined, pairing);
   else if (command === 'fresh' || command === 'open') await open(command === 'fresh', argument);
   else if (command === 'stop') await stop();
   else
     console.log(
-      'Usage: node desktop/scripts/test-install.mjs build [installed-engine] | fresh [name] | open [name] | stop',
+      'Usage: node desktop/scripts/test-install.mjs build [installed-engine] | pairing | fresh [name] | open [name] | stop',
     );
 }

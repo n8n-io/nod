@@ -337,9 +337,11 @@ function AvatarField({
 }
 
 export function CreateBotDialog({
+  onClose,
   initial,
   onCreated,
 }: {
+  onClose?(): void;
   initial: { name: string; avatar: string; clayAvatar: string; source: BotOpenSource };
   onCreated(bot: Bot): void;
 }) {
@@ -351,6 +353,9 @@ export function CreateBotDialog({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const createdBot = useRef(false);
+  useEffect(() => {
+    if (!open && !createdBot.current) onClose?.();
+  }, [open]);
   const nameInput = useRef<HTMLInputElement>(null);
   async function create(nextName: string, nextAvatar: string) {
     if (busy || !nextName.trim()) return;
@@ -576,58 +581,65 @@ function RemoveBotLink({ bot }: { bot: Bot }) {
 }
 
 export function BotPanelContent({
+  section,
   bot,
   tasks,
   onOpen,
   onAsk,
   close,
 }: {
+  section?: 'work' | 'settings';
   close: ReactNode;
   bot?: Bot;
   tasks: Task[];
   onOpen(view: WorkView): void;
   onAsk(text: string): void;
 }) {
-  const [tab, setTab] = useState<'work' | 'settings'>('work');
+  const [selected, setTab] = useState<'work' | 'settings'>('work');
+  const tab = section ?? selected;
   return (
     <>
-      <div className="panel-head">
-        <div className="panel-head-top">{close}</div>
-        <div className="panel-identity">
-          {bot ? (
-            <AvatarField
-              key={bot.id}
-              name={bot.name}
-              avatar={bot.avatar}
-              status={bot.status}
-              bot={bot}
-              size="hero"
-              onPick={(avatar) => changeBot(bot.id, { avatar })}
-            />
-          ) : (
-            <NodAvatar size="hero" pokeable paused />
-          )}
-          <div className="panel-identity-text">
+      {section !== 'work' && (
+        <div className="panel-head">
+          <div className="panel-head-top">{close}</div>
+          <div className="panel-identity">
             {bot ? (
-              <NameField key={bot.id} bot={bot} />
+              <AvatarField
+                key={bot.id}
+                name={bot.name}
+                avatar={bot.avatar}
+                status={bot.status}
+                bot={bot}
+                size="hero"
+                onPick={(avatar) => changeBot(bot.id, { avatar })}
+              />
             ) : (
-              <>
-                <h2>Nod</h2>
-                <p>Your main assistant</p>
-              </>
+              <NodAvatar size="hero" pokeable paused />
             )}
+            <div className="panel-identity-text">
+              {bot ? (
+                <NameField key={bot.id} bot={bot} />
+              ) : (
+                <>
+                  <h2>Nod</h2>
+                  <p>Your main assistant</p>
+                </>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList
-          label={bot ? `${bot.name} panel` : 'Nod panel'}
-          className="panel-tabs"
-          items={[
-            { value: 'work', label: 'Tasks' },
-            { value: 'settings', label: 'Settings' },
-          ]}
-        />
+        {!section && (
+          <TabsList
+            label={bot ? `${bot.name} panel` : 'Nod panel'}
+            className="panel-tabs"
+            items={[
+              { value: 'work', label: 'Tasks' },
+              { value: 'settings', label: 'Settings' },
+            ]}
+          />
+        )}
         <TabsPanel value={tab} className="panel-body">
           {tab === 'work' ? (
             <PanelWork

@@ -7052,3 +7052,51 @@ test('apps passes an action name in upper case and keeps local and Chrome names 
   );
   assert.deepEqual(called, ['GOOGLECALENDAR_LIST_EVENTS']);
 });
+
+test('notification provenance marks only the persisted explicit final stream reply', async () => {
+  for (const priorEnd of [false, true]) {
+    const delivered: Array<{ text: string; streamId?: string }> = [];
+    const { result } = await fixture(
+      async (_tools, emit) => {
+        emit({ type: 'message_start' });
+        emit({ type: 'text_delta', text: 'Synthetic final answer.' });
+        if (priorEnd) emit({ type: 'message_end', status: 'succeeded' });
+        emit({ type: 'final', text: 'Synthetic final answer.' });
+      },
+      {
+        reply: async (text, streamId) => {
+          delivered.push({ text, streamId });
+        },
+      },
+    );
+    assert.equal(result.status, 'succeeded');
+    assert.equal(delivered.length, 1);
+    assert.ok(delivered[0]!.streamId);
+    assert.equal(result.completedReplyStreamId, delivered[0]!.streamId);
+  }
+});
+
+test('notification provenance excludes tool replies, pre-tool text, and automatic work', async () => {
+  const partial = await fixture(async (_tools, emit) => {
+    emit({ type: 'message_start' });
+    emit({ type: 'text_delta', text: 'Synthetic progress before a tool.' });
+    emit({ type: 'message_end', status: 'succeeded', beforeTool: 'apps' });
+  });
+  assert.equal(partial.result.completedReplyStreamId, undefined);
+  const tool = await fixture(async (tools) => {
+    await call(tools, 'send_message', { text: 'Synthetic tool output.', intent: 'final' });
+  });
+  assert.equal(tool.result.completedReplyStreamId, undefined);
+  const superseded = await fixture(async (_tools, emit) => {
+    emit({ type: 'final', text: 'Synthetic earlier final.' });
+    emit({ type: 'final', text: 'NO_REPLY' });
+  });
+  assert.equal(superseded.result.completedReplyStreamId, undefined);
+  for (const overrides of [{ background: true }, { automatic: true }, { scheduledRun: true }]) {
+    const { result } = await fixture(async (_tools, emit) => {
+      emit({ type: 'message_start' });
+      emit({ type: 'final', text: 'Synthetic automatic result.' });
+    }, overrides);
+    assert.equal(result.completedReplyStreamId, undefined);
+  }
+});

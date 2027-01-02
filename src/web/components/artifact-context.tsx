@@ -13,4 +13,6 @@ export const ArtifactDrawerContext = createContext<ArtifactDrawerControls>({
   setDrafts: () => {},
 });
 
+export const ArtifactWorkspaceReadOnly = createContext(false);
+
 export const useArtifactDrawer = () => useContext(ArtifactDrawerContext);
