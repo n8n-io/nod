@@ -36,6 +36,8 @@ import {
   createElevenLabsSpeechProvider,
   readElevenLabsVoices,
 } from '../src/providers/elevenlabs/speech.ts';
+import { createVoiceServerSpeechProvider } from '../src/providers/voice-server/speech.ts';
+import { createSpeechRouter } from '../src/server/speech-router.ts';
 import { createLocalSpeechProvider } from '../src/providers/local-speech/index.ts';
 import { decodeLocalAudio } from '../src/providers/local-speech/audio.ts';
 import { encodeOggOpus } from '../src/providers/local-speech/ogg-opus.ts';
@@ -3219,6 +3221,99 @@ test('ElevenLabs accepts first-page default voices beyond the requested page siz
   );
   assert.equal(voices.length, 120);
   assert.equal(voices.at(-1)?.id, 'elevenlabs-direct:fixture_119');
+});
+
+test('a voice server receives only its own replies and a failure reaches no other service', async () => {
+  const requests: { url: string; key: string | null; body?: unknown }[] = [];
+  const usage: import('../src/ports/provider-usage.ts').ProviderUsageEvent[] = [];
+  const key = 'fixture-voice-server-key';
+  let reply = () =>
+    new Response(Buffer.from('synthetic wav'), { headers: { 'Content-Type': 'audio/x-wav' } });
+  const voiceServerSpeech = createVoiceServerSpeechProvider({
+    connection: async () => ({ url: 'http://voice.fixture.invalid/v1', key, model: 'fixture-tts' }),
+    configured: () => true,
+    fetch: async (input, init) => {
+      assert.equal(init?.redirect, 'error');
+      requests.push({
+        url: String(input),
+        key: new Headers(init?.headers).get('authorization'),
+        ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+      });
+      return String(input).endsWith('/audio/voices')
+        ? Response.json({ voices: ['Balsas Vienas', { id: 'second' }, 7, 'bad\nname', ''] })
+        : reply();
+    },
+  });
+  const unexpected = async () => {
+    throw new Error('Another speech service was used.');
+  };
+  const other = {
+    configured: true,
+    voices: [],
+    refreshVoices: async () => {},
+    synthesize: unexpected,
+    transcribe: unexpected,
+  };
+  const router = createSpeechRouter({
+    openAISpeech: other,
+    openRouterSpeech: other,
+    openRouterTranscription: other,
+    elevenLabsSpeech: other,
+    voiceServerSpeech,
+    localSpeech: {
+      ...other,
+      prepare: unexpected,
+      prepareTranscription: unexpected,
+      status: () => ({ state: 'ready' }),
+      transcriptionStatus: () => ({ state: 'ready' }),
+      close: async () => {},
+    },
+    selectedVoice: async () => null,
+  });
+  await router.refreshVoices!();
+  assert.deepEqual(
+    router.voices?.map((voice) => voice.id),
+    ['voice-server:Balsas Vienas', 'voice-server:second'],
+  );
+  const speak = (voice = 'voice-server:Balsas Vienas') =>
+    router.synthesize('Synthetic reply.', undefined, (event) => usage.push(event), { voice });
+  const audio = await speak();
+  assert.equal(audio.mimeType, 'audio/wav');
+  assert.equal(audio.fileName, 'reply.wav');
+  assert.deepEqual(requests.at(-1), {
+    url: 'http://voice.fixture.invalid/v1/audio/speech',
+    key: `Bearer ${key}`,
+    body: {
+      model: 'fixture-tts',
+      input: 'Synthetic reply.',
+      voice: 'Balsas Vienas',
+      response_format: 'mp3',
+    },
+  });
+  reply = () =>
+    Response.json(
+      { error: { message: `Refused ${key} at http://voice.fixture.invalid/v1` } },
+      { status: 500 },
+    );
+  await assert.rejects(speak(), (error: Error) => {
+    assert.match(error.message, /Refused/);
+    assert.doesNotMatch(error.message, /fixture-voice-server-key|voice\.fixture\.invalid/);
+    return true;
+  });
+  reply = () => Response.json({ audio: 'not bytes' });
+  await assert.rejects(speak(), /not MP3, WAV or Ogg/);
+  const sent = requests.length;
+  await assert.rejects(speak('voice-server:bad\nname'), /unavailable/);
+  assert.equal(requests.length, sent);
+  assert.deepEqual(
+    usage.map((event) => [event.provider, event.model, event.status, event.costUsd]),
+    [
+      ['voice-server', 'fixture-tts', 'succeeded', null],
+      ['voice-server', 'fixture-tts', 'failed', null],
+      ['voice-server', 'fixture-tts', 'failed', null],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(usage), /fixture-voice-server-key|Synthetic|Balsas/);
 });
 
 test('ElevenLabs direct speech uses account voices and current credentials without changing the chat provider', async () => {

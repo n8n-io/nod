@@ -19,8 +19,9 @@ export const voiceProviderNames = {
   elevenlabs: 'ElevenLabs',
   openrouter: 'OpenRouter',
   openai: 'OpenAI',
+  'voice-server': 'Your voice server',
 } as const;
-export type ConnectedVoiceProvider = 'elevenlabs' | 'openrouter' | 'openai';
+export type ConnectedVoiceProvider = 'elevenlabs' | 'openrouter' | 'openai' | 'voice-server';
 export interface LocalVoiceStatus {
   state: 'not_downloaded' | 'downloading' | 'ready' | 'failed';
   progress?: number;
@@ -34,7 +35,9 @@ export function voiceProvider(voice: SpeechVoice | string): NonNullable<SpeechVo
       ? 'openai'
       : voice.startsWith('elevenlabs-direct:')
         ? 'elevenlabs'
-        : 'openrouter';
+        : voice.startsWith('voice-server:')
+          ? 'voice-server'
+          : 'openrouter';
 }
 
 function sourceLabel(voice: SpeechVoice) {

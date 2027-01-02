@@ -27,6 +27,7 @@ import {
 } from '../../ports/models.ts';
 import { appPages } from '../../shared/app-links.ts';
 import { ElevenLabsConnectionError, readElevenLabsVoices } from '../elevenlabs/speech.ts';
+import { checkVoiceServer } from '../voice-server/speech.ts';
 import { openAIBaseUrl, openAIRequestError } from '../openai/api.ts';
 import type {
   ModelAccess,
@@ -1011,6 +1012,12 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
               : 'ElevenLabs voices could not be loaded. Try again.',
           );
         }
+      }
+      if (provider === 'voice-server') {
+        if (credential?.type !== 'endpoint')
+          throw new ModelAuthError('Add the server address in Voice & audio.');
+        await checkVoiceServer(credential, request);
+        return [];
       }
       if (!modelProviders.includes(provider))
         throw new Error('This model provider is unavailable.');

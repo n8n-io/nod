@@ -118,6 +118,7 @@ import { createKeychainKeyStore } from '../providers/keychain/key-store.ts';
 import { createFilesystemKeyStore } from '../providers/filesystem/key-store.ts';
 import { createOpenAISpeechProvider } from '../providers/openai/speech.ts';
 import { createElevenLabsSpeechProvider } from '../providers/elevenlabs/speech.ts';
+import { createVoiceServerSpeechProvider } from '../providers/voice-server/speech.ts';
 import {
   createOpenRouterTranscriptionProvider,
   createOpenRouterSpeechProvider,
@@ -339,7 +340,7 @@ export function modelEnvironment(
     credentials: {
       ...Object.fromEntries(
         apiKeyConnectionProviders.flatMap((id) => {
-          const key = env[modelProviderInfo[id].env]?.trim();
+          const key = env[modelProviderInfo[id].env!]?.trim();
           if (!key) return [];
           try {
             return [
@@ -627,6 +628,10 @@ export function createDefaultAdapters(
     apiKey: () => models.apiKey('elevenlabs'),
     configured: () => models.hasApiKey('elevenlabs'),
   });
+  const voiceServerSpeech = createVoiceServerSpeechProvider({
+    connection: () => models.voiceServer(),
+    configured: () => models.hasApiKey('voice-server'),
+  });
   const openRouterTranscription = createOpenRouterTranscriptionProvider({
     apiKey: () => models.apiKey('openrouter'),
     configured: () => models.hasApiKey('openrouter'),
@@ -801,6 +806,7 @@ export function createDefaultAdapters(
       openRouterSpeech,
       openRouterTranscription,
       elevenLabsSpeech,
+      voiceServerSpeech,
       localSpeech,
       selectedVoice: async () => (await voicePreferences.get()).speechVoice,
     }),

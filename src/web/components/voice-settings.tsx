@@ -11,6 +11,7 @@ import Select from '../ui/select';
 import { SettingRow } from '../ui/setting-row';
 import { useSettingsDraft } from './settings-drafts';
 import { VoiceConnections } from './voice-connections';
+import { VoiceServer } from './voice-server';
 import {
   VoicePicker,
   VoiceSample,
@@ -301,22 +302,32 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
       }
     }
   }
-  const providerOptions = (['elevenlabs', 'openrouter', 'openai'] as const).map((provider) => {
-    const connections =
-      models.data?.connections.filter(
-        (item) => item.provider === provider && item.method !== 'subscription',
-      ) ?? [];
-    return {
-      id: provider,
-      action: voices.some((voice) => voiceProvider(voice) === provider)
-        ? 'Manage'
-        : connections.some((item) => item.status === 'reconnect')
-          ? 'Reconnect'
-          : connections.length
-            ? 'Review'
-            : 'Connect',
-    };
-  });
+  const providerOptions = (['elevenlabs', 'openrouter', 'openai', 'voice-server'] as const).map(
+    (provider) => {
+      const connections =
+        models.data?.connections.filter(
+          (item) => item.provider === provider && item.method !== 'subscription',
+        ) ?? [];
+      return {
+        id: provider,
+        action: voices.some((voice) => voiceProvider(voice) === provider)
+          ? 'Manage'
+          : connections.some((item) => item.status === 'reconnect')
+            ? 'Reconnect'
+            : connections.length
+              ? 'Review'
+              : 'Connect',
+      };
+    },
+  );
+  const connected = () => {
+    void refreshVoices(true).then(() => {
+      if (!mounted.current) return;
+      returnToChooser.current = true;
+      setConnectionBusy(false);
+      setConnection(null);
+    });
+  };
   const access = recorder.microphoneAccess && permission !== 'denied';
   const microphoneHelp = !recorder.supported
     ? 'Microphone recording is unavailable in this browser.'
@@ -499,7 +510,16 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
           <DialogTitle>
             {connection ? voiceProviderNames[connection] : 'Voice connection'}
           </DialogTitle>
-          {connection && (
+          {connection === 'voice-server' && (
+            <VoiceServer
+              disabled={saving}
+              onBusyChange={setConnectionBusy}
+              onDirtyChange={setConnectionDirty}
+              onConnected={connected}
+              onDisconnected={() => void refreshVoices()}
+            />
+          )}
+          {connection && connection !== 'voice-server' && (
             <VoiceConnections
               key={connection}
               provider={connection}
@@ -510,14 +530,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
               onRefresh={async () => {
                 await refreshVoices();
               }}
-              onConnected={() => {
-                void refreshVoices(true).then(() => {
-                  if (!mounted.current) return;
-                  returnToChooser.current = true;
-                  setConnectionBusy(false);
-                  setConnection(null);
-                });
-              }}
+              onConnected={connected}
             />
           )}
         </DialogContent>
@@ -534,6 +547,7 @@ export function VoiceSettings({ onBusyChange }: { onBusyChange(busy: boolean): v
               type="button"
               onClick={() => {
                 setDiscardConnection(false);
+                setConnectionDirty(false);
                 setConnection(null);
               }}
             >
