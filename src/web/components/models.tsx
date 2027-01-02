@@ -36,7 +36,7 @@ import type {
 } from '../../shared/models';
 import { describeModelFailure } from '../../shared/model-quota';
 import { modelKeyError } from '../../shared/model-keys';
-import { ModelFailureInline } from './model-failure';
+import { ModelFailureInline, ProviderReason } from './model-failure';
 import { appPages } from '../../shared/app-links';
 import {
   connectionNeedsAttention,
@@ -935,7 +935,11 @@ export function ModelSettings() {
                   return (
                     <div className="model-connection-meta reconnect" key={id}>
                       {account && <strong>{account}: </strong>}
-                      {failure ? <ModelFailureInline failure={failure} /> : reason}
+                      {failure ? (
+                        <ModelFailureInline failure={failure} />
+                      ) : (
+                        <ProviderReason>{reason}</ProviderReason>
+                      )}
                     </div>
                   );
                 })}

@@ -36,6 +36,7 @@ import type {
 } from '../../../shared/contracts';
 import type { SuggestedTask, TaskSuggestions } from '../../../shared/onboarding';
 import type { TrustView } from '../../../shared/trust';
+import { ProviderReason } from '../../components/model-failure';
 import { describeModelFailure } from '../../../shared/model-quota';
 import { appPages } from '../../../shared/app-links';
 import { choiceAnswerText } from '../../../shared/answer-text';
@@ -3414,11 +3415,18 @@ export function Chat({
                 : undefined;
               return (
                 <Notice kind="info">
-                  {state.configuration.modelIssue
-                    ? issueSummary
-                      ? `Your model connection needs attention: ${issueSummary.title}.`
-                      : `Your model connection needs attention: ${state.configuration.modelIssue.reason.replace(/(?<![.!?])$/, '.')}`
-                    : 'Your model’s last request failed.'}
+                  {state.configuration.modelIssue ? (
+                    <>
+                      Your model connection needs attention:{' '}
+                      {issueSummary ? (
+                        `${issueSummary.title}.`
+                      ) : (
+                        <ProviderReason>{state.configuration.modelIssue.reason}</ProviderReason>
+                      )}
+                    </>
+                  ) : (
+                    'Your model’s last request failed.'
+                  )}
                   <span className="notice-actions">
                     {modelAdvice && state.configuration.modelAlternative && (
                       <Button

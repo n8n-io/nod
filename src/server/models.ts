@@ -602,7 +602,7 @@ export function createModelService(options: {
             )
               .replace(/\s+/g, ' ')
               .trim()
-              .slice(0, 300),
+              .slice(0, 2000),
           };
           options.changed?.();
         }
@@ -722,7 +722,7 @@ export function createModelService(options: {
                   .replace(/\s*\[request phase: [^\]]*\]\s*$/, '')
                   .replace(/\s+/g, ' ')
                   .trim()
-                  .slice(0, 300),
+                  .slice(0, 2000),
               };
               saved.requestFailures[modelId] = failure;
               if (

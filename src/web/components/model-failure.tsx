@@ -1,5 +1,6 @@
 import { appPages } from '../../shared/app-links';
 import type { ModelFailureSummary } from '../../shared/model-quota';
+import { shorten } from '../../shared/text';
 import { WarningCircleIcon, ArrowSquareOutIcon } from '../ui/common-icons';
 import { Button, ButtonLink } from '../ui/button';
 import './model-failure.css';
@@ -46,6 +47,16 @@ export function NoticeDetails({ children }: { children: string }) {
       <summary>Details</summary>
       <pre>{children}</pre>
     </details>
+  );
+}
+
+export function ProviderReason({ children }: { children: string }) {
+  const short = shorten(children, 300);
+  return (
+    <>
+      <span data-analytics-private>{short.replace(/(?<![.!?…])$/, '.')}</span>
+      {short !== children && <NoticeDetails>{children}</NoticeDetails>}
+    </>
   );
 }
 
