@@ -79,6 +79,7 @@ import { createDiscoveredOAuth } from '../src/providers/discovered/oauth.ts';
 import { createDiscoveredConnections } from '../src/server/discovered-connections.ts';
 import { transaction } from '../src/server/transaction.ts';
 import { registerLocalAccess } from '../src/server/access.ts';
+import { IntegrationError } from '../src/server/integration-connection.ts';
 import { createIntegrations, initializeIntegrationSchema } from '../src/server/integrations.ts';
 import { cachedIcons } from '../src/server/link-previews.ts';
 import { createErrorRedactor } from '../src/server/redaction.ts';
@@ -17831,4 +17832,33 @@ test('discovered OAuth revoke posts RFC 7009 token revocation and reports unsupp
   assert.deepEqual(await oauth.revoke!('https://mcp.example.test', withoutEndpoint), {
     status: 'unsupported',
   });
+});
+
+test('integrations.prepare rejects a non-UUID connectionId with IntegrationError', async () => {
+  const pool = { query: async () => ({ rows: [] }) } as unknown as Parameters<
+    typeof createIntegrations
+  >[0];
+  const integrations = await createIntegrations(pool, {
+    ownerId: 'owner-1',
+    wake: async () => undefined,
+    provider: { id: 'composio', configured: false } as unknown as Parameters<
+      typeof createIntegrations
+    >[1]['provider'],
+    baseUrl: 'http://127.0.0.1:3000',
+  });
+
+  for (const invalid of ['gmail', 'me@example.com', '']) {
+    await assert.rejects(
+      () =>
+        integrations.prepare('owner-1', 'GMAIL_FETCH_EMAILS', {
+          query: 'from:example.com',
+          connectionId: invalid,
+        }),
+      (error: unknown) =>
+        error instanceof IntegrationError &&
+        error.statusCode === 400 &&
+        /UUID/i.test(error.message) &&
+        /SEARCH_TOOLS/.test(error.message),
+    );
+  }
 });

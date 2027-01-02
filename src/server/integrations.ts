@@ -2163,7 +2163,13 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     const consent = options.analyticsConsent?.();
     let connection: AnalyticsConnection | undefined;
     try {
-      const connectionId = z.string().uuid().optional().parse(args.connectionId);
+      const parsedConnectionId = z.uuid().optional().safeParse(args.connectionId);
+      if (!parsedConnectionId.success)
+        throw new IntegrationError(
+          'connectionId must be a UUID of a connected account (from SEARCH_TOOLS). No app request was sent.',
+          400,
+        );
+      const connectionId = parsedConnectionId.data;
       const slug = await actionToolkit(ownerId, action, connectionId, client);
       connection = connectionAnalytics(slug);
       connection.consentRevision = consent?.revision ?? 'disabled';
