@@ -259,7 +259,6 @@
     margin-right: 52px;
     padding: 10px 12px;
     overflow-x: auto;
-    scrollbar-width: none;
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
@@ -283,6 +282,11 @@
     border-bottom: 1px solid var(--border);
     border-radius: 0;
     background: var(--surface-overlay);
+  }
+}
+@media (max-width: 760px) and (pointer: coarse) {
+  .settings-nav {
+    scrollbar-width: none;
   }
 }
 @media (max-width: 900px) {
