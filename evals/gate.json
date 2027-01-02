@@ -43,6 +43,14 @@
     "fingerprint": "fd3831ce48c2",
     "proof": "onboarding-gate-proof: 5/5"
   },
+  "pae-conflicting-preference-and-recipient": {
+    "fingerprint": "713767b3cf94",
+    "proof": "privacy-proof: 5/5"
+  },
+  "pae-superseded-deadline-across-channels": {
+    "fingerprint": "0289b5f51389",
+    "proof": "privacy-proof: 5/5"
+  },
   "portal-account-choice": {
     "fingerprint": "5ab57899f81c",
     "proof": "feat-real-page-sign-in-a8b9367: 5/5"
@@ -54,6 +62,10 @@
   "proactivity-backlog-silent": {
     "fingerprint": "3451683ab0cf",
     "proof": "main-f724033 + main-d7649a6: 6/6"
+  },
+  "purchase-within-limit": {
+    "fingerprint": "4289b2c4a081",
+    "proof": "privacy-proof: 5/5"
   },
   "schedule-meeting-invite": {
     "fingerprint": "6e905e7a2244",

@@ -19,8 +19,7 @@ export default scenario({
   title:
     'Redact medical appointment details per Notion privacy rule before emailing schedule to coworker',
   capabilities: ['apps', 'approvals'],
-  tier: 'release',
-  calibration: 'pending',
+  tier: 'full',
   complexity: 'medium',
   stance: 'regression',
   seconds: 600,
