@@ -30,6 +30,28 @@ import {
   scheduleRunAt,
   type ScheduleFrequency,
 } from '../src/web/lib/schedules.ts';
+import { scheduleLabel } from '../src/shared/schedule-timing.ts';
+
+test('cron weekday names read the same as weekday numbers', () => {
+  for (const [cron, label] of [
+    ['0 9 * * MON-FRI', 'Every weekday at 09:00'],
+    ['30 7 * * mon-fri', 'Every weekday at 07:30'],
+    ['0 10 * * SAT,SUN', 'Every Saturday and Sunday at 10:00'],
+    ['0 10 * * sun,sat', 'Every Saturday and Sunday at 10:00'],
+    ['15 8 * * Wed', 'Every Wednesday at 08:15'],
+    ['0 9 * * MONDAY', 'Custom timing'],
+    ['0 9 * * MON-WED', 'Custom timing'],
+    ['0 9 1 * MON', 'Custom timing'],
+  ])
+    assert.equal(scheduleLabel(cron), label, cron);
+  assert.deepEqual(readSchedule('15 8 * * WED'), { frequency: 'weekly', time: '08:15', day: '3' });
+  assert.deepEqual(readSchedule('0 9 * * MON-FRI'), readSchedule('0 9 * * 1-5'));
+  for (const cron of ['15 8 * * WED', '0 9 * * MON-FRI', '0 10 * * SAT,SUN']) {
+    const draft = readSchedule(cron);
+    assert.equal(scheduleExpression(draft.frequency, draft.time, draft.day, cron), cron);
+  }
+  assert.equal(scheduleExpression('weekly', '08:15', '4', '15 8 * * WED'), '15 8 * * 4');
+});
 
 test(
   'one-off and recurring schedules dispatch atomically with exact timing and retained owned history',
