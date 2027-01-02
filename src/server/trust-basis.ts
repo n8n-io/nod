@@ -1,3 +1,4 @@
+import { toUSVString } from 'node:util';
 import type { TrustBecause, TrustRejection } from '../shared/trust.ts';
 import type { DecisionQuestion } from '../ports/decisions.ts';
 import type { OwnerInput } from './owner-instructions.ts';
@@ -232,7 +233,8 @@ export function evaluateTrustBasis(
   const args = words.action?.arguments ?? {};
   const permissions = actionPermissions(name, args);
   const replaces = Boolean(options?.replacesInstruction);
-  const quote = (text: string) => text.slice(0, 300);
+  const quote = (text: string) =>
+    Array.from(toUSVString(text).replaceAll('\0', '\uFFFD')).slice(0, 300).join('');
   if (cited === 'read') {
     if (replaces) return { basis: undefined, reason: 'replacement_requires_message' };
     return permissions.read

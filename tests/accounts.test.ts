@@ -1895,6 +1895,34 @@ test('trust decisions select only owner evidence and keep reply evidence separat
   await assert.rejects(trust.answer('Yes'));
 });
 
+test('trust basis quotes stay well-formed without splitting surrogate pairs', () => {
+  const prefix = 'x'.repeat(299);
+  const emoji = '😀';
+  const long = `${prefix}${emoji} and\0tail`;
+  const short = 'Send \ud83d and\0tail \ude00';
+  const action = { action: { name: 'GMAIL_FETCH_EMAILS' } };
+  for (const source of ['message:0', 'schedule:0', 'standing', 'rules'] as const) {
+    const words = {
+      ...action,
+      userMessages: [{ id: 'owner-message', at: '2026-12-30T00:00:00Z', text: long }],
+      scheduledInstructions: [{ id: 'owner-schedule', at: '2026-12-30T00:00:00Z', text: long }],
+      standingInstruction: long,
+      userRules: long,
+    };
+    const basis = trustBasis({ run: true, source }, words);
+    assert.ok(basis && 'quote' in basis);
+    assert.equal(basis.quote, `${prefix}${emoji}`, source);
+    assert.doesNotMatch(JSON.stringify(basis), /\\ud[89a-f][0-9a-f]{2}/i, source);
+  }
+  const normalized = {
+    ...action,
+    userMessages: [{ id: 'owner-message', at: '2026-12-30T00:00:00Z', text: short }],
+  };
+  const basis = trustBasis({ run: true, source: 'message:0' }, normalized);
+  assert.ok(basis && 'quote' in basis);
+  assert.equal(basis.quote, 'Send \uFFFD and\uFFFDtail \uFFFD');
+});
+
 test('retired confirmation replies require high confidence to start a new request', async () => {
   let output: unknown;
   const reply = 'Yes, move the reminder to tomorrow.';
