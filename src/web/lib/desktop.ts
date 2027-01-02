@@ -11,7 +11,7 @@ export type DesktopPreferences = {
   keepAwake: boolean;
 };
 
-export type DesktopSettings = DesktopPreferences;
+export type DesktopSettings = DesktopPreferences & { computerDirectory?: string };
 
 type LocalSetup = { preferenceStep: 'launchAtLogin' | 'complete'; launchAtLogin?: boolean };
 
@@ -22,6 +22,7 @@ type LocalRuntime = {
   installWsl?(): Promise<DesktopStatus>;
   importRuntime?(): Promise<DesktopStatus>;
   chooseComputerDirectory?(): Promise<DesktopStatus>;
+  changeComputerDirectory?(options?: { reset: boolean }): Promise<string | null>;
   resetComputer?(): Promise<DesktopStatus>;
   setup(): Promise<LocalSetup>;
   completePreferences(): Promise<LocalSetup>;
@@ -121,6 +122,7 @@ type DesktopWindow = Window & {
     installWsl?(): Promise<DesktopStatus>;
     importRuntime?(): Promise<DesktopStatus>;
     chooseComputerDirectory?(): Promise<DesktopStatus>;
+    changeComputerDirectory?(options?: { reset: boolean }): Promise<string | null>;
     resetComputer?(): Promise<DesktopStatus>;
     savePreferences?(input: DesktopSettingsChange): Promise<DesktopSettings>;
     saveSettings(
@@ -135,7 +137,7 @@ type DesktopWindow = Window & {
     onOpenSettings(listener: (section: DesktopSettingsSection) => void): () => void;
     onNavigate?(listener: (path: string) => void): () => void;
     openExternal(url: string): Promise<void>;
-    getPreferences(): Promise<DesktopPreferences>;
+    getPreferences(): Promise<DesktopSettings>;
     takeAppOpening?(
       consented: boolean,
       distinctId: string | null,
@@ -185,6 +187,7 @@ export function clientPlatform(): ClientPlatform {
       installWsl: bridge.installWsl,
       importRuntime: bridge.importRuntime,
       chooseComputerDirectory: bridge.chooseComputerDirectory,
+      changeComputerDirectory: bridge.changeComputerDirectory,
       resetComputer: bridge.resetComputer,
       setup: async () => ({
         preferenceStep: (await bridge.getSettings()).onboardingPreferenceStep ?? 'launchAtLogin',
@@ -213,6 +216,11 @@ function localRuntime() {
 
 export function desktopRuntimeAvailable() {
   return clientPlatform().kind === 'desktop-local';
+}
+
+export function desktopComputerDirectoryAvailable() {
+  const platform = clientPlatform();
+  return platform.kind === 'desktop-local' && Boolean(platform.runtime.changeComputerDirectory);
 }
 
 export function desktopSetup() {
@@ -395,6 +403,7 @@ const runtimeActions = {
   installWsl: 'install WSL',
   importRuntime: 'choose a Runtime pack',
   chooseComputerDirectory: 'choose a folder for the private computer',
+  changeComputerDirectory: 'change the private-computer storage folder',
   resetComputer: 'reset the private computer',
 };
 
@@ -406,6 +415,9 @@ function runtimeAction(name: keyof typeof runtimeActions) {
 
 export const installDesktopWsl = () => runtimeAction('installWsl');
 export const importDesktopRuntime = () => runtimeAction('importRuntime');
+export const changeDesktopComputerDirectory = (options?: { reset: boolean }) =>
+  localRuntime().changeComputerDirectory?.(options) ??
+  Promise.reject(new Error('Update Nod to change the private-computer storage folder.'));
 export const chooseDesktopComputerFolder = () => runtimeAction('chooseComputerDirectory');
 export const resetDesktopComputer = () => runtimeAction('resetComputer');
 

@@ -47,6 +47,7 @@ import {
 import { createAppPreferencesStore } from './app-preferences.mjs';
 import { createChromeExtensionBridge } from './chrome-extension.mjs';
 import { createComputerHelper } from './computer-helper.mjs';
+import { registerComputerStorageFolderHandler } from './computer-storage.mjs';
 import { createComputerOverlay } from './computer-overlay.mjs';
 import { createChatReadCursorStore } from './chat-read-cursors.mjs';
 import { chromiumFetch } from './chromium-fetch.mjs';
@@ -674,7 +675,11 @@ const lifecycle = createDesktopLifecycle({
     const { stopRuntime } = await import(
       pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'index.mjs')).href
     );
-    await stopRuntime({ dataRoot: profileRoot, resourcesPath: engineRoot });
+    await stopRuntime({
+      dataRoot: profileRoot,
+      resourcesPath: engineRoot,
+      computerDirectory: await settings.computerDirectory(),
+    });
   },
   replaceComputer: async () => {
     const { replaceComputer } = await import(
@@ -3593,9 +3598,12 @@ async function preloadUpdateImages(assets, signal) {
   const { preloadRuntimeImages } = await import(
     pathToFileURL(join(engineRoot, 'desktop/runtime/index.mjs')).href
   );
-  await preloadRuntimeImages({ dataRoot: profileRoot, assets, signal }).catch(
-    (error) => void writeDiagnostic(error.message).catch(() => {}),
-  );
+  await preloadRuntimeImages({
+    dataRoot: profileRoot,
+    assets,
+    signal,
+    computerDirectory: await settings.computerDirectory(),
+  }).catch((error) => void writeDiagnostic(error.message).catch(() => {}));
 }
 
 async function restartForUpdate() {
@@ -3923,7 +3931,11 @@ async function removeAllData() {
     const browser = session.fromPartition('persist:nod-app');
     await browser.clearStorageData();
     await browser.clearCache();
-    await removeProfile({ dataRoot: profileRoot, resourcesPath: engineRoot });
+    await removeProfile({
+      dataRoot: profileRoot,
+      resourcesPath: engineRoot,
+      computerDirectory: await settings.computerDirectory(),
+    });
     app.relaunch();
     app.exit();
   }, 'Nod could not remove all its data.');
@@ -4351,14 +4363,13 @@ async function chooseComputerDirectory(parent = setupWindow) {
     properties: ['openDirectory', 'createDirectory'],
   });
   if (chosen.canceled || !chosen.filePaths[0] || quitting) return status;
-  const directory = resolve(chosen.filePaths[0]);
-  const profile = resolve(profileRoot).toLowerCase();
-  if (
-    [profile, `${profile}\\`, `${profile}/`].some((path, index) =>
-      index ? directory.toLowerCase().startsWith(path) : directory.toLowerCase() === path,
-    )
-  )
-    throw new Error('Choose a folder outside Nod’s own data.');
+  const { validateComputerDirectory } = await import(
+    pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'computer-storage.mjs')).href
+  );
+  const directory = await validateComputerDirectory(chosen.filePaths[0], {
+    dataRoot: profileRoot,
+    platform: 'win32',
+  });
   await settings.save({ computerDirectory: directory });
   await lifecycle.interrupt();
   await preparing;
@@ -5028,9 +5039,10 @@ else {
         }
         return opening;
       });
-      ipcMain.handle('nod:preferences:get', (event) => {
+      ipcMain.handle('nod:preferences:get', async (event) => {
         if (!isSetup(event) && !isEngine(event)) throw new Error('This action is unavailable.');
-        return publicPreferences();
+        const computerDirectory = await settings.computerDirectory();
+        return { ...publicPreferences(), ...(computerDirectory ? { computerDirectory } : {}) };
       });
       ipcMain.handle('nod:startup-log:show', async (event) => {
         if (!isSetup(event)) throw new Error('This action is unavailable.');
@@ -5142,6 +5154,31 @@ else {
       ipcMain.handle('nod:runtime:choose-folder', (event) => {
         allowLocalRuntime(event);
         return chooseComputerDirectory(BrowserWindow.fromWebContents(event.sender) ?? setupWindow);
+      });
+      registerComputerStorageFolderHandler({
+        ipcMain,
+        allowLocalRuntime,
+        getParent: (event) => BrowserWindow.fromWebContents(event.sender) ?? setupWindow,
+        isBusy: () => lifecycle.busy,
+        isQuitting: () => quitting,
+        settings,
+        dialog,
+        profileRoot,
+        engineRoot,
+        quit,
+        app,
+        validateComputerDirectory: async (directory, validationOptions) => {
+          const { validateComputerDirectory } = await import(
+            pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'computer-storage.mjs')).href
+          );
+          return validateComputerDirectory(directory, validationOptions);
+        },
+        removeComputer: async (removeOptions) => {
+          const { removeComputer } = await import(
+            pathToFileURL(join(engineRoot, 'desktop', 'runtime', 'index.mjs')).href
+          );
+          return removeComputer(removeOptions);
+        },
       });
       ipcMain.handle('nod:runtime:reset-computer', (event) => {
         allowLocalRuntime(event);

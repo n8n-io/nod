@@ -2433,6 +2433,9 @@ test('a first Windows setup without disk space offers another folder and retries
     chosen = join(dirname(f.profileRoot), 'synthetic-other-drive');
     await choose(event);
     assert.equal(await f.storage.store.computerDirectory(), chosen);
+    await f.storage.store.save({ computerDirectory: null });
+    assert.equal(await f.storage.store.computerDirectory(), undefined);
+    await f.storage.store.save({ computerDirectory: chosen });
     await failed(2, true);
     await f.prepare({ retry: true });
     await failed(3, false);

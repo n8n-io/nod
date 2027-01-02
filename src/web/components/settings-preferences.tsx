@@ -18,6 +18,8 @@ import { SettingRow } from '../ui/setting-row';
 import { usePageData } from '../hooks/use-page-data';
 import { errorMessage } from '../lib/api';
 import {
+  changeDesktopComputerDirectory,
+  desktopComputerDirectoryAvailable,
   desktopRuntimeAvailable,
   desktopZoomAvailable,
   getDesktopZoomFactor,
@@ -185,6 +187,8 @@ export function GeneralPreferences({
   const unpriced = usePageData<ModelsResponse>('/api/models').data?.unpricedPreparationModel;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [storageBusy, setStorageBusy] = useState(false);
+  const [storageError, setStorageError] = useState('');
   const controller = useRef<AbortController | null>(null);
   const active = useRef(true);
   const id = useId();
@@ -213,6 +217,18 @@ export function GeneralPreferences({
         controller.current = null;
         if (!request.signal.aborted) setBusy(false);
       }
+    }
+  }
+  async function chooseComputerStorage(reset = false) {
+    if (storageBusy) return;
+    setStorageBusy(true);
+    setStorageError('');
+    try {
+      await changeDesktopComputerDirectory(reset ? { reset } : undefined);
+    } catch (cause) {
+      setStorageError(errorMessage(cause));
+    } finally {
+      setStorageBusy(false);
     }
   }
   const theme = desktop ? native.settings?.theme : account.theme;
@@ -375,6 +391,38 @@ export function GeneralPreferences({
                 onCheckedChange={(keepAwake) => void native.save({ keepAwake }).catch(() => {})}
               />
             </SettingRow>
+          )}
+          {desktopComputerDirectoryAvailable() && native.settings && (
+            <>
+              <SettingRow
+                label="Private-computer storage"
+                description={native.settings.computerDirectory || 'Default location'}
+              >
+                <Button
+                  variant="secondary"
+                  disabled={storageBusy || native.busy}
+                  onClick={() => void chooseComputerStorage()}
+                >
+                  {storageBusy ? 'Opening…' : 'Choose folder'}
+                </Button>
+                {native.settings.computerDirectory && (
+                  <Button
+                    variant="ghost"
+                    disabled={storageBusy || native.busy}
+                    onClick={() => void chooseComputerStorage(true)}
+                  >
+                    Use default
+                  </Button>
+                )}
+              </SettingRow>
+              <p className="field-hint">
+                Choose a local or external drive with at least 20 GB free, not a network share. On
+                macOS and Linux, use APFS, Mac OS Extended or ext4. Changing storage recreates the
+                private computer and permanently deletes its workspace files, browser sign-ins and
+                installed tools. Conversations, memories, settings and connections stay.
+              </p>
+              {storageError && <Notice>{storageError}</Notice>}
+            </>
           )}
         </section>
       )}

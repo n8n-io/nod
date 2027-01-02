@@ -19,6 +19,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pipeline } from 'node:stream/promises';
 import { moveDatabase } from './database.mjs';
 import {
+  assertComputerDirectoryAvailable,
+  assertComputerStoragePathSafe,
+} from './computer-storage.mjs';
+import {
   checkNetworks,
   copyRescueVolumes,
   guestConfiguration,
@@ -174,6 +178,9 @@ async function prepare(options, onComputerStart, progress = {}) {
   const resourcesPath = resolve(options.resourcesPath);
   const onStatus = options.onStatus || (() => {});
   const signal = options.signal;
+  if (options.computerDirectory)
+    await assertComputerDirectoryAvailable(options.computerDirectory, { dataRoot });
+  await assertComputerStoragePathSafe(dataRoot, options.computerDirectory);
   progress.step = 'assets';
   await mkdir(dataRoot, { recursive: true, mode: 0o700 });
   const controlRoot = join(dataRoot, 'desktop-runtime');
@@ -224,7 +231,7 @@ async function prepare(options, onComputerStart, progress = {}) {
       throw new Error('The Nod computer manifest is invalid.');
   }
   const configPath = join(controlRoot, 'state.json');
-  const saved = await readComputer(dataRoot, homedir());
+  const saved = await readComputer(dataRoot, options.computerDirectory || homedir());
   const validPort = Number.isInteger(saved.port) && saved.port >= 1 && saved.port <= 65535;
   const validPassword = /^[a-f0-9]{64}$/.test(saved.password);
   if (!validPort || !validPassword) await keepDamagedFile(configPath);
@@ -445,7 +452,8 @@ async function prepare(options, onComputerStart, progress = {}) {
       saved.initializing = false;
       await saveState();
     }
-    if (!options.preserveRuntimeCache) await removeUnmountedRuntimes(assets).catch(() => {});
+    if (!options.preserveRuntimeCache)
+      await removeUnmountedRuntimes(assets, options.computerDirectory).catch(() => {});
     await waitFor(() => runDocker(['info', '--format', '{{.ID}}']), { signal }).catch((error) => {
       signal?.throwIfAborted();
       throw Object.assign(
@@ -556,6 +564,7 @@ async function prepare(options, onComputerStart, progress = {}) {
     return stopComputer(instance, { force: !progress.answered });
   };
   return finishRuntime({
+    computerDirectory: options.computerDirectory,
     startGuest: () => startComputer(),
     stopGuest,
     mayRestart: (error) => !(writable && error.code === 'NOD_COMPUTER_BOOT_STALLED'),
@@ -634,9 +643,12 @@ const imageLoaded = async (runDocker, { id }) =>
 
 const imageSpace = (bytes) => Math.ceil(bytes * 6.5) + 512 * 1024 ** 2;
 
-export async function preloadRuntimeImages({ dataRoot, assets, signal, inspectDisk }) {
+export async function preloadRuntimeImages({ dataRoot, assets, signal, inspectDisk, computerDirectory }) {
   const root = resolve(dataRoot);
-  const state = await readComputer(root, homedir());
+  if (computerDirectory)
+    await assertComputerDirectoryAvailable(computerDirectory, { dataRoot: root });
+  await assertComputerStoragePathSafe(root, computerDirectory);
+  const state = await readComputer(root, computerDirectory || homedir());
   if (!(await computerDisk(join(state.limaHome, 'nod')))) return;
   const env = {
     PATH: ['/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter),
@@ -735,14 +747,20 @@ export async function whileProgressing(
   }
 }
 
-async function removeUnmountedRuntimes(assets) {
-  const homes = computersFolder();
+async function removeUnmountedRuntimes(assets, computerDirectory) {
   const keep = [];
-  for (const name of await readdir(homes)) {
-    const config = await readFile(join(homes, name, 'nod/lima.yaml'), 'utf8').catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
+  for (const parent of new Set([homedir(), ...(computerDirectory ? [resolve(computerDirectory)] : [])])) {
+    const homes = computersFolder(parent);
+    const names = await readdir(homes).catch((error) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
     });
-    if (config) keep.push(...JSON.parse(config).mounts.map((mount) => mount.location));
+    for (const name of names) {
+      const config = await readFile(join(homes, name, 'nod/lima.yaml'), 'utf8').catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (config) keep.push(...JSON.parse(config).mounts.map((mount) => mount.location));
+    }
   }
   await removeUnusedRuntimes({ current: assets, keep });
 }
@@ -924,6 +942,7 @@ const networks = {
 
 export async function finishRuntime({
   dataRoot,
+  computerDirectory,
   resourcesPath,
   assets,
   manifest,
@@ -1017,7 +1036,7 @@ exec "$docker" "$@"
       await runGuest(checkNetworks, options);
       await runDocker(['start', ...containers], options);
     },
-    close: () => stopRuntime({ dataRoot, resourcesPath }),
+    close: () => stopRuntime({ dataRoot, resourcesPath, computerDirectory }),
   };
   let reload = false;
   let engine = false;
@@ -1307,7 +1326,7 @@ export async function computerPlaces({ dataRoot, computerDirectory }) {
     const { windowsComputerPlaces } = await import('./windows.mjs');
     return windowsComputerPlaces({ dataRoot, computerDirectory });
   }
-  const { limaHome } = await readComputer(resolve(dataRoot));
+  const { limaHome } = await readComputer(resolve(dataRoot), computerDirectory || homedir());
   const found =
     (await computerDisk(join(limaHome, 'nod'))) || (await keptComputers(limaHome)).length;
   return found ? [limaHome] : [];
@@ -1321,19 +1340,33 @@ export async function replaceComputer({ dataRoot }) {
   await writeState(path, { version: 1, ...saved, guest: undefined, initializing: true });
 }
 
-export async function removeProfile(options) {
+export async function removeComputer(options) {
   const dataRoot = resolve(options.dataRoot);
+  if (options.computerDirectory) {
+    await assertComputerDirectoryAvailable(options.computerDirectory, { dataRoot });
+    await assertComputerStoragePathSafe(dataRoot, options.computerDirectory);
+  }
   if (process.platform === 'win32') {
     const { removeWindowsComputer } = await import('./windows.mjs');
     await removeWindowsComputer(dataRoot);
-    return rm(dataRoot, { recursive: true, force: true });
+    await rm(join(dataRoot, 'desktop-runtime/state.json'), { force: true });
+    return;
   }
-  for (const folder of computerFolders(dataRoot, await readComputer(dataRoot))) {
+  await assertComputerStoragePathSafe(dataRoot, options.computerDirectory);
+  const home = options.computerDirectory || homedir();
+  const saved = await readComputer(dataRoot, home);
+  for (const folder of computerFolders(dataRoot, saved)) {
     await stopComputer(join(folder, 'nod'), { force: true });
     await removePath(folder);
   }
+  await rm(join(dataRoot, 'desktop-runtime/state.json'), { force: true });
+  await rmdir(computersFolder(home)).catch(() => {});
+}
+
+export async function removeProfile(options) {
+  const dataRoot = resolve(options.dataRoot);
+  await removeComputer(options);
   await removePath(dataRoot);
-  await rmdir(computersFolder()).catch(() => {});
 }
 
 export async function stopRuntime(options) {
@@ -1342,7 +1375,7 @@ export async function stopRuntime(options) {
     return stopWindowsRuntime(options);
   }
   try {
-    const { limaHome } = await readComputer(resolve(options.dataRoot));
+    const { limaHome } = await readComputer(resolve(options.dataRoot), options.computerDirectory || homedir());
     await stopComputer(join(limaHome, 'nod'), { force: options.force });
   } catch (cause) {
     throw Object.assign(

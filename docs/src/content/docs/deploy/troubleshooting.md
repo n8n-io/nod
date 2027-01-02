@@ -239,6 +239,12 @@ If Nod starts to move your conversations before you confirm, the choice goes awa
 
 Setup needs room for the private computer's disk and for the file it downloads. If your system drive is too full for the private computer during first setup, select **Choose folder** and pick a folder on another drive. Nod keeps the private computer there and tries again. The download still uses the system drive, so if the message names that drive, free space there. Your profile, keys and settings stay where they are. **Remove all data…** removes the private computer from the other drive too.
 
+### Nod cannot use or reach its private-computer storage folder
+
+If Nod says it cannot reach its storage folder, reconnect the drive and select **Try again**, or choose another folder in **Settings → General → Private-computer storage**. When Nod refuses a folder you choose, the message names the reason: the folder is missing or not writable, it is inside Nod's own data or the current private computer, it has less than 20 GB free, it is on a network share on Windows, or, on a Mac and Linux, its drive format doesn't support sockets or its path is too long. On the Linux Flatpak, choose a folder under your home directory, `/media` or `/run/media`.
+
+If Nod says a private-computer storage folder is not a normal directory, check `.nod-desktop`, your profile's folder inside it and its `nod` folder. Rename or remove the symlink or other entry, then reopen Nod.
+
 ### Files in the Nod folder are missing or blocked on Windows
 
 Security software can remove or block files in the folder Nod is installed in.
