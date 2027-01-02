@@ -1288,7 +1288,10 @@ export function createPiModelBackend(options: { fetch?: typeof fetch } = {}): Mo
   };
 }
 
-function portableToolCallIds(messages: Context['messages'], model: string): Context['messages'] {
+function portableToolCallIds(
+  messages: Context['messages'],
+  model: Model<Api>,
+): Context['messages'] {
   const portable = /^[A-Za-z0-9]{9}$/;
   const used = new Set(
     messages.flatMap((message) =>
@@ -1307,7 +1310,12 @@ function portableToolCallIds(messages: Context['messages'], model: string): Cont
     }
     if (message.role !== 'assistant') return message;
     ids.clear();
-    if (message.model === model) return message;
+    if (
+      message.provider === model.provider &&
+      message.api === model.api &&
+      message.model === model.id
+    )
+      return message;
     return {
       ...message,
       content: message.content.map((part) => {
@@ -1592,14 +1600,16 @@ export async function createPiModelRuntime(
       : undefined;
     const guardedFetch =
       usesServerAddress(access.provider) ||
+      access.provider === 'cortecs' ||
       access.provider === 'radius' ||
       access.provider === 'cloudflare-workers-ai' ||
       access.provider === 'cloudflare-ai-gateway' ||
       (access.provider === 'openai' && !subscription) ||
       Boolean(usage);
-    const replay = usesServerAddress(access.provider)
-      ? { ...sent, messages: portableToolCallIds(sent.messages, target.id) }
-      : sent;
+    const replay =
+      usesServerAddress(access.provider) || access.provider === 'cortecs'
+        ? { ...sent, messages: portableToolCallIds(sent.messages, target) }
+        : sent;
     const output = Math.min(options?.maxTokens ?? target.maxTokens, target.maxTokens);
     const wrapsFetch =
       guardedFetch ||
