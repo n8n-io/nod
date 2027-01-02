@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "render",
+  "version": "1.0.0",
+  "description": "Inspect and work with your Render services, databases, deploys, logs, and metrics.",
+  "homepage": "https://render.com",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "n8n",
+    "url": "https://github.com/n8n-io/nod"
+  },
+  "extensions": {
+    "io.n8n.nod": {
+      "app": "./io.n8n.nod/app.json"
+    }
+  }
+}

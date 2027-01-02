@@ -1,0 +1,33 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "displayName": "Render",
+  "icon": "./io.n8n.nod/icon.svg",
+  "categories": ["Developer tools"],
+  "connection": {
+    "type": "mcp",
+    "server": "render",
+    "authentication": ["bearer"],
+    "hints": {
+      "token": "Create an API key in Render Account Settings: dashboard.render.com/u/settings?add-api-key"
+    }
+  },
+  "prompts": [
+    "List the services in my Render workspace and summarize their latest deploys.",
+    "Show recent error logs for my API service and help me diagnose the failure.",
+    "Query my Render Postgres database for daily signup counts over the last 30 days.",
+    "Redeploy my API service after confirming the workspace and service with me."
+  ],
+  "requirements": [
+    "A Render account with access to the workspace and resources you want to use.",
+    "A Render API key from Account Settings; the key's permissions limit what Nod can access.",
+    "A Pro workspace or higher for web service response-time metrics."
+  ],
+  "limitations": [
+    "Each resource action is scoped to a Render workspace; multi-workspace accounts must identify the intended workspace.",
+    "The MCP server creates only web services, static sites, cron jobs, Postgres databases, and Key Value instances.",
+    "Service creation supports a subset of Render configuration options, excluding image-backed services and IP allow lists.",
+    "Deletions, scaling settings, and unsupported resource changes require the Render Dashboard or REST API.",
+    "Blueprint tools are in early access and their availability and contracts can change.",
+    "Render does not guarantee that sensitive information is excluded from MCP responses."
+  ]
+}
