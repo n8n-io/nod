@@ -108,9 +108,22 @@ Files that apps send back, up to 90 MB each, are saved privately in the workspac
 
 MCP servers, APIs and CLIs use their own upload methods.
 
+## Let schedules watch an MCP server
+
+A [schedule that watches your accounts](/use/schedules/) can skip runs when nothing changed on your MCP server. The server needs a tool that:
+
+- is named `changes` or ends in `_changes`, such as `ticket_changes`
+- has the `readOnlyHint: true` annotation
+- works without input
+- returns `{"marker": "<text>"}` as structured content or as JSON text, with a marker of up to 2,048 characters
+
+Change the marker whenever there is something new, for example by returning the ID of the latest ticket. Before each scheduled run, Nod calls the tool and compares the marker with the one from the last run. The check has a 10-second limit. The model doesn't see the marker. If the server doesn't answer or returns no marker, the run starts as usual.
+
 ## Every action goes through the trust check
 
 The [checker](/trust/approvals/) sees each call's arguments as Nod sends them: the method, path and body, the MCP tool and input, or the CLI arguments. For a saved API or MCP server it sees the path or tool, not the server's address. It runs reads and drafts, and anything else only when your words ask for it. Otherwise Nod asks you first. A call to an access path you haven't saved is refused before that, so Nod never asks you about it.
+
+The [change check for a watched MCP server](#let-schedules-watch-an-mcp-server) runs without the checker. Nod calls only the tool described there and sends no input.
 
 ## Related resources
 

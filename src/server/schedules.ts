@@ -134,6 +134,41 @@ const historySchema = z
 const columns =
   'id,title,prompt,kind,cron,run_at AS "runAt",time_zone AS "timeZone",enabled,revision,next_run_at AS "nextRun",job_id AS "jobId",authority,baseline_observation AS "baselineObservation",watch,watch_marker AS "watchMarker",model,default_key AS "defaultKey",bot_id AS "botId"';
 
+interface WatchSource {
+  watchable(connectionIds: string[], client?: PoolClient): Promise<boolean>;
+  watchState(connectionIds: string[]): Promise<string | null>;
+}
+
+export function joinWatchSources(
+  servers: WatchSource & {
+    connected(connectionIds: string[], client?: PoolClient): Promise<string[]>;
+  },
+  apps: WatchSource,
+): WatchSource {
+  const split = async (connectionIds: string[], client?: PoolClient) => {
+    const own = await servers.connected(connectionIds, client);
+    return { own, rest: connectionIds.filter((id) => !own.includes(id)) };
+  };
+  return {
+    async watchable(connectionIds, client) {
+      const { own, rest } = await split(connectionIds, client);
+      return (
+        (!rest.length || (await apps.watchable(rest, client))) &&
+        (!own.length || (await servers.watchable(own, client)))
+      );
+    },
+    async watchState(connectionIds) {
+      const { own, rest } = await split(connectionIds);
+      if (!own.length) return apps.watchState(rest);
+      const states = await Promise.all([
+        servers.watchState(own),
+        ...(rest.length ? [apps.watchState(rest)] : []),
+      ]);
+      return states.every(Boolean) ? states.join(':') : null;
+    },
+  };
+}
+
 export interface ScheduleDependencies {
   analytics?: CaptureAnalytics;
   consumers?: WorkConsumers;

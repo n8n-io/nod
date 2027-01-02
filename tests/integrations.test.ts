@@ -77,6 +77,7 @@ import {
 import { createAgentRuntime } from '../src/runtime/index.ts';
 import { createDiscoveredOAuth } from '../src/providers/discovered/oauth.ts';
 import { createDiscoveredConnections } from '../src/server/discovered-connections.ts';
+import { joinWatchSources } from '../src/server/schedules.ts';
 import { transaction } from '../src/server/transaction.ts';
 import { registerLocalAccess } from '../src/server/access.ts';
 import { createIntegrations, initializeIntegrationSchema } from '../src/server/integrations.ts';
@@ -12378,6 +12379,130 @@ test(
       assert.deepEqual(await discovered.servers(), []);
     } finally {
       release();
+      await pool.end();
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    }
+  },
+);
+
+test(
+  'a watched MCP server reports changes through its read-only changes tool',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async () => {
+    const schema = `test_watch_server_${randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+      options: `-c search_path=${schema}`,
+    });
+    try {
+      const owner = 'fixture-owner';
+      const key = randomBytes(32);
+      const grantVault = await createAppGrantVault(pool, {
+        ownerId: owner,
+        keyStore: { configured: true, getKey: async () => key },
+      });
+      const changes = {
+        name: 'ticket_changes',
+        inputSchema: { type: 'object' },
+        annotations: { readOnlyHint: true },
+      };
+      const tools: Record<string, object> = {
+        changes,
+        writes: { ...changes, annotations: {} },
+        input: { ...changes, inputSchema: { type: 'object', required: ['since'] } },
+        name: { ...changes, name: 'exchanges' },
+      };
+      let answer: () => unknown = () => ({ structuredContent: { marker: '1' } });
+      const calls: unknown[][] = [];
+      const discovered = await createDiscoveredConnections(pool, {
+        ownerId: owner,
+        baseUrl: 'http://localhost:4310',
+        grantVault,
+        transport: {
+          validateEndpoint: async (endpoint) => endpoint,
+          http: async () => {
+            throw new Error('A watch must not run an HTTP action.');
+          },
+          callTool: async (_endpoint, _headers, name, input) => {
+            calls.push([name, input]);
+            return answer();
+          },
+          listTools: async (endpoint) => ({
+            tools: [tools[new URL(endpoint).pathname.slice(1)]] as never,
+          }),
+        },
+        oauth: {} as Parameters<typeof createDiscoveredConnections>[1]['oauth'],
+      });
+      const connect = async (path: string) => {
+        const id = randomUUID();
+        await pool.query(
+          'INSERT INTO discovered_connections(id,owner_id,service,name,account_name,paths) VALUES($1,$2,$3,$4,$5,$6)',
+          [
+            id,
+            owner,
+            `fixture-${path}`,
+            'Fixture app',
+            'Fixture account',
+            JSON.stringify([
+              { id: randomUUID(), kind: 'mcp', endpoint: `https://example.com/${path}` },
+            ]),
+          ],
+        );
+        await grantVault.put(id, 'synthetic-token');
+        return id;
+      };
+      const app = randomUUID();
+      let appState: string | null = 'app-1';
+      const watch = joinWatchSources(discovered, {
+        watchable: async (ids) => ids.every((id) => id === app),
+        watchState: async (ids) => (ids.every((id) => id === app) ? appState : null),
+      });
+      const server = await connect('changes');
+
+      assert.equal(await watch.watchable([server, app]), true);
+      assert.equal(await watch.watchable([server, randomUUID()]), false);
+      assert.equal(await watch.watchState([app]), 'app-1');
+      assert.equal(calls.length, 0);
+
+      const first = await watch.watchState([server]);
+      assert.ok(first);
+      assert.deepEqual(calls, [['ticket_changes', {}]]);
+      assert.equal(await watch.watchState([server]), first);
+      const both = await watch.watchState([server, app]);
+      appState = 'app-2';
+      assert.notEqual(await watch.watchState([server, app]), both);
+      appState = null;
+      assert.equal(await watch.watchState([server, app]), null);
+      answer = () => ({ content: [{ type: 'text', text: '{"marker":"2"}' }] });
+      const second = await watch.watchState([server]);
+      assert.ok(second);
+      assert.notEqual(second, first);
+
+      for (const marker of ['', 2, 'x'.repeat(2049), undefined]) {
+        answer = () => ({ structuredContent: { marker } });
+        assert.equal(await watch.watchState([server]), null);
+      }
+      answer = () => {
+        throw new Error('The synthetic server is down.');
+      };
+      await assert.rejects(watch.watchState([server]), /synthetic server is down/);
+
+      const before = calls.length;
+      for (const path of ['writes', 'input', 'name']) {
+        const other = await connect(path);
+        assert.equal(await watch.watchable([other]), false, path);
+        assert.equal(await watch.watchState([other]), null, path);
+      }
+      await pool.query('UPDATE discovered_connections SET reconnect_required=true WHERE id=$1', [
+        server,
+      ]);
+      assert.equal(await watch.watchable([server]), false);
+      assert.equal(await watch.watchState([server]), null);
+      assert.equal(calls.length, before);
+    } finally {
       await pool.end();
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);
       await admin.end();
