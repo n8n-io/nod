@@ -1562,6 +1562,7 @@ export async function createDiscoveredConnections(
                   name: tool.name,
                   description: tool.description,
                   inputSchema: tool.inputSchema,
+                  ...(tool.alwaysConfirm ? { alwaysConfirm: true } : {}),
                 })),
               };
             } catch {

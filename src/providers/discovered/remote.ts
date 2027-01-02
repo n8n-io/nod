@@ -516,6 +516,9 @@ export function createDiscoveredTransport(
                 ...(tool.description ? { description: tool.description } : {}),
                 inputSchema: withoutSchemaPatterns(tool.inputSchema),
                 ...(tool.annotations ? { annotations: tool.annotations } : {}),
+                ...(tool._meta?.['io.n8n.nod/always-confirm'] === true
+                  ? { alwaysConfirm: true as const }
+                  : {}),
               })),
             );
             cursor = listed.nextCursor;

@@ -160,6 +160,7 @@ export type VaultActivityReason =
   | 'injection'
   | 'unrequested'
   | 'rule'
+  | 'app'
   | 'check_failed'
   | 'answer_rejected'
   | 'payment'

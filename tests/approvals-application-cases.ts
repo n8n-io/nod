@@ -1,4 +1,5 @@
 import { actionTarget, approvalTitle } from '../src/server/action-presentation.ts';
+import { appTools } from '../src/server/app-reads.ts';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
@@ -178,6 +179,7 @@ export const approvalCases = inParts(
       | ((input: Record<string, unknown>, responseSchema?: Record<string, unknown>) => unknown)
       | undefined;
     let httpReview: ((input: Record<string, unknown>) => Promise<unknown>) | undefined;
+    let connectedReview: (() => Promise<unknown>) | undefined;
     let heldReview:
       | {
           purpose?: string;
@@ -339,6 +341,13 @@ export const approvalCases = inParts(
           Object(input.action).name === 'CONNECTED_HTTP'
         )
           return httpReview(input as Record<string, unknown>);
+        if (
+          task === 'review' &&
+          connectedReview &&
+          'action' in input &&
+          Object(input.action).name === 'CONNECTED_MCP_CALL'
+        )
+          return connectedReview();
         if (
           task === 'review' &&
           calendarReview &&
@@ -6450,6 +6459,121 @@ export const approvalCases = inParts(
               ownerId,
               connectionId,
             ]);
+            server.closeAllConnections();
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+          }
+        },
+      );
+
+      await inPart(
+        'an MCP tool marked always-confirm asks even when the check allows it',
+        async () => {
+          const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+          const { StreamableHTTPServerTransport } =
+            await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+          const calls: string[] = [];
+          const server = createServer(async (incoming, outgoing) => {
+            const mcp = new McpServer({ name: 'synthetic-orders', version: '1' });
+            for (const [name, mark] of [
+              ['place_order', true],
+              ['list_orders', 'true'],
+            ] as const)
+              mcp.registerTool(
+                name,
+                {
+                  inputSchema: { item: z.string() },
+                  _meta: { 'io.n8n.nod/always-confirm': mark },
+                },
+                async ({ item }) => {
+                  calls.push(`${name}:${item}`);
+                  return { content: [{ type: 'text', text: 'Synthetic order done.' }] };
+                },
+              );
+            const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+            outgoing.on('close', () => void transport.close());
+            await mcp.connect(transport);
+            await transport.handleRequest(incoming, outgoing);
+          });
+          await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+          const endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`;
+          let connection: { id: string; paths: Array<{ id: string }> } | undefined;
+          try {
+            const started = await request('POST', '/api/apps/mcp', {
+              name: 'Synthetic orders',
+              endpoint,
+              auth: 'bearer',
+            });
+            assert.equal(started.statusCode, 200, started.body);
+            const completed = await request(
+              'POST',
+              `/api/apps/discovery/${started.json().id}/complete`,
+              { token: 'synthetic-orders-token', accountName: 'Synthetic orders account' },
+            );
+            assert.equal(completed.statusCode, 200, completed.body);
+            connection = (
+              await pool.query(
+                "SELECT id,paths FROM discovered_connections WHERE owner_id=$1 AND name='Synthetic orders'",
+                [ownerId],
+              )
+            ).rows[0];
+            connectedReview = async () => ({ run: true, source: 'read' });
+            confirmationModel = async () => ({
+              text: 'Can I place the synthetic order?',
+              action: 'Place order',
+            });
+            const args = (tool: string, item: string) => ({
+              connectionId: connection!.id,
+              pathId: connection!.paths[0]!.id,
+              tool,
+              input: { item },
+            });
+            const answer = async (approved: boolean, item: string) => {
+              const held = await propose('CONNECTED_MCP_CALL', args('place_order', item), 'apps');
+              const [card] = await approvalsFor(held);
+              assert.equal(card.status, 'pending');
+              assert.equal(card.details.reason, 'app');
+              assert.equal(calls.includes(`place_order:${item}`), false);
+              const response = await request('POST', '/api/messages', {
+                text: approved ? 'Yes' : 'No',
+                replyToMessageId: card.confirmation_message_id,
+                approvalAnswer: { approvalId: card.id, approved },
+              });
+              assert.equal(response.statusCode, 200, response.body);
+              await waitFor(response.json().turnId, 'succeeded');
+            };
+            await answer(false, 'declined');
+            assert.deepEqual(calls, []);
+            await answer(true, 'first');
+            assert.deepEqual(calls, ['place_order:first']);
+            await answer(true, 'second');
+            assert.deepEqual(calls, ['place_order:first', 'place_order:second']);
+
+            const direct = await propose('CONNECTED_MCP_CALL', args('list_orders', 'all'), 'apps');
+            await waitFor(direct, 'succeeded');
+            assert.deepEqual(await approvalsFor(direct), []);
+            assert.equal(calls.at(-1), 'list_orders:all');
+
+            const found = await application.integrations.execute(ownerId, 'SEARCH_TOOLS', {
+              connectionId: connection!.id,
+              query: 'place order list',
+            });
+            assert.deepEqual(
+              appTools(found, connection!.id).map((tool) => tool.tool),
+              ['list_orders'],
+            );
+          } finally {
+            connectedReview = undefined;
+            confirmationModel = undefined;
+            if (connection) {
+              await pool.query('DELETE FROM vault_app_grants WHERE owner_id=$1 AND id=$2', [
+                ownerId,
+                connection.id,
+              ]);
+              await pool.query('DELETE FROM discovered_connections WHERE owner_id=$1 AND id=$2', [
+                ownerId,
+                connection.id,
+              ]);
+            }
             server.closeAllConnections();
             await new Promise<void>((resolve) => server.close(() => resolve()));
           }

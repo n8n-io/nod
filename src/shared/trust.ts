@@ -11,6 +11,7 @@ export type TrustBecause =
 export const askReasons = [
   'unrequested',
   'rule',
+  'app',
   'background',
   'schedule',
   'check_failed',
