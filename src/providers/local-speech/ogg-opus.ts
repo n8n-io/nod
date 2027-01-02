@@ -91,65 +91,74 @@ function opusTags() {
   return tags;
 }
 
-export function encodeOggOpus(samples: Float32Array, sampleRate: number) {
+export function createOggOpusEncoder(sampleRate: number) {
   if (![8000, 12000, 16000, 24000, 48000].includes(sampleRate))
     throw new Error(`Unsupported Opus sample rate: ${sampleRate}`);
-  if (!samples.length) throw new RangeError('Cannot encode empty audio.');
   const frameSize = (sampleRate * 20) / 1000;
   const granuleStep = 960n;
   const preSkip = 312;
   const serial = 0x4e4f4401;
+  const lookaheadSamples = Math.ceil((preSkip * sampleRate) / 48000);
   const encoder = new OpusScript(sampleRate, 1, OpusScript.Application.VOIP);
-  const pages: Uint8Array[] = [];
-  try {
-    pages.push(oggPage(0x02, 0n, serial, 0, [opusHead(sampleRate, 1, preSkip)]));
-    pages.push(oggPage(0x00, 0n, serial, 1, [opusTags()]));
-    const pcm = Buffer.allocUnsafe(frameSize * 2);
-    let pagePackets: Uint8Array[] = [];
-    let pageSegments = 0;
-    let sequence = 2;
-    let granule = 0n;
-    const lookaheadSamples = Math.ceil((preSkip * sampleRate) / 48000);
-    const totalFrames = Math.max(1, Math.ceil((samples.length + lookaheadSamples) / frameSize));
-    const endGranule = BigInt(preSkip) + BigInt(Math.round((samples.length * 48000) / sampleRate));
-    for (let frame = 0; frame < totalFrames; frame++) {
-      const start = frame * frameSize;
-      for (let i = 0; i < frameSize; i++) {
-        const value = start + i < samples.length ? samples[start + i]! : 0;
+  const pages: Uint8Array[] = [
+    oggPage(0x02, 0n, serial, 0, [opusHead(sampleRate, 1, preSkip)]),
+    oggPage(0x00, 0n, serial, 1, [opusTags()]),
+  ];
+  const pcm = Buffer.alloc(frameSize * 2);
+  let pagePackets: Uint8Array[] = [];
+  let pageSegments = 0;
+  let sequence = 2;
+  let granule = 0n;
+  let filled = 0;
+  let length = 0;
+  function flush(headerType: number, position: bigint) {
+    pages.push(oggPage(headerType, position, serial, sequence++, pagePackets));
+    pagePackets = [];
+    pageSegments = 0;
+  }
+  function encodeFrame(endGranule?: bigint) {
+    const encoded = Uint8Array.from(encoder.encode(pcm, frameSize));
+    const packetSegments = Math.floor(encoded.length / 255) + 1;
+    if (pagePackets.length && pageSegments + packetSegments > 255) flush(0x00, granule);
+    pagePackets.push(encoded);
+    pageSegments += packetSegments;
+    granule += granuleStep;
+    if (endGranule !== undefined) flush(0x04, endGranule);
+    else if (pagePackets.length >= 25) flush(0x00, granule);
+    pcm.fill(0);
+    filled = 0;
+  }
+  return {
+    get length() {
+      return length;
+    },
+    write(samples: Float32Array) {
+      for (const value of samples) {
         const clamped = Math.max(-1, Math.min(1, Number.isFinite(value) ? value : 0));
-        pcm.writeInt16LE(Math.round(clamped * 32767), i * 2);
+        pcm.writeInt16LE(Math.round(clamped * 32767), filled * 2);
+        length++;
+        if (++filled === frameSize) encodeFrame();
       }
-      const encoded = Uint8Array.from(encoder.encode(pcm, frameSize));
-      const packetSegments = Math.floor(encoded.length / 255) + 1;
-      if (pagePackets.length && pageSegments + packetSegments > 255) {
-        pages.push(oggPage(0x00, granule, serial, sequence++, pagePackets));
-        pagePackets = [];
-        pageSegments = 0;
-      }
-      pagePackets.push(encoded);
-      pageSegments += packetSegments;
-      granule += granuleStep;
-      const isLast = frame === totalFrames - 1;
-      if (isLast) {
-        pages.push(oggPage(0x04, endGranule, serial, sequence++, pagePackets));
-        pagePackets = [];
-        pageSegments = 0;
-      } else if (pagePackets.length >= 25) {
-        pages.push(oggPage(0x00, granule, serial, sequence++, pagePackets));
-        pagePackets = [];
-        pageSegments = 0;
-      }
-    }
+    },
+    finish() {
+      if (!length) throw new RangeError('Cannot encode empty audio.');
+      const endGranule = BigInt(preSkip) + BigInt(Math.round((length * 48000) / sampleRate));
+      if (filled + lookaheadSamples > frameSize) encodeFrame();
+      encodeFrame(endGranule);
+      return Uint8Array.from(Buffer.concat(pages));
+    },
+    close() {
+      encoder.delete();
+    },
+  };
+}
+
+export function encodeOggOpus(samples: Float32Array, sampleRate: number) {
+  const encoder = createOggOpusEncoder(sampleRate);
+  try {
+    encoder.write(samples);
+    return encoder.finish();
   } finally {
-    encoder.delete();
+    encoder.close();
   }
-  let totalLength = 0;
-  for (const page of pages) totalLength += page.length;
-  const output = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const page of pages) {
-    output.set(page, offset);
-    offset += page.length;
-  }
-  return output;
 }
