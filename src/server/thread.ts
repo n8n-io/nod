@@ -43,6 +43,7 @@ import { failureReason } from '../shared/failures.mjs';
 import { afterCommit, afterRollback, transaction } from './transaction.ts';
 import { fileBytes } from '../shared/files.ts';
 import {
+  inChatSql,
   laterSupersedingTurnSql,
   turnChainSql,
   withdrawnSql,
@@ -62,7 +63,12 @@ import { SpeechLanguageError, type SpeechService } from './speech.ts';
 import type { GeneratedAudio } from '../ports/speech.ts';
 import type { PreviewImage } from '../ports/link-preview.ts';
 import type { Artifact, MessageReaction, SpeechReplyMode } from '../shared/contracts.ts';
-import type { BrowserStep, RuntimeContext, RuntimeResult } from '../ports/agent.ts';
+import type {
+  BrowserStep,
+  IntegrationAdmission,
+  RuntimeContext,
+  RuntimeResult,
+} from '../ports/agent.ts';
 import { integrationResultSucceeded } from '../ports/integrations.ts';
 import {
   appConfirmation,
@@ -90,6 +96,8 @@ import {
 import { attachmentKind } from '../shared/attachment-kind.ts';
 import { inlineAppResult, noMailCheck, type MailCheck } from './integration-result.ts';
 import { saveIntegrationFiles } from './integration-files.ts';
+import { IntegrationError } from './integration-connection.ts';
+import { assertStartedByOwner } from './owner-started.ts';
 import { spendingLimitReached, spendingLimitText } from './ledger.ts';
 import type { ExecutionEvent } from '../shared/execution.ts';
 import { modelProviderNames, type ModelSelection, type WorkKind } from '../shared/models.ts';
@@ -427,7 +435,7 @@ export interface ThreadDependencies {
     turn: TurnRef,
     action: string,
     args: Record<string, unknown>,
-    options: { signal: AbortSignal; admit?: (asks: boolean, read?: boolean) => Promise<void> },
+    options: { signal: AbortSignal; admit?: IntegrationAdmission },
   ) => Promise<unknown>;
   connections?: (
     action: 'list' | 'discover' | 'connect' | 'propose',
@@ -480,7 +488,11 @@ function httpError(message: string, statusCode = 409) {
   return Object.assign(new Error(message), { statusCode });
 }
 
-const turnStopped = () => httpError('This turn is no longer active.');
+class TurnStopped extends Error {
+  statusCode = 409;
+}
+
+const turnStopped = () => new TurnStopped('This turn is no longer active.');
 const messageIdInUse = () =>
   httpError('This message ID is already in use. Send this as a new message.');
 const sameQuestionAnswer = (
@@ -2445,6 +2457,45 @@ async function loadMessage(messageId: string | null) {
   };
 }
 
+async function deviceOrigin(
+  turn: {
+    id: string;
+    thread_id: string;
+    source: TurnSource;
+    message_id: string | null;
+    parent_turn_id: string | null;
+    proactive: boolean;
+  },
+  dependencies: ThreadDependencies,
+) {
+  if (
+    turn.proactive ||
+    !(dependencies.localFiles || dependencies.computerUse || dependencies.chromeBrowser)
+  )
+    return;
+  if (!turn.parent_turn_id && turn.source !== 'schedule')
+    return turn.source === 'user' && turn.message_id ? 'user' : undefined;
+  const root = await assertStartedByOwner(
+    pool,
+    ownerId,
+    { turnId: turn.id, threadId: turn.thread_id },
+    'This work cannot use personal device tools.',
+  ).catch((error: unknown) => {
+    if (error instanceof IntegrationError && error.statusCode === 403) return;
+    if (error instanceof Error && 'code' in error && error.code === 'owner_instruction_unavailable')
+      return;
+    throw error;
+  });
+  if (!root) return;
+  if (root === turn.id) return turn.source;
+  return (
+    await pool.query<{ source: string }>(
+      'SELECT source FROM turns WHERE id=$1 AND owner_id=$2 AND thread_id=$3',
+      [root, ownerId, turn.thread_id],
+    )
+  ).rows[0]?.source;
+}
+
 async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
   const threadId = turn.thread_id as string;
   const sourceMessageId: string | null = turn.message_id ?? null;
@@ -2463,6 +2514,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
     language,
     team,
     approvals,
+    origin,
   ] = await Promise.all([
     loadMessage(sourceMessageId),
     pool.query(
@@ -2479,7 +2531,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
        AND NOT (m.role='user' AND u.status='queued')
        AND ($6::uuid<>$2::uuid OR m.created_at>COALESCE(th.chat_restarted_at,'-infinity'))
        AND (NOT $5::boolean OR ${backgroundVisibilitySql('$6')})
-       AND m.bot_id IS NOT DISTINCT FROM (SELECT cur.bot_id FROM turns cur WHERE cur.id=$4 AND cur.owner_id=$1)
+       AND ${inChatSql('m', '(SELECT cur.bot_id FROM turns cur WHERE cur.id=$4 AND cur.owner_id=$1)', '$2')}
        ORDER BY m.created_at DESC,m.id DESC LIMIT 30) m ORDER BY created_at,id`,
       [ownerId, threadId, sourceMessageId, turn.id, Boolean(turn.background), turn.session_id],
     ),
@@ -2490,7 +2542,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       [ownerId, turn.session_id, turn.id],
     ),
     pool.query(
-      'SELECT time_zone,locale,hour_cycle,notification_rule,rules,quiet_hours_enabled,quiet_start,quiet_end,computer_use,chrome_browser FROM preferences WHERE owner_id=$1',
+      'SELECT time_zone,locale,hour_cycle,notification_rule,proactive_paused,rules,quiet_hours_enabled,quiet_start,quiet_end,computer_use,chrome_browser FROM preferences WHERE owner_id=$1',
       [ownerId],
     ),
     dependencies.accountProfile?.().catch(() => undefined),
@@ -2533,6 +2585,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
          ORDER BY a.created_at DESC,a.id DESC LIMIT 10`,
       [ownerId, threadId, turn.bot_id ?? null],
     ),
+    deviceOrigin(turn, dependencies),
   ]);
   const preference = preferences.rows[0];
   const bot = team.rows.find((row) => row.id === turn.bot_id);
@@ -2560,6 +2613,7 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       locale: preference?.locale || formattingLocale(timeZone ? timeZoneRegion(timeZone) : null),
       hourCycle: preference?.hour_cycle || defaultPreferences.hourCycle,
       notificationRule: preference?.notification_rule ?? defaultPreferences.notificationRule,
+      proactivePaused: preference?.proactive_paused ?? defaultPreferences.proactivePaused,
       rules: preference?.rules ?? defaultPreferences.rules,
       quietHours: isQuietTime({
         ...defaultPreferences,
@@ -2593,13 +2647,13 @@ async function loadTurnContext(turn: any, dependencies: ThreadDependencies) {
       conversationLanguage: language,
       ...(learnedSkills?.length ? { learnedSkills } : {}),
       ...(connectedApps ? { connectedApps } : {}),
-      ...(dependencies.localFiles ? { localFiles: true } : {}),
-      ...(dependencies.computerUse
+      ...(origin && dependencies.localFiles ? { localFiles: true } : {}),
+      ...(origin && dependencies.computerUse
         ? preference?.computer_use
           ? { computerUse: true }
           : { computerUseOff: true }
         : {}),
-      ...(dependencies.chromeBrowser
+      ...(origin === 'user' && dependencies.chromeBrowser
         ? preference?.chrome_browser
           ? { chromeBrowser: true }
           : { chromeBrowserOff: true }
@@ -2804,7 +2858,8 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       ? dependencies.activityLine
       : undefined;
   const intentFailed = (error: unknown) => {
-    if (!signal.aborted) logFailure('activity_line_failed', error, { threadId, turnId });
+    if (!signal.aborted && !(error instanceof TurnStopped))
+      logFailure('activity_line_failed', error, { threadId, turnId });
   };
   if (
     intentLine &&

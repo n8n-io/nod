@@ -132,7 +132,7 @@ import { createIntegrationIdentityCheckpoint } from './integration-identity.ts';
 import { createFeedbackActivity, parseFeedbackActivity } from '../shared/feedback-activity.ts';
 import { createFeedbackLog } from './feedback-log.ts';
 import { createFeedbackRedactor } from './feedback-redaction.ts';
-import { withFailureLog, type FailureLogSink } from './failure-log.ts';
+import { testFailureLog, withFailureLog, type FailureLogSink } from './failure-log.ts';
 import { createPublicLinkPreviewProvider } from '../providers/public-web/link-preview.ts';
 import { createGoogleFlights } from '../providers/google-flights.ts';
 import type { FlightSearch } from '../ports/flights.ts';
@@ -175,7 +175,11 @@ import { memoryFileName, memoryMarkdown } from '../shared/memory-export.ts';
 import { channelReplyBot, createChannels } from './channels.ts';
 import { createPhoneOffer } from './phone-offer.ts';
 import { createSleepNotice } from './sleep-notice.ts';
-import { createChannelSettings, managedChannelEnvironment } from './channel-settings.ts';
+import {
+  createChannelSettings,
+  managedChannelEnvironment,
+  withoutChannels,
+} from './channel-settings.ts';
 import { createChannelMedia } from './channel-media.ts';
 import { createChannelSessionStore } from './channel-session.ts';
 import {
@@ -196,7 +200,7 @@ import { createPostgresObjectStore } from './object-storage.ts';
 import { loadPrivacyNoticeFile, registerPrivacyNotice } from './privacy.ts';
 import { createDocumentation } from './documentation.ts';
 import { cancellationTransaction, initializeDatabase, pool } from './db.ts';
-import { events, refresh } from './events.ts';
+import { events, refresh, type ServerEvent } from './events.ts';
 import { createIntegrations } from './integrations.ts';
 import { createApprovalTargetVerifier } from './approval-targets.ts';
 import { createTurnManage } from './turn-manage.ts';
@@ -581,6 +585,7 @@ export function createDefaultAdapters(
   env: Record<string, string | undefined> = process.env,
   computer?: { ready(signal?: AbortSignal): Promise<void>; lost(): void; available(): boolean },
 ): ApplicationAdapters {
+  if (testCopy) env = withoutChannels(env);
   const bootstrap = modelEnvironment(env);
   const { provider } = bootstrap;
   const model = bootstrap.model || agentModels[provider];
@@ -945,6 +950,7 @@ function emailNotSent(error: unknown) {
 }
 
 const devTools = developmentMode && !desktopMode;
+const testCopy = developmentMode && desktopMode && process.env.NOD_TEST_COPY === 'true';
 
 function alternativeModel(models: ApplicationAdapters['models']) {
   const view = models?.view();
@@ -977,17 +983,22 @@ export async function createApplication(
     starting?: (step: string) => void;
   } = {},
 ) {
+  const secrets = environmentSecrets(process.env);
+  const testLog = testCopy ? testFailureLog(secrets) : undefined;
   const diagnostics: {
     log?: Awaited<ReturnType<typeof createFeedbackLog>>;
     failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
     failure: FailureLogSink;
   } = {
-    failure: (event, error, context) =>
-      diagnostics.failures?.record('failure', { event, error, context }, context),
+    failure: (event, error, context) => {
+      const saved = diagnostics.failures?.record('failure', { event, error, context }, context);
+      testLog?.(event, error, context);
+      return saved;
+    },
   };
   try {
     return await withFailureLog(diagnostics.failure, () =>
-      initializeApplication(adapters, options, diagnostics),
+      initializeApplication(adapters, options, diagnostics, secrets),
     );
   } catch (error) {
     await diagnostics.log?.close().catch(() => {});
@@ -1017,6 +1028,7 @@ async function initializeApplication(
     failures?: Awaited<ReturnType<typeof createFeedbackLog>>;
     failure: FailureLogSink;
   },
+  secrets: string[],
 ) {
   let traceKeyFailure: unknown;
   if (adapters.traces) {
@@ -1106,7 +1118,6 @@ async function initializeApplication(
     }
   }
   await sweepArtifacts();
-  const secrets = environmentSecrets(process.env);
   const redactIntegrationFailure = createErrorRedactor(secrets);
   const safeIntegrationFailure = (error: unknown, limit = 600) => {
     const status =
@@ -2476,7 +2487,7 @@ async function initializeApplication(
     pool,
     ownerId,
     review: async (instructions, input, signal, question, responseSchema) => {
-      if (question) {
+      if (question && question.name !== 'readOnly') {
         const values = question.choices.map(({ value }) => JSON.stringify(value)).join(', ');
         instructions +=
           question.name === 'retiredReply' || question.name === 'repeatedAction'
@@ -3446,12 +3457,14 @@ async function initializeApplication(
         if (isLocalFilesAction(action) && localFiles.available && !(await localFiles.enabled())) {
           await localFiles.assertStartedByOwner(turn);
           const input = { localFilesEnabled: true };
-          const verdict = await trust.check(turn, 'NOD_notification_preferences_update', input);
-          return approvals.request(turn, 'NOD_notification_preferences_update', input, {
+          const update = 'NOD_notification_preferences_update';
+          const verdict = await trust.check(turn, update, input);
+          const { admit } = options;
+          return approvals.request(turn, update, input, {
             allowed: !verdict.confirm,
             ...(verdict.confirm ? {} : { basis: verdict.basis }),
             signal: options.signal,
-            admit: options.admit,
+            admit: admit && ((asks, read) => admit(asks, read, update)),
             details: {
               ...(verdict.confirm ? askedBecause(verdict) : {}),
               ...(typeof args.path === 'string' ? { requestedPath: args.path } : {}),
@@ -3704,7 +3717,7 @@ async function initializeApplication(
     analytics: captureAnalytics,
   });
   registerPrivacyNotice(app, privacyNotice);
-  if (turnTraceIds.has(ownerId)) {
+  if (testCopy || turnTraceIds.has(ownerId)) {
     const turnTraces = createTurnTraces({ pool, ownerId });
     turnTraces.registerRoutes(app);
     adapters.traces?.configure({ capture: turnTraces.record });
@@ -3800,6 +3813,7 @@ async function initializeApplication(
       classifyRetiredReply: (reply, expired) =>
         ledger.forOwner(() => trust.classifyRetiredReply(reply, expired)),
       acceptVerification: (text, input) => chatVerification.accept(text, input),
+      withReaction: reactions.withReaction,
       reacted: (messageId, reaction) => reactToMessage(messageId, reaction),
       activeThread: (client) => lockThread(client),
       activity: activity.read,
@@ -3845,9 +3859,10 @@ async function initializeApplication(
         };
       },
       refresh,
-      subscribe(listener) {
-        const onEvent = (event: { type?: string }) => {
+      subscribe(listener, onActivity) {
+        const onEvent = (event: ServerEvent) => {
           if (event.type === 'refresh') listener();
+          if (event.type === 'activity' && event.ownerId === ownerId) onActivity();
         };
         events.on('event', onEvent);
         return () => {

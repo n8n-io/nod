@@ -8,7 +8,7 @@ import {
   PlusIcon,
   VaultIcon,
 } from '../ui/icons';
-import type { VaultListEntry } from '../../shared/contracts';
+import { vaultListSchema, type VaultListEntry } from '../../shared/vault-entries';
 import { usePageData } from '../hooks/use-page-data';
 import { VaultDetails } from '../components/vault-details';
 import { VaultSiteAccess } from '../components/vault-site';
@@ -54,7 +54,7 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
     loading,
     refresh,
     update,
-  } = usePageData<VaultListEntry[]>('/api/vault');
+  } = usePageData('/api/vault', vaultListSchema);
   const [request] = useState(requested);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<VaultListEntry['kind'] | null>(null);
@@ -261,15 +261,15 @@ export function Vault({ hidden = false }: { hidden?: boolean }) {
               }
             >
               <ActionMenuItem onClick={() => start('login')}>
-                <GlobeIcon aria-hidden="true" />
+                <GlobeIcon size="nav" aria-hidden="true" />
                 Login
               </ActionMenuItem>
               <ActionMenuItem onClick={() => start('card')}>
-                <CreditCardIcon aria-hidden="true" />
+                <CreditCardIcon size="nav" aria-hidden="true" />
                 Payment card
               </ActionMenuItem>
               <ActionMenuItem onClick={() => setImporting(true)}>
-                <TrayArrowDownIcon aria-hidden="true" />
+                <TrayArrowDownIcon size="nav" aria-hidden="true" />
                 Import passwords
               </ActionMenuItem>
             </ActionMenu>
