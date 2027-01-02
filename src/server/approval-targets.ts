@@ -128,13 +128,18 @@ export function createApprovalTargetVerifier(options: {
         ),
         { notRun: true },
       );
-    if (action === 'GMAIL_DELETE_MESSAGE' || action === 'GMAIL_DELETE_DRAFT') {
+    const gmailTargeted =
+      action === 'GMAIL_DELETE_MESSAGE' ||
+      action === 'GMAIL_DELETE_DRAFT' ||
+      action === 'GMAIL_FORWARD_MESSAGE';
+    const gmailOutcome = action === 'GMAIL_FORWARD_MESSAGE' ? 'forwarding' : 'deletion';
+    if (gmailTargeted) {
       const currentBinding = await integrations
         .binding(String(args.connectionId ?? ''))
         .catch((error: unknown) => {
           throw Object.assign(
             new Error(
-              `Nod could not check the selected Gmail account for deletion: ${safeIntegrationFailure(error)}`,
+              `Nod could not check the selected Gmail account for ${gmailOutcome}: ${safeIntegrationFailure(error)}`,
             ),
             { notRun: true },
           );
@@ -224,6 +229,21 @@ export function createApprovalTargetVerifier(options: {
             { notRun: true },
           );
       }
+      if (action === 'GMAIL_FORWARD_MESSAGE') {
+        const savedTarget = provenance.details?.target;
+        if (
+          !savedTarget ||
+          typeof savedTarget !== 'object' ||
+          Array.isArray(savedTarget) ||
+          (savedTarget as Record<string, unknown>).messageId !== args.message_id
+        )
+          throw Object.assign(
+            new Error(
+              'The Gmail forward confirmation no longer matches the verified message. Ask again before forwarding it.',
+            ),
+            { notRun: true },
+          );
+      }
     }
     const turn = { threadId: provenance.threadId, turnId: provenance.turnId };
     let validateCalendar: (() => Promise<void>) | undefined;
@@ -306,8 +326,7 @@ export function createApprovalTargetVerifier(options: {
     }
     return {
       verifiedBinding:
-        action === 'GMAIL_DELETE_MESSAGE' ||
-        action === 'GMAIL_DELETE_DRAFT' ||
+        gmailTargeted ||
         action === 'CONNECTED_MCP_CALL' ||
         action === 'CONNECTED_HTTP' ||
         isCalendarEventChange(action)
@@ -357,21 +376,24 @@ export function createApprovalTargetVerifier(options: {
           };
       let verifiedDraftMessageId: string | undefined;
       const deletingDraft = action === 'GMAIL_DELETE_DRAFT';
-      if (action === 'GMAIL_DELETE_MESSAGE' || deletingDraft) {
+      const forwarding = action === 'GMAIL_FORWARD_MESSAGE';
+      if (action === 'GMAIL_DELETE_MESSAGE' || deletingDraft || forwarding) {
         const itemId = deletingDraft ? prepared.draft_id : prepared.message_id;
         const item = deletingDraft ? 'draft' : 'message';
+        const outcome = forwarding ? 'forwarding' : 'deletion';
+        const verb = forwarding ? 'forward' : 'delete';
         const connectionId = prepared.connectionId;
         if (typeof itemId !== 'string' || !itemId.trim() || typeof connectionId !== 'string')
-          throw new Error(`Nod cannot identify the Gmail ${item} proposed for deletion.`);
+          throw new Error(`Nod cannot identify the Gmail ${item} proposed for ${outcome}.`);
         targetBinding = await integrations.binding(connectionId);
         if (!targetBinding)
-          throw new Error('The selected Gmail account is no longer available for deletion.');
+          throw new Error(`The selected Gmail account is no longer available for ${outcome}.`);
         let boundAccountId: unknown;
         try {
           boundAccountId = JSON.parse(targetBinding)[0];
         } catch {}
         if (!account?.accountId || account.accountId !== boundAccountId)
-          throw new Error('The selected Gmail account changed before deletion was proposed.');
+          throw new Error(`The selected Gmail account changed before ${outcome} was proposed.`);
         const readAction = deletingDraft ? 'GMAIL_GET_DRAFT' : 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID';
         const metadataArgs = {
           connectionId,
@@ -383,10 +405,10 @@ export function createApprovalTargetVerifier(options: {
         if (readVerdict.confirm)
           throw new Error(
             readVerdict.reason === 'rule'
-              ? `Your rules require confirmation before reading this Gmail ${item}, so Nod did not identify it or propose deletion. Allow this read in your rules before asking to delete it.`
+              ? `Your rules require confirmation before reading this Gmail ${item}, so Nod did not identify it or propose ${outcome}. Allow this read in your rules before asking to ${verb} it.`
               : deletingDraft
-                ? 'Nod could not authorize the Gmail draft read needed to identify this draft, so it did not propose deletion.'
-                : 'Nod could not authorize the Gmail metadata read needed to identify this message, so it did not propose deletion.',
+                ? `Nod could not authorize the Gmail draft read needed to identify this draft, so it did not propose ${outcome}.`
+                : `Nod could not authorize the Gmail metadata read needed to identify this message, so it did not propose ${outcome}.`,
           );
         let observed: unknown;
         try {
@@ -402,7 +424,7 @@ export function createApprovalTargetVerifier(options: {
         } catch (error) {
           signal?.throwIfAborted();
           throw new Error(
-            `The Gmail ${deletingDraft ? 'draft' : 'metadata'} read failed: ${safeIntegrationFailure(error)} Nod did not ask for approval or delete the ${item}.`,
+            `The Gmail ${deletingDraft ? 'draft' : 'metadata'} read failed: ${safeIntegrationFailure(error)} Nod did not ask for approval or ${verb} the ${item}.`,
           );
         }
         await ledger.action(turn.turnId, readAction, readVerdict.basis);
@@ -416,7 +438,7 @@ export function createApprovalTargetVerifier(options: {
         } else target = gmailMessageTarget(observed, itemId);
         if (!target)
           throw new Error(
-            `Nod cannot verify which Gmail ${item} this would delete, so it did not ask for approval or delete it.`,
+            `Nod cannot verify which Gmail ${item} this would ${verb}, so it did not ask for approval or ${verb} it.`,
           );
       }
       if (isCalendarEventChange(action)) {
