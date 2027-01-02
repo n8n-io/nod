@@ -1,0 +1,28 @@
+{
+  "$schema": "https://nod.n8n.io/docs/schemas/apps/v1/app.schema.json",
+  "categories": ["Shopping", "Groceries"],
+  "connection": {
+    "authentication": ["oauth2"],
+    "scopes": ["mcp:tools"],
+    "server": "swiggy-instamart",
+    "type": "mcp"
+  },
+  "displayName": "Swiggy Instamart",
+  "icon": "./io.n8n.nod/icon.svg",
+  "limitations": [
+    "Instamart availability, prices, stock and delivery times depend on the selected delivery address.",
+    "Checkout and payment need your approval, and a placed Instamart order cannot be cancelled through this app.",
+    "Swiggy sessions expire after inactivity, so reconnecting with phone and OTP may be required.",
+    "Swiggy Food, Dineout and Scenes are separate servers and are not included in this app.",
+    "This app does not start automatic monitoring from its MCP connection alone."
+  ],
+  "prompts": [
+    "Find high-protein snacks available at my Home address and show the best value options.",
+    "Reorder my usual groceries and show the cart total before I approve checkout.",
+    "Track my latest Instamart order and tell me when it will arrive."
+  ],
+  "requirements": [
+    "A Swiggy account in India with a saved delivery address where Instamart is available.",
+    "Sign-in uses phone and OTP in the browser through Swiggy OAuth."
+  ]
+}

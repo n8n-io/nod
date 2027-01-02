@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "author": { "name": "Anil Goud Gunda", "url": "https://github.com/Anigunda" },
+  "description": "Search groceries and essentials, manage your cart, and track Instamart deliveries.",
+  "extensions": { "io.n8n.nod": { "app": "./io.n8n.nod/app.json" } },
+  "homepage": "https://www.swiggy.com/",
+  "license": "Apache-2.0",
+  "name": "swiggy-instamart",
+  "version": "1.0.0"
+}
