@@ -79,7 +79,7 @@ const cliInstallTimeoutMs = 600_000;
 export const connectedUser = (cli: ConnectedCli) =>
   20_000 + (createHash('sha256').update(cli.id).digest().readUInt32BE() % 40_000);
 
-const botGroup = 1003;
+export const botGroup = 1003;
 
 export interface BotAccount {
   id: string;
@@ -91,17 +91,17 @@ export function botAccount(bot: BotAccount): BotAccount {
   return { id: botIdentity(bot.id), uid: bot.uid };
 }
 
-function botEnvironment(home: string) {
+export function botEnvironment(home: string) {
   return [
     `HOME=${home}`,
     `NPM_CONFIG_PREFIX=${home}/.local`,
     `PIPX_HOME=${home}/.local/pipx`,
     `PIPX_BIN_DIR=${home}/.local/bin`,
     `PATH=${home}/.local/bin:/opt/nod-artifacts/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
-  ].flatMap((value) => ['--env', value]);
+  ];
 }
 
-const workspaceCommandProgram = `import os,sys,json,base64,selectors,subprocess,signal,time,threading,re,tempfile,shutil,glob
+export const workspaceCommandProgram = `import os,sys,json,base64,selectors,subprocess,signal,time,threading,re,tempfile,shutil,glob
 import ctypes
 try: ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)
 except Exception: pass
@@ -404,17 +404,18 @@ export type WorkspaceCommandLauncher = (
   options: SpawnOptionsWithoutStdio,
 ) => ChildProcessWithoutNullStreams;
 
-function launcher(options: {
+export function workspaceLauncher(options: {
   container: string;
-  threadId: string;
+  threadId?: string;
   cli?: ConnectedCli;
   bot?: BotAccount;
   spawn?: WorkspaceCommandLauncher;
 }) {
   if (!/^nod-workspace(?:-[a-zA-Z0-9_-]+)?$/.test(options.container))
     throw new Error('WORKSPACE_CONTAINER must identify a Nod workspace.');
-  const id = threadIdentity(options.threadId);
+  const id = options.threadId === undefined ? undefined : threadIdentity(options.threadId);
   const bot = !options.cli && options.bot ? botAccount(options.bot) : undefined;
+  if (bot && !id) throw new Error('A bot command needs its task.');
   return (workdir: string) => () =>
     (options.spawn ?? spawn)(
       'docker',
@@ -427,7 +428,12 @@ function launcher(options: {
           : bot
             ? `${bot.uid}:${botGroup}`
             : 'node',
-        ...(bot ? botEnvironment(`/workspace/${id}/bots/${bot.id}/.home`) : []),
+        ...(bot
+          ? botEnvironment(`/workspace/${id}/bots/${bot.id}/.home`).flatMap((value) => [
+              '--env',
+              value,
+            ])
+          : []),
         '--workdir',
         workdir,
         options.container,
@@ -471,7 +477,13 @@ export async function runWorkspaceCommand(options: {
   drainTimeoutMs?: number;
   transportGraceMs?: number;
 }): Promise<{ stdout: Buffer; stderr: Buffer; exitCode: number }> {
-  const launch = launcher(options);
+  return runUserCommand(options, workspaceLauncher(options));
+}
+
+export async function runUserCommand(
+  options: Omit<Parameters<typeof runSupervisedCommand>[0], 'launch'> & { threadId: string },
+  launch: (workdir: string) => () => CommandProcess,
+) {
   try {
     return await runSupervisedCommand({
       ...options,
@@ -646,46 +658,29 @@ else:
 sys.stdout.write(json.dumps({'removed':removed,'bots':bots}))
 `;
 
+export type WorkspaceMaintenanceLauncher = (owner?: {
+  threadId: string;
+  bot: BotAccount;
+}) => () => CommandProcess;
+
 export async function pruneWorkspaceToolOutputs(options: {
-  container: string;
   maxAgeMs: number;
   signal?: AbortSignal;
   keep?: ReadonlySet<string>;
-  spawn?: WorkspaceCommandLauncher;
+  launch: WorkspaceMaintenanceLauncher;
 }): Promise<number> {
   if (options.maxAgeMs <= 0) return 0;
-  if (!/^nod-workspace(?:-[a-zA-Z0-9_-]+)?$/.test(options.container))
-    throw new Error('WORKSPACE_CONTAINER must identify a Nod workspace.');
   const keep = options.keep?.size ? [...options.keep] : [];
-  const runAs = (user: string, payload: Record<string, unknown>, extraArgs: string[] = []) =>
+  const runAs = (launch: () => CommandProcess, payload: Record<string, unknown>) =>
     runSupervisedCommand({
       args: ['/usr/bin/python3', '-I', '-c', pruneToolOutputsProgram],
       input: JSON.stringify(payload),
       signal: options.signal,
       timeoutMs: 30_000,
       maxBytes: 65_536,
-      launch: () =>
-        (options.spawn ?? spawn)(
-          'docker',
-          [
-            'exec',
-            '-i',
-            '--user',
-            user,
-            ...extraArgs,
-            '--workdir',
-            '/var/tmp',
-            options.container,
-            '/usr/bin/python3',
-            '-I',
-            '-u',
-            '-c',
-            workspaceCommandProgram,
-          ],
-          { env: serviceEnvironment(), shell: false },
-        ),
+      launch,
     });
-  const main = await runAs('node', { maxAgeMs: options.maxAgeMs, keep });
+  const main = await runAs(options.launch(), { maxAgeMs: options.maxAgeMs, keep });
   if (main.exitCode) return 0;
   const parsed = JSON.parse(main.stdout.toString() || '{}') as {
     removed?: number;
@@ -695,18 +690,13 @@ export async function pruneWorkspaceToolOutputs(options: {
   for (const [thread, bot, uid] of parsed.bots ?? []) {
     if (!isBotUser(uid)) continue;
     try {
-      const id = threadIdentity(thread);
+      const threadId = threadIdentity(thread);
       const botId = botIdentity(bot);
-      const botPath = `/workspace/${id}/bots/${botId}`;
-      const res = await runAs(
-        `${uid}:${botGroup}`,
-        {
-          maxAgeMs: options.maxAgeMs,
-          keep,
-          bot: botPath,
-        },
-        botEnvironment(`${botPath}/.home`),
-      );
+      const res = await runAs(options.launch({ threadId, bot: { id: botId, uid } }), {
+        maxAgeMs: options.maxAgeMs,
+        keep,
+        bot: `/workspace/${threadId}/bots/${botId}`,
+      });
       if (!res.exitCode) {
         const sub = JSON.parse(res.stdout.toString() || '{}') as { removed?: number };
         if (typeof sub.removed === 'number') removed += sub.removed;
@@ -716,18 +706,12 @@ export async function pruneWorkspaceToolOutputs(options: {
   return removed;
 }
 
-type WorkspaceTarget = {
-  container: string;
-  threadId: string;
-  spawn?: WorkspaceCommandLauncher;
-};
-
-export async function unmappedBotUser(options: WorkspaceTarget, uid: number) {
+export async function unmappedBotUser(launch: WorkspaceMaintenanceLauncher, uid: number) {
   const { stdout } = await runSupervisedCommand({
     args: ['/bin/cat', '/proc/self/uid_map'],
     timeoutMs: 30_000,
     maxBytes: 65_536,
-    launch: launcher({ ...options, bot: undefined })('/var/tmp'),
+    launch: launch(),
   });
   const ranges = stdout
     .toString()
@@ -739,14 +723,13 @@ export async function unmappedBotUser(options: WorkspaceTarget, uid: number) {
 }
 
 export async function retireWorkspaceBot(options: {
-  container: string;
   threadId: string;
   bot: BotAccount;
-  spawn?: WorkspaceCommandLauncher;
+  launch: WorkspaceMaintenanceLauncher;
 }) {
   const bot = botAccount(options.bot);
-  await stopUser(launcher(options)('/var/tmp')).catch(async (error) => {
-    if (!neverStarted(error) || !(await unmappedBotUser(options, bot.uid))) throw error;
+  await stopUser(options.launch({ threadId: options.threadId, bot })).catch(async (error) => {
+    if (!neverStarted(error) || !(await unmappedBotUser(options.launch, bot.uid))) throw error;
   });
   const removed = await runSupervisedCommand({
     args: [
@@ -757,7 +740,7 @@ export async function retireWorkspaceBot(options: {
     ],
     timeoutMs: 30_000,
     maxBytes: 4096,
-    launch: launcher({ ...options, bot: undefined })('/var/tmp'),
+    launch: options.launch(),
   });
   if (removed.exitCode)
     throw new Error(
@@ -765,7 +748,7 @@ export async function retireWorkspaceBot(options: {
     );
 }
 
-function runSupervisedCommand(options: {
+export function runSupervisedCommand(options: {
   args: string[];
   input?: string;
   environment?: Record<string, string>;
@@ -803,7 +786,7 @@ function runSupervisedCommand(options: {
       return reject(
         new WorkspaceCommandError(
           false,
-          `The workspace command did not run: Docker could not be started (${error instanceof Error ? error.message : String(error)}).`,
+          `The workspace command did not run: its process could not be started (${error instanceof Error ? error.message : String(error)}).`,
           true,
         ),
       );

@@ -11,9 +11,11 @@ import {
   retireWorkspaceBot,
   runWorkspaceCommand,
   unmappedBotUser,
+  workspaceLauncher,
   WorkspaceCommandError,
   type BotAccount,
   type WorkspaceCommandLauncher,
+  type WorkspaceMaintenanceLauncher,
 } from './command.ts';
 
 export function workspaceFile(id: string, path: string): string {
@@ -139,6 +141,39 @@ finally:
 const daemonRecoveryTimeoutMs = 15_000;
 const daemonRecoveryIntervalMs = 250;
 
+export function retryStop(
+  error: unknown,
+  options: {
+    ready?(signal?: AbortSignal): Promise<void>;
+    lost?(): void;
+    recoveryTimeoutMs?: number;
+    recoveryIntervalMs?: number;
+  } = {},
+) {
+  if (!(error instanceof WorkspaceCommandError && error.uncertain && error.stop)) return;
+  const recoveryTimeoutMs = options.recoveryTimeoutMs ?? daemonRecoveryTimeoutMs;
+  const recoveryIntervalMs = options.recoveryIntervalMs ?? daemonRecoveryIntervalMs;
+  const stop = error.stop;
+  error.stop = async (signal) => {
+    let deadline = Date.now() + recoveryTimeoutMs;
+    let wait = recoveryIntervalMs;
+    while (true) {
+      const waiting = Date.now();
+      await options.ready?.(signal);
+      deadline += Date.now() - waiting;
+      try {
+        return await stop(signal);
+      } catch (cause) {
+        if (!(cause instanceof WorkspaceCommandError)) throw cause;
+        if (cause.disconnected) options.lost?.();
+        if ((cause.uncertain && !cause.disconnected) || Date.now() + wait > deadline) throw cause;
+        await delay(wait, undefined, { signal });
+        wait = Math.min(wait * 2, Math.max(recoveryIntervalMs, 1000));
+      }
+    }
+  };
+}
+
 export function createDockerWorkspace(options: {
   container: string;
   workspaceRoot: string;
@@ -151,8 +186,6 @@ export function createDockerWorkspace(options: {
   recoveryIntervalMs?: number;
 }): Workspace {
   const ready = options.ready;
-  const recoveryTimeoutMs = options.recoveryTimeoutMs ?? daemonRecoveryTimeoutMs;
-  const recoveryIntervalMs = options.recoveryIntervalMs ?? daemonRecoveryIntervalMs;
   const command = async (threadId: string, args: string[], input: CommandInput) => {
     const { onData } = input;
     let damaged = false;
@@ -175,28 +208,7 @@ export function createDockerWorkspace(options: {
       return result;
     } catch (error) {
       if (error instanceof WorkspaceCommandError && error.disconnected) options.lost?.();
-      if (error instanceof WorkspaceCommandError && error.uncertain && error.stop) {
-        const stop = error.stop;
-        error.stop = async (signal) => {
-          let deadline = Date.now() + recoveryTimeoutMs;
-          let wait = recoveryIntervalMs;
-          while (true) {
-            const waiting = Date.now();
-            await ready?.(signal);
-            deadline += Date.now() - waiting;
-            try {
-              return await stop(signal);
-            } catch (cause) {
-              if (!(cause instanceof WorkspaceCommandError)) throw cause;
-              if (cause.disconnected) options.lost?.();
-              if ((cause.uncertain && !cause.disconnected) || Date.now() + wait > deadline)
-                throw cause;
-              await delay(wait, undefined, { signal });
-              wait = Math.min(wait * 2, Math.max(recoveryIntervalMs, 1000));
-            }
-          }
-        };
-      }
+      retryStop(error, options);
       throw error;
     }
   };
@@ -212,6 +224,8 @@ export function createDockerWorkspace(options: {
         }
       }
     : command;
+  const maintain: WorkspaceMaintenanceLauncher = (owner) =>
+    workspaceLauncher({ container: options.container, spawn: options.spawn, ...owner })('/var/tmp');
   return createCommandWorkspace({
     workspaceRoot: options.workspaceRoot,
     instructions:
@@ -220,13 +234,12 @@ export function createDockerWorkspace(options: {
     runConnectedCommand: run,
     retireBot: (id, bot) =>
       retireWorkspaceBot({
-        container: options.container,
         threadId: id,
         bot,
-        spawn: options.spawn,
+        launch: maintain,
       }),
-    replaceBotUser: async (id, bot) =>
-      options.replaceBotUser && (await unmappedBotUser({ ...options, threadId: id }, bot.uid))
+    replaceBotUser: async (_id, bot) =>
+      options.replaceBotUser && (await unmappedBotUser(maintain, bot.uid))
         ? options.replaceBotUser(bot)
         : undefined,
     pruneToolOutputs: async (maxAgeMs, pruneOptions) => {
@@ -236,18 +249,17 @@ export function createDockerWorkspace(options: {
       if (resolvedMaxAgeMs <= 0) return 0;
       pruneOptions?.signal?.throwIfAborted();
       return pruneWorkspaceToolOutputs({
-        container: options.container,
         maxAgeMs: resolvedMaxAgeMs,
         signal: pruneOptions?.signal,
         keep: pruneOptions?.keep,
-        spawn: options.spawn,
+        launch: maintain,
       });
     },
     available: options.available,
   });
 }
 
-type CommandInput = {
+export type CommandInput = {
   input?: string;
   environment?: Record<string, string>;
   signal?: AbortSignal;
