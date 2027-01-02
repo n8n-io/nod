@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState, useEffect, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef, type ReactNode } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import type { Task } from '../../shared/contracts';
 import { botInstructionsLimit, botNameLimit, type BotOpenSource } from '../../shared/bot-profile';

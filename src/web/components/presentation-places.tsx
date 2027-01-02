@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { mapLocationUrl, type Presentation } from '../../shared/presentation';
 import { ArrowSquareOutIcon } from '../ui/icons';
-import { Button } from '../ui/button';
 import { SegmentedControl } from '../ui/segmented-control';
 import { Tooltip } from '../ui/tooltip';
 import './presentation-places.css';

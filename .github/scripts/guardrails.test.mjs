@@ -63,6 +63,84 @@ test('a disable comment in an Astro page is counted', (t) => {
   assert.deepEqual(keysOf(countRises(base, head)), ['docs/src/pages/a.astro#oxlint-disable']);
 });
 
+test('a new empty block is a rise, but not an empty function, a comment or a moved file', (t) => {
+  const file = 'src/server/a.ts';
+  const kept = 'try {\n  run();\n} catch (error) {}\n';
+  const base = tree(t, { [file]: kept, 'src/web/pages/b.tsx': '' });
+  const risen = (files) => countRises(base, tree(t, { [file]: kept, ...files }));
+  const blocks = [
+    'if (a) {} else {}',
+    'for (const a of b) {}',
+    'for await (const a of b) {}',
+    'while (a) {}',
+    'do {} while (a);',
+    'switch (a) {}',
+    'try {} finally {}',
+    'try { run(); } catch {}',
+    '{}',
+    'run();\n{}',
+    'found: {}',
+    'switch (a) {\n  case 1: {}\n  default: {}\n}',
+    'function j(): void {\n  {}\n}',
+    'function j() {\n  if (a) {}\n}',
+    'const g = () => {\n  try { run(); } catch {}\n  if (a) {}\n};',
+    'function parse(t: string): { ok: boolean } {\n  if (!t) {}\n  for (const x of y) {}\n}',
+    "function k(x): 'a' | 'b' {\n  if (x) {}\n}",
+    "declare module 'x' {\n  {}\n}",
+    "const S = z.enum(['a']);\nfunction f() {\n  if (x) {}\n}",
+    'const o = { class: 1 };\nobj.class = 1;\nfunction f() {\n  if (a) {}\n}',
+    'type P = { enum?: string };\nconst { interface: c } = o;\nfunction f() {\n  while (a) {}\n}',
+    'x = f(/\nif (a) {}\n);',
+    'switch (a) {\n  case b[c ? 1 : 2]: {}\n}',
+    'const v = obj.enum as X;\nfunction f() {\n  if (a) {}\n}',
+  ];
+  for (const block of blocks)
+    assert.deepEqual(risen({ [file]: `${kept}${block}\n` }), [
+      { rule: 'empty-block', key: file, was: 1, now: 1 + (block.match(/\{\}/g) ?? []).length },
+    ]);
+  assert.deepEqual(risen({ [file]: kept.replace('catch (error)', 'catch') }), []);
+  const quiet = [
+    'const a = () => {};\nfunction b(): void {}\nclass C {\n  run() {}\n}\n',
+    'interface D {}\nconst e = {};\nconst { f } = {};\nif (a) return {};\n',
+    "try {\n  run();\n} catch {\n  // fall back to the default\n}\nconst g = 'if (a) {}';\n",
+    'const h = `while(true){} ${`for (;;) {}`}`;\nconst i = /if (a) {}/;\nobject.catch(() => {});\n',
+    'function r() {\n  return { headers: {} };\n}\nexport default { a: {} };\nconst s = y as { a: {} };\n',
+    'const k = { l: {}, switch() {} };\nclass M {\n  with() {}\n}\ntype N = { o: string; p: {} };\n',
+    'const Handler = class<T> {\n  opts: {} = {};\n  switch() {}\n};\n',
+  ];
+  for (const text of quiet) assert.deepEqual(risen({ [file]: kept + text }), [], text);
+  const page =
+    "export const B = () => <p title='if (a) {}'>Don't {a ? <i /> : null} if (a) {}</p>;\n";
+  assert.deepEqual(risen({ 'src/web/pages/b.tsx': page }), []);
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': `${page}if (a) {}\n` })), [
+    'src/web/pages/b.tsx',
+  ]);
+  const text = 'export const P = () => <p>if (a) {}</p>;\n';
+  assert.deepEqual(risen({ 'src/web/pages/b.tsx': text }), []);
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': text.replace(';', '; if (b) {}') })), [
+    'src/web/pages/b.tsx',
+  ]);
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': text, 'src/web/c.ts': text })), [
+    'src/web/c.ts',
+  ]);
+  const deep = `export const R = () => ${'<a>'.repeat(50_000)};\n`;
+  assert.deepEqual(risen({ 'src/web/pages/b.tsx': deep }), []);
+  const generic = 'type Identity = <T>(value: T) => T;\ntry { run(); } catch {}\n';
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': generic })), ['src/web/pages/b.tsx']);
+  const broken = `export const Q = () => ${'<a>'.repeat(200)};\ntry { run(); } catch {}\n`;
+  assert.deepEqual(keysOf(risen({ 'src/web/pages/b.tsx': broken })), ['src/web/pages/b.tsx']);
+  const astro = (frontmatter) => `---\n${frontmatter}---\n<p>if (a) {}</p>\n`;
+  assert.deepEqual(risen({ 'docs/src/pages/q.astro': astro('const r = 1;\n') }), []);
+  assert.deepEqual(
+    keysOf(risen({ 'docs/src/pages/q.astro': astro('try { run(); } catch {}\n') })),
+    ['docs/src/pages/q.astro'],
+  );
+  const moved = tree(t, { 'src/server/c.ts': kept });
+  const renames = renamesIn(['R100', file, 'src/server/c.ts', ''].join('\0'));
+  assert.deepEqual(countRises(base, moved, renames), []);
+  assert.deepEqual(keysOf(countRises(base, moved)), ['src/server/c.ts']);
+});
+
 test('lint weakened outside the rule list is a rise', (t) => {
   const code = { 'src/server/a.ts': '' };
   const config = (extra) => JSON.stringify({ categories: strict, plugins: ['react'], ...extra });

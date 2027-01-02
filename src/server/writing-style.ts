@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { SentEmail } from '../ports/integrations.ts';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
+import { logFailure } from './failure-log.ts';
+import { IntegrationError } from './integration-connection.ts';
 import { line, unsafe } from './memory-tree.ts';
 import type { MemoryService } from './memory.ts';
 
@@ -56,10 +58,12 @@ async function learnWritingStyle(
   stop?: AbortSignal,
   validate?: (signal: AbortSignal) => Promise<void>,
 ) {
+  let generation: number | undefined;
   try {
     if (!options.curator.configured) return;
     const tree = await options.memory.load();
     if (!tree.enabled) return;
+    generation = tree.generation;
     const signal = AbortSignal.any([AbortSignal.timeout(90_000), ...(stop ? [stop] : [])]);
     signal.throwIfAborted();
     let total = 0;
@@ -97,5 +101,23 @@ async function learnWritingStyle(
     signal.throwIfAborted();
     if (reply.success)
       await options.memory.style(`Writing style: ${reply.data.style}`, tree.generation);
-  } catch {}
+  } catch (error) {
+    if (stop?.aborted || (await interrupted(options.memory, generation, validate))) return;
+    if (!stop?.aborted) logFailure('writing_style_failed', error);
+  }
+}
+
+async function interrupted(
+  memory: MemoryService,
+  generation: number | undefined,
+  validate?: (signal: AbortSignal) => Promise<void>,
+) {
+  if (generation === undefined) return false;
+  const tree = await memory.load().catch(() => undefined);
+  if (tree && (!tree.enabled || tree.generation !== generation)) return true;
+  if (!validate) return false;
+  return validate(AbortSignal.timeout(10_000)).then(
+    () => false,
+    (error) => error instanceof IntegrationError && error.statusCode === 404,
+  );
 }

@@ -5668,7 +5668,7 @@ test('a failed runtime command keeps its own name and nothing private', async (t
   );
 });
 
-test('a command that ends before it read its input keeps its exit code, and a missing one its cause', async (t) => {
+test('a command that ends before it read its input keeps its exit code, and a missing one its cause', async () => {
   const { execute } = await import('../runtime/index.mjs');
   const input = () => Readable.from(Array.from({ length: 64 }, () => Buffer.alloc(256 * 1024)));
   await assert.rejects(

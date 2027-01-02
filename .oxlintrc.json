@@ -90,7 +90,16 @@
     "no-unmodified-loop-condition": "off",
     "no-unsafe-finally": "off",
     "no-unused-expressions": "off",
-    "no-unused-vars": "off",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_",
+        "destructuredArrayIgnorePattern": "^_",
+        "ignoreRestSiblings": true,
+        "varsIgnorePattern": "^_"
+      }
+    ],
     "no-use-before-define": "off",
     "no-useless-escape": "off",
     "no-useless-return": "off",
@@ -304,6 +313,21 @@
   },
   "ignorePatterns": ["docs/dist/**", "desktop/dist/**", "src/web/lib/clay/**"],
   "overrides": [
+    {
+      "files": ["evals/src/scenarios/**", "evals/src/world/**"],
+      "rules": {
+        "no-unused-vars": [
+          "error",
+          {
+            "args": "none",
+            "caughtErrorsIgnorePattern": "^_",
+            "destructuredArrayIgnorePattern": "^_",
+            "ignoreRestSiblings": true,
+            "varsIgnorePattern": "^_"
+          }
+        ]
+      }
+    },
     {
       "files": ["src/web/ui/core-icons.tsx", "src/web/ui/common-icons.ts", "src/web/ui/icons.tsx"],
       "rules": {

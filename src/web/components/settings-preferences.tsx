@@ -29,7 +29,6 @@ import { communityLinks, legalLinks } from '../../shared/onboarding';
 import {
   dateFormatFrom,
   formatCalendarDate,
-  formatClockTime,
   dayKey,
   formatTime,
   regionLocale,

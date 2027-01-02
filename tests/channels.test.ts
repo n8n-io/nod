@@ -4487,12 +4487,14 @@ test(
             [aMainId, ownerId, threadId, mainApprovalTurn, aMainMsgId],
           );
           await channels.drain();
-          const aMainNativeId = (
-            await db.pool.query<{ provider_message_id: string }>(
-              'SELECT provider_message_id FROM channel_outbox WHERE message_id=$1',
-              [aMainMsgId],
-            )
-          ).rows[0]!.provider_message_id;
+          assert.ok(
+            (
+              await db.pool.query<{ provider_message_id: string }>(
+                'SELECT provider_message_id FROM channel_outbox WHERE message_id=$1',
+                [aMainMsgId],
+              )
+            ).rows[0]?.provider_message_id,
+          );
 
           const mainAck = randomUUID();
           await db.pool.query(

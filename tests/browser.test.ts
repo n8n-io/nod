@@ -46,7 +46,6 @@ import {
 } from '../src/providers/agent-browser/screens.ts';
 import { RuntimeTimeLimitError, runProcess } from '../src/providers/process.ts';
 import { containerBrowserOptions } from '../src/providers/container-browser/config.ts';
-import { openDevtools } from '../src/providers/agent-browser/devtools.ts';
 import { runBrowserBridge } from '../src/providers/container-browser/bridge.ts';
 import { createBridgeComputer } from '../src/providers/container-browser/client.ts';
 import { createComputerReadiness } from '../src/server/computer-readiness.ts';
@@ -68,7 +67,6 @@ import {
 import { ownerBrowserCommand, stagedLoginBrowser } from './login-fixture.ts';
 import { componentProcess, fakeComputer, fakeWorkspace } from './runtime-fixtures.ts';
 import { accessCookie, accessKey } from '../src/server/access.ts';
-import { withFailureLog } from '../src/ports/failure-log.ts';
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;

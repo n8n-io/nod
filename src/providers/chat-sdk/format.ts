@@ -1,5 +1,4 @@
-import { convertEmojiPlaceholders, parseMarkdown, walkAst, type Root } from 'chat';
-import { splitMessage } from '@chat-adapter/whatsapp';
+import { parseMarkdown, type Root } from 'chat';
 
 type Node = Root | Root['children'][number];
 type Parent = Extract<Node, { children: unknown }>;

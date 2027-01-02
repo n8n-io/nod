@@ -10234,6 +10234,41 @@ test(
 );
 
 test(
+  'managed reconnect continues and logs once when the replaced attempt cannot be deleted',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const f = await managedReconnectFixture(t);
+    assert.equal((await f.reconnect()).statusCode, 200);
+    const [replaced] = f.links;
+    const credential = 'synthetic-account-credential';
+    const refused: string[] = [];
+    f.provider.deleteAccount = async (id) => {
+      refused.push(id);
+      throw Object.assign(new Error(`Synthetic refusal for ${id} with ${credential}.`), {
+        status: 502,
+        credential,
+      });
+    };
+    const lines: string[] = [];
+    const log = t.mock.method(console, 'error', (...line: unknown[]) => {
+      lines.push(line.map(String).join(' '));
+    });
+    const response = await f.reconnect();
+    log.mock.restore();
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(f.links.length, 2);
+    assert.equal((await f.row()).pending_account_id, f.links[1]!.accountId);
+    assert.deepEqual(refused, [replaced!.accountId]);
+    for (const secret of [credential, replaced!.accountId, 'work@example.test'])
+      assert.equal(lines.join('\n').includes(secret), false);
+    assert.deepEqual(
+      lines.map((line) => JSON.parse(line)),
+      [{ event: 'app_reconnect_discard_failed', name: 'Error', status: 502 }],
+    );
+  },
+);
+
+test(
   'managed reconnect consumes rejected consent without replacing the saved account or its watches',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {
