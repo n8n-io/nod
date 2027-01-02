@@ -17387,7 +17387,7 @@ test('generic source privacy checks hide access mail and cannot delay Stop', asy
           },
         ],
         read: async () => ({
-          records: ['slow', 'ready'].map((id) => ({
+          records: ['broken', 'ready'].map((id) => ({
             id,
             version: 'v1',
             available: true,
@@ -17402,20 +17402,70 @@ test('generic source privacy checks hide access mail and cannot delay Stop', asy
       },
     ],
     {
-      check: async (mail) =>
-        mail.some((email) => email.from.startsWith('slow'))
-          ? new Promise<Array<boolean>>(() => {})
-          : mail.map(() => false),
+      check: (mail) => {
+        if (mail.some((email) => email.from.startsWith('broken')))
+          throw new Error('Synthetic privacy check failure.');
+        return Promise.resolve(mail.map(() => false));
+      },
+    },
+  );
+  const page = await recovering.read({ sourceId: 'mail:feed' }, new AbortController().signal);
+  assert.equal(page.nextCursor, 'second-page');
+  assert.equal(page.records.find((record) => record.id === 'broken')?.error, 'unavailable');
+  assert.equal(page.records.find((record) => record.id === 'ready')?.available, true);
+});
+
+test('queued source privacy checks keep their full time limit instead of timing out while they wait', async (t) => {
+  const { createObservationSources } = await import('../src/server/observation-sources.ts');
+  const { createMailCheck } = await import('../src/server/mail-check.ts');
+  const source = createObservationSources(
+    [
+      {
+        id: 'mail',
+        sources: async () => [
+          {
+            id: 'inbox',
+            label: 'Synthetic inbox',
+            description: 'Read recent mail.',
+            revision: 'one',
+            readable: true,
+          },
+        ],
+        read: async () => ({
+          records: Array.from({ length: 20 }, (_, index) => ({
+            id: `message/${index}`,
+            version: 'v1',
+            available: true,
+            data: {
+              from: `sender${index}@example.test`,
+              subject: 'Synthetic receipt',
+              text: 'Synthetic receipt text.',
+            },
+          })),
+        }),
+      },
+    ],
+    {
+      check: createMailCheck({
+        curator: {
+          id: 'fixture',
+          configured: true,
+          curate: () =>
+            new Promise((resolve) => setTimeout(() => resolve({ access: false }), 4000)),
+        },
+      }),
     },
   );
   const started = Date.now();
-  const page = await withinMockedTime(t, 15000, () =>
-    recovering.read({ sourceId: 'mail:feed' }, new AbortController().signal),
+  const page = await withinMockedTime(t, 20000, () =>
+    source.read({ sourceId: 'mail:inbox' }, new AbortController().signal),
   );
-  assert.equal(page.nextCursor, 'second-page');
-  assert.equal(page.records.find((record) => record.id === 'slow')?.error, 'unavailable');
-  assert.equal(page.records.find((record) => record.id === 'ready')?.available, true);
-  assert.ok(Date.now() - started < 15000);
+  assert.ok(page.records.every((record) => record.available));
+  assert.ok(page.records.every((record) => !record.error));
+  assert.ok(
+    page.records.every((record) => JSON.stringify(record.data).includes('Synthetic receipt')),
+  );
+  assert.ok(Date.now() - started < 20000);
 });
 
 test(

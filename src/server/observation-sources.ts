@@ -37,18 +37,12 @@ export function createObservationSources(
       ...batch,
       records: await Promise.all(
         batch.records.map(async (record) => {
-          const deadline = new AbortController();
-          const timer = setTimeout(
-            () => deadline.abort(new Error('The source privacy check timed out.')),
-            10000,
-          );
-          const stop = AbortSignal.any([signal, deadline.signal]);
           let onAbort = () => {};
           try {
             const aborted = new Promise<never>((_resolve, reject) => {
-              onAbort = () => reject(stop.reason);
-              stop.addEventListener('abort', onAbort, { once: true });
-              if (stop.aborted) onAbort();
+              onAbort = () => reject(signal.reason);
+              signal.addEventListener('abort', onAbort, { once: true });
+              if (signal.aborted) onAbort();
             });
             return await Promise.race([
               privateEmailResult(
@@ -62,7 +56,7 @@ export function createObservationSources(
                     })),
                     checkSignal,
                   ),
-                stop,
+                signal,
               ) as Promise<ObservationBatch['records'][number]>,
               aborted,
             ]);
@@ -76,8 +70,7 @@ export function createObservationSources(
               data: {},
             };
           } finally {
-            clearTimeout(timer);
-            stop.removeEventListener('abort', onAbort);
+            signal.removeEventListener('abort', onAbort);
           }
         }),
       ),
