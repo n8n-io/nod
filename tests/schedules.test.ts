@@ -18,6 +18,7 @@ import type {
   TaskDetail,
 } from '../src/shared/contracts.ts';
 import { modelPricingSignature, type ModelPricing } from '../src/shared/models.ts';
+import { scheduleRunText } from '../src/shared/presentation.ts';
 import {
   recentOwnerWords,
   mergeOwnerInstructions,
@@ -1700,6 +1701,91 @@ test(
         assert.equal(result!.attachmentMessageId, fileId);
         await request('DELETE', `/api/schedules/${schedule.id}`);
         clock = before;
+      });
+      await t.test('run history shows what a late run sent, not its late notice', async () => {
+        const { transaction } = await import('../src/server/transaction.ts');
+        const file = { id: randomUUID(), name: 'fixture.csv', mimeType: 'text/csv', size: 13 };
+        const attachment = { ...file, url: `/api/artifacts/${file.id}` };
+        const card = {
+          version: 1 as const,
+          type: 'items' as const,
+          title: 'Synthetic card',
+          sources: [],
+          items: [{ title: 'Synthetic item' }],
+        };
+        const report = { text: 'The synthetic report is complete.' };
+        const table = { text: '', attachments: [attachment] };
+        const visual = { text: '', presentation: card };
+        for (const { sent, notice, shown } of [
+          { sent: [report, table], notice: 'attached', shown: 0 },
+          { sent: [report, visual], notice: 'attached', shown: 0 },
+          { sent: [visual, report], notice: 'attached', shown: 1 },
+          { sent: [{ ...visual, ...report }], notice: 'separate', shown: 0 },
+          { sent: [visual], notice: 'separate', shown: 0 },
+          { sent: [], notice: 'separate', shown: 0 },
+        ]) {
+          const before = clock;
+          const schedule = await create({ cron: '*/15 * * * *' });
+          const job = await jobFor(schedule.id);
+          clock = new Date(job.data.scheduledFor);
+          await deliver([job]);
+          const [run] = await runs(schedule.id);
+          const { rows } = await db.pool.query(
+            `UPDATE schedule_runs r SET scheduled_for=r.created_at-interval '72 minutes' FROM turns u
+             WHERE u.id=$1 AND r.turn_id=u.id
+             RETURNING u.thread_id AS "threadId",r.scheduled_for AS "dueAt",r.created_at AS "startedAt"`,
+            [run!.turnId],
+          );
+          const { threadId, dueAt, startedAt } = rows[0];
+          const late = {
+            version: 1 as const,
+            type: 'schedule-run' as const,
+            title: schedule.title,
+            sources: [],
+            scheduleId: schedule.id,
+            revision: schedule.revision,
+            outcome: 'ran' as const,
+            dueAt: dueAt.toISOString(),
+            startedAt: startedAt.toISOString(),
+            skipped: [],
+            timeZone: schedule.timeZone,
+          };
+          const messages: Array<{
+            text: string;
+            attachments?: Array<typeof attachment>;
+            presentation?: typeof card | typeof late;
+          }> = [...sent];
+          if (notice === 'separate')
+            messages.push({ text: scheduleRunText(late), presentation: late });
+          const ids: string[] = [];
+          for (const { text, attachments, presentation } of messages)
+            ids.push(
+              await transaction(
+                (client) =>
+                  thread.insertAssistantMessage(
+                    client,
+                    { threadId, turnId: run!.turnId },
+                    text,
+                    attachments,
+                    undefined,
+                    undefined,
+                    presentation,
+                  ),
+                db.pool,
+              ),
+            );
+          await db.pool.query("UPDATE turns SET status='succeeded' WHERE id=$1", [run!.turnId]);
+          const stored = await db.pool.query(
+            "SELECT count(*)::int AS notices FROM messages WHERE turn_id=$1 AND presentation->>'type'='schedule-run'",
+            [run!.turnId],
+          );
+          assert.equal(stored.rows[0].notices, 1);
+          const [result] = await runs(schedule.id);
+          assert.equal(result!.messageId, ids[shown]);
+          assert.equal(result!.messageText, messages[shown]!.text);
+          await request('DELETE', `/api/schedules/${schedule.id}`);
+          clock = before;
+        }
       });
       await t.test(
         'a recurring schedule skips while its run works, and a waiting run gives way to the next run',

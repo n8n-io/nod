@@ -24,7 +24,7 @@ import {
   type ModelSelection,
   type WorkUsage,
 } from '../shared/models.ts';
-import { scheduleLateAfterMs } from '../shared/presentation.ts';
+import { scheduleLateAfterMs, scheduleRunText } from '../shared/presentation.ts';
 import { shorten } from '../shared/text.ts';
 import { activeThreadSql } from './history.ts';
 import { waitingTurnSql } from './turn-chain.ts';
@@ -50,6 +50,16 @@ const recordSkip = `skipped=(CASE WHEN jsonb_array_length(skipped)>=${skippedCou
   ||jsonb_build_array(jsonb_build_object('at',$3::text,'reason',$4::text))`;
 const settleAfterWakeMs = 90_000;
 export const scheduleStartSpreadMs = 90_000;
+const lateNoticeTexts = [0, scheduleLateAfterMs + 1]
+  .map((delay) => {
+    const text = scheduleRunText({
+      title: '%',
+      dueAt: new Date(0).toISOString(),
+      startedAt: new Date(delay).toISOString(),
+    });
+    return `'${text.replaceAll("'", "''")}'`;
+  })
+  .join(',');
 const runTurn = `JOIN LATERAL (
   SELECT u.* FROM turns u WHERE u.owner_id=r.owner_id AND (u.id=r.turn_id OR u.session_id=r.turn_id)
     AND (u.id=r.turn_id OR NOT (u.status='succeeded' AND u.started_at IS NULL
@@ -72,7 +82,8 @@ const runJoins = `${runTurn}
     FROM turns st JOIN messages m ON m.turn_id=st.id AND m.owner_id=st.owner_id
     WHERE st.owner_id=r.owner_id AND (st.id=r.turn_id OR st.session_id=r.turn_id)
       AND m.role='assistant' AND m.hidden_at IS NULL AND ${activeThreadSql('m')}
-    ORDER BY (m.text<>'') DESC,st.created_at DESC,m.created_at DESC,m.id DESC LIMIT 1
+    ORDER BY (m.presentation->>'type'='schedule-run' AND m.text LIKE ANY(ARRAY[${lateNoticeTexts}])) IS TRUE,
+      (m.text<>'') DESC,st.created_at DESC,m.created_at DESC,m.id DESC LIMIT 1
   ) m ON true
   LEFT JOIN LATERAL (
     SELECT m.id
