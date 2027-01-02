@@ -1,5 +1,5 @@
 import { afterCommit, transaction as inTransaction } from './transaction.ts';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { cancellationTransaction } from './db.ts';
 import type { FastifyInstance } from 'fastify';
@@ -49,7 +49,6 @@ const skippedCountLimit = 100;
 const recordSkip = `skipped=(CASE WHEN jsonb_array_length(skipped)>=${skippedCountLimit} THEN skipped-0 ELSE skipped END)
   ||jsonb_build_array(jsonb_build_object('at',$3::text,'reason',$4::text))`;
 const settleAfterWakeMs = 90_000;
-export const scheduleStartSpreadMs = 90_000;
 const runTurn = `JOIN LATERAL (
   SELECT u.* FROM turns u WHERE u.owner_id=r.owner_id AND (u.id=r.turn_id OR u.session_id=r.turn_id)
     AND (u.id=r.turn_id OR NOT (u.status='succeeded' AND u.started_at IS NULL
@@ -459,13 +458,6 @@ export function createSchedules(dependencies: ScheduleDependencies) {
     return `\nThis run was due at ${format.format(due)} and started at ${format.format(started)}.${gap}`;
   }
 
-  function spreadStart(schedule: ScheduleRow, due: Date) {
-    if (schedule.kind !== 'recurring') return due;
-    const offset =
-      createHash('sha256').update(schedule.id).digest().readUInt32BE(0) % scheduleStartSpreadMs;
-    return new Date(due.getTime() + offset);
-  }
-
   async function enqueue(
     client: PoolClient,
     schedule: ScheduleRow,
@@ -482,7 +474,7 @@ export function createSchedules(dependencies: ScheduleDependencies) {
           scheduledFor: due.toISOString(),
         },
         {
-          startAfter: startAfter ?? spreadStart(schedule, due),
+          startAfter: startAfter ?? due,
           retryLimit: 5,
           retryDelay: 15,
           retryBackoff: true,
@@ -896,8 +888,14 @@ export function createSchedules(dependencies: ScheduleDependencies) {
               db: { executeSql: (sql, values) => client.query(sql, values) },
             })
           : null;
-        if (row.enabled && existing && ['created', 'retry', 'active'].includes(existing.state))
-          return;
+        if (row.enabled && existing) {
+          if (existing.state === 'retry' || existing.state === 'active') return;
+          if (
+            existing.state === 'created' &&
+            (row.kind !== 'recurring' || !row.nextRun || existing.startAfter <= row.nextRun)
+          )
+            return;
+        }
         await cancelPending(client, row);
         await enqueue(client, row, row.enabled ? (row.nextRun ?? nextOccurrence(row)) : null);
       });

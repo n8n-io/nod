@@ -109,7 +109,7 @@ export function providerFailure(action: string, result: Record<string, unknown>)
     httpStatus(result.status_code);
   const text = [...permissions, detail || JSON.stringify(result)].join('; ');
   const log = typeof result.logId === 'string' ? ` (Composio log ${result.logId})` : '';
-  const message = `Composio could not complete ${action}: ${text.slice(0, 4000)}${log}`;
+  const message = `Composio returned a failed tool result for ${action}: ${text.slice(0, 4000)}${log}`;
   const missingScope =
     /\b(?:missing_scope|insufficient_scope|ACCESS_TOKEN_SCOPE_INSUFFICIENT)\b|insufficient (?:authentication )?scopes/i.test(
       detail,
@@ -738,8 +738,18 @@ export function createComposioProvider(options: {
             typeof result.data === 'object' &&
             'ok' in result.data &&
             result.data.ok === false)
-        )
-          throw providerFailure(action, result as Record<string, unknown>);
+        ) {
+          const failure = providerFailure(action, result as Record<string, unknown>);
+          const status =
+            'status' in failure && typeof failure.status === 'number' ? failure.status : undefined;
+          options.proxy.record({
+            event: 'app_failure',
+            source: 'tool_result',
+            phase: 'execute',
+            status,
+          });
+          throw failure;
+        }
         return files(result, signal ?? new AbortController().signal);
       },
       async upload(action, file, signal, accountId) {

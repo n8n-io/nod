@@ -2831,35 +2831,24 @@ export const approvalCases = inParts(
                 });
               }
               await waitFor(parent, 'succeeded');
-              if (source === 'schedule') {
-                scheduledReadRetryDelay = () => 20;
-                appRefusal = { status: 429, code: 'installation_busy' };
-              }
-              try {
-                for (const call of calls) {
-                  const before = appSessions;
-                  const prompt = `Synthetic automatic app read ${randomUUID()}`;
-                  plans.set(prompt, { tool: 'apps', ...call });
-                  const turn = await enqueueTurn(prompt, {
-                    source: 'task',
-                    parentTurnId: parent,
-                    background: true,
-                  });
-                  await waitFor(turn, 'succeeded|failed');
-                  const saved = (await pool.query('SELECT error FROM turns WHERE id=$1', [turn]))
-                    .rows[0];
-                  assert.match(
-                    JSON.stringify(results.get(turn)) ?? saved.error,
-                    /installation_busy.*HTTP 429/,
-                  );
-                  assert.equal(appSessions, source === 'schedule' ? before + 1 : before);
-                  assert.deepEqual(await approvalsFor(turn), []);
-                }
-              } finally {
-                if (source === 'schedule') {
-                  appRefusal = undefined;
-                  scheduledReadRetryDelay = () => 150;
-                }
+              for (const call of calls) {
+                const before = appSessions;
+                const prompt = `Synthetic automatic app read ${randomUUID()}`;
+                plans.set(prompt, { tool: 'apps', ...call });
+                const turn = await enqueueTurn(prompt, {
+                  source: 'task',
+                  parentTurnId: parent,
+                  background: true,
+                });
+                await waitFor(turn, 'succeeded|failed');
+                const saved = (await pool.query('SELECT error FROM turns WHERE id=$1', [turn]))
+                  .rows[0];
+                assert.match(
+                  JSON.stringify(results.get(turn)) ?? saved.error,
+                  /installation_busy.*HTTP 429/,
+                );
+                assert.equal(appSessions, before);
+                assert.deepEqual(await approvalsFor(turn), []);
               }
             }
             for (const call of calls) {
@@ -2907,6 +2896,34 @@ export const approvalCases = inParts(
             const parent = started.json().turnId as string;
             await waitFor(parent, 'succeeded');
 
+            await t.test(
+              'scheduled reads wait for the connection cooldown before dispatch',
+              async () => {
+                const before = executedApps.length;
+                const prompt = `Synthetic paused read ${randomUUID()}`;
+                plans.set(prompt, {
+                  tool: 'apps',
+                  action: 'GMAIL_GET_DRAFT',
+                  args: { draft_id: 'synthetic-draft' },
+                });
+                const until = Date.now() + 600;
+                connectionWait = { until, status: 429, code: 'installation_busy' };
+                try {
+                  const turn = await enqueueTurn(prompt, {
+                    source: 'task',
+                    parentTurnId: parent,
+                    background: true,
+                  });
+                  await delay(200);
+                  assert.equal(executedApps.length, before);
+                  await waitFor(turn, 'succeeded');
+                  assert.ok(Date.now() >= until);
+                  assert.equal(executedApps.length, before + 1);
+                } finally {
+                  connectionWait = undefined;
+                }
+              },
+            );
             await t.test('one refusal then success retries once and succeeds', async () => {
               appRefusal = { status: 503, code: 'security_service_unavailable' };
               const before = executedApps.length;
@@ -3628,6 +3645,7 @@ export const approvalCases = inParts(
             );
 
             await t.test('Stop during owner read retry wait aborts without retrying', async () => {
+              await primeDraftSchema();
               appRefusal = { status: 429 };
               scheduledReadRetryDelay = () => 5_000;
               const before = executedApps.length;

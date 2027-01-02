@@ -53,7 +53,6 @@ test(
     const { turnOrigin } = await import('../src/server/approvals.ts');
     const { createPhoneOffer } = await import('../src/server/phone-offer.ts');
     const { createSleepNotice } = await import('../src/server/sleep-notice.ts');
-    const { scheduleStartSpreadMs } = await import('../src/server/schedules.ts');
     const ownerId = 'local-development';
     let clock = new Date('2035-10-26T12:00:00.000Z');
     type Data = { scheduleId: string; revision: number; scheduledFor: string };
@@ -1065,7 +1064,6 @@ test(
             ).statusCode,
             409,
           );
-          const offsets = new Set<number>();
           for (const [frequency, day, expected] of [
             ['daily', '1', '2035-10-27T09:30:00.000Z'],
             ['weekdays', '1', '2035-10-29T10:30:00.000Z'],
@@ -1081,9 +1079,7 @@ test(
             assert.equal(response.statusCode, 200, response.body);
             assert.equal(response.json<Schedule>().nextRun, expected);
             const job = await jobFor(schedule.id);
-            const offset = job.startAfter.getTime() - Date.parse(expected);
-            assert.ok(offset >= 0 && offset < scheduleStartSpreadMs, String(offset));
-            offsets.add(offset);
+            assert.equal(job.startAfter.toISOString(), expected);
             await deliver([job]);
             assert.equal((await runs(schedule.id))[0].scheduledFor, expected);
             if (frequency === 'monthly')
@@ -1093,7 +1089,6 @@ test(
               );
             await request('DELETE', `/api/schedules/${schedule.id}`);
           }
-          assert.ok(offsets.size > 1);
           const customCron = '15 8 1,15 * 1-5';
           const custom = await create({ cron: customCron });
           const draft = readSchedule(custom.cron!);
@@ -1104,10 +1099,10 @@ test(
           assert.equal(response.statusCode, 200, response.body);
           assert.equal(response.json<Schedule>().cron, customCron);
           assert.equal(response.json<Schedule>().timeZone, 'America/New_York');
-          const customOffset =
-            (await jobFor(custom.id)).startAfter.getTime() -
-            Date.parse(response.json<Schedule>().nextRun!);
-          assert.ok(customOffset >= 0 && customOffset < scheduleStartSpreadMs);
+          assert.equal(
+            (await jobFor(custom.id)).startAfter.toISOString(),
+            response.json<Schedule>().nextRun,
+          );
           await request('DELETE', `/api/schedules/${custom.id}`);
 
           for (const [date, timeZone, expected] of [
@@ -1701,6 +1696,42 @@ test(
         await request('DELETE', `/api/schedules/${schedule.id}`);
         clock = before;
       });
+      await t.test(
+        'an every-minute schedule queues and dispatches consecutive minutes',
+        async () => {
+          const before = clock;
+          const schedule = await create({ cron: '* * * * *' });
+          try {
+            const original = await jobFor(schedule.id);
+            assert.equal(original.startAfter.toISOString(), schedule.nextRun);
+            await db.pool.query(
+              `UPDATE ${bossSchema}.job SET start_after=start_after+interval '75 seconds' WHERE name='scheduled-task' AND id=$1`,
+              [original.id],
+            );
+            await personal.initialize({ workers: false });
+            await deliver([original]);
+            assert.deepEqual(await runs(schedule.id), []);
+            for (let minute = 0; minute < 3; minute++) {
+              const job = await jobFor(schedule.id);
+              const due = new Date(Date.parse(schedule.nextRun!) + minute * 60_000).toISOString();
+              assert.equal(job.startAfter.toISOString(), due);
+              clock = job.startAfter;
+              await deliver([job]);
+              const history = await runs(schedule.id);
+              assert.equal(history.length, minute + 1);
+              const run = history.find((item) => item.scheduledFor === due);
+              assert.ok(run);
+              await db.pool.query(
+                "UPDATE turns SET status='succeeded' WHERE id=$1 AND owner_id=$2",
+                [run.turnId, ownerId],
+              );
+            }
+          } finally {
+            clock = before;
+            await request('DELETE', `/api/schedules/${schedule.id}`);
+          }
+        },
+      );
       await t.test(
         'a recurring schedule skips while its run works, and a waiting run gives way to the next run',
         async () => {

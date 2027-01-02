@@ -58,6 +58,13 @@ import { fileBytes } from '../shared/files.ts';
 import { IntegrationError, verifyIntegrationCompletion } from './integration-connection.ts';
 import { normalizedEmail } from './email-address.ts';
 import { logFailure } from './failure-log.ts';
+import {
+  integrationRequests,
+  turnSessions,
+  type AppDispatch,
+  type AppWork,
+  type RequestActivity,
+} from './integration-requests.ts';
 import { isLocalFilesAction, type LocalFiles } from './local-files.ts';
 
 const unverifiedAccount =
@@ -143,6 +150,7 @@ type ConnectionRow = {
   turn_id: string | null;
 };
 type IntegrationOptions = {
+  recordRequest?: (data: RequestActivity) => void;
   admission?: WorkAdmission;
   analytics?: CaptureAnalytics;
   analyticsConsent?: () => { enabled: boolean; revision?: string };
@@ -408,20 +416,34 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     return provider;
   }
 
-  function serviceWait(work: 'read' | 'background' | 'action', action?: string) {
+  function serviceWait(work: AppDispatch, action?: string) {
     const wait = provider.connectionBackoff?.();
     if (
       !wait ||
+      wait.until <= Date.now() ||
       work === 'read' ||
+      work === 'approved' ||
       (action &&
         (isLocalFilesAction(action) ||
           ['CONNECTED_HTTP', 'CONNECTED_MCP_CALL', 'CONNECTED_CLI'].includes(action)))
     )
       return;
+    if (wait.status === 429 || wait.status === 503)
+      options.recordRequest?.({
+        event: 'app_cooldown',
+        status: wait.status,
+        remainingMs: Math.min(1_800_000, Math.max(0, wait.until - Date.now())),
+      });
     const reason = `${wait.code ? `${wait.code}, ` : ''}HTTP ${wait.status}`;
+    const cause =
+      wait.code === 'provider_rate_limited'
+        ? 'The upstream provider is limiting requests'
+        : wait.status === 429
+          ? 'The connection service is rate limiting this install'
+          : 'The connection service is unavailable';
     throw Object.assign(
       new IntegrationError(
-        `The connection service ${wait.status === 429 ? 'is rate limiting this install' : 'is unavailable'} (${reason}), so Nod is not calling it until ${new Date(wait.until).toISOString()}. ${
+        `${cause} (${reason}), so Nod is not calling it until ${new Date(wait.until).toISOString()}. ${
           work === 'background'
             ? 'Nod did not read this source. Do not retry this source now; it is checked again after that time.'
             : 'Nod did not send this action. It can run after that time.'
@@ -430,6 +452,30 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       ),
       { status: wait.status, notRun: true, ...(wait.code ? { code: wait.code } : {}) },
     );
+  }
+
+  const requests = integrationRequests(stop.signal, serviceWait, options.recordRequest);
+
+  const sessions = turnSessions(provider, stop.signal, options.recordRequest);
+  let connectionRevision = 0;
+  function connectionsChanged() {
+    connectionRevision++;
+    sessions.clear();
+    requests.invalidate();
+    definitions.clear();
+  }
+  function accountScope(rows: ConnectionRow[]) {
+    return createHash('sha256')
+      .update(
+        JSON.stringify([
+          configuredOwner,
+          providerId,
+          provider.configurationId,
+          connectionRevision,
+          rows.map((row) => [row.id, row.slug, row.account_id, row.watch_revision]),
+        ]),
+      )
+      .digest('hex');
   }
 
   function identityFailure(error: Error) {
@@ -487,40 +533,52 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     rows: ConnectionRow[],
     signal: AbortSignal | undefined,
     operation: (session: IntegrationSession) => Promise<T>,
+    work: AppDispatch = 'action',
+    turn?: TurnRef,
   ) {
-    if (rows.some((row) => !configurationMatches(row)))
-      throw new IntegrationError('This connected account is unavailable.', 404);
-    signal?.throwIfAborted();
-    const accounts: Partial<Record<Slug, string[]>> = {};
-    for (const row of rows) (accounts[row.slug] ??= []).push(row.account_id!);
-    const connected = requiredProvider();
-    const session = await connected.createSession(ownerId, accounts, signal).catch((error) => {
-      throw serviceRefusal.safeParse(error).success
-        ? Object.assign(error, { notRun: true })
-        : error;
-    });
-    try {
+    return requests.run(work, signal, async () => {
+      if (rows.some((row) => !configurationMatches(row)))
+        throw new IntegrationError('This connected account is unavailable.', 404);
       signal?.throwIfAborted();
-      const current = await connectionRows(ownerId);
-      for (const row of rows) {
-        const latest = current.find((connection) => connection.id === row.id);
-        if (
-          !latest ||
-          latest.revoked ||
-          !latest.account_active ||
-          !configurationMatches(latest) ||
-          latest.provider_id !== row.provider_id ||
-          latest.watch_revision !== row.watch_revision ||
-          latest.account_id !== row.account_id
-        )
-          throw Object.assign(new IntegrationError('This connected account is unavailable.', 404), {
-            notRun: true,
-          });
-      }
-      return await operation(session);
-    } finally {
-      provider.deleteSession(session.id).catch(() => {});
-    }
+      const accounts: Partial<Record<Slug, string[]>> = {};
+      for (const row of rows) (accounts[row.slug] ??= []).push(row.account_id!);
+      const connected = requiredProvider();
+      const open = () =>
+        connected.createSession(ownerId, accounts, signal).catch((error) => {
+          throw serviceRefusal.safeParse(error).success
+            ? Object.assign(error, { notRun: true })
+            : error;
+        });
+      return sessions.use(
+        work === 'approved' ? undefined : turn?.turnId,
+        accountScope(rows),
+        open,
+        async (session) => {
+          signal?.throwIfAborted();
+          const current = await connectionRows(ownerId);
+          for (const row of rows) {
+            const latest = current.find((connection) => connection.id === row.id);
+            if (
+              !latest ||
+              latest.revoked ||
+              !latest.account_active ||
+              !configurationMatches(latest) ||
+              latest.provider_id !== row.provider_id ||
+              latest.watch_revision !== row.watch_revision ||
+              latest.account_id !== row.account_id
+            )
+              throw Object.assign(
+                new IntegrationError('This connected account is unavailable.', 404),
+                {
+                  notRun: true,
+                },
+              );
+          }
+          serviceWait(work);
+          return operation(session);
+        },
+      );
+    });
   }
 
   function supportsService(slug: Slug) {
@@ -678,7 +736,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
   async function refreshAccounts(
     rows: ConnectionRow[],
     force = false,
-    work: 'read' | 'background' | 'action' = 'background',
+    work: AppWork = 'background',
   ) {
     const errors = new Map<string, unknown>();
     const pending = rows.filter(
@@ -697,17 +755,18 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           const row = pending.shift()!;
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
-            serviceWait(work);
-            const remote = await Promise.race([
-              provider.inspectAccount(row.account_id!, row.owner_id),
-              new Promise<never>((_, reject) => {
-                timer = setTimeout(
-                  () => reject(new Error('Account inspection timed out.')),
-                  10_000,
-                );
-                timer.unref();
-              }),
-            ]);
+            const remote = await requests.run(work, undefined, () =>
+              Promise.race([
+                provider.inspectAccount(row.account_id!, row.owner_id),
+                new Promise<never>((_, reject) => {
+                  timer = setTimeout(
+                    () => reject(new Error('Account inspection timed out.')),
+                    10_000,
+                  );
+                  timer.unref();
+                }),
+              ]),
+            );
             if (closed) return;
             const active = remote.active && remote.service === row.slug;
             await pool.query(
@@ -1513,6 +1572,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         [connectedId, configuredOwner, pendingStyle && JSON.stringify(pendingStyle)],
       );
     }, pool);
+    connectionsChanged();
     options.refresh?.();
     const selected = providerForRow(row);
     track(row.slug, 'connected');
@@ -1554,6 +1614,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       );
       await options.removeActivity?.(row.id, client);
     }, pool);
+    connectionsChanged();
     if (!row.revoked) track(row.slug, 'disconnected');
     const sdk = rowProvider(row);
     if (sdk) {
@@ -1626,37 +1687,45 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     return slug;
   }
 
-  const offeredActions = new Set<string>();
-  const advertisedSchemas = new Map<
-    string,
-    { schema: Record<string, unknown>; cachedAt: number }
-  >();
-  const maxCachedSchemas = 500;
-  const schemaTtlMs = 15 * 60 * 1000;
-  function hasFullToolSchema(schema: Record<string, unknown>) {
-    if (schema.hasFullSchema === false) return false;
-    const fields = schema.inputSchema ?? schema.input_schema ?? schema.parameters;
-    return Boolean(fields && typeof fields === 'object' && !Array.isArray(fields));
+  const definitions = new Map<string, { schema?: Record<string, unknown>; at: number }>();
+  const definitionTtl = 30 * 60 * 60 * 1000;
+  function definitionKey(row: ConnectionRow, action: string) {
+    return accountScope([row]) + ':' + action;
   }
-  function rememberSchema(action: string, schema: Record<string, unknown>) {
-    if (!hasFullToolSchema(schema)) return;
-    advertisedSchemas.delete(action);
-    advertisedSchemas.set(action, { schema, cachedAt: Date.now() });
-    if (advertisedSchemas.size > maxCachedSchemas) {
-      const oldest = advertisedSchemas.keys().next().value;
-      if (oldest !== undefined) advertisedSchemas.delete(oldest);
-    }
+  function rememberDefinition(key: string, value?: unknown) {
+    const tool = value as Record<string, unknown> | undefined;
+    const fields = tool?.inputSchema ?? tool?.input_schema ?? tool?.parameters;
+    const schema =
+      tool?.hasFullSchema !== false &&
+      fields &&
+      typeof fields === 'object' &&
+      !Array.isArray(fields)
+        ? tool
+        : undefined;
+    definitions.delete(key);
+    definitions.set(key, { schema, at: Date.now() });
+    if (definitions.size > 500) definitions.delete(definitions.keys().next().value!);
   }
-  function toolSchema(action: string): Record<string, unknown> | undefined {
-    const entry = advertisedSchemas.get(action);
-    if (!entry) return undefined;
-    if (Date.now() - entry.cachedAt > schemaTtlMs) {
-      advertisedSchemas.delete(action);
-      return undefined;
-    }
-    return entry.schema;
+  function definition(key: string, ttl = definitionTtl) {
+    const entry = definitions.get(key);
+    return entry && Date.now() - entry.at < ttl ? entry : undefined;
   }
-  async function assertOffered(ownerId: string, action: string, signal?: AbortSignal) {
+  async function toolSchema(action: string, selection: unknown) {
+    if (typeof selection !== 'string') return;
+    const row = (await connectionRows(configuredOwner)).find(
+      (row) =>
+        row.id === selection && row.account_active && !row.revoked && configurationMatches(row),
+    );
+    if (row) return definition(definitionKey(row, action), 15 * 60_000)?.schema;
+  }
+  async function assertOffered(
+    ownerId: string,
+    action: string,
+    signal?: AbortSignal,
+    work: AppWork = 'read',
+    turn?: TurnRef,
+    selection?: unknown,
+  ) {
     assertOwner(ownerId);
     const failed = await checkIdentity();
     if (failed) {
@@ -1664,27 +1733,32 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       if (service && !directApps.has(service)) throw identityFailure(failed);
       return;
     }
-    if (offeredActions.has(action) || !provider.configured || provider.connectionBackoff?.())
-      return;
+    if (!provider.configured || provider.connectionBackoff?.()) return;
     let offered: boolean;
+    let key: string;
     try {
       const rows = await connectionRows(ownerId);
       const slug = matchingService(action, knownServices(rows));
       const row = rows.find(
         (candidate) =>
           candidate.slug === slug &&
+          (typeof selection !== 'string' || candidate.id === selection) &&
           candidate.account_id &&
           !candidate.revoked &&
           candidate.account_active &&
           configurationMatches(candidate),
       );
       if (!slug || slug === retiredNotionMcp || directApps.has(slug) || !row) return;
+      key = definitionKey(row, action);
+      if (definition(key)) return;
       const bounded = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15_000)]);
       offered = await withAccountSession(
         ownerId,
         [row],
         bounded,
         async (session) => (await session.offers?.(action, bounded)) ?? true,
+        work,
+        turn,
       );
     } catch {
       signal?.throwIfAborted();
@@ -1695,7 +1769,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         `${action} is not an action the connection service offers, so no app request was sent. Find the exact action name with SEARCH_TOOLS.`,
         404,
       );
-    offeredActions.add(action);
+    rememberDefinition(key);
   }
 
   async function selectedConnection(
@@ -1744,6 +1818,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     signal?: AbortSignal,
     expectedBinding?: string,
     beforeDispatch?: () => Promise<void>,
+    work: AppDispatch = 'approved',
   ) {
     if (isLocalFilesAction(action)) {
       assertOwner(ownerId);
@@ -1790,27 +1865,34 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         async () => {
           const row = await selectedConnection(ownerId, action, args);
           const { connectionId: _connectionId, ...providerArgs } = args;
-          const result = await withAccountSession(ownerId, [row], signal, async (session) => {
-            const current = await selectedConnection(ownerId, action, args);
-            if (
-              current.account_id !== row.account_id ||
-              (expectedBinding !== undefined && (await binding(row.id)) !== expectedBinding)
-            )
-              throw Object.assign(new IntegrationError('The selected account changed.', 409), {
-                notRun: true,
-              });
-            if (beforeDispatch) {
-              try {
-                await beforeDispatch();
-              } catch (error) {
-                abortedBeforeDispatch = true;
-                throw error;
+          const result = await withAccountSession(
+            ownerId,
+            [row],
+            signal,
+            async (session) => {
+              const current = await selectedConnection(ownerId, action, args);
+              if (
+                current.account_id !== row.account_id ||
+                (expectedBinding !== undefined && (await binding(row.id)) !== expectedBinding)
+              )
+                throw Object.assign(new IntegrationError('The selected account changed.', 409), {
+                  notRun: true,
+                });
+              if (beforeDispatch) {
+                try {
+                  await beforeDispatch();
+                } catch (error) {
+                  abortedBeforeDispatch = true;
+                  throw error;
+                }
               }
-            }
-            signal?.throwIfAborted();
-            dispatched = true;
-            return session.execute(action, providerArgs, row.account_id!, signal);
-          });
+              signal?.throwIfAborted();
+              dispatched = true;
+              return session.execute(action, providerArgs, row.account_id!, signal);
+            },
+            work,
+            turn,
+          );
           return result;
         },
         signal,
@@ -1819,6 +1901,10 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         () => !abortedBeforeDispatch,
       );
     } catch (error) {
+      if (known && [400, 401, 403, 404, 422].includes(Object(error).status)) {
+        definitions.delete(definitionKey(known, action));
+        requests.invalidate();
+      }
       const failed =
         error instanceof IntegrationError || error instanceof ScheduledAppReadError
           ? error
@@ -1841,7 +1927,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     turn?: TurnRef,
     signal?: AbortSignal,
     expectedBinding?: string,
-    work: 'read' | 'background' | 'action' = 'action',
+    work: AppWork = 'action',
     discovery = false,
     beforeDispatch?: () => Promise<void>,
   ) {
@@ -1929,23 +2015,50 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         let searched = false;
         let failed: unknown;
         const searchManagedRows = async (targetRows: ConnectionRow[]) => {
-          const found = await withAccountSession(ownerId, targetRows, signal, async (session) => {
-            if (beforeDispatch) {
-              try {
-                await beforeDispatch();
-              } catch (error) {
-                abortedBeforeDispatch = true;
-                throw error;
-              }
+          const search = (requestSignal?: AbortSignal) =>
+            withAccountSession(
+              ownerId,
+              targetRows,
+              requestSignal,
+              async (session) => {
+                if (beforeDispatch) {
+                  try {
+                    await beforeDispatch();
+                  } catch (error) {
+                    abortedBeforeDispatch = true;
+                    throw error;
+                  }
+                }
+                requestSignal?.throwIfAborted();
+                return session.search(query, requestSignal, schemaLimit);
+              },
+              work,
+              turn,
+            );
+          const revision = connectionRevision;
+          const keyFor = (action: string) => {
+            const slug = matchingService(action, services);
+            const selected = targetRows.filter((row) => row.slug === slug);
+            if (selected.length === 1 && slug && !directApps.has(slug))
+              return definitionKey(selected[0], action);
+          };
+          const reusable = turn && !discovery && !beforeDispatch;
+          if (reusable && /^[A-Z][A-Z0-9_]+(?:[ ,]+[A-Z][A-Z0-9_]+)*$/.test(query)) {
+            const entries = query.split(/[ ,]+/).map((action) => {
+              const key = keyFor(action);
+              return [action, key && definition(key)?.schema] as const;
+            });
+            if (entries.every(([, schema]) => schema)) {
+              options.recordRequest?.({ event: 'app_search', result: 'definitions' });
+              return { tools: structuredClone(Object.fromEntries(entries)), suggestions: [] };
             }
-            signal?.throwIfAborted();
-            return session.search(query, signal, schemaLimit);
-          });
-          for (const [action, schema] of Object.entries(found.tools as Record<string, unknown>)) {
-            offeredActions.add(action);
-            if (schema && typeof schema === 'object')
-              rememberSchema(action, schema as Record<string, unknown>);
           }
+          const key = createHash('sha256')
+            .update(JSON.stringify([accountScope(targetRows), connectionId, query, schemaLimit]))
+            .digest('hex');
+          const found = reusable
+            ? await requests.search(key, signal, search)
+            : await search(signal);
           const filteredTools = Object.fromEntries(
             Object.entries(found.tools as Record<string, unknown>).filter(([action]) => {
               const slug = matchingService(action, services);
@@ -1956,6 +2069,10 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
               );
             }),
           );
+          for (const [name, schema] of Object.entries(filteredTools)) {
+            const key = keyFor(name);
+            if (key && revision === connectionRevision) rememberDefinition(key, schema);
+          }
           const filteredSuggestions = found.suggestions.filter((suggestion) =>
             suggestion.primaryToolSlugs.every((action) => Object.hasOwn(filteredTools, action)),
           );
@@ -1964,7 +2081,6 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         if (provider.configured && (!connectionId || rows.length)) {
           try {
             await requireIdentity();
-            serviceWait(work);
             const found = await searchManagedRows(rows);
             tools = found.tools;
             suggestions = found.suggestions;
@@ -2126,6 +2242,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       signal,
       expectedBinding,
       beforeDispatch,
+      work,
     );
   }
 
@@ -2199,23 +2316,31 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         };
         if (pin)
           return { ...((await pinWorkspaceFiles(args, load)) as object), connectionId: row.id };
-        args = (await withAccountSession(ownerId, [row], signal, async (session) => {
-          if (!session.upload) throw new IntegrationError('This app provider cannot upload files.');
-          return uploadWorkspaceFiles(
-            args,
-            async (input) => ({
-              name: input.name ?? basename(input.workspaceFile),
-              mimeType: input.mimeType,
-              bytes: await load(input),
-            }),
-            async (file) => {
-              signal?.throwIfAborted();
-              const result = await session.upload!(action, file, signal, row.account_id!);
-              signal?.throwIfAborted();
-              return result;
-            },
-          );
-        })) as Record<string, unknown>;
+        args = (await withAccountSession(
+          ownerId,
+          [row],
+          signal,
+          async (session) => {
+            if (!session.upload)
+              throw new IntegrationError('This app provider cannot upload files.');
+            return uploadWorkspaceFiles(
+              args,
+              async (input) => ({
+                name: input.name ?? basename(input.workspaceFile),
+                mimeType: input.mimeType,
+                bytes: await load(input),
+              }),
+              async (file) => {
+                signal?.throwIfAborted();
+                const result = await session.upload!(action, file, signal, row.account_id!);
+                signal?.throwIfAborted();
+                return result;
+              },
+            );
+          },
+          'action',
+          turn,
+        )) as Record<string, unknown>;
         const current = await selectConnection(ownerId, slug, row.id);
         if (current.account_id !== row.account_id)
           throw new IntegrationError('The selected account changed.');
@@ -2237,7 +2362,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
         !item.revoked &&
         configurationMatches(item),
     );
-    return row && provider.inboxSnippets ? provider.inboxSnippets(row.account_id!, signal) : [];
+    return row && provider.inboxSnippets
+      ? requests.run('background', signal, () => provider.inboxSnippets!(row.account_id!, signal))
+      : [];
   }
 
   const activityRevision = (row: ConnectionRow) =>
@@ -2354,7 +2481,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
       options.analytics,
       connectionAnalytics(row.slug),
       async () => {
-        const result = await reader.read(row.account_id!, query, signal);
+        const result = await requests.run('background', signal, () =>
+          reader.read(row.account_id!, query, signal),
+        );
         signal.throwIfAborted();
         const latest = await current();
         if (
@@ -2399,14 +2528,15 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]);
           let onAbort = () => {};
           try {
-            serviceWait('background');
             const token = z
               .string()
               .min(1)
               .max(2048)
               .parse(
                 await Promise.race([
-                  activityReader(row.slug)!.changeToken!(row.account_id!, signal),
+                  requests.run('background', signal, () =>
+                    activityReader(row.slug)!.changeToken!(row.account_id!, signal),
+                  ),
                   new Promise<never>((_, reject) => {
                     onAbort = () => reject(signal.reason);
                     signal.addEventListener('abort', onAbort, { once: true });
@@ -2489,8 +2619,9 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
           let checkpointStarted = false;
           let checkpointRolledBack = false;
           try {
-            serviceWait('background');
-            const result = await provider.pollInbox!(row.account_id!, row.inbox_cursor, pollSignal);
+            const result = await requests.run('background', pollSignal, () =>
+              provider.pollInbox!(row.account_id!, row.inbox_cursor, pollSignal),
+            );
             pollSignal.throwIfAborted();
             pollFinished = true;
             const overviews = await Promise.all(
@@ -3196,6 +3327,7 @@ export async function createIntegrations(pool: Pool, options: IntegrationOptions
     readActivity,
     watchable,
     watchState,
+    endTurn: sessions.endTurn,
     assertOffered,
     toolSchema,
     execute,

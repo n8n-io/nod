@@ -12,6 +12,7 @@ import {
   connectionReason,
   IntegrationConnectionError,
   type IntegrationBackoff,
+  type IntegrationObservation,
   type IntegrationFile,
   type IntegrationConnectionBrowser,
 } from '../../ports/integrations.ts';
@@ -29,6 +30,7 @@ const stateSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const refusalCode = z.enum([
   'installation_busy',
   'public_budget_exceeded',
+  'provider_rate_limited',
   'service_unavailable',
   'security_service_unavailable',
 ]);
@@ -61,6 +63,43 @@ export function blockedRequest(
     { status: 403 },
   );
 }
+function phase(path: string, method?: string): IntegrationObservation['phase'] {
+  const endpoint = path.split('?')[0];
+  if (endpoint.endsWith('/search')) return 'search';
+  if (endpoint.endsWith('/execute_meta') || endpoint.endsWith('/execute_meta_tool'))
+    return 'schema';
+  if (endpoint.endsWith('/execute')) return 'execute';
+  if (endpoint.includes('/tool_router/session')) return method === 'DELETE' ? 'cleanup' : 'session';
+  if (endpoint.includes('/files/')) return 'upload';
+  if (/\/(connect|access|connected_accounts)\//.test(endpoint)) return 'account';
+  return 'other';
+}
+function retryDelay(header: string, now: number) {
+  if (/^\d+$/.test(header)) return Number(header) * 1000;
+  if (!/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(header)) return NaN;
+  return Date.parse(header) - now;
+}
+function rates(headers: Headers) {
+  const count = (value: string | null, max: number) => {
+    if (!value || !/^\d{1,9}$/.test(value)) return;
+    const n = Number(value);
+    return n <= max ? n : undefined;
+  };
+  const requested = retryDelay(headers.get('retry-after')?.trim() ?? '', Date.now());
+  const limit = count(headers.get('x-ratelimit') ?? headers.get('x-ratelimit-limit'), 100_000_000);
+  const remaining = count(headers.get('x-ratelimit-remaining'), 100_000_000);
+  const windowSeconds = count(
+    headers.get('x-ratelimit-window-size')?.replace(/s$/, '') ?? null,
+    86_400,
+  );
+  const retryAfterSeconds =
+    Number.isFinite(requested) && requested <= 86_400_000
+      ? Math.max(0, Math.ceil(requested / 1000))
+      : undefined;
+  if ([limit, remaining, windowSeconds, retryAfterSeconds].some((value) => value !== undefined))
+    return { limit, remaining, windowSeconds, retryAfterSeconds };
+}
+
 export function createComposioProxy(options: {
   dataRoot: string;
   ownerId: string;
@@ -69,8 +108,14 @@ export function createComposioProxy(options: {
   browser?: IntegrationConnectionBrowser;
   url?: string;
   request?: typeof fetch;
+  record?: (data: IntegrationObservation) => void;
 }) {
   const origin = parseComposioProxyOrigin(options.url);
+  function record(data: IntegrationObservation) {
+    try {
+      options.record?.(data);
+    } catch {}
+  }
   let identity: Awaited<ReturnType<typeof loadIntegrationIdentity>> | undefined;
   let initializing: Promise<void> | undefined;
   let failure: { error: Error; at: number } | undefined;
@@ -119,18 +164,27 @@ export function createComposioProxy(options: {
     if ((started === generation && !paused) || !refusals) refusals++;
     generation++;
     const header = response.headers.get('retry-after')?.trim() ?? '';
-    const requested = /^\d+$/.test(header)
-      ? Number(header) * 1000
-      : header
-        ? Date.parse(header) - Date.now()
-        : Number.NaN;
+    const requested = retryDelay(header, Date.now());
     const wait = Number.isNaN(requested)
       ? Math.min(60_000 * 2 ** Math.min(refusals - 1, 5), 30 * 60_000)
       : Math.min(Math.max(requested, 0), 15 * 60_000);
     pause = { until: Math.max(pause?.until ?? 0, Date.now() + wait), status: response.status };
   }
-  function refused(error: unknown) {
+  function refused(error: unknown, path: string, method?: string) {
     const failure = error as { status?: unknown; error?: { error?: unknown } } | undefined;
+    const known = connectionCode(failure?.error?.error);
+    const status = failure?.status;
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599) {
+      const source = known?.startsWith('provider_')
+        ? 'upstream_provider'
+        : known &&
+            (refusalCode.safeParse(known).success ||
+              known === 'public_access_unavailable' ||
+              known === 'rate_limited')
+          ? 'connection_service'
+          : 'unknown';
+      record({ event: 'app_failure', source, phase: phase(path, method), status, code: known });
+    }
     const code = refusalCode.safeParse(failure?.error?.error);
     if (code.success && pause && failure?.status === pause.status)
       pause = { ...pause, code: code.data };
@@ -156,7 +210,7 @@ export function createComposioProxy(options: {
     if (body.length > (url.pathname === '/v2/files/upload' ? 21 : 16) * 1024 * 1024)
       throw new Error('The integration request is too large.');
     const bodyHash = createHash('sha256').update(body).digest('hex');
-    const send = () => {
+    const send = async () => {
       const timestamp = String(Math.floor((Date.now() + clockOffset) / 1000));
       const requestId = randomUUID();
       const canonical = [
@@ -178,13 +232,27 @@ export function createComposioProxy(options: {
       if (url.pathname === '/v2/files/upload') headers.set('x-nod-content-sha256', bodyHash);
       if (value.headers.has('content-type'))
         headers.set('content-type', value.headers.get('content-type')!);
-      return (options.request ?? fetch)(url, {
-        method: value.method,
-        headers,
-        ...(body.length ? { body } : {}),
-        signal: value.signal,
-        redirect: 'error',
-      });
+      try {
+        return await (options.request ?? fetch)(url, {
+          method: value.method,
+          headers,
+          ...(body.length ? { body } : {}),
+          signal: value.signal,
+          redirect: 'error',
+        });
+      } catch (error) {
+        if (
+          !value.signal.aborted ||
+          value.signal.reason instanceof APIConnectionTimeoutError ||
+          value.signal.reason?.name === 'TimeoutError'
+        )
+          record({
+            event: 'app_failure',
+            source: 'transport',
+            phase: phase(url.pathname, value.method),
+          });
+        throw error;
+      }
     };
     const started = generation;
     const paused = (pause?.until ?? 0) > Date.now();
@@ -201,6 +269,14 @@ export function createComposioProxy(options: {
       await response.body?.cancel();
       response = await send();
     }
+    const limits = rates(response.headers);
+    if (limits)
+      record({
+        event: 'app_response',
+        phase: phase(url.pathname, value.method),
+        status: response.status,
+        ...limits,
+      });
     observe(response, started, paused, url.pathname);
     return response;
   };
@@ -276,7 +352,7 @@ export function createComposioProxy(options: {
           controller.signal.throwIfAborted();
           return await abortable(operation, controller.signal);
         } catch (error) {
-          refused(error);
+          refused(error, path, verb.toUpperCase());
           return failure(error);
         } finally {
           cleanup();
@@ -314,7 +390,7 @@ export function createComposioProxy(options: {
           signal.throwIfAborted();
           return undefined;
         });
-      refused({ status: response.status, error: refusal });
+      refused({ status: response.status, error: refusal }, path);
       throw new IntegrationConnectionError(
         connectionReason(response.status, false, false) ?? 'unavailable',
         'link',
@@ -369,6 +445,7 @@ export function createComposioProxy(options: {
   }
   return {
     client,
+    record,
     ownerId: options.ownerId,
     initialize: () => initialize(),
     unavailable,
