@@ -38,6 +38,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+        required: false
       runtime:
         condition: service_started
       browser:
@@ -52,11 +53,12 @@ services:
       start_period: 60s
 
   postgres:
+    profiles: [local-database]
     image: postgres:17-alpine@sha256:eee6c6e1b0894fa4fe0075eb054af9fd1cf39a35321c2d4110626cfe506411fb
     restart: always
     environment:
       POSTGRES_USER: nod
-      POSTGRES_PASSWORD: ${NOD_POSTGRES_PASSWORD:?Run sh setup.sh first}
+      POSTGRES_PASSWORD: ${NOD_POSTGRES_PASSWORD:-external-database-not-used}
       POSTGRES_DB: nod
       NOD_OWN_DATABASE_URL: ${DATABASE_URL:+true}
     volumes:
