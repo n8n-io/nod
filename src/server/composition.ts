@@ -2660,6 +2660,7 @@ async function initializeApplication(
           : undefined;
       },
       desktopRuntime: desktopMode,
+      replyReview: review,
       taskClassification: true,
       ...(adapters.classificationCurator
         ? {

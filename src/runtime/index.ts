@@ -1932,7 +1932,9 @@ export function createAgentRuntime(dependencies: {
                 message.text,
                 budget,
               );
-              const fallback = instruct(steeredInstruction(message, omitted, analysis, batch));
+              const fallback = instruct(
+                steeredInstruction(message, omitted, analysis, batch, context.rules),
+              );
               const audio = nativeAudio(message.attachments, fallback);
               messages.push({
                 text: audio
@@ -1942,6 +1944,7 @@ export function createAgentRuntime(dependencies: {
                         omitted,
                         analysis,
                         batch,
+                        context.rules,
                       ),
                     )
                   : fallback,

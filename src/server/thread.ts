@@ -109,6 +109,8 @@ import {
   loadConversationLanguage,
   ownerTaskSources,
 } from './communication.ts';
+import { keepReplyLanguage } from './reply-language.ts';
+import type { ModelReview } from '../ports/decisions.ts';
 import { resemblesTaskAcknowledgement } from '../shared/task-ack.ts';
 import { createCardInteractions } from './card-interactions.ts';
 
@@ -346,6 +348,7 @@ export interface ThreadDependencies {
   ) => Promise<void>;
   taskChecks?: (threadId: string) => Promise<void>;
   taskClassification?: boolean;
+  replyReview?: ModelReview;
   activityLine?: (
     turnId: string,
     input: { text: string; question?: string },
@@ -3430,8 +3433,18 @@ async function executeTurn(turn: any, dependencies: ThreadDependencies) {
       emit,
       reply: async (text, streamId, replyToMessageId, presentation, handoff) => {
         touchProgress();
+        // The review uses the main model, which a bot with its own model must not share text with.
+        const written =
+          dependencies.replyReview && !turn.bot_id
+            ? await keepReplyLanguage(text, {
+                rules: loaded.context.rules,
+                conversation: () => loadConversationLanguage(pool, ownerId, threadId),
+                review: dependencies.replyReview,
+                signal,
+              })
+            : text;
         const pending = shared.slice();
-        await post(text, pending, streamId, replyToMessageId, presentation, handoff);
+        await post(written, pending, streamId, replyToMessageId, presentation, handoff);
         shared.splice(0, pending.length);
       },
       validatePresentation: async (presentation) => {

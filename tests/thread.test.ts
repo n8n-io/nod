@@ -3008,6 +3008,54 @@ test(
         }
       });
 
+      await t.test('an English slip reaches the owner in their language', async (t) => {
+        await waitFor(settledThread);
+        const previousObserver = inspectObserver;
+        const slip = "I can't see the code. It is on [the page](https://example.test/a).";
+        const fixed = 'Ich sehe den Code nicht. Er steht auf [der Seite](https://example.test/a).';
+        const reviewed: unknown[] = [];
+        let rewrite: () => unknown = () => ({ text: fixed });
+        dependencies.replyReview = async (_instructions, input) => {
+          reviewed.push((input as { ownerMessage: string }).ownerMessage);
+          return rewrite();
+        };
+        inspectObserver = async (context) => {
+          await context.reply(slip);
+          return { status: 'succeeded' };
+        };
+        t.after(() => {
+          inspectObserver = previousObserver;
+          delete dependencies.replyReview;
+        });
+        const answer = async (prompt: string) => {
+          const sent = await thread.submitUserMessage(prompt);
+          await waitFor(settled(sent.turnId));
+          return (
+            await db.pool.query("SELECT text FROM messages WHERE turn_id=$1 AND role='assistant'", [
+              sent.turnId,
+            ])
+          ).rows.map((row) => row.text);
+        };
+        assert.deepEqual(await answer('Wie heißt der synthetische Code?'), [fixed]);
+        assert.deepEqual(await answer('Synthetischer Code?'), [fixed]);
+        assert.deepEqual(await answer('What is the synthetic code?'), [slip]);
+        for (const failed of [
+          () => ({ text: 'Ich sehe den Code nicht.' }),
+          () => {
+            throw new Error('Synthetic review failure');
+          },
+        ]) {
+          rewrite = failed;
+          assert.deepEqual(await answer('Wie heißt der synthetische Code?'), [slip]);
+        }
+        assert.deepEqual(reviewed, [
+          'Wie heißt der synthetische Code?',
+          'Synthetischer Code?',
+          'Wie heißt der synthetische Code?',
+          'Wie heißt der synthetische Code?',
+        ]);
+      });
+
       await t.test('a running task reads the language of newer finished chat only', async (t) => {
         await waitFor(settledThread);
         const previousObserver = inspectObserver;

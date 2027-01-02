@@ -828,6 +828,7 @@ export function steeredInstruction(
   omittedImages: Set<string>,
   imageAnalysis?: string,
   batch = { index: 0, total: 1 },
+  rules?: string,
 ) {
   const guide =
     'If it adds to, changes or replaces the work in progress, apply it and continue. If it is a separate request you can answer without the earlier work, answer it in text in your next message, before or alongside your next tool call, then continue the earlier work; do not hold the answer for your final reply. For each separate request that needs web, browser or app lookups, call task start in parallel right away instead of juggling it in chat.';
@@ -841,6 +842,7 @@ export function steeredInstruction(
     messageId: message.id,
     replyTo: message.replyTo ?? null,
     workspaceAttachments: workspaceAttachments(message.attachments, omittedImages),
+    ...(rules ? { rules } : {}),
     currentInstruction: message.text,
     currentInstructionFrom: 'owner',
     ...(imageAnalysis ? { imageAnalysis } : {}),
