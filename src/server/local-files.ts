@@ -41,6 +41,20 @@ const statBatch = 100;
 const noFollow = constants.O_NOFOLLOW ?? 0;
 const noBlock = constants.O_NONBLOCK ?? 0;
 const homePrefix = process.platform === 'win32' ? /^~(?=$|[/\\])/ : /^~(?=$|\/)/;
+
+function previewText(bytes: Buffer, truncated: boolean) {
+  const mark = bytes.length >= 2 ? bytes.readUInt16BE(0) : 0;
+  const encoding = mark === 0xfffe ? 'utf-16le' : mark === 0xfeff ? 'utf-16be' : undefined;
+  if (!encoding)
+    return bytes.includes(0) ? undefined : new TextDecoder().decode(bytes, { stream: truncated });
+  try {
+    const text = new TextDecoder(encoding, { fatal: true }).decode(bytes, { stream: truncated });
+    return text.includes('\0') ? undefined : text;
+  } catch {
+    return undefined;
+  }
+}
+
 function absolutePath(home: string) {
   return z.preprocess(
     (value) => (typeof value === 'string' ? value.replace(homePrefix, () => home) : value),
@@ -766,11 +780,12 @@ export function createLocalFiles(
       const path = await target(input.path);
       const { size, bytes } = await readFile(path, readBytes, input.version);
       const truncated = size > readBytes;
-      if (bytes.includes(0)) return { path, size, binary: true };
+      const text = previewText(bytes, truncated);
+      if (text === undefined) return { path, size, binary: true };
       return {
         path,
         size,
-        text: new TextDecoder().decode(bytes, { stream: truncated }),
+        text,
         ...(truncated ? { truncated } : {}),
       };
     }
