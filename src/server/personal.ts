@@ -377,7 +377,7 @@ export function createPersonalService(dependencies: PersonalDependencies) {
       AND ${inChatSql('m', '$5::uuid', 'scope.id')}`;
     const { rows } = await pool.query(
       `WITH terms AS (SELECT replace(plainto_tsquery('english',$2)::text,'&','|')::tsquery AS q),
-       scope AS (SELECT th.id,COALESCE(th.chat_cleared_at,'-infinity') AS since FROM threads th WHERE th.owner_id=$1 AND th.archived_at IS NULL),
+       scope AS (SELECT th.id,CASE WHEN $5::uuid IS NULL THEN COALESCE(th.chat_cleared_at,'-infinity') ELSE '-infinity'::timestamptz END AS since FROM threads th WHERE th.owner_id=$1 AND th.archived_at IS NULL),
        ${withdrawnTurnsSql('$1')},
        ${rankedMatchesSql({
          query: '$2',
