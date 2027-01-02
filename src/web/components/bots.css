@@ -195,9 +195,6 @@
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
-.bot-scroller::-webkit-scrollbar {
-  display: none;
-}
 .bot-scroller[data-below] {
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--bot-fade)), transparent);
 }
@@ -216,10 +213,10 @@
 .bot-thumb {
   position: absolute;
   top: 0;
-  right: -12px;
-  width: 4px;
+  right: -10px;
+  width: 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-text) 22%, transparent);
+  background: var(--scrollbar);
   opacity: 0;
   cursor: default;
   touch-action: none;
@@ -237,10 +234,10 @@
 }
 .bot-thumb:hover,
 .bot-thumb[data-dragging] {
-  background: color-mix(in srgb, var(--color-text) 36%, transparent);
+  background: var(--scrollbar-hover);
 }
 .sidebar-rail .bot-thumb {
-  right: -8px;
+  right: -6px;
 }
 .bot-fresh .bot-item {
   animation: bot-row-in 360ms var(--ease-enter);

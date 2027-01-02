@@ -361,6 +361,7 @@
   flex: none;
   padding: 8px 12px;
   overflow-x: auto;
+  scrollbar-width: none;
   border-top: 1px solid var(--border);
 }
 

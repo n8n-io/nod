@@ -47,8 +47,6 @@
   overflow: auto;
   overflow-anchor: none;
   scrollbar-gutter: stable both-edges;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
   padding-block: 16px var(--chat-overlap);
   scroll-padding-bottom: var(--chat-overlap);
   mask-image: linear-gradient(to bottom, transparent 0, black 24px);

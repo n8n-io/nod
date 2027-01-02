@@ -80,7 +80,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
 }
 .account-settings-body {
   width: 100%;
@@ -206,7 +205,6 @@
 .settings-change-list {
   max-height: min(400px, 45dvh);
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .settings-change-list > div {
   display: grid;
@@ -261,6 +259,7 @@
     margin-right: 52px;
     padding: 10px 12px;
     overflow-x: auto;
+    scrollbar-width: none;
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
