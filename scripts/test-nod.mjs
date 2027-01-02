@@ -5,7 +5,6 @@ import {
   appendFileSync,
   constants,
   existsSync,
-  mkdirSync,
   openSync,
   readFileSync,
   realpathSync,
@@ -17,7 +16,6 @@ import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs, parseEnv } from 'node:util';
 import { environmentSecrets } from '../src/shared/environment-secrets.mjs';
@@ -27,13 +25,15 @@ import { createTextRedactor } from '../src/server/redaction.ts';
 import { redactSecretText } from '../src/shared/secret-text.ts';
 import { appWindowPath } from '../desktop/main/app-links.mjs';
 import { ensureRuntimeAssets } from '../desktop/runtime/assets.mjs';
+import { checkoutLock } from './checkout-lock.mjs';
 import { modelId, startScriptedModel } from './scripted-model.mjs';
 import { createLog } from './test-nod-log.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const root = resolve(import.meta.dirname, '..');
 const browserPath = join(root, 'node_modules', '.bin', 'agent-browser');
-const name = `test-nod-${createHash('sha256').update(root).digest('hex').slice(0, 10)}`;
+const copy = process.env.TEST_NOD_COPY ? `-${process.env.TEST_NOD_COPY}` : '';
+const name = `test-nod-${createHash('sha256').update(root).digest('hex').slice(0, 10)}${copy}`;
 const folder = join('/tmp', name);
 const home = join(folder, 'run');
 const files = {
@@ -97,10 +97,7 @@ const running = () => {
 
 const locks = {};
 function lock(what) {
-  const folder = join(root, '.local');
-  mkdirSync(folder, { recursive: true });
-  locks[what] = new DatabaseSync(join(folder, `test-nod-${what}.lock`));
-  locks[what].exec('PRAGMA busy_timeout = 3600000; BEGIN EXCLUSIVE');
+  locks[what] = checkoutLock(`test-nod-${what}${what === 'window' ? copy : ''}`);
 }
 
 function takeOver() {
@@ -277,7 +274,7 @@ Without --model, a scripted model repeats a message back, unless it starts with:
   ask: <code>             does the same, but Nod asks for approval if the action needs it
   slow:                   takes about 20 seconds, so you can test Stop
 
-Use --json with start, status, say, check, restart or stop. Run pnpm --silent for JSON only.
+Use --json with start, status, say, check, db, restart or stop. Run pnpm --silent for JSON only.
 Guide: docs/src/content/docs/contribute/test-nod.md`;
 
 const freePort = () =>
@@ -836,12 +833,13 @@ async function check(args) {
 
 const [command = 'help', ...args] = process.argv.slice(2);
 const json =
-  ['start', 'restart', 'stop', 'status', 'check', 'say'].includes(command) &&
+  ['start', 'restart', 'stop', 'status', 'check', 'say', 'db'].includes(command) &&
   args.includes('--json');
 const rest = json ? args.filter((arg) => arg !== '--json') : args;
 try {
   if (!['darwin', 'linux'].includes(process.platform))
     throw new Error('The test Nod runs on macOS and Linux.');
+  if (/[^a-z\d-]/.test(copy)) throw new Error('TEST_NOD_COPY takes only a-z, 0-9 and -.');
   if (['help', '--help', '-h'].includes(command)) console.log(help);
   else if (['start', 'restart'].includes(command)) {
     const options = command === 'restart' && !rest.length ? (state().options ?? []) : rest;
@@ -874,8 +872,11 @@ try {
     if (!running()) throw new Error('No test Nod is running. Start one with pnpm test-nod start.');
     if (command !== 'check') await attach();
     if (command === 'check') await check(rest);
-    else if (command === 'db') console.table(await log.query(rest.join(' ')));
-    else if (command === 'say') await say(rest.join(' '));
+    else if (command === 'db') {
+      const found = await log.query(rest.join(' '));
+      if (json) console.log(JSON.stringify(found));
+      else console.table(found);
+    } else if (command === 'say') await say(rest.join(' '));
     else if (command === 'open' && rest[0]?.startsWith('/')) goTo(rest[0]);
     else {
       if (['snapshot', 'screenshot'].includes(command)) evaluate(`(${settled})()`);
