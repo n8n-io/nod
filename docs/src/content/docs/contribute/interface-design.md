@@ -222,6 +222,26 @@ The edge is 0.5 px wide, or 1 px on screens below 2x. It sits outside the box in
 - Leave the edge off images, because they cover the inside edge in dark. If other content fills the box, give the box 1 px of padding.
 - Windows high contrast mode hides shadows. Add a new floating surface to the `forced-colors` rule in `styles.css` so it gets a border there.
 
+### Scrollbars
+
+Nod uses the browser's thin scrollbar with a clear track. Two rules in `theme.css` set it for every element, so a new scrolling area needs no scrollbar styles.
+
+| Variable            | Use for                                                           | Light    | Dark     |
+| ------------------- | ----------------------------------------------------------------- | -------- | -------- |
+| `--scrollbar`       | Every thumb                                                       | 30% base | 30% base |
+| `--scrollbar-hover` | A thumb Nod draws itself, under the pointer or while it's dragged | 45% base | 45% base |
+
+| Variant      | Use for                                                                 | How                                                   |
+| ------------ | ----------------------------------------------------------------------- | ----------------------------------------------------- |
+| Standard     | Pages, the chat, panels, dialogs, menus, text fields, code, wide tables | Nothing to add                                        |
+| Hidden       | One row of tabs or buttons that scrolls sideways, only on touch screens | `scrollbar-width: none` in `@media (pointer: coarse)` |
+| Drawn by Nod | Only the sidebar list, which fades at its ends                          | `.bot-thumb`, shown on hover and while it scrolls     |
+
+- Keep the scrollbar on a sideways row for a mouse or trackpad, because a standard mouse can't scroll sideways without it.
+- Don't use `::-webkit-scrollbar` for size or color. It always takes its full width, even on a Mac that hides scrollbars.
+- Keep `scrollbar-gutter: stable` where content can grow while it's open, such as pages, the chat and settings, so nothing moves when the scrollbar appears.
+- In Windows high contrast mode the browser colors its own scrollbars, and the two variables switch to system colors for the sidebar thumb.
+
 ## Icons and brand details
 
 | Item               | Rule                                                                                                                                                                            |

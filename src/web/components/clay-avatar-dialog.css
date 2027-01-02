@@ -42,7 +42,6 @@
   gap: 28px;
   padding: 32px 24px;
   overflow-y: auto;
-  scrollbar-width: thin;
   border-radius: 16px;
   background: var(--color-bg-subtle);
 }
@@ -110,7 +109,6 @@
   padding: 4px 12px 8px 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
   min-height: 0;
 }
 

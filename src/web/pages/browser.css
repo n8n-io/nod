@@ -8,6 +8,11 @@
   padding: 4px 4px 12px;
   overflow-x: auto;
 }
+@media (pointer: coarse) {
+  .browser-control-heading {
+    scrollbar-width: none;
+  }
+}
 .browser-control-heading > .button {
   flex: 0 0 auto;
 }

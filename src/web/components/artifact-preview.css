@@ -364,6 +364,12 @@
   border-top: 1px solid var(--border);
 }
 
+@media (pointer: coarse) {
+  .artifact-sheet-tabs {
+    scrollbar-width: none;
+  }
+}
+
 .artifact-sheet-toolbar {
   display: flex;
   flex: none;

@@ -40,6 +40,8 @@
   --border: color-mix(in srgb, var(--base) 12%, transparent);
   --border-light: color-mix(in srgb, var(--base) 8%, transparent);
   --border-faint: color-mix(in srgb, var(--base) 5%, transparent);
+  --scrollbar: color-mix(in srgb, var(--base) 30%, transparent);
+  --scrollbar-hover: color-mix(in srgb, var(--base) 45%, transparent);
   --fill: color-mix(in srgb, var(--base) 5%, transparent);
   --fill-hover: color-mix(in srgb, var(--base) 6%, transparent);
   --fill-selected: color-mix(in srgb, var(--base) 10%, transparent);
@@ -234,6 +236,21 @@
     --page-inline: 16px;
     --font-size-display: 28px;
   }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --scrollbar: CanvasText;
+    --scrollbar-hover: Highlight;
+  }
+}
+
+:root {
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+* {
+  scrollbar-width: thin;
 }
 
 body {
