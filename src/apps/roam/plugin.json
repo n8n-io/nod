@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "roam",
+  "version": "1.0.0",
+  "description": "Find meetings and chats in your Roam virtual office, read Magic Minutes summaries and transcripts, and post messages.",
+  "homepage": "https://ro.am",
+  "license": "Apache-2.0",
+  "extensions": {
+    "io.n8n.nod": {
+      "app": "./io.n8n.nod/app.json"
+    }
+  },
+  "author": {
+    "name": "Roam",
+    "url": "https://ro.am"
+  }
+}
