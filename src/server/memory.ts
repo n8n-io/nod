@@ -2,6 +2,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import { localCalendarDate } from '../shared/date-locale.ts';
 import { ObjectStoreConflict, type PrivateObjectStore } from '../ports/object-storage.ts';
 import { snapshotAnalytics, type CaptureAnalytics } from './analytics.ts';
 import { captureSettingChanges } from './analytics-settings.ts';
@@ -22,6 +23,7 @@ import {
   lines,
   locate,
   maxBytes,
+  noteActiveOn,
   open,
   parse,
   path,
@@ -99,6 +101,7 @@ export function createMemoryService(options: {
   pool: Pick<Pool, 'query'>;
   ownerId: string;
   store: PrivateObjectStore & { forClient?(client: Pick<Pool, 'query'>): PrivateObjectStore };
+  timeZone?: () => Promise<string | null>;
   analytics?: CaptureAnalytics;
 }) {
   const storeFor = (client?: Pick<Pool, 'query'>) =>
@@ -197,8 +200,19 @@ export function createMemoryService(options: {
     return result;
   }
 
-  async function context() {
+  async function today(at = new Date()) {
+    return localCalendarDate(at, await options.timeZone?.());
+  }
+
+  async function loadActive(date?: string) {
     const { tree } = await load();
+    if (!tree.entries.some((entry) => entry.expires)) return tree;
+    const current = date ?? (await today());
+    return { ...tree, entries: tree.entries.filter((entry) => noteActiveOn(entry, current)) };
+  }
+
+  async function context() {
+    const tree = await loadActive();
     return [
       ...(tree.enabled ? [] : ['savingEnabled: false']),
       ...(tree.sensitive ? ['sensitiveTopics: allowed'] : []),
@@ -466,6 +480,7 @@ export function createMemoryService(options: {
 
   async function restore(raw: unknown) {
     const input = archivedInput.parse(raw);
+    const timeZone = await options.timeZone?.();
     return owned((tree, now) => {
       const item = archivedNote(tree, input);
       const current = locate(tree, input.path);
@@ -491,7 +506,9 @@ export function createMemoryService(options: {
         updated: now,
         edited: now,
         sources: item.sources,
-        ...(item.expires && item.expires >= now.slice(0, 10) ? { expires: item.expires } : {}),
+        ...(noteActiveOn(item, localCalendarDate(new Date(now), timeZone)) && item.expires
+          ? { expires: item.expires }
+          : {}),
       };
       if (successor) archive(tree, successor, 'superseded', now, entry);
       tree.archive = tree.archive.filter((archived) => archived !== item);
@@ -613,13 +630,15 @@ export function createMemoryService(options: {
     forgetArchived,
     settings,
     view,
+    today,
+    loadActive,
     load: async () => (await load()).tree,
-    find: async (raw: unknown) => {
+    find: async (raw: unknown, date?: string) => {
       const input = findInput.parse(raw);
-      return find((await load()).tree, input.query, input.area);
+      return find(await loadActive(date), input.query, input.area);
     },
     read: async (raw: unknown) => {
-      const { tree } = await load();
+      const tree = await loadActive();
       const result = open(tree, readInput.parse(raw).path);
       if (!('sources' in result)) return result;
       const quote = locate(tree, result.path)?.quote;

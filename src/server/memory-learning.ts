@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
 import { repair } from './memory-lint.ts';
 import { applyOps, type Rejection } from './memory-ops.ts';
-import { localTimestamp } from '../shared/date-locale.ts';
+import { localCalendarDate, localTimestamp } from '../shared/date-locale.ts';
 import { indexLayout, pathOf, statusOf, unsafe } from './memory-tree.ts';
 import { withdrawnSql } from './turn-chain.ts';
 import type { MemoryService } from './memory.ts';
@@ -131,7 +131,7 @@ export function createMemoryLearning(options: {
     let ops: unknown[] = [];
     if (messages.length) {
       const proposed = await ask(reflectInstructions(tree.sensitive), {
-        today: new Date().toISOString().slice(0, 10),
+        today: localCalendarDate(new Date(), messages.at(-1)?.zone),
         memory: JSON.stringify(indexLayout(tree, { tentative: true })),
         messages: numbered(messages),
       });
@@ -229,7 +229,7 @@ export function createMemoryLearning(options: {
             task: 'remember',
             instructions: rememberInstructions(tree.sensitive),
             input: {
-              today: new Date().toISOString().slice(0, 10),
+              today: localCalendarDate(new Date(), ordered.at(-1)?.zone),
               memory: Object.fromEntries(
                 tree.entries.map((entry) => [
                   pathOf(entry),
@@ -297,7 +297,9 @@ export function createMemoryLearning(options: {
 
   async function run() {
     if (!(await options.memory.enabled())) return;
-    await options.memory.edit((tree) => repair(tree, new Date()));
+    const now = new Date();
+    const today = await options.memory.today(now);
+    await options.memory.edit((tree) => repair(tree, now, today));
     await reflect();
   }
 

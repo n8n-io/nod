@@ -2,10 +2,11 @@ import type { Pool } from 'pg';
 import type { MemoryCurator } from '../ports/memory-curator.ts';
 import type { RuntimeContext } from '../ports/agent.ts';
 import type { MemoryBrief, MemoryPrecheck } from '../ports/memory-recall.ts';
+import { localCalendarDate } from '../shared/date-locale.ts';
 import type { MemoryNote } from '../shared/memory.ts';
 import { extractEmails } from '../shared/text.ts';
 import { createHistorySearch } from './history.ts';
-import { allowsPrefix, unsafe, words } from './memory-tree.ts';
+import { allowsPrefix, noteActiveOn, unsafe, words } from './memory-tree.ts';
 import type { MemoryService } from './memory.ts';
 
 const stopwords = new Set([
@@ -578,10 +579,8 @@ export function createMemoryRecall(options: {
     )
       return;
     const view = await options.memory.view();
-    const today = new Date().toISOString().slice(0, 10);
-    const notes = view.notes.filter(
-      (note) => (!note.expires || note.expires >= today) && !unsafe(note.text),
-    );
+    const today = localCalendarDate(new Date(), context.timeZone);
+    const notes = view.notes.filter((note) => noteActiveOn(note, today) && !unsafe(note.text));
     const recent = context.history
       .filter((message) => message.role === 'user' && !unsafe(message.text))
       .slice(-6)
