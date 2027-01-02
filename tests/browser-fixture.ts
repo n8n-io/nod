@@ -245,13 +245,16 @@ export type DevtoolsModel = {
   text?: string | (() => string);
   masked?: boolean;
   failMasks?: boolean;
-  steal?: { after: number; field: string };
+  steal?: { after: number; field: string; beforeKey?: boolean };
+  keyUps?: string[];
+  type?(text: string): void;
 };
 
 export async function fakeDevtools(model: DevtoolsModel) {
   const server = createServer();
   const sockets = new Set<Socket>();
   const worlds = new Map<string, object>();
+  let keyBefore: string | undefined;
   server.on('upgrade', (request, socket: Socket) => {
     const accept = createHash('sha1')
       .update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
@@ -296,28 +299,22 @@ export async function fakeDevtools(model: DevtoolsModel) {
         model.values.set(model.field!, '');
         return 'INPUT';
       }
-      if (expression.includes("execCommand('insertText'")) {
-        if (!here || model.armed !== model.field) return false;
-        const field = model.field!;
-        const node = { tagName: 'INPUT', isConnected: true };
-        return runInNewContext(expression, {
-          __nodField: node,
-          document: {
-            hasFocus: () => model.focused === frame.id,
-            get activeElement() {
-              return model.field === field ? node : null;
-            },
-            execCommand: (_command: string, _showUI: boolean, text: string) => {
-              model.values.set(field, `${model.values.get(field) ?? ''}${text}`);
-              if (model.steal && !--model.steal.after) {
-                model.field = model.steal.field;
-                model.focused = model.frameOf[model.steal.field];
-              }
-              return true;
-            },
-          },
-        });
+      if (expression.includes('globalThis.__nodKeyUntil =')) {
+        if (!here || model.armed === undefined || model.armed !== model.field) return false;
+        keyBefore = model.values.get(model.armed);
+        if (model.steal?.beforeKey && !--model.steal.after) {
+          model.field = model.steal.field;
+          model.focused = model.frameOf[model.steal.field];
+        }
+        return true;
       }
+      if (expression.includes('globalThis.__nodKeyInput === true'))
+        return {
+          landed: model.values.get(model.armed!) !== keyBefore,
+          held: here && model.field === model.armed,
+          here: here && model.field !== undefined,
+        };
+      if (expression.includes("removeEventListener('beforeinput'")) return '';
       return here ? 'INPUT' : '';
     };
     const handle = (message: {
@@ -330,6 +327,28 @@ export async function fakeDevtools(model: DevtoolsModel) {
       const frames = model.frames.filter((frame) => frame.session === session);
       const reply = (result: unknown) => send({ id: message.id, result, sessionId: session });
       if (message.method === 'Network.enable') return reply({});
+      if (message.method === 'Input.dispatchKeyEvent' || message.method === 'Input.insertText') {
+        const text = String(message.params.text ?? '');
+        const routed =
+          model.field &&
+          model.frames.some(
+            (frame) =>
+              frame.id === model.focused && (session === 'page' || frame.session === session),
+          )
+            ? model.field
+            : undefined;
+        if (message.params.type === 'keyUp') {
+          if (routed) model.keyUps?.push(`${routed}:${String(message.params.key)}`);
+        } else if (model.type) model.type(text);
+        else if (routed) {
+          model.values.set(routed, `${model.values.get(routed) ?? ''}${text}`);
+          if (model.steal && !model.steal.beforeKey && !--model.steal.after) {
+            model.field = model.steal.field;
+            model.focused = model.frameOf[model.steal.field];
+          }
+        }
+        return reply({});
+      }
       if (message.method === 'DOM.getDocument') return reply({ root: { backendNodeId: 1 } });
       if (message.method === 'Runtime.releaseObjectGroup') return reply({});
       if (message.method === 'Target.attachToTarget') return reply({ sessionId: 'page' });
