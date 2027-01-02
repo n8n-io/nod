@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useState, type ReactNode } from 'react';
 import { appPagePath, appPages } from '../../shared/app-links';
 import {
   compareColumn,
@@ -20,6 +20,7 @@ import {
   PaperPlaneTiltIcon,
 } from '../ui/icons';
 import { ButtonLink } from '../ui/button';
+import { useTimeout } from '../hooks/use-timeout';
 import './presentation-places.css';
 import './presentation-cards.css';
 import './action-card.css';
@@ -776,11 +777,7 @@ function Journey({ journey }: { journey: NonNullable<Item['journeys']>[number] }
 
 function useCopyState() {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
-  useEffect(() => {
-    if (state === 'idle') return;
-    const timer = setTimeout(() => setState('idle'), 2000);
-    return () => clearTimeout(timer);
-  }, [state]);
+  useTimeout(() => setState('idle'), state === 'idle' ? null : 2000, state);
   const copy = (value: string) => {
     void copyContent(value)
       .then(() => setState('copied'))

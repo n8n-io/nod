@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useEffect, useId, useRef, useState, type Ref } from 'react';
+import { lazy, Suspense, useContext, useId, useRef, useState, type Ref } from 'react';
 import { parseClayAvatar } from '../../shared/clay-avatar';
 import { ApiError, errorMessage } from '../lib/api';
 import { botPath, ChatBots } from '../lib/bots';
@@ -13,6 +13,7 @@ import {
 } from '../ui/icons';
 import { useArtifactDrawer } from './artifact-context';
 import { useAnalyticsView } from '../hooks/use-analytics-view';
+import { useResize } from '../hooks/use-resize';
 import { captureAnalytics } from '../lib/analytics';
 import { Button } from '../ui/button';
 import { Notice } from '../ui/notice';
@@ -90,18 +91,8 @@ function PassCard({
   const [sending, setSending] = useState(false);
   const [localSent, setLocalSent] = useState(false);
   const [issue, setIssue] = useState<{ text: string; waiting?: boolean } | null>(null);
-  const mounted = useRef(true);
   const sendingRef = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const sent = passed || localSent;
-  useEffect(() => {
-    if (sent || !onPass || !bot) setIssue(null);
-  }, [sent, onPass, bot]);
   const tone = bot ? parseClayAvatar(bot.avatar)?.color : undefined;
   const openBot = () => {
     if (bot) navigate(botPath(bot.id));
@@ -113,14 +104,13 @@ function PassCard({
     setIssue(null);
     try {
       await onPass();
-      if (mounted.current) setLocalSent(true);
+      setLocalSent(true);
     } catch (cause) {
-      if (!mounted.current) return;
       const waiting = cause instanceof ApiError && cause.code === 'bot_waiting';
       setIssue({ text: errorMessage(cause), waiting });
     } finally {
       sendingRef.current = false;
-      if (mounted.current) setSending(false);
+      setSending(false);
     }
   }
   return (
@@ -177,10 +167,10 @@ function PassCard({
       ) : sent || onPass ? (
         <p className="pass-gone">{sent ? 'Sent to a removed bot.' : 'This bot was removed.'}</p>
       ) : null}
-      {issue && (
+      {issue && bot && onPass && !sent && (
         <Notice kind={issue.waiting ? 'info' : 'error'}>
           {issue.text}
-          {issue.waiting && bot && (
+          {issue.waiting && (
             <>
               {' '}
               <Button type="button" variant="ghost" onClick={openBot}>
@@ -364,15 +354,7 @@ function PresentedImage({ visual }: { visual: Visual<'image'> }) {
 function Diagram({ visual }: { visual: Visual<'diagram'> }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [availableWidth, setAvailableWidth] = useState(0);
-  useEffect(() => {
-    const element = viewport.current;
-    if (!element) return;
-    const measure = () => setAvailableWidth(element.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  useResize(viewport, (element) => setAvailableWidth(element.clientWidth));
   const [selected, setSelected] = useState<string | null>(null);
   const markerId = useId().replaceAll(':', '');
   const nodes = new Map(visual.nodes.map((node, index) => [node.id, { ...node, index }]));

@@ -101,9 +101,6 @@ export function DesktopUpdateButton({ rail = false }: { rail?: boolean }) {
 
   const version = status?.readyVersion;
   const activeKey = version ? `ready:${version}` : undefined;
-  useEffect(() => {
-    setFailed((current) => (current && current.key === activeKey ? current : undefined));
-  }, [activeKey]);
 
   if (!status || !version) return null;
 

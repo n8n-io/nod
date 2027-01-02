@@ -340,9 +340,6 @@ function NoteDetail({
     onDirtyChange?.(dirty || busy);
     return () => onDirtyChange?.(false);
   }, [dirty, busy, onDirtyChange]);
-  useEffect(() => {
-    if (mode === 'edit') form.current?.querySelector('textarea')?.focus();
-  }, [mode]);
   function discard() {
     if (busyRef.current) return;
     setText(latest.current.note.text);
@@ -469,6 +466,7 @@ function NoteDetail({
         >
           <Field label="Note">
             <Textarea
+              autoFocus
               value={text}
               maxLength={noteChars}
               rows={4}

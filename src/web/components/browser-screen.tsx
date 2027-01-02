@@ -29,9 +29,7 @@ export function BrowserScreen({
   const [captureAttempt, setCaptureAttempt] = useState(0);
   const [capturePaused, setCapturePaused] = useState(false);
   const imageUrl = useRef('');
-  useEffect(() => {
-    if (!currentScreen) setEnlarged(false);
-  }, [currentScreen]);
+  if (enlarged && !currentScreen) setEnlarged(false);
   useEffect(() => {
     let stopped = false,
       timer: ReturnType<typeof setTimeout>;

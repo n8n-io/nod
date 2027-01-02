@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NodGlyph } from '../ui/motion';
 import { desktopRuntimeAvailable } from '../lib/desktop';
 import './setup-progress.css';
@@ -13,6 +13,8 @@ function useUnchanged(value: number | undefined, milliseconds: number) {
   }, [value, milliseconds]);
   return value !== undefined && unchanged === value;
 }
+
+const focus = (element: HTMLElement | null) => element?.focus();
 
 function downloadLine(fraction: number, secondsLeft: number | undefined, waiting: boolean) {
   const percent = `${Math.floor(fraction * 100)}%`;
@@ -47,7 +49,6 @@ export function SetupProgress({
   footer?: ReactNode;
   local?: boolean;
 }) {
-  const panel = useRef<HTMLElement>(null);
   const fraction =
     typeof progress === 'number' && Number.isFinite(progress) && !error
       ? Math.max(0, Math.min(1, progress))
@@ -55,12 +56,8 @@ export function SetupProgress({
   const waiting = useUnchanged(fraction, 5000) && fraction! < 1;
   const line = fraction === undefined ? undefined : downloadLine(fraction, secondsLeft, waiting);
 
-  useEffect(() => {
-    panel.current?.focus();
-  }, []);
-
   return (
-    <main className="setup-progress" ref={panel} tabIndex={-1} aria-label={title}>
+    <main className="setup-progress" ref={focus} tabIndex={-1} aria-label={title}>
       <div className="setup-progress-content">
         <NodGlyph
           size={112}

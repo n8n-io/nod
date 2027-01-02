@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import type { ApprovalState, MessageApproval } from '../../shared/contracts';
 import type { AskReason } from '../../shared/trust';
 import { errorMessage } from '../lib/api';
@@ -106,13 +106,6 @@ function useApproval(approval: MessageApproval, disabled: boolean, onAnswer?: An
   const [answered, setAnswered] = useState<ApprovalState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   useEffect(() => {
     if (approval.state === 'pending') return;
     setAnswered(null);
@@ -133,14 +126,13 @@ function useApproval(approval: MessageApproval, disabled: boolean, onAnswer?: An
           (document.activeElement === document.body && !focused?.isConnected))
       )
         message.focus({ preventScroll: true });
-      if (!mounted.current) return;
       if (sent === 'unavailable') setError('This can no longer be answered here.');
       else if (sent) setAnswered(approved ? 'working' : 'declined');
       else setError('Your answer could not be sent. Try again.');
     } catch (cause) {
-      if (mounted.current) setError(errorMessage(cause));
+      setError(errorMessage(cause));
     } finally {
-      if (mounted.current) setBusy(false);
+      setBusy(false);
     }
   }
   return {

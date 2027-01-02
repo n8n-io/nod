@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { safeMessageLink } from '../lib/message-links';
 import { CheckIcon, LinkIcon, LinkBreakIcon, XIcon } from '../ui/common-icons';
@@ -20,10 +20,6 @@ export function EditorLink({ editor, closePanel }: { editor: Editor; closePanel(
   const id = useId();
   const [url, setUrl] = useState<string>(() => editor.getAttributes('link').href ?? '');
   const [linkError, setLinkError] = useState(false);
-  const urlInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    urlInput.current?.focus();
-  }, []);
   function applyLink() {
     const href = linkHref(url);
     if (!href) return setLinkError(true);
@@ -34,7 +30,7 @@ export function EditorLink({ editor, closePanel }: { editor: Editor; closePanel(
     <div className="editor-link-panel">
       <LinkIcon />
       <input
-        ref={urlInput}
+        autoFocus
         onKeyDown={(event) => {
           if (
             event.key !== 'Enter' ||

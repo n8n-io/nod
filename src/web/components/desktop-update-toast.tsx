@@ -53,9 +53,6 @@ export function DesktopUpdateToast() {
 
   const failure = status?.failure && !status.failure.dismissed ? status.failure : undefined;
   const activeKey = failure ? `failure:${failure.id}` : undefined;
-  useEffect(() => {
-    setFailed((current) => (current && current.key === activeKey ? current : undefined));
-  }, [activeKey]);
 
   if (!status || !failure) return null;
 

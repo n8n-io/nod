@@ -2,27 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { apiBytes, requestAccountVersion } from '../lib/api';
 import { decodeSticker, stickerBytes } from '../lib/sticker';
 import { ownedArtifactUrl } from '../lib/attachment-url';
+import { useVisible } from '../hooks/use-visible';
 import type { ImagePreview } from './attachment-images';
 
 export function StickerPlayer({ item, onError }: { item: ImagePreview; onError?(): void }) {
   const container = useRef<HTMLSpanElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const loads = useRef(0);
-  const [visible, setVisible] = useState(false);
+  const visible = useVisible(container, { rootMargin: '100px' });
   const [document, setDocument] = useState('');
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const fail = useRef(onError);
   fail.current = onError;
-  useEffect(() => {
-    if (!container.current) return;
-    const observer = new IntersectionObserver(
-      (entries) => setVisible(entries.some((entry) => entry.isIntersecting)),
-      { rootMargin: '100px' },
-    );
-    observer.observe(container.current);
-    return () => observer.disconnect();
-  }, []);
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();

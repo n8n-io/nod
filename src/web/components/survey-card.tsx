@@ -5,6 +5,8 @@ import {
   watchAnalyticsSurvey,
   type AnalyticsSurvey,
 } from '../lib/analytics';
+import { useTimeout } from '../hooks/use-timeout';
+import { useWindowEvent } from '../hooks/use-window-event';
 import { BrandMark } from './brand';
 import { XIcon } from '../ui/common-icons';
 import { Button } from '../ui/button';
@@ -50,11 +52,8 @@ export function SurveyCard() {
 
 export function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClose(): void }) {
   const card = useRef<HTMLElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
   const shown = useRef(false);
   const partial = useRef(false);
-  const close = useRef(onClose);
-  close.current = onClose;
   const title = useId();
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number | string>>({});
@@ -76,15 +75,7 @@ export function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClo
     return () => document.removeEventListener('visibilitychange', show);
   }, [survey]);
 
-  useEffect(() => {
-    if (step > 0) input.current?.focus({ preventScroll: true });
-  }, [step]);
-
-  useEffect(() => {
-    if (!sent) return;
-    const timer = window.setTimeout(() => close.current(), 2500);
-    return () => window.clearTimeout(timer);
-  }, [sent]);
+  useTimeout(onClose, sent ? 2500 : null);
 
   function answer(value: number | string) {
     const next = value === '' ? answers : { ...answers, [question.id]: value };
@@ -101,15 +92,11 @@ export function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClo
     onClose();
   }
 
-  useEffect(() => {
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-      if (!card.current?.contains(document.activeElement)) return;
-      event.preventDefault();
-      dismiss();
-    };
-    window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
+  useWindowEvent('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    if (!card.current?.contains(document.activeElement)) return;
+    event.preventDefault();
+    dismiss();
   });
 
   function submit(event: FormEvent) {
@@ -161,7 +148,7 @@ export function SurveyForm({ survey, onClose }: { survey: AnalyticsSurvey; onClo
           <label className="survey-question">
             <span id={title}>{withBrand(question.text)}</span>
             <textarea
-              ref={input}
+              autoFocus={step > 0}
               className="input"
               rows={3}
               maxLength={2000}

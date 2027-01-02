@@ -9,6 +9,7 @@ import {
   ArrowCounterClockwiseIcon,
 } from '../ui/icons';
 import { loadAudioWaveform } from '../lib/audio-waveform';
+import { useVisible } from '../hooks/use-visible';
 import type { ImagePreview } from './attachment-images';
 import { ButtonLink } from '../ui/button';
 import './audio-player.css';
@@ -28,7 +29,7 @@ export function AudioControls({
   const audio = useRef<HTMLAudioElement>(null);
   const frame = useRef(0);
   const clip = useId();
-  const [visible, setVisible] = useState(false);
+  const visible = useVisible(container, { rootMargin: '100px', once: true });
   const [peaks, setPeaks] = useState<number[] | null>(null);
   const [duration, setDuration] = useState(0);
   const [current, setCurrent] = useState(0);
@@ -36,24 +37,6 @@ export function AudioControls({
   const [waiting, setWaiting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [rate, setRate] = useState(1);
-  useEffect(() => {
-    const element = container.current;
-    if (!element) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        setVisible(true);
-        observer.disconnect();
-      },
-      { rootMargin: '100px' },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
   useEffect(() => {
     if (!visible || failed) return;
     const controller = new AbortController();

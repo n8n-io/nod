@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import type { ChannelProvider, PhoneOffer } from '../../shared/contracts';
-import { analyticsForCurrentSession, observeAnalyticsView } from '../lib/analytics';
+import { analyticsForCurrentSession } from '../lib/analytics';
 import { errorMessage, post } from '../lib/api';
 import { navigate } from '../lib/navigation';
+import { useAnalyticsView } from '../hooks/use-analytics-view';
 import { ChoiceBadge, ChoiceCopy } from './choice';
 import { CaretRightIcon } from '../ui/common-icons';
 import './phone-offer.css';
@@ -23,16 +24,12 @@ export function PhoneOfferCard({
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const root = useRef<HTMLElement>(null);
   const trigger = offer.trigger ?? 'schedule';
   const title =
     trigger === 'first_answer'
       ? 'Message Nod from your phone too?'
       : 'Get the result on your phone too?';
-  useEffect(() => {
-    if (!root.current) return;
-    return observeAnalyticsView(root.current, viewKey, 'phone_offer_viewed', { path, trigger });
-  }, [path, trigger, viewKey]);
+  const view = useAnalyticsView('phone_offer_viewed', { path, trigger }, viewKey);
   async function answer(choice: ChannelProvider | 'not_now') {
     if (busy) return;
     const capture = analyticsForCurrentSession();
@@ -51,7 +48,7 @@ export function PhoneOfferCard({
   }
   return (
     <section
-      ref={root}
+      ref={view}
       className="action-card phone-offer"
       aria-labelledby={`${id}-question`}
       aria-busy={busy}

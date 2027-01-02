@@ -3,6 +3,7 @@ import { BrandMark } from '../../components/brand';
 import { ClayAvatar } from '../../components/clay-avatar';
 import { prefersReducedMotion } from '../../ui/motion';
 import { useClayAvailable } from '../../lib/clay-avatar';
+import { useWindowEvent } from '../../hooks/use-window-event';
 import { defaultNodClayAvatar } from '../../../shared/clay-avatar';
 import { Button } from '../../ui/button';
 import { clsx as cn } from 'clsx';
@@ -43,16 +44,15 @@ export function useReveal(
     pending.current.forEach(clearTimeout);
     setState((current) => ({ ...current, revealed: total, typing: false }));
   };
-  useEffect(() => {
-    if (done) return;
-    const press = (event: KeyboardEvent) => {
+  useWindowEvent(
+    'keydown',
+    (event) => {
       const surface =
         event.target === document.body || event.target === document.querySelector('.ob-main');
       if (event.key === 'Enter' && surface && !event.repeat) skip();
-    };
-    window.addEventListener('keydown', press);
-    return () => window.removeEventListener('keydown', press);
-  }, [done]);
+    },
+    { when: !done },
+  );
   return {
     revealed: state.revealed,
     typing: state.typing,

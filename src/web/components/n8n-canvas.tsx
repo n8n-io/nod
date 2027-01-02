@@ -16,6 +16,7 @@ import { safeMessageLink } from '../lib/message-links';
 import { CodeView } from './attachment-code';
 import { nodeFamilies, nodeIcons } from './n8n-node-icons';
 import { Button, ButtonLink } from '../ui/button';
+import { useResize } from '../hooks/use-resize';
 import './n8n-canvas.css';
 
 type Category = 'trigger' | 'ai' | 'flow' | 'code' | 'http' | 'other';
@@ -361,20 +362,11 @@ function Canvas({ workflow }: { workflow: Workflow }) {
       return { k, x: x - ((x - value.x) * k) / value.k, y: y - ((y - value.y) * k) / value.k };
     });
   }, []);
-  useLayoutEffect(() => {
-    const element = frame.current;
-    if (!element) return;
-    const measure = () =>
-      setArea((value) =>
-        value.width === element.clientWidth && value.height === element.clientHeight
-          ? value
-          : { width: element.clientWidth, height: element.clientHeight },
-      );
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  useResize(frame, ({ clientWidth: width, clientHeight: height }) =>
+    setArea((value) =>
+      value.width === width && value.height === height ? value : { width, height },
+    ),
+  );
   useLayoutEffect(() => {
     if (fitted.current) fit(fitted.current === 'whole');
   }, [fit]);

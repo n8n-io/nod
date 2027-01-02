@@ -1,11 +1,5 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   CheckIcon,
   CaretDownIcon,
@@ -28,6 +22,8 @@ import { Button } from '../../../ui/button';
 import { Input } from '../../../ui/input';
 import { Notice } from '../../../ui/notice';
 import { SearchField } from '../../../ui/search-field';
+import { useResize } from '../../../hooks/use-resize';
+import { useTimeout } from '../../../hooks/use-timeout';
 import {
   CloudKeyFields,
   ModelKeyHelp,
@@ -139,11 +135,7 @@ function useConnect() {
   const verifying = Boolean(current && data?.selectionChecking && !issue);
   const [waited, setWaited] = useState('');
 
-  useEffect(() => {
-    if (!verifying) return;
-    const timer = setTimeout(() => setWaited(choice), checkWaitMs);
-    return () => clearTimeout(timer);
-  }, [verifying, choice]);
+  useTimeout(() => setWaited(choice), verifying ? checkWaitMs : null, choice);
 
   useEffect(() => {
     if (!shown || !recommendation || ready || models.busy || models.error || signingIn || checking)
@@ -688,13 +680,7 @@ function Card({
 }) {
   const inner = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number>();
-  useLayoutEffect(() => {
-    const node = inner.current!;
-    const observer = new ResizeObserver(() => setHeight(node.offsetHeight));
-    observer.observe(node);
-    setHeight(node.offsetHeight);
-    return () => observer.disconnect();
-  }, []);
+  useResize(inner, (element) => setHeight(element.offsetHeight));
   return (
     <div className="ob-brain-card" style={height ? { height } : undefined}>
       <div ref={inner}>
@@ -727,10 +713,6 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
     });
     if (view === 'done' && picked) setPicked(undefined);
   }
-
-  useEffect(() => {
-    if (expanded) searchInput.current?.focus();
-  }, [expanded]);
 
   useEffect(() => {
     if (view !== 'list' || !restore) return;
@@ -815,7 +797,10 @@ export function Brain({ arrived, onNext, onBack }: StepProps) {
               type="button"
               className="ob-brain-provider ob-brain-more"
               disabled={c.locked}
-              onClick={() => setExpanded(true)}
+              onClick={() => {
+                flushSync(() => setExpanded(true));
+                searchInput.current?.focus();
+              }}
             >
               <span className="ob-brain-lead" aria-hidden="true">
                 <CaretDownIcon size="xs" />
